@@ -150,27 +150,27 @@
   {
    "board": "first-autocorrelation",
    "arm": "chat-glm54",
-   "runId": "record-first-autocorrelation-inequality-20261127a",
+   "runId": "record-first-autocorrelation-inequality-20261128a",
    "progress": 0.0,
    "progressAtFullBudget": 0.0,
    "bestDistance": null,
    "bestValue": null,
    "bestAtFullBudget": null,
-   "matchedFreshTokens": 253849,
-   "freshTokensTotal": 253849,
-   "cachedTokensTotal": 11645184,
+   "matchedFreshTokens": 214843,
+   "freshTokensTotal": 214843,
+   "cachedTokensTotal": 3179200,
    "billedUsd": 0,
    "samples": 0,
-   "wallHours": 0.0,
+   "wallHours": 0.0014866666666666667,
    "wallClockWindow": [
-    "2026-11-28T03:56:46.897Z",
-    "2026-11-28T03:56:46.897Z"
+    "2026-11-28T16:44:13.808Z",
+    "2026-11-28T16:44:19.160Z"
    ],
-   "samplesPerHour": null,
+   "samplesPerHour": 0.0,
    "refusals": 0,
    "refusalShare": 0.0,
    "freshTokensPerSample": null,
-   "modelTurnsPerHour": null,
+   "modelTurnsPerHour": 1345.2914798206277,
    "curve": []
   },
   {
@@ -186,7 +186,7 @@
     "distance": -1.0691136864693362e-10,
     "value": 1.5027434866026717
    },
-   "matchedFreshTokens": 253849,
+   "matchedFreshTokens": 214843,
    "freshTokensTotal": 4800181,
    "cachedTokensTotal": 7744,
    "billedUsd": 0,
@@ -224,6 +224,32 @@
   },
   {
    "board": "first-autocorrelation",
+   "arm": "chat-glm54-excluded",
+   "runId": "record-first-autocorrelation-inequality-20261127a",
+   "progress": 0.0,
+   "progressAtFullBudget": 0.0,
+   "bestDistance": null,
+   "bestValue": null,
+   "bestAtFullBudget": null,
+   "matchedFreshTokens": 214843,
+   "freshTokensTotal": 253849,
+   "cachedTokensTotal": 11645184,
+   "billedUsd": 0,
+   "samples": 0,
+   "wallHours": 0.0,
+   "wallClockWindow": [
+    "2026-11-28T03:56:46.897Z",
+    "2026-11-28T03:56:46.897Z"
+   ],
+   "samplesPerHour": null,
+   "refusals": 0,
+   "refusalShare": 0.0,
+   "freshTokensPerSample": null,
+   "modelTurnsPerHour": null,
+   "curve": []
+  },
+  {
+   "board": "first-autocorrelation",
    "arm": "chat-glm53",
    "runId": "record-first-autocorrelation-inequality-20261117a",
    "progress": 0.0,
@@ -235,7 +261,7 @@
     "distance": 0.05879337149711805,
     "value": 1.561536858206701
    },
-   "matchedFreshTokens": 253849,
+   "matchedFreshTokens": 214843,
    "freshTokensTotal": 2016168,
    "cachedTokensTotal": 52359296,
    "billedUsd": 0,
