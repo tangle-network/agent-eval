@@ -37,11 +37,16 @@ def proxy_usd(row, manifest, per_in, per_out):
 def fmt(value, digits=3):
     if value is None:
         return "n/a"
-    if isinstance(value, (int,)) or (isinstance(value, float) and value.is_integer() and abs(value) >= 1000):
-        return f"{int(value):,}"
+    if isinstance(value, int) or abs(value) >= 1000:
+        return f"{value:,.0f}"
     if abs(value) != 0 and (abs(value) < 1e-3 or abs(value) >= 1e6):
         return f"{value:.{digits}e}"
     return f"{value:.{digits}f}"
+
+
+def value(number):
+    """A value as the shortest decimal that reads back as the same binary64, so a near miss never rounds to a pass."""
+    return "n/a" if number is None else f"<code>{number!r}</code>"
 
 
 def symlog(d, floor):
@@ -112,11 +117,10 @@ def main(manifest_path, out_path):
         rows = [row for row in results["rows"] if row["board"] == board]
         if not rows:
             continue
-        outcome = table(["Arm", "Run", "Progress at matched tokens", "Best value", "Distance to bar", "Fresh tokens at best", "Progress at full budget", "Best at full budget"],
-                        [[html.escape(ARM_LABEL.get(r["arm"], r["arm"])), f'<code>{html.escape(r["runId"])}</code>', fmt(r["progress"], 4),
-                          fmt(r["bestValue"], 16) if r["bestValue"] is not None else "n/a", fmt(r["bestDistance"]),
-                          fmt(r["bestAtFullBudget"] and r["bestAtFullBudget"]["freshAtBest"]), fmt(r["progressAtFullBudget"], 4),
-                          fmt(r["bestAtFullBudget"] and r["bestAtFullBudget"]["value"], 16)] for r in rows])
+        outcome = table(["Arm", "Run", "Progress at matched tokens", "Best value by matched tokens", "Its distance to the bar", "Progress at full budget", "Best value at full budget", "Fresh tokens when found"],
+                        [[html.escape(ARM_LABEL.get(r["arm"], r["arm"])), f'<code>{html.escape(r["runId"])}</code>', value(r["progress"]),
+                          value(r["bestValue"]), fmt(r["bestDistance"]), value(r["progressAtFullBudget"]),
+                          value(r["bestAtFullBudget"] and r["bestAtFullBudget"]["value"]), fmt(r["bestAtFullBudget"] and r["bestAtFullBudget"]["freshAtBest"])] for r in rows])
         cost = table(["Arm", "Matched fresh tokens", "Fresh tokens", "Cached tokens", "Proxy USD at GLM-5.3 rate", "Billed USD"],
                      [[html.escape(ARM_LABEL.get(r["arm"], r["arm"])), fmt(r["matchedFreshTokens"]), fmt(r["freshTokensTotal"]), fmt(r["cachedTokensTotal"]),
                        fmt(proxy_usd(r, manifest, per_in, per_out), 2), "0"] for r in rows])
