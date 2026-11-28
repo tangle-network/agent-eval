@@ -1,0 +1,23 @@
+{
+ "problem": "first-autocorrelation",
+ "direction": "minimize",
+ "bound": "1.50274348670958",
+ "readings": {
+  "binary64": {
+   "valid": true,
+   "violations": [],
+   "violationCount": 0,
+   "value": "1.502743486602671223688142880941883157171",
+   "beatsBound": true,
+   "margin": "1.0690877631185711906E-10"
+  },
+  "decimal": {
+   "valid": true,
+   "violations": [],
+   "violationCount": 0,
+   "value": "1.502743486602671223811362596949116755906",
+   "beatsBound": true,
+   "margin": "1.0690877618863740305E-10"
+  }
+ }
+}

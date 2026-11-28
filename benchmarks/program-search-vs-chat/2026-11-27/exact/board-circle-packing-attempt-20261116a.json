@@ -1,0 +1,35 @@
+{
+ "problem": "circle-packing",
+ "direction": "maximize",
+ "bound": "2.6359830849176076",
+ "readings": {
+  "binary64": {
+   "valid": false,
+   "violations": [
+    "circles 0 and 21 overlap: squared-distance shortfall 8.16218E-18",
+    "circles 8 and 18 overlap: squared-distance shortfall 6.53073E-19"
+   ],
+   "violationCount": 2,
+   "value": "2.626166495642722226167009580422018188983",
+   "shrink": "1.8880479512825397137E-17",
+   "certifiedValue": "2.626166495642721735274542246961692623602",
+   "beatsBound": false,
+   "margin": "-0.0098165892748858647255"
+  },
+  "decimal": {
+   "valid": false,
+   "violations": [
+    "circle 9: it leaves the square in x by 4E-17",
+    "circles 0 and 21 overlap: squared-distance shortfall 2.82192E-18",
+    "circles 7 and 19 overlap: squared-distance shortfall 1.78022E-17",
+    "circles 8 and 18 overlap: squared-distance shortfall 1.34276E-17"
+   ],
+   "violationCount": 4,
+   "value": "2.62616649564272222",
+   "shrink": "4E-17",
+   "certifiedValue": "2.62616649564272118",
+   "beatsBound": false,
+   "margin": "-0.00981658927488642"
+  }
+ }
+}
