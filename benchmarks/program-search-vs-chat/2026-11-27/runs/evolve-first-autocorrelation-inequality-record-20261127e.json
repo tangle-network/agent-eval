@@ -1,0 +1,1571 @@
+{
+ "runId": "evolve-first-autocorrelation-inequality-record-20261127e",
+ "rows": [
+  {
+   "at": "2026-11-27T23:13:52Z",
+   "generation": 0,
+   "fresh": 0,
+   "tokens": {
+    "input": 0,
+    "output": 0,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-27T23:15:07Z",
+   "generation": 2,
+   "fresh": 8213,
+   "tokens": {
+    "input": 1889,
+    "output": 1709,
+    "reasoning": 4615,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-27T23:15:24Z",
+   "generation": 5,
+   "fresh": 13347,
+   "tokens": {
+    "input": 5437,
+    "output": 3114,
+    "reasoning": 4796,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-27T23:20:36Z",
+   "generation": 7,
+   "fresh": 94013,
+   "tokens": {
+    "input": 16161,
+    "output": 6255,
+    "reasoning": 71597,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-27T23:21:05Z",
+   "generation": 4,
+   "fresh": 104155,
+   "tokens": {
+    "input": 19909,
+    "output": 8409,
+    "reasoning": 75837,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-27T23:22:01Z",
+   "generation": 1,
+   "fresh": 140813,
+   "tokens": {
+    "input": 23109,
+    "output": 9607,
+    "reasoning": 108097,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-27T23:33:52Z",
+   "generation": 11,
+   "fresh": 264604,
+   "tokens": {
+    "input": 44197,
+    "output": 13426,
+    "reasoning": 206981,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-27T23:40:25Z",
+   "generation": 8,
+   "fresh": 308346,
+   "tokens": {
+    "input": 53561,
+    "output": 15270,
+    "reasoning": 239515,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-27T23:43:42Z",
+   "generation": 10,
+   "fresh": 350578,
+   "tokens": {
+    "input": 72247,
+    "output": 19627,
+    "reasoning": 258704,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-27T23:49:39Z",
+   "generation": 9,
+   "fresh": 469981,
+   "tokens": {
+    "input": 111067,
+    "output": 28376,
+    "reasoning": 330538,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-27T23:51:33Z",
+   "generation": 12,
+   "fresh": 478304,
+   "tokens": {
+    "input": 115455,
+    "output": 30955,
+    "reasoning": 331894,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-27T23:55:31Z",
+   "generation": 13,
+   "fresh": 515683,
+   "tokens": {
+    "input": 120834,
+    "output": 30956,
+    "reasoning": 363893,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-27T23:57:38Z",
+   "generation": 17,
+   "fresh": 570703,
+   "tokens": {
+    "input": 140487,
+    "output": 33610,
+    "reasoning": 396606,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:05:13Z",
+   "generation": 16,
+   "fresh": 739337,
+   "tokens": {
+    "input": 175906,
+    "output": 38089,
+    "reasoning": 525342,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:05:24Z",
+   "generation": 15,
+   "fresh": 739337,
+   "tokens": {
+    "input": 175906,
+    "output": 38089,
+    "reasoning": 525342,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:12:22Z",
+   "generation": 20,
+   "fresh": 910364,
+   "tokens": {
+    "input": 208694,
+    "output": 42920,
+    "reasoning": 658750,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:14:19Z",
+   "generation": 21,
+   "fresh": 918066,
+   "tokens": {
+    "input": 213189,
+    "output": 45760,
+    "reasoning": 659117,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:15:16Z",
+   "generation": 22,
+   "fresh": 928933,
+   "tokens": {
+    "input": 219354,
+    "output": 47384,
+    "reasoning": 662195,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:19:43Z",
+   "generation": 18,
+   "fresh": 1044246,
+   "tokens": {
+    "input": 263028,
+    "output": 50207,
+    "reasoning": 731011,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:22:28Z",
+   "generation": 19,
+   "fresh": 1110148,
+   "tokens": {
+    "input": 286498,
+    "output": 54046,
+    "reasoning": 769604,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:30:12Z",
+   "generation": 14,
+   "fresh": 1272847,
+   "tokens": {
+    "input": 316927,
+    "output": 57804,
+    "reasoning": 898116,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:31:44Z",
+   "generation": 23,
+   "fresh": 1316487,
+   "tokens": {
+    "input": 326656,
+    "output": 59716,
+    "reasoning": 930115,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:33:27Z",
+   "generation": 25,
+   "fresh": 1316487,
+   "tokens": {
+    "input": 326656,
+    "output": 59716,
+    "reasoning": 930115,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": -1.9196866318793582e-11,
+    "score": 1.5027434866903862,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:34:24Z",
+   "generation": 24,
+   "fresh": 1316487,
+   "tokens": {
+    "input": 326656,
+    "output": 59716,
+    "reasoning": 930115,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:39:23Z",
+   "generation": 27,
+   "fresh": 1442537,
+   "tokens": {
+    "input": 352249,
+    "output": 63732,
+    "reasoning": 1026556,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:40:06Z",
+   "generation": 26,
+   "fresh": 1492323,
+   "tokens": {
+    "input": 366570,
+    "output": 66112,
+    "reasoning": 1059641,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": -1.4143353155304794e-11,
+    "score": 1.5027434866954397,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:40:06Z",
+   "generation": 30,
+   "fresh": 1492323,
+   "tokens": {
+    "input": 366570,
+    "output": 66112,
+    "reasoning": 1059641,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:40:31Z",
+   "generation": 29,
+   "fresh": 1492323,
+   "tokens": {
+    "input": 366570,
+    "output": 66112,
+    "reasoning": 1059641,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:43:58Z",
+   "generation": 28,
+   "fresh": 1516217,
+   "tokens": {
+    "input": 387798,
+    "output": 68096,
+    "reasoning": 1060323,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:47:15Z",
+   "generation": 31,
+   "fresh": 1632793,
+   "tokens": {
+    "input": 426671,
+    "output": 72416,
+    "reasoning": 1133706,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 0.5355852278674598,
+    "score": 2.038328714577043,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:51:38Z",
+   "generation": 32,
+   "fresh": 1675005,
+   "tokens": {
+    "input": 436883,
+    "output": 72417,
+    "reasoning": 1165705,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T00:56:48Z",
+   "generation": 36,
+   "fresh": 1854943,
+   "tokens": {
+    "input": 480472,
+    "output": 76989,
+    "reasoning": 1297482,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:00:45Z",
+   "generation": 34,
+   "fresh": 1898856,
+   "tokens": {
+    "input": 490989,
+    "output": 77975,
+    "reasoning": 1329892,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:03:47Z",
+   "generation": 37,
+   "fresh": 1991112,
+   "tokens": {
+    "input": 515647,
+    "output": 84787,
+    "reasoning": 1390678,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:05:13Z",
+   "generation": 35,
+   "fresh": 2003268,
+   "tokens": {
+    "input": 523883,
+    "output": 86612,
+    "reasoning": 1392773,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": -3.639089030116338e-12,
+    "score": 1.502743486705944,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:07:45Z",
+   "generation": 38,
+   "fresh": 2055249,
+   "tokens": {
+    "input": 541600,
+    "output": 88188,
+    "reasoning": 1425461,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:09:41Z",
+   "generation": 33,
+   "fresh": 2055249,
+   "tokens": {
+    "input": 541600,
+    "output": 88188,
+    "reasoning": 1425461,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:11:34Z",
+   "generation": 40,
+   "fresh": 2140056,
+   "tokens": {
+    "input": 559810,
+    "output": 90466,
+    "reasoning": 1489780,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": null,
+    "reason": "certificate rejected"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:16:18Z",
+   "generation": 39,
+   "fresh": 2229472,
+   "tokens": {
+    "input": 603117,
+    "output": 95981,
+    "reasoning": 1530374,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 8.881784197001252e-16,
+    "score": 1.502743486709584,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:19:34Z",
+   "generation": 41,
+   "fresh": 2293557,
+   "tokens": {
+    "input": 629175,
+    "output": 100713,
+    "reasoning": 1563669,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:20:40Z",
+   "generation": 43,
+   "fresh": 2293557,
+   "tokens": {
+    "input": 629175,
+    "output": 100713,
+    "reasoning": 1563669,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:23:19Z",
+   "generation": 42,
+   "fresh": 2293557,
+   "tokens": {
+    "input": 629175,
+    "output": 100713,
+    "reasoning": 1563669,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 1.740020197707309,
+    "score": 3.242763684416892,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:28:42Z",
+   "generation": 44,
+   "fresh": 2419318,
+   "tokens": {
+    "input": 655823,
+    "output": 103802,
+    "reasoning": 1659693,
+    "cacheRead": 576,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:33:57Z",
+   "generation": 47,
+   "fresh": 2547014,
+   "tokens": {
+    "input": 684521,
+    "output": 104334,
+    "reasoning": 1758159,
+    "cacheRead": 576,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:36:16Z",
+   "generation": 46,
+   "fresh": 2547014,
+   "tokens": {
+    "input": 684521,
+    "output": 104334,
+    "reasoning": 1758159,
+    "cacheRead": 576,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:43:45Z",
+   "generation": 45,
+   "fresh": 2754789,
+   "tokens": {
+    "input": 726163,
+    "output": 110406,
+    "reasoning": 1918220,
+    "cacheRead": 576,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:44:51Z",
+   "generation": 49,
+   "fresh": 2796865,
+   "tokens": {
+    "input": 734531,
+    "output": 111465,
+    "reasoning": 1950869,
+    "cacheRead": 576,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:48:14Z",
+   "generation": 50,
+   "fresh": 2805455,
+   "tokens": {
+    "input": 741328,
+    "output": 112921,
+    "reasoning": 1951206,
+    "cacheRead": 576,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:50:21Z",
+   "generation": 48,
+   "fresh": 2914826,
+   "tokens": {
+    "input": 778224,
+    "output": 117269,
+    "reasoning": 2019333,
+    "cacheRead": 576,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:50:37Z",
+   "generation": 52,
+   "fresh": 2926727,
+   "tokens": {
+    "input": 788879,
+    "output": 118094,
+    "reasoning": 2019754,
+    "cacheRead": 576,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:56:36Z",
+   "generation": 53,
+   "fresh": 2959878,
+   "tokens": {
+    "input": 811170,
+    "output": 121311,
+    "reasoning": 2027397,
+    "cacheRead": 576,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T01:57:10Z",
+   "generation": 51,
+   "fresh": 2959878,
+   "tokens": {
+    "input": 811170,
+    "output": 121311,
+    "reasoning": 2027397,
+    "cacheRead": 576,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 8.881784197001252e-16,
+    "score": 1.502743486709584,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:02:16Z",
+   "generation": 57,
+   "fresh": 3088437,
+   "tokens": {
+    "input": 840441,
+    "output": 123481,
+    "reasoning": 2124515,
+    "cacheRead": 576,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:03:44Z",
+   "generation": 56,
+   "fresh": 3088437,
+   "tokens": {
+    "input": 840441,
+    "output": 123481,
+    "reasoning": 2124515,
+    "cacheRead": 576,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": -1.0691136864693362e-10,
+    "score": 1.5027434866026717,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:03:44Z",
+   "generation": 56,
+   "fresh": 3088437,
+   "tokens": {
+    "input": 840441,
+    "output": 123481,
+    "reasoning": 2124515,
+    "cacheRead": 576,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": -1.0691136864693362e-10,
+    "score": 1.5027434866026717,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:05:43Z",
+   "generation": 54,
+   "fresh": 3180536,
+   "tokens": {
+    "input": 862302,
+    "output": 125210,
+    "reasoning": 2193024,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 0.4583982583042745,
+    "score": 1.9611417450138575,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:10:12Z",
+   "generation": 55,
+   "fresh": 3223881,
+   "tokens": {
+    "input": 871885,
+    "output": 126973,
+    "reasoning": 2225023,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 0.497249767383495,
+    "score": 1.999993254093078,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:10:42Z",
+   "generation": 59,
+   "fresh": 3266801,
+   "tokens": {
+    "input": 881428,
+    "output": 128351,
+    "reasoning": 2257022,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:15:50Z",
+   "generation": 60,
+   "fresh": 3354641,
+   "tokens": {
+    "input": 901964,
+    "output": 129760,
+    "reasoning": 2322917,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 8.881784197001252e-16,
+    "score": 1.502743486709584,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:20:36Z",
+   "generation": 62,
+   "fresh": 3501662,
+   "tokens": {
+    "input": 967019,
+    "output": 139907,
+    "reasoning": 2394736,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:25:00Z",
+   "generation": 58,
+   "fresh": 3586066,
+   "tokens": {
+    "input": 985727,
+    "output": 140741,
+    "reasoning": 2459598,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:31:02Z",
+   "generation": 64,
+   "fresh": 3716590,
+   "tokens": {
+    "input": 1014143,
+    "output": 146499,
+    "reasoning": 2555948,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:31:30Z",
+   "generation": 63,
+   "fresh": 3759680,
+   "tokens": {
+    "input": 1024020,
+    "output": 147574,
+    "reasoning": 2588086,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:35:49Z",
+   "generation": 65,
+   "fresh": 3845675,
+   "tokens": {
+    "input": 1043329,
+    "output": 147578,
+    "reasoning": 2654768,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:37:07Z",
+   "generation": 61,
+   "fresh": 3845675,
+   "tokens": {
+    "input": 1043329,
+    "output": 147578,
+    "reasoning": 2654768,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:37:35Z",
+   "generation": 67,
+   "fresh": 3890393,
+   "tokens": {
+    "input": 1054001,
+    "output": 148633,
+    "reasoning": 2687759,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 3.083393763487718,
+    "score": 4.586137250197301,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:40:45Z",
+   "generation": 68,
+   "fresh": 3943093,
+   "tokens": {
+    "input": 1070251,
+    "output": 151574,
+    "reasoning": 2721268,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:42:11Z",
+   "generation": 66,
+   "fresh": 4027846,
+   "tokens": {
+    "input": 1088327,
+    "output": 152606,
+    "reasoning": 2786913,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:42:31Z",
+   "generation": 71,
+   "fresh": 4043398,
+   "tokens": {
+    "input": 1095146,
+    "output": 155670,
+    "reasoning": 2792582,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:43:44Z",
+   "generation": 70,
+   "fresh": 4087817,
+   "tokens": {
+    "input": 1129732,
+    "output": 160208,
+    "reasoning": 2797877,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:47:36Z",
+   "generation": 74,
+   "fresh": 4155039,
+   "tokens": {
+    "input": 1157873,
+    "output": 164668,
+    "reasoning": 2832498,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:48:01Z",
+   "generation": 69,
+   "fresh": 4155039,
+   "tokens": {
+    "input": 1157873,
+    "output": 164668,
+    "reasoning": 2832498,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:52:02Z",
+   "generation": 72,
+   "fresh": 4197645,
+   "tokens": {
+    "input": 1168420,
+    "output": 164728,
+    "reasoning": 2864497,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T02:59:21Z",
+   "generation": 77,
+   "fresh": 4369923,
+   "tokens": {
+    "input": 1209475,
+    "output": 167128,
+    "reasoning": 2993320,
+    "cacheRead": 7168,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T03:05:29Z",
+   "generation": 78,
+   "fresh": 4596927,
+   "tokens": {
+    "input": 1268534,
+    "output": 173836,
+    "reasoning": 3154557,
+    "cacheRead": 7744,
+    "cacheWrite": 0
+   },
+   "grade": null,
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T03:06:50Z",
+   "generation": 79,
+   "fresh": 4650017,
+   "tokens": {
+    "input": 1287265,
+    "output": 176173,
+    "reasoning": 3186579,
+    "cacheRead": 7744,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": -1.4052536911890456e-11,
+    "score": 1.5027434866955305,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T03:10:37Z",
+   "generation": 75,
+   "fresh": 4692529,
+   "tokens": {
+    "input": 1296261,
+    "output": 177495,
+    "reasoning": 3218773,
+    "cacheRead": 7744,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  },
+  {
+   "at": "2026-11-28T03:11:38Z",
+   "generation": 76,
+   "fresh": 4701809,
+   "tokens": {
+    "input": 1303622,
+    "output": 178589,
+    "reasoning": 3219598,
+    "cacheRead": 7744,
+    "cacheWrite": 0
+   },
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "solved": false,
+   "program": null
+  }
+ ],
+ "seat": {
+  "tokens": {
+   "input": 1334287,
+   "output": 181081,
+   "reasoning": 3284813,
+   "cacheRead": 7744,
+   "cacheWrite": 0
+  },
+  "fresh": 4800181,
+  "turns": 264,
+  "refused": 54
+ },
+ "startedAt": "2026-11-27T23:12:44.956Z",
+ "endedAt": "2026-11-28T03:14:43.383Z"
+}

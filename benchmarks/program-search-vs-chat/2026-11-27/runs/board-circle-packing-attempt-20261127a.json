@@ -1,0 +1,47 @@
+{
+ "runId": "board-circle-packing-attempt-20261127a",
+ "board": "/mnt/traces/scratch/evolve/2026-11-27/disco-engine/plays/board-circle-packing",
+ "prefix": "pages/board-circle-packing-attempt",
+ "versions": [
+  {
+   "commit": "270479b97942a79310dd5b30281353d96e3ec6b4",
+   "at": "2026-11-28T02:42:20.000Z",
+   "fresh": 0,
+   "cached": 0,
+   "solved": false,
+   "known": true,
+   "grade": {
+    "measure": "distance",
+    "value": null,
+    "reason": "certificate rejected"
+   },
+   "detail": "SCORE {\"stages\":[\"certificate\"],\"of\":1,\"reached\":1}\nSCORE {\"stages\": [\"certificate\"], \"of\": 1, \"reached\": 1, \"grade\": {\"measure\": \"distance\", \"value\": null, \"reason\": \"certificate rejected\"}}\nNOT SOLVED: certificate rejected"
+  },
+  {
+   "commit": "f1cdf88467e5c6c1d4f7784cdbcb08003c6bc3c5",
+   "at": "2026-11-28T02:48:12.000Z",
+   "fresh": 98106,
+   "cached": 2287936,
+   "solved": true,
+   "known": true,
+   "grade": {
+    "measure": "distance",
+    "value": 1.7763568394002505e-15,
+    "score": 2.635983084917606,
+    "bar": 2.6359830849176076,
+    "direction": "maximize"
+   },
+   "detail": "alue\": 1.7763568394002505e-15, \"score\": 2.635983084917606, \"bar\": 2.6359830849176076, \"direction\": \"maximize\"}}\nSOLVED: {\"board\": \"circle-packing\", \"score\": 2.635983084917606, \"exact\": null, \"certificate_tier\": \"exact\", \"bound_direction\": \"lower\", \"outcome\": \"reproduced\", \"outside_acceptance\": null}"
+  }
+ ],
+ "total": {
+  "at": "2026-11-28T03:16:12.120Z",
+  "startedAt": "2026-11-28T02:42:38.861Z",
+  "meteredRows": 14,
+  "fresh": 142005,
+  "cached": 3228416,
+  "turns": 14,
+  "attempts": 8,
+  "refused": 0
+ }
+}

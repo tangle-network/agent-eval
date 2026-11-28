@@ -1,0 +1,27 @@
+{
+ "problem": "circle-packing",
+ "direction": "maximize",
+ "bound": "2.6359830849176076",
+ "readings": {
+  "binary64": {
+   "valid": true,
+   "violations": [],
+   "violationCount": 0,
+   "value": "2.635983084917508087463566823771543568000",
+   "shrink": "0",
+   "certifiedValue": "2.635983084917508087463566823771543568000",
+   "beatsBound": false,
+   "margin": "-9.9512536433176228456E-14"
+  },
+  "decimal": {
+   "valid": true,
+   "violations": [],
+   "violationCount": 0,
+   "value": "2.63598308491750808",
+   "shrink": "0",
+   "certifiedValue": "2.63598308491750808",
+   "beatsBound": false,
+   "margin": "-9.952E-14"
+  }
+ }
+}

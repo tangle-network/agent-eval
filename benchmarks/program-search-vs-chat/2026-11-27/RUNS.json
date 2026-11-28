@@ -1,0 +1,30 @@
+{
+ "circle-packing": {
+  "chat-glm54": {
+   "runId": "board-circle-packing-attempt-20261127a",
+   "curve": "runs/board-circle-packing-attempt-20261127a.json"
+  },
+  "program-search-glm54": {
+   "runId": "evolve-circle-packing-20261127e",
+   "curve": "runs/evolve-circle-packing-20261127e.json"
+  },
+  "chat-glm53": {
+   "runId": "board-circle-packing-attempt-20261116a",
+   "curve": "runs/board-circle-packing-attempt-20261116a.json"
+  }
+ },
+ "first-autocorrelation": {
+  "chat-glm54": {
+   "runId": "record-first-autocorrelation-inequality-20261127a",
+   "curve": "runs/record-first-autocorrelation-inequality-20261127a.json"
+  },
+  "program-search-glm54": {
+   "runId": "evolve-first-autocorrelation-inequality-record-20261127e",
+   "curve": "runs/evolve-first-autocorrelation-inequality-record-20261127e.json"
+  },
+  "chat-glm53": {
+   "runId": "record-first-autocorrelation-inequality-20261117a",
+   "curve": "runs/record-first-autocorrelation-inequality-20261117a.json"
+  }
+ }
+}
