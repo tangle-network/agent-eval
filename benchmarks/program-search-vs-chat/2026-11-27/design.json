@@ -15,6 +15,9 @@
      "plays": {
       "circle-packing": "plays/board-circle-packing/attempt.md: hours 2, stop on-pass, no published configuration",
       "first-autocorrelation": "plays/board-first-autocorrelation-inequality/record.md: hours 4, stop at the deadline, from the published construction (published.json sha256 41728c8f9f903f3a6e3567096a865e7b0fff1bfa61c737bebbed2036fb2ba6f2)"
+     },
+     "excludedRuns": {
+      "first-autocorrelation": "record-first-autocorrelation-inequality-20261127a, stalled and stopped by the Lab keeper with no construction; the arm's run for this board is a rerun of the same play pressed after the fourth amendment"
      }
     }
    },
@@ -129,6 +132,22 @@
     {
      "onQualitative": "stopped engine attempts a to d (evolve-*-20261127a..d) are pilots, each with its stop reason in operator-stop.json; attempt b reached 2.6181 on circle packing in about 166k fresh tokens before it was stopped for the concurrency amendment",
      "consequence": "pilots are reported beside the result and never as the program-search arm's outcome; the arm is attempt e (evolve-*-20261127e)"
+    },
+    {
+     "onQualitative": "the first-autocorrelation chat run record-first-autocorrelation-inequality-20261127a stalled: in traces behavior its root was idle 94.5 minutes from 01:51Z, its last Runtime root-stream event was awaiting-result at 02:47Z, and the Lab keeper stopped it at 03:56Z after an interrupting note did not wake it, with no construction and 253,849 fresh tokens metered",
+     "consequence": "it is excluded from the comparison and disclosed with that evidence; the chat arm's first-autocorrelation run is a rerun of the same play (plays/board-first-autocorrelation-inequality/record.md, hours 4, stop at the deadline, from the published construction) pressed after this amendment with --seat opencode/zai-coding-plan/glm-5.4 and the same reasoning setting (low), graded by the same scorer and exported the same way; the report gives the matched-token verdict for that pair alone and the two-board estimand with it"
+    },
+    {
+     "onQualitative": "circle packing's record is public, so a chat run can reach it by recall; a construction below 1.50274348670958 on the first autocorrelation inequality cannot be recalled",
+     "consequence": "the first-autocorrelation pair is the one that can separate search from recall, and it is reported on its own beside the two-board figure"
+    },
+    {
+     "onQualitative": "the program-search arm's first-autocorrelation run reached its registered four hours at 03:13:54Z with 4,800,181 of its 6,000,000 fresh tokens spent; its best is 1.5027434866026717",
+     "consequence": "the program-search arm is unchanged and not continued, since a continuation would exceed its registered hours; the rerun pair reads it as already recorded"
+    },
+    {
+     "onQualitative": "the rerun stalls, or ends without a construction for a cause outside the play (a keeper stop, a harness or seat failure)",
+     "consequence": "it is reported as such with its evidence and the first-autocorrelation pair stays uninformative; no further rerun without a new amendment"
     }
    ]
   },
@@ -147,7 +166,7 @@
    "onFail": "refuse-contrast"
   }
  },
- "digest": "d8fa613447bca50b80056867f04b0a29e47b384e045bdaa56c84efce7e7ca5e5",
+ "digest": "f1af5ba7ca39308928cd44a88afa8eed9258698a0dfe478af009576f8e775a21",
  "algo": "sha256-rfc8785",
  "sealedAt": "2026-11-27T21:40:00Z",
  "initialDigest": "5482568bfcc6d643bfa4ffd1d1c93fd681879de4e8bbeb7907d2e05648e62fff",
@@ -178,6 +197,15 @@
     "No chat-arm construction, check or token count had been read: both chat runs were queued and had not started."
    ],
    "digest": "d8fa613447bca50b80056867f04b0a29e47b384e045bdaa56c84efce7e7ca5e5"
+  },
+  {
+   "at": "2026-11-28T15:15:00Z",
+   "reason": "The first-autocorrelation chat run record-first-autocorrelation-inequality-20261127a stalled (root idle from 01:51Z, last Runtime root-stream event awaiting-result at 02:47Z, stopped by the Lab keeper at 03:56Z, no construction), so the first-autocorrelation pair carried no information about the instruments. It is excluded and disclosed with that evidence, and the chat arm's run for that board is a rerun of the same play on the same seat and reasoning setting, pressed after this amendment. Circle packing's record is public, so only the first-autocorrelation pair can separate search from recall; it is reported on its own beside the two-board figure. The program-search arm is unchanged and not continued.",
+   "blind": [
+    "Every outcome of the registered runs had been read and reported (agent-eval #1377): searchMinusChat -0.50 over two boards; on the first autocorrelation board, program search's best 1.5027434866026717 at its full 4,800,181 fresh tokens and progress 0 at the stalled chat run's 253,849, the chat run having no construction.",
+    "No outcome of the rerun exists: it is pressed after this amendment is sealed."
+   ],
+   "digest": "f1af5ba7ca39308928cd44a88afa8eed9258698a0dfe478af009576f8e775a21"
   }
  ]
 }
