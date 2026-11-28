@@ -1,0 +1,16 @@
+{
+ "runId": "record-first-autocorrelation-inequality-20261128a",
+ "board": "/mnt/traces/scratch/evolve/2026-11-27/disco-engine/plays/board-first-autocorrelation-inequality",
+ "prefix": "pages/record-first-autocorrelation-inequality",
+ "versions": [],
+ "total": {
+  "at": "2026-11-28T16:44:19.160Z",
+  "startedAt": "2026-11-28T16:44:13.808Z",
+  "meteredRows": 2,
+  "fresh": 214843,
+  "cached": 3179200,
+  "turns": 2,
+  "attempts": 2,
+  "refused": 0
+ }
+}
