@@ -48,7 +48,7 @@ def symlog(d, floor):
     return math.copysign(math.log10(1 + abs(d) / floor), d)
 
 
-def chart(board, rows):
+def chart(board, rows, matched=None):
     """A best-so-far step chart of each arm's distance to the bar against cumulative fresh tokens."""
     floor = 1e-14 if board == "circle-packing" else 1e-13
     series = [(row["arm"], [(p["fresh"], p["distance"]) for p in row["curve"]], row["freshTokensTotal"]) for row in rows if row["curve"]]
@@ -58,7 +58,9 @@ def chart(board, rows):
     ys = [symlog(d, floor) for _, pts, _ in series for _, d in pts]
     ymax, ymin = max(ys + [0]), min(ys + [0])
     w, h, left, right, top, bottom = 720, 300, 64, 16, 16, 40
-    sx = lambda x: left + (w - left - right) * x / xmax
+    # Log tokens from 10k: the matched point sits at a few percent of the larger budget, so a linear axis hides it.
+    lo, hi = 4.0, math.log10(max(xmax, 1e5))
+    sx = lambda x: left + (w - left - right) * (math.log10(max(x, 1e4)) - lo) / (hi - lo)
     sy = lambda y: top + (h - top - bottom) * (ymax - y) / ((ymax - ymin) or 1)
     out = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="{html.escape(BOARD_LABEL[board])} curves">']
     # Zero line: the published bar.
@@ -73,10 +75,13 @@ def chart(board, rows):
             if ymin - 1e-9 <= y <= ymax + 1e-9 and exp % 2 == 0:
                 out.append(f'<line x1="{left - 4}" x2="{left}" y1="{sy(y):.1f}" y2="{sy(y):.1f}" class="axis"/>')
                 out.append(f'<text x="{left - 6}" y="{sy(y) + 4:.1f}" text-anchor="end" class="tick">{"-" if sign < 0 else ""}1e{exp}</text>')
-    for i in range(0, 6):
-        x = xmax * i / 5
-        out.append(f'<text x="{sx(x):.1f}" y="{h - bottom + 16}" text-anchor="middle" class="tick">{x / 1e6:.1f}M</text>')
-    out.append(f'<text x="{(w + left) / 2:.1f}" y="{h - 4}" text-anchor="middle" class="tick">cumulative fresh tokens</text>')
+    for x, label in ((1e4, '10k'), (1e5, '100k'), (1e6, '1M'), (1e7, '10M')):
+        if x <= 10 ** hi * 1.0001:
+            out.append(f'<text x="{sx(x):.1f}" y="{h - bottom + 16}" text-anchor="middle" class="tick">{label}</text>')
+    if matched:
+        out.append(f'<line x1="{sx(matched):.1f}" x2="{sx(matched):.1f}" y1="{top}" y2="{h - bottom}" class="bar"/>')
+        out.append(f'<text x="{sx(matched) + 4:.1f}" y="{h - bottom - 6}" class="tick">matched {matched:,}</text>')
+    out.append(f'<text x="{(w + left) / 2:.1f}" y="{h - 4}" text-anchor="middle" class="tick">cumulative fresh tokens (log; 0 drawn at 10k)</text>')
     out.append(f'<line x1="{left}" x2="{left}" y1="{top}" y2="{h - bottom}" class="axis"/><line x1="{left}" x2="{w - right}" y1="{h - bottom}" y2="{h - bottom}" class="axis"/>')
     for arm, pts, total in series:
         # A step: hold the best so far until the next improvement, then drop to it.
@@ -119,7 +124,7 @@ def main(manifest_path, out_path):
                      [[html.escape(ARM_LABEL.get(r["arm"], r["arm"])), " to ".join((at or "n/a")[:19].replace("T", " ") for at in r["wallClockWindow"]), fmt(r["wallHours"], 2), fmt(r["samples"], 0),
                        fmt(r["samplesPerHour"], 1), fmt(r["modelTurnsPerHour"], 1), fmt(r["freshTokensPerSample"], 0), fmt(r["refusals"], 0), fmt(r["refusalShare"], 3)] for r in rows])
         boards.append(f'<section><h2>{html.escape(BOARD_LABEL[board])}</h2>{narrative.get("boards", {}).get(board, "")}'
-                      f'{chart(board, rows)}<h3>Outcome</h3>{outcome}<h3>Tokens and cost</h3>{cost}<h3>Throughput and seat contention</h3>{load}</section>')
+                      f'{chart(board, rows, rows[0]["matchedFreshTokens"])}<h3>Outcome</h3>{outcome}<h3>Tokens and cost</h3>{cost}<h3>Throughput and seat contention</h3>{load}</section>')
     estimand = results["estimands"]["searchMinusChat"]
     exact = table(["Construction", "Reading", "Exactly feasible", "Exact value", "Bound", "Beats bound", "Margin"],
                   [[html.escape(label), reading, "yes" if r["valid"] else f'no ({r["violationCount"]} violations)', f'<code>{r.get("certifiedValue", r["value"])}</code>', f'<code>{out["bound"]}</code>',
