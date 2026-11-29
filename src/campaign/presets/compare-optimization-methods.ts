@@ -199,7 +199,7 @@ export interface CompareOptimizationMethodsOptions<TScenario extends Scenario, T
    *  Its `admitHeldOut` refuses `testScenarios` before any spend, and a gate
    *  that throws refuses the comparison. */
   gate?: Gate<TArtifact, TScenario>
-  /** How every method's optimizer is shown a non-string artifact; see
+  /** How every method's optimizer is shown an artifact; see
    *  `OptimizationMethodInput.describeArtifact`. */
   describeArtifact?: DescribeArtifact<TArtifact, TScenario>
   /** Bootstrap resamples for the lift intervals. Default is at least 2000 and

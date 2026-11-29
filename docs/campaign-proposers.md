@@ -504,7 +504,7 @@ Do not place credentials in `engineConfig` because run settings are persisted.
 `describeScenario()` controls the train and selection data sent to GEPA.
 `describeArtifact()` controls the execution evidence returned after a candidate is scored.
 Agent Eval calls these callbacks only for train and selection cases; caller-owned context must respect the same boundary.
-The evidence is the case's lowest-scoring cell: a string artifact is sent as is when it fits the 2,000-character bound and otherwise as its head and tail around an omitted-character count; any other artifact is sent as `describeArtifact()` returns it, and without the hook it sends nothing.
+For each case, Eval takes the artifact from its lowest-scoring cell. An explicit `describeArtifact()` controls what the optimizer sees for any artifact. Return `undefined` to omit the artifact. Without a descriptor, Eval sends an excerpt of a nonblank string artifact. Judges still receive the original artifact.
 `runOptimization({ describeArtifact })` takes the same hook, so a reflective proposer reads the same evidence in `scenarios[].emitted` (a described value as its JSON text).
 `selfImprove({ describeArtifact })` forwards the hook to whichever optimizer it runs: its reflective proposer, or a `method` through `OptimizationMethodInput.describeArtifact`.
 `compareOptimizationMethods({ describeArtifact })` gives every method the same hook the same way.
