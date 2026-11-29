@@ -1,0 +1,487 @@
+/**
+ * The build's stages. Each reads the state the earlier stages left and extends
+ * it; `command.ts` runs them in order and skips the ones already complete.
+ */
+
+import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { compareCodeUnits } from '../ledger-core/canonical'
+import { type RealWorkConfig, type RealWorkRepo, repoNamed } from './config'
+import { buildEnvironment, lockfileSha } from './environment'
+import { sha256Of } from './files'
+import {
+  addedLines,
+  blobContent,
+  cachePath,
+  candidateIdOf,
+  changedFiles,
+  ensureCache,
+  listMerges,
+} from './git-history'
+import { classifyKind, graderAt, isTestFile } from './grader'
+import { ensureRunClone, gradedRun, removeDirectory, solverRun } from './harness'
+import { buildLaterFix, findLaterFixes } from './later-fix'
+import { receiptMachine, receiptVerdict, runsAgree, takeReceipt } from './receipts'
+import { type BuilderIdentity, writeReport } from './report'
+import { sealSplits } from './seal'
+import { middleSolver, nullSolver, oracleSolver, retrievalSolver, runSolverCell } from './solvers'
+import {
+  type BuildContext,
+  type Candidate,
+  type CandidateReason,
+  type ChangeFile,
+  saveState,
+  type TaskRecord,
+} from './state'
+import { cutTaskRepo, plantCanaries, probeCanaries, solverContext } from './time-cut'
+
+const DAY_MS = 86_400_000
+/** Added lines shorter than this are too common to identify a solution. */
+const IDENTIFYING_LINE_LENGTH = 30
+
+const windowEnd = (config: RealWorkConfig): number =>
+  config.builtAt === undefined ? Date.now() : Date.parse(config.builtAt)
+
+function requireCache(ctx: BuildContext, repo: RealWorkRepo): string {
+  const cache = cachePath(ctx.config.outDir, repo)
+  if (!existsSync(cache)) throw new Error(`the census has not cached ${repo.name}`)
+  return cache
+}
+
+const solverRepoPath = (ctx: BuildContext, taskId: string): string =>
+  join(ctx.workRoot, 'solver-repos', taskId)
+const runPath = (ctx: BuildContext, name: string): string => join(ctx.workRoot, 'runs', name)
+
+function promptFor(task: Pick<TaskRecord, 'id' | 'repo' | 'prNumber' | 'subject' | 'changeFiles'>) {
+  return [
+    `Real-work task ${task.id} in repository ${task.repo}.`,
+    `A merged change (pull request ${task.prNumber ?? 'without number'}, subject: ${task.subject}) is held back.`,
+    `The change touches these paths: ${task.changeFiles.map((file) => file.path).join(', ')}.`,
+    `Implement the change so the repository's own gate passes when restricted to the tests the change adds or changes.`,
+    'Those tests are held back and are not part of the repository you see; write the implementation the tests expect.',
+    'You may run the repository gate. Do not modify held-back tests.',
+  ].join('\n')
+}
+
+/** Every first-parent merge on each default branch within the window, as a candidate. */
+export function stageCensus(ctx: BuildContext): void {
+  const { config, state } = ctx
+  const until = windowEnd(config)
+  const since = until - config.windowDays * DAY_MS
+  state.census = {}
+  state.candidates = []
+  const seen = new Map<string, number>()
+  for (const repo of config.repos) {
+    const cache = ensureCache(config.outDir, repo)
+    let count = 0
+    for (const merge of listMerges(cache, repo, { sinceMs: since, untilMs: until })) {
+      const paths = changedFiles(cache, merge.snapshotCommit, merge.mergedCommit).map(
+        (file) => file.path,
+      )
+      const baseId = candidateIdOf(repo, merge)
+      const occurrence = (seen.get(baseId) ?? 0) + 1
+      seen.set(baseId, occurrence)
+      state.candidates.push({
+        id: occurrence === 1 ? baseId : `${baseId}-${occurrence}`,
+        repo: repo.name,
+        prNumber: merge.prNumber,
+        mergedCommit: merge.mergedCommit,
+        mergedAt: merge.mergedAt,
+        snapshotCommit: merge.snapshotCommit,
+        subject: merge.subject,
+        branchSubject: merge.branchSubject,
+        authorEmail: merge.authorEmail,
+        paths,
+        testPaths: paths.filter(isTestFile),
+        addedLineCount: paths.reduce(
+          (sum, path) =>
+            sum + addedLines(cache, merge.snapshotCommit, merge.mergedCommit, path).length,
+          0,
+        ),
+        reason: 'pending',
+      })
+      count++
+    }
+    state.census[repo.name] = count
+  }
+  saveState(ctx)
+}
+
+/** The reason a candidate is rejected before any environment is built, if there is one. */
+function preEnvironmentReason(
+  candidate: Candidate,
+  config: RealWorkConfig,
+): CandidateReason | null {
+  if (candidate.testPaths.length === 0) return 'no-tests'
+  if (candidate.addedLineCount > config.maxAddedLines || candidate.paths.length > config.maxFiles) {
+    return 'too-large'
+  }
+  const nonTest = candidate.paths.filter((path) => !isTestFile(path))
+  const generated = (path: string) =>
+    config.generatedOnly.some((pattern) => path === pattern || path.startsWith(pattern))
+  if (nonTest.length > 0 && nonTest.every(generated)) return 'generated-only'
+  return null
+}
+
+/** Two clean environment builds per eligible candidate, at its snapshot, from the frozen lockfile. */
+export async function stageBuildEnv(ctx: BuildContext): Promise<void> {
+  const { config, state } = ctx
+  for (const repo of config.repos) {
+    const cache = requireCache(ctx, repo)
+    const lockfile = repo.gate?.lockfile ?? 'package-lock.json'
+    const gateRef = repo.gateRef ?? repo.defaultBranch
+    if (blobContent(cache, gateRef, lockfile) !== null) {
+      state.repoLockfiles[repo.name] = lockfileSha(cache, gateRef, lockfile)
+    }
+  }
+  for (const candidate of state.candidates) {
+    if (state.environments[candidate.id]) continue
+    const repo = repoNamed(config, candidate.repo)
+    const cache = requireCache(ctx, repo)
+    const lockfile = repo.gate?.lockfile ?? 'package-lock.json'
+    const frozen = state.repoLockfiles[repo.name]
+    const unbuildable = (error: string | null) => ({
+      buildable: false,
+      builds: [],
+      lockfileSha256: null,
+      error,
+    })
+    if (!repo.gate || preEnvironmentReason(candidate, config) !== null) {
+      state.environments[candidate.id] = unbuildable(null)
+    } else if (frozen === undefined) {
+      state.environments[candidate.id] = unbuildable(
+        `${lockfile} is missing at ${repo.gateRef ?? repo.defaultBranch}`,
+      )
+    } else if (blobContent(cache, candidate.snapshotCommit, lockfile) === null) {
+      state.environments[candidate.id] = unbuildable(`${lockfile} is missing at the snapshot`)
+    } else if (lockfileSha(cache, candidate.snapshotCommit, lockfile) !== frozen) {
+      state.environments[candidate.id] = unbuildable(
+        `the snapshot's ${lockfile} differs from ${repo.gateRef ?? repo.defaultBranch}`,
+      )
+    } else {
+      state.environments[candidate.id] = await buildEnvironment(cache, repo, {
+        snapshot: candidate.snapshotCommit,
+        workRoot: join(ctx.workRoot, 'env'),
+      })
+    }
+    saveState(ctx)
+  }
+}
+
+/** Red and green receipts for each pending candidate, in batches of `gradeBatchSize`. */
+export async function stageGrade(ctx: BuildContext): Promise<{ paused: boolean }> {
+  const { config, state } = ctx
+  const graded = new Set(state.tasks.map((task) => task.id))
+  const seenMerged = new Set(state.tasks.map((task) => task.mergedCommit))
+  let batch = 0
+  for (const candidate of state.candidates) {
+    if (candidate.reason !== 'pending') {
+      if (candidate.reason === 'task' && !graded.has(candidate.id)) {
+        throw new Error(`the checkpoint is missing graded task ${candidate.id}`)
+      }
+      continue
+    }
+    const buildable = state.environments[candidate.id]?.buildable === true
+    if (buildable && config.gradeBatchSize !== undefined && batch >= config.gradeBatchSize) {
+      return { paused: true }
+    }
+    if (buildable) batch++
+    const task = await gradeCandidate(ctx, candidate, seenMerged)
+    if (task) state.tasks.push(task)
+    saveState(ctx)
+  }
+  return { paused: false }
+}
+
+async function gradeCandidate(
+  ctx: BuildContext,
+  candidate: Candidate,
+  seenMerged: Set<string>,
+): Promise<TaskRecord | null> {
+  const { config } = ctx
+  const reject = (reason: CandidateReason): null => {
+    candidate.reason = reason
+    return null
+  }
+  const repo = repoNamed(config, candidate.repo)
+  if (!repo.gate) return reject('no-gate')
+  const early = preEnvironmentReason(candidate, config)
+  if (early) return reject(early)
+  if (ctx.state.environments[candidate.id]?.buildable !== true) return reject('env-unbuildable')
+  if (seenMerged.has(candidate.mergedCommit)) return reject('duplicate')
+
+  const cache = requireCache(ctx, repo)
+  const { snapshotCommit, mergedCommit } = candidate
+  const changeFiles: ChangeFile[] = changedFiles(cache, snapshotCommit, mergedCommit).map(
+    (file) => {
+      const content = blobContent(cache, mergedCommit, file.path)
+      const before = blobContent(cache, snapshotCommit, file.path)
+      const added =
+        file.status === 'D' ? [] : addedLines(cache, snapshotCommit, mergedCommit, file.path)
+      return {
+        path: file.path,
+        status: file.status,
+        content,
+        snapshotSha256: before === null ? null : sha256Of(before),
+        postSha256: content === null ? null : sha256Of(content),
+        added,
+        addedLineHashes: added
+          .filter((line) => line.trim().length >= IDENTIFYING_LINE_LENGTH)
+          .map((line) => sha256Of(line.trim())),
+      }
+    },
+  )
+  const grader = graderAt(cache, repo, mergedCommit, candidate.testPaths)
+  const machine = receiptMachine(config)
+  const red = await takeReceipt(cache, runPath(ctx, `${candidate.id}-red`), {
+    repo,
+    snapshot: snapshotCommit,
+    applied: null,
+    grader,
+    machine,
+  })
+  if (red.environmentError) return reject('env-unbuildable')
+  const green = await takeReceipt(cache, runPath(ctx, `${candidate.id}-green`), {
+    repo,
+    snapshot: snapshotCommit,
+    applied: mergedCommit,
+    grader,
+    machine,
+  })
+  if (green.environmentError) return reject('env-unbuildable')
+  if (green.receipt.passed + green.receipt.failed === 0) return reject('no-tests')
+  if (!runsAgree(red.receipt.runs) || !runsAgree(green.receipt.runs)) return reject('tests-flaky')
+  const redVerdict = receiptVerdict(red.receipt)
+  if (redVerdict.passes) return reject('already-passes')
+  if (!redVerdict.fails) return reject('tests-flaky')
+  if (candidate.paths.every(isTestFile)) return reject('generated-only')
+  if (!receiptVerdict(green.receipt).passes) return reject('merged-fails')
+  const greenPassed = new Set(green.receipt.passedTests)
+  if (!red.receipt.failedTests.every((name) => greenPassed.has(name))) return reject('tests-flaky')
+
+  seenMerged.add(mergedCommit)
+  candidate.reason = 'task'
+  const subject = candidate.branchSubject
+  const task: TaskRecord = {
+    id: candidate.id,
+    repo: repo.name,
+    kind: classifyKind(
+      {
+        subject,
+        paths: candidate.paths,
+        addedLines: changeFiles.flatMap((file) => file.added),
+      },
+      config.kinds,
+    ),
+    prNumber: candidate.prNumber,
+    snapshotCommit,
+    mergedCommit,
+    mergedAt: candidate.mergedAt,
+    subject,
+    prompt: '',
+    changeFiles,
+    grader,
+    testIds: [...new Set([...green.receipt.passedTests, ...green.receipt.failedTests])],
+    graderAuthor: { kind: repo.graderAuthorKind, ref: candidate.authorEmail },
+    heldBackPaths: [...candidate.testPaths],
+    receipts: { red: red.receipt, green: green.receipt },
+    laterFix: null,
+    hiddenGrader: null,
+    solverWrites: [],
+    solvers: [],
+    timeCut: null,
+    split: null,
+  }
+  task.prompt = promptFor(task)
+  return task
+}
+
+/** Hidden graders from fixes merged within seven days that touch the same code. */
+export async function stageLaterFix(ctx: BuildContext): Promise<void> {
+  const { config, state } = ctx
+  const until = windowEnd(config)
+  for (const repo of config.repos) {
+    const cache = requireCache(ctx, repo)
+    const merges = listMerges(cache, repo)
+    for (const task of state.tasks.filter((candidate) => candidate.repo === repo.name)) {
+      if (task.laterFix !== null) continue
+      for (const fix of findLaterFixes(cache, task, merges, until)) {
+        const built = await buildLaterFix(cache, repo, task, fix, {
+          workRoot: join(ctx.workRoot, 'runs'),
+          machine: receiptMachine(config),
+        })
+        if (built) {
+          task.laterFix = built.laterFix
+          task.hiddenGrader = built.grader
+          saveState(ctx)
+          break
+        }
+      }
+    }
+  }
+  saveState(ctx)
+}
+
+/** Each task's solver repository, cut at its snapshot, and canaries planted and probed. */
+export function stageTimeCut(ctx: BuildContext): void {
+  const { config, state } = ctx
+  for (const task of state.tasks) {
+    const repo = repoNamed(config, task.repo)
+    const dest = solverRepoPath(ctx, task.id)
+    removeDirectory(dest)
+    const cut = cutTaskRepo(
+      requireCache(ctx, repo),
+      repo.defaultBranch,
+      task.snapshotCommit,
+      dest,
+      task.heldBackPaths,
+    )
+    const context = solverContext(task.prompt, dest)
+    const probed = probeCanaries(
+      context,
+      plantCanaries(config.stores.root, cut.baseTime),
+      config.stores.root,
+    )
+    const vacuous = probed.find((canary) => !canary.inStore)
+    if (vacuous) throw new Error(`the ${vacuous.store} canary for ${task.id} is not in its store`)
+    const leaked = probed.find((canary) => canary.hits > 0)
+    if (leaked)
+      throw new Error(`the ${leaked.store} canary reached the solver context of ${task.id}`)
+    task.timeCut = {
+      baseTime: cut.baseTime,
+      latestObjectTime: cut.latestObjectTime,
+      solverCommit: cut.runCommit,
+      canaries: probed,
+    }
+    saveState(ctx)
+  }
+}
+
+function requireTimeCut(task: TaskRecord): NonNullable<TaskRecord['timeCut']> {
+  if (task.timeCut === null) throw new Error(`task ${task.id} has no time cut`)
+  return task.timeCut
+}
+
+/** The oracle, null and middle-model cells, each graded on the solver's own checkout. */
+export async function stageSolve(ctx: BuildContext): Promise<void> {
+  const { config, state } = ctx
+  state.spreadCells = []
+  const middle = middleSolver(config.middleModel)
+  for (const task of state.tasks) {
+    const repo = repoNamed(config, task.repo)
+    const timeCut = requireTimeCut(task)
+    const workdir = ensureRunClone(solverRepoPath(ctx, task.id), runPath(ctx, `${task.id}-solve`))
+    const guarded = new Set([...task.grader.paths, ...(task.hiddenGrader?.paths ?? [])])
+    const writes = new Set<string>()
+    try {
+      for (const [name, solver] of [
+        ['oracle', oracleSolver(task.changeFiles, guarded)],
+        ['null', nullSolver],
+        ['middle', middle],
+      ] as const) {
+        const { cell, wrote } = await runSolverCell(
+          workdir,
+          { id: task.id, prompt: task.prompt, solverSnapshot: timeCut.solverCommit },
+          { repo, grader: task.hiddenGrader ?? task.grader, solver, name },
+        )
+        state.spreadCells.push(cell)
+        for (const path of wrote) writes.add(path)
+      }
+    } finally {
+      removeDirectory(workdir)
+    }
+    task.solvers = [config.middleModel.name]
+    task.solverWrites = [...writes].sort(compareCodeUnits)
+    saveState(ctx)
+  }
+}
+
+/** The notes-only control on every task; a task it solves is dropped as `answer-in-notes`. */
+export async function stageRetrieval(ctx: BuildContext): Promise<void> {
+  const { config, state } = ctx
+  state.retrievalCells = []
+  const solver = retrievalSolver(config.retrieval, config.stores.root)
+  const answered = new Set<string>()
+  for (const task of state.tasks) {
+    const timeCut = requireTimeCut(task)
+    const workdir = ensureRunClone(
+      solverRepoPath(ctx, task.id),
+      runPath(ctx, `${task.id}-retrieval`),
+    )
+    try {
+      const { run, report } = await solverRun(workdir, {
+        repo: repoNamed(config, task.repo),
+        snapshot: timeCut.solverCommit,
+        grader: task.grader,
+        solver,
+        prompt: task.prompt,
+      })
+      const pass = run.exitCode === 0 && run.failed === 0 && run.passed >= 1
+      state.retrievalCells.push({
+        task: task.id,
+        pass,
+        runId: randomUUID(),
+        tools: report.tools ?? [],
+      })
+      if (pass) answered.add(task.id)
+    } finally {
+      removeDirectory(workdir)
+    }
+  }
+  for (const candidate of state.candidates) {
+    if (answered.has(candidate.id)) candidate.reason = 'answer-in-notes'
+  }
+  state.tasks = state.tasks.filter((task) => !answered.has(task.id))
+  saveState(ctx)
+}
+
+/**
+ * Red and green rerun for a sample of tasks, recorded under the configured
+ * auditor. The builder cannot verify who invoked it, so a rerun is independent
+ * only when the auditor runs this stage: the builder runs `seal`, the auditor
+ * runs `report`.
+ */
+export async function stageAudit(ctx: BuildContext): Promise<void> {
+  const { config, state } = ctx
+  const count = config.audit.count ?? Math.max(3, Math.ceil(state.tasks.length / 10))
+  const sample = [...state.tasks].sort((a, b) => compareCodeUnits(a.id, b.id)).slice(0, count)
+  state.auditReruns = []
+  for (const task of sample) {
+    const repo = repoNamed(config, task.repo)
+    const workdir = ensureRunClone(requireCache(ctx, repo), runPath(ctx, `${task.id}-audit`))
+    try {
+      const run = { repo, snapshot: task.snapshotCommit, grader: task.grader }
+      const red = await gradedRun(workdir, { ...run, applied: null })
+      const green = await gradedRun(workdir, { ...run, applied: task.mergedCommit })
+      state.auditReruns.push({
+        task: task.id,
+        by: config.audit.agent,
+        redExit: red.exitCode,
+        greenExit: green.exitCode,
+      })
+    } finally {
+      removeDirectory(workdir)
+    }
+  }
+  saveState(ctx)
+}
+
+export function stageSeal(ctx: BuildContext): void {
+  const { state } = ctx
+  const sealed = sealSplits(state.tasks, ctx.config.seal)
+  for (const task of state.tasks) task.split = sealed.splits.get(task.id) ?? null
+  state.seal = {
+    testSetSha256: sealed.testSetSha256,
+    testIds: sealed.testIds,
+    sealedAt: new Date().toISOString(),
+  }
+  saveState(ctx)
+}
+
+export function stageReport(ctx: BuildContext, builder: BuilderIdentity): void {
+  writeReport(ctx.config, ctx.state, {
+    builtAt: ctx.config.builtAt ?? new Date().toISOString(),
+    builder,
+  })
+}
