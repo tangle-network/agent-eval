@@ -16,6 +16,7 @@ import math
 import os
 from functools import wraps
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import httpx
@@ -100,7 +101,13 @@ def _main() -> None:
     api = load_gepa_api()
     _require_model_proxy_dependencies(input_value)
 
+    callback_limit: type[Exception] = GepaEvaluationBudgetExhausted
+    if api.config_shape == "engine":
+        from gepa.oa.budget import BudgetExhausted
+
+        callback_limit = BudgetExhausted
     evaluation_count = 0
+    evaluation_lock = Lock()
     restore_tracker: GepaRestoreObserver | None = None
     # GEPA indexes the valset (the selection set) by list position.
     val_index = {example["id"]: index for index, example in enumerate(input_value["selectionSet"])}
@@ -124,11 +131,11 @@ def _main() -> None:
             # used to bound the bridge process, in milliseconds.
             timeout=input_value["timeoutMs"] / 1000.0,
         )
-        if api.config_shape == "launcher":
-            _raise_for_callback_status(response)
-        else:
-            response.raise_for_status()
-        evaluation_count += 1
+        # A retained owner budget covers every attempt. A batch on a resumed
+        # engine can reach that ceiling before its own in-process counter.
+        _raise_for_callback_status(response, callback_limit)
+        with evaluation_lock:
+            evaluation_count += 1
         payload = response.json()
         score = payload.get("score")
         if not isinstance(score, (float, int)) or not math.isfinite(score):
@@ -362,14 +369,17 @@ def _decode_images(value: Any) -> Any:
     return {key: _decode_images(item) for key, item in value.items()}
 
 
-def _raise_for_callback_status(response: httpx.Response) -> None:
+def _raise_for_callback_status(
+    response: httpx.Response,
+    budget_exhausted: type[Exception] = GepaEvaluationBudgetExhausted,
+) -> None:
     if response.status_code == 429:
         try:
             payload = response.json()
         except ValueError:
             payload = None
         if payload == {"error": "evaluation limit reached"}:
-            raise GepaEvaluationBudgetExhausted("GEPA evaluation limit reached")
+            raise budget_exhausted("GEPA evaluation limit reached")
     response.raise_for_status()
 
 

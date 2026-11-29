@@ -82,6 +82,21 @@ def test_only_exact_callback_budget_refusal_stops_search() -> None:
             )
 
 
+def test_source_gepa_receives_its_budget_stop_from_owner_callback() -> None:
+    budget_exhausted = pytest.importorskip("gepa.oa.budget").BudgetExhausted
+    request = httpx.Request("POST", "http://127.0.0.1:9/evaluate")
+    with pytest.raises(budget_exhausted):
+        gepa_bridge._raise_for_callback_status(
+            httpx.Response(429, json={"error": "evaluation limit reached"}, request=request),
+            budget_exhausted,
+        )
+    with pytest.raises(httpx.HTTPStatusError):
+        gepa_bridge._raise_for_callback_status(
+            httpx.Response(429, json={"error": "rate limited"}, request=request),
+            budget_exhausted,
+        )
+
+
 def test_published_gepa_config_maps_budgets_and_result_fields(
     monkeypatch,
     tmp_path: Path,
