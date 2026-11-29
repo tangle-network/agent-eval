@@ -17,6 +17,8 @@ from typing import Any
 
 import pytest
 
+from agent_eval_rpc.gepa_compat_0_1_4 import GEPA_REVISION
+
 REQUIRED_SKILLOPT_PROMPTS = {
     "analyst_error.md",
     "analyst_error_full_rewrite.md",
@@ -75,7 +77,7 @@ def _assert_installed_gepa_runtime() -> None:
         "gepa",
         "0.1.4",
         "https://github.com/gepa-ai/gepa.git",
-        "d771eb21b5dd3228bc3f567293d2ccfc423fc900",
+        GEPA_REVISION,
     )
 
 
@@ -125,7 +127,7 @@ def test_installed_gepa_performs_nonzero_optimize_anything_work(
         "gepa",
         "0.1.4",
         "https://github.com/gepa-ai/gepa.git",
-        "d771eb21b5dd3228bc3f567293d2ccfc423fc900",
+        GEPA_REVISION,
     )
     model = _DeterministicReflectionModel()
     evaluations: list[tuple[str, str]] = []

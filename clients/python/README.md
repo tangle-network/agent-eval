@@ -179,17 +179,7 @@ python -m pip install \
 Install these packages instead of `gepa[full]` because the full extra includes the unpatched MLflow server dependency.
 
 The published package runs direct recipes with the standard `gepa` engine.
-Sequential, adaptive, best-of, vote, Omni, AutoResearch, Meta Harness, and Best-of-N currently require this tested official source revision:
-
-```sh
-python -m pip install \
-  "gepa @ git+https://github.com/gepa-ai/gepa.git@d771eb21b5dd3228bc3f567293d2ccfc423fc900" \
-  "litellm>=1.83.0" \
-  "tqdm>=4.66.1" \
-  "cloudpickle>=3.0.0" \
-  "datasets>=2.14.6" \
-  "wandb"
-```
+Sequential, adaptive, best-of, vote, Omni, AutoResearch, Meta Harness, and Best-of-N use the official source revision pinned in the [`gepa-source` dependency group](./pyproject.toml).
 
 From `clients/python` in an Agent Eval source checkout, choose the required environment:
 

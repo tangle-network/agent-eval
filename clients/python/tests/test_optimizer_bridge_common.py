@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import agent_eval_rpc.optimizer_bridge_common as optimizer_bridge_common
+from agent_eval_rpc.gepa_compat_0_1_4 import GEPA_REVISION
 from agent_eval_rpc.optimizer_bridge_common import (
     atomic_write_json,
     atomic_write_text,
@@ -44,7 +45,7 @@ def test_pinned_upstream_packages_report_exact_sources() -> None:
         "package": "gepa",
         "version": "0.1.4",
         "sourceUrl": "https://github.com/gepa-ai/gepa.git",
-        "revision": "d771eb21b5dd3228bc3f567293d2ccfc423fc900",
+        "revision": GEPA_REVISION,
     }
 
     skillopt = package_provenance("skillopt")

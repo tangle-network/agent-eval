@@ -7,28 +7,17 @@ AppWorld's own `world.evaluate()` supplies the scores, so this benchmark does no
 ## Run the comparison
 
 Install AppWorld and create its Python environment first.
-Install Agent Eval's Python bridge and the official optimizers in a separate Python environment:
+From this repository, install Agent Eval's Python bridge and the official optimizers in a separate Python environment:
 
 ```sh
-python -m pip install agent-eval-rpc
-python -m pip install \
-  "skillopt @ git+https://github.com/microsoft/SkillOpt.git@79124b37e9a6371e13b753f8bcd7adb1e493ade1"
-python -m pip install \
-  "gepa @ git+https://github.com/gepa-ai/gepa.git@d771eb21b5dd3228bc3f567293d2ccfc423fc900" \
-  "litellm>=1.83.0" \
-  "tqdm>=4.66.1" \
-  "cloudpickle>=3.0.0" \
-  "datasets>=2.14.6" \
-  "wandb"
+(cd clients/python && UV_PROJECT_ENVIRONMENT=.venv-appworld uv sync --frozen --group skillopt-source --group gepa-source)
 ```
-
-Do not install `gepa[full]`; its MLflow server dependency is unpatched.
 
 From this repository:
 
 ```sh
 export APPWORLD_DIR=/path/to/appworld
-export OPTIMIZER_PYTHON=/path/to/optimizer-venv/bin/python
+export OPTIMIZER_PYTHON="$PWD/clients/python/.venv-appworld/bin/python"
 export OPENAI_BASE_URL=https://api.openai.com/v1
 export OPENAI_API_KEY="$YOUR_API_KEY"
 export BENCH_MODEL=gpt-5.6-terra

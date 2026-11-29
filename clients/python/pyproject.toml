@@ -44,7 +44,7 @@ skillopt-source = [
   "cryptography>=50.0.1",
 ]
 gepa-source = [
-  "gepa @ git+https://github.com/gepa-ai/gepa.git@d771eb21b5dd3228bc3f567293d2ccfc423fc900",
+  "gepa @ git+https://github.com/gepa-ai/gepa.git@ce5b0d6e3d6af6c6dbec6de2c54536bbb961d309",
   "litellm>=1.83.0",
   "tqdm>=4.66.1",
   "cloudpickle>=3.0.0",

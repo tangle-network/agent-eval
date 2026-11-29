@@ -72,7 +72,7 @@ gepa-release = [
 gepa-source = [
     { name = "cloudpickle" },
     { name = "datasets" },
-    { name = "gepa", version = "0.1.4", source = { git = "https://github.com/gepa-ai/gepa.git?rev=d771eb21b5dd3228bc3f567293d2ccfc423fc900#d771eb21b5dd3228bc3f567293d2ccfc423fc900" } },
+    { name = "gepa", version = "0.1.4", source = { git = "https://github.com/gepa-ai/gepa.git?rev=ce5b0d6e3d6af6c6dbec6de2c54536bbb961d309#ce5b0d6e3d6af6c6dbec6de2c54536bbb961d309" } },
     { name = "litellm" },
     { name = "pandas", marker = "python_full_version >= '3.14'" },
     { name = "pyarrow", marker = "python_full_version >= '3.14'" },
@@ -118,7 +118,7 @@ gepa-source = [
     { name = "cloudpickle", specifier = ">=3.0.0" },
     { name = "datasets", marker = "python_full_version < '3.14'", specifier = ">=2.14.6" },
     { name = "datasets", marker = "python_full_version >= '3.14'", specifier = ">=4.5.0" },
-    { name = "gepa", git = "https://github.com/gepa-ai/gepa.git?rev=d771eb21b5dd3228bc3f567293d2ccfc423fc900" },
+    { name = "gepa", git = "https://github.com/gepa-ai/gepa.git?rev=ce5b0d6e3d6af6c6dbec6de2c54536bbb961d309" },
     { name = "litellm", specifier = ">=1.83.0" },
     { name = "pandas", marker = "python_full_version >= '3.14'", specifier = ">=2.3.3" },
     { name = "pyarrow", marker = "python_full_version >= '3.14'", specifier = ">=22.0.0" },
@@ -1083,7 +1083,7 @@ wheels = [
 [[package]]
 name = "gepa"
 version = "0.1.4"
-source = { git = "https://github.com/gepa-ai/gepa.git?rev=d771eb21b5dd3228bc3f567293d2ccfc423fc900#d771eb21b5dd3228bc3f567293d2ccfc423fc900" }
+source = { git = "https://github.com/gepa-ai/gepa.git?rev=ce5b0d6e3d6af6c6dbec6de2c54536bbb961d309#ce5b0d6e3d6af6c6dbec6de2c54536bbb961d309" }
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and sys_platform == 'emscripten'",
