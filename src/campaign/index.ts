@@ -600,6 +600,10 @@ export {
   skillOptOptimizationMethod,
 } from './skillopt-optimization-method'
 export {
+  type SkyDiscoverSolutionMethodConfig,
+  skyDiscoverSolutionOptimizationMethod,
+} from './skydiscover-solution-method'
+export {
   type CampaignStorage,
   createRunCostLedger,
   fsCampaignStorage,
