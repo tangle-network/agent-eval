@@ -31,6 +31,8 @@ def run(config: dict) -> dict:
     from agent_harness_optimizer.framework.benchmark import Benchmark, CaseScore, SplitScore
     from agent_harness_optimizer.framework.optimizer import OptimizeConfig
     from agent_harness_optimizer.optimizers.prism.loop import PRISMConfig, PRISMOptimizer
+    from agent_harness_optimizer.optimizers.prism.types import Candidate
+    from agent_harness_optimizer.utils.llm import build_model
 
     validate_runtime_identity(runtime_identity(), config["runtime"], "Airbnb PRISM")
     evaluator = config["evaluator"]
@@ -53,6 +55,11 @@ def run(config: dict) -> dict:
         name = "agent-eval"
         default_model = "caller-owned"
         default_system_prompt = config["seedCandidate"]
+
+        def build_model(self, model_name: str):
+            if model_name != outer_model:
+                raise ValueError("PRISM model must use the configured Agent Eval transport")
+            return build_model(model_name)
 
         async def score_async(
             self,
@@ -99,10 +106,11 @@ def run(config: dict) -> dict:
                     )
 
                 cases = await asyncio.gather(*(score_one(case_id) for case_id in selected))
+            reliable = sum(not case.stuck_type for case in cases)
             return SplitScore(
                 passed=sum(case.passed for case in cases),
                 total=len(cases),
-                reliability=sum(not case.stuck_type for case in cases) / len(cases) if cases else 0.0,
+                reliability=reliable / len(cases) if cases else 0.0,
                 cases=cases,
             )
 
@@ -126,15 +134,42 @@ def run(config: dict) -> dict:
             for index, case in enumerate(score.cases):
                 if case.stuck_type:
                     continue
-                if not case.passed and target_case_ids is not None and case.case_id not in target_case_ids:
+                if (
+                    not case.passed
+                    and target_case_ids is not None
+                    and case.case_id not in target_case_ids
+                ):
                     continue
                 outcome = "passing" if case.passed else "failures"
                 target = workspace / "train_cases" / outcome / str(index)
                 target.mkdir(parents=True, exist_ok=True)
                 atomic_write_json(target / "case.json", case.to_dict())
 
+    class NoTrainingFailures(Exception):
+        def __init__(self, candidate: Candidate) -> None:
+            super().__init__("all independently scored training cases passed")
+            self.candidate = candidate
+
+    class AgentEvalPRISM(PRISMOptimizer):
+        @staticmethod
+        def _build_failure_matrix(
+            frontier: list[Candidate], all_candidates: list[Candidate]
+        ) -> dict[str, str]:
+            # The pinned loop calls this before root-cause analysis each round.
+            # Its analysis returns no tuple on empty failure input. The selected
+            # candidate's complete frontier has already been written to disk.
+            incumbent = max(
+                frontier, key=lambda candidate: (candidate.pass_rate, candidate.reliability)
+            )
+            training = incumbent.per_case[: incumbent.train_total]
+            if any(not row["passed"] and not row.get("stuck_type") for row in training):
+                return PRISMOptimizer._build_failure_matrix(frontier, all_candidates)
+            if training and incumbent.train_passed == incumbent.train_total:
+                raise NoTrainingFailures(incumbent)
+            raise RuntimeError("PRISM has no independently scored training failure to improve")
+
     output = Path(config["outputDir"])
-    optimizer = PRISMOptimizer(
+    optimizer = AgentEvalPRISM(
         AgentEvalBenchmark(),
         OptimizeConfig(output_dir=output, inner_model="caller-owned", outer_model=outer_model),
         generations=config["generations"],
@@ -146,7 +181,14 @@ def run(config: dict) -> dict:
             prompt_only=True,
         ),
     )
-    optimizer.run()
+    try:
+        optimizer.run()
+    except NoTrainingFailures as stop:
+        atomic_write_json(
+            output / "prism-stop.json",
+            {"reason": str(stop), "candidate": stop.candidate.to_dict()},
+        )
+        return {"bestCandidate": stop.candidate.prompt}
     report = json.loads((output / "report.json").read_text())
     if not report["frontier"]:
         raise RuntimeError("PRISM returned no independently scored frontier")

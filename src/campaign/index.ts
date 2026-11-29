@@ -173,10 +173,6 @@ export {
 // ── Gates ────────────────────────────────────────────────────────────
 export { composeGate } from './gates/compose'
 export {
-  type PrismOptimizationMethodConfig,
-  prismOptimizationMethod,
-} from './prism-optimization-method'
-export {
   type DefaultProductionGateCheck,
   type DefaultProductionGateOptions,
   type DefaultProductionRewardHackingOptions,
@@ -365,6 +361,10 @@ export {
   type RunProfileMatrixSegmentOptions,
   runProfileMatrixSegment,
 } from './presets/segmented-profile-matrix'
+export {
+  type PrismOptimizationMethodConfig,
+  prismOptimizationMethod,
+} from './prism-optimization-method'
 // ── Loop provenance (durable record + OTLP spans) ────────────────────
 export {
   type BuildLoopProvenanceArgs,

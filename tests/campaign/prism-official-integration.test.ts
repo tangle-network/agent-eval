@@ -9,9 +9,16 @@ import type { LlmToolCall } from '../../src/llm-client/contract'
 const python = process.env.AGENT_EVAL_PRISM_TEST_PYTHON?.trim()
 const officialIt = python ? it : it.skip
 
-officialIt(
-  'runs the pinned PRISM proposer and independently grades the prompt it writes',
-  async () => {
+const seed = 'Reply with plain text.'
+const ready = 'Reply with this JSON: {"status":"ready"}.'
+
+officialIt.each([
+  { baseline: seed, generations: 1, proposes: true, artifact: 'report.json' },
+  { baseline: seed, generations: 2, proposes: true, artifact: 'prism-stop.json' },
+  { baseline: ready, generations: 2, proposes: false, artifact: 'prism-stop.json' },
+])(
+  'runs pinned PRISM with $generations rounds, proposal requested $proposes, and retains $artifact',
+  async ({ baseline, generations, proposes, artifact }) => {
     const runDir = await mkdtemp(join(tmpdir(), 'agent-eval-official-prism-'))
     const observedCalls: string[] = []
     const caseFor = (id: string): Scenario => ({ id, kind: 'json-response' })
@@ -21,7 +28,7 @@ officialIt(
         objective: 'Update the baseline instruction to require a JSON response with status ready.',
         evaluationId: 'official-prism-json-response',
         python,
-        generations: 1,
+        generations,
         candidatesPerGeneration: 1,
         maxConcurrentEvaluations: 2,
         maxEvaluations: 8,
@@ -68,8 +75,8 @@ officialIt(
                 name: 'edit_file',
                 argumentsJson: JSON.stringify({
                   file_path: '/current/system_prompt.txt',
-                  old_string: 'Reply with plain text.',
-                  new_string: 'Reply with this JSON: {"status":"ready"}.',
+                  old_string: seed,
+                  new_string: ready,
                 }),
               }
             }
@@ -95,7 +102,7 @@ officialIt(
       })
       const evaluation = await compareOptimizationMethods({
         methods: [method],
-        baselineSurface: 'Reply with plain text.',
+        baselineSurface: baseline,
         trainScenarios: [caseFor('train')],
         selectionScenarios: [caseFor('selection')],
         testScenarios: [caseFor('final-1'), caseFor('final-2')],
@@ -120,10 +127,14 @@ officialIt(
         expectUsage: 'off',
         optimizationRunOptions: { expectUsage: 'off' },
       })
-      expect(observedCalls).toEqual(expect.arrayContaining(['read_file', 'edit_file']))
+      if (proposes) {
+        expect(observedCalls).toEqual(expect.arrayContaining(['read_file', 'edit_file']))
+      } else {
+        expect(observedCalls).toEqual([])
+      }
       expect(evaluation.best.winnerSurface).toContain('{"status":"ready"}')
       expect(evaluation.best.winnerComposite).toBe(1)
-      const report = await readFile(join(evaluation.best.provenance!.artifactDir, 'report.json'), 'utf8')
+      const report = await readFile(join(evaluation.best.provenance!.artifactDir, artifact), 'utf8')
       expect(report).toContain('artifact for train')
       expect(report).not.toContain('artifact for selection')
       expect(report).not.toContain('artifact for final')
