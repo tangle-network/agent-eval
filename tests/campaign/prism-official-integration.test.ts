@@ -2,12 +2,10 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import {
-  compareOptimizationMethods,
-  prismOptimizationMethod,
-} from '../../src/campaign'
+import { compareOptimizationMethods, prismOptimizationMethod } from '../../src/campaign'
 import type { Scenario } from '../../src/campaign/types'
 import type { LlmToolCall } from '../../src/llm-client/contract'
+import { contentHash } from '../../src/verdict-cache'
 
 const python = process.env.AGENT_EVAL_PRISM_TEST_PYTHON?.trim()
 const officialIt = python ? it : it.skip
@@ -26,7 +24,7 @@ officialIt.each([
     const observedCalls: string[] = []
     const requests: Array<{ tools: string[]; system: string }> = []
     const caseFor = (id: string): Scenario => ({ id, kind: 'json-response' })
-    const source = { uri: 'fixture:prism-search', revision: 'v1' }
+    const source = { uri: 'fixture:prism-search', revision: contentHash('prism-fixture-v1') }
     const model = { provider: 'fixture', alias: 'prism-fixture', unknown: 'scripted fixture' }
     const ledgerPath = join(runDir, 'search-ledger.jsonl')
     try {
@@ -43,7 +41,12 @@ officialIt.each([
         passScore: 1,
         searchLedger: {
           path: ledgerPath,
-          identity: { agent: source, model, search: source, proposer: { kind: 'model', model, source } },
+          identity: {
+            agent: source,
+            model,
+            search: source,
+            proposer: { kind: 'model', model, source },
+          },
         },
         optimizer: {
           model: 'claude-opus-4-7',
@@ -112,7 +115,13 @@ officialIt.each([
                 finishReason: tool ? 'tool_calls' : 'stop',
                 raw: {},
               },
-              receipt: { inputTokens: 20, outputTokens: 10, cachedTokens: 0, model, actualCostUsd: 0 },
+              receipt: {
+                inputTokens: 20,
+                outputTokens: 10,
+                cachedTokens: 0,
+                model,
+                actualCostUsd: 0,
+              },
               execution: { model, kind: 'scripted-prism-owner' },
             }
           },

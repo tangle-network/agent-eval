@@ -8,13 +8,13 @@ import type {
   PaidCallResult,
   RunPaidCallInput,
 } from '../cost-ledger'
+import { readExternalOptimizerObservationArtifact } from './external-optimizer-observations'
 import {
   type ExternalEvaluationMeasurement,
   type ExternalTextCandidate,
   type ExternalTextEvaluationRequest,
   safePathComponent,
 } from './external-optimizer-process'
-import { readExternalOptimizerObservationArtifact } from './external-optimizer-observations'
 import {
   externalOptimizerRunKey,
   openExternalOptimizerRunBudget,
@@ -555,43 +555,46 @@ async function finishRun<TScenario extends Scenario, TArtifact>(
   const observed = result.observations
     ? readExternalOptimizerObservationArtifact({ summary: result.observations, storage })
     : undefined
-  if (ledger && !observed) throw new Error(`${snapshot.name}: optimizer omitted callback observations`)
-  const searchHistory = ledger && observed
-    ? await recordExternalSearch({
-        name: snapshot.name,
-        path: ledger.path ?? `${run.artifactDir}/search-ledger.jsonl`,
-        searchId: runId,
-        identity: ledger.identity,
-        storage,
-        seed: input.seed,
-        baselineSurface: input.baselineSurface,
-        trainScenarios: input.trainScenarios,
-        selectionScenarios: input.selectionScenarios,
-        evaluationLimit: snapshot.maxEvaluations,
-        repsPerEvaluation: input.runOptions.reps ?? 1,
-        observations: observed,
-        optimizer: ledger.optimizer,
-        population: null,
-        selected: winnerSurface,
-        generationAccounting: {
-          tokens: optimizerSummary.usageComplete
-            ? {
-                status: 'known',
-                inputTokens: optimizerSummary.inputTokens,
-                outputTokens: optimizerSummary.outputTokens,
-                cachedTokens: optimizerSummary.cachedTokens,
-              }
-            : { status: 'unknown', reason: 'an optimizer call reported no token usage' },
-          cost: optimizerCost.accountingComplete && externalCostReason === undefined
-            ? { status: 'known', usd: optimizerCost.totalCostUsd, source: 'provider' }
-            : {
-                status: 'unknown',
-                knownLowerBoundUsd: optimizerCost.totalCostUsd,
-                reason: externalCostReason ?? 'optimizer spend incomplete',
-              },
-        },
-      })
-    : undefined
+  if (ledger && !observed)
+    throw new Error(`${snapshot.name}: optimizer omitted callback observations`)
+  const searchHistory =
+    ledger && observed
+      ? await recordExternalSearch({
+          name: snapshot.name,
+          path: ledger.path ?? `${run.artifactDir}/search-ledger.jsonl`,
+          searchId: runId,
+          identity: ledger.identity,
+          storage,
+          seed: input.seed,
+          baselineSurface: input.baselineSurface,
+          trainScenarios: input.trainScenarios,
+          selectionScenarios: input.selectionScenarios,
+          evaluationLimit: snapshot.maxEvaluations,
+          repsPerEvaluation: input.runOptions.reps ?? 1,
+          observations: observed,
+          optimizer: ledger.optimizer,
+          population: null,
+          selected: winnerSurface,
+          generationAccounting: {
+            tokens: optimizerSummary.usageComplete
+              ? {
+                  status: 'known',
+                  inputTokens: optimizerSummary.inputTokens,
+                  outputTokens: optimizerSummary.outputTokens,
+                  cachedTokens: optimizerSummary.cachedTokens,
+                }
+              : { status: 'unknown', reason: 'an optimizer call reported no token usage' },
+            cost:
+              optimizerCost.accountingComplete && externalCostReason === undefined
+                ? { status: 'known', usd: optimizerCost.totalCostUsd, source: 'provider' }
+                : {
+                    status: 'unknown',
+                    knownLowerBoundUsd: optimizerCost.totalCostUsd,
+                    reason: externalCostReason ?? 'optimizer spend incomplete',
+                  },
+          },
+        })
+      : undefined
   if (run.resume !== 'never') {
     appendExternalOptimizerRunManifestEvent({
       storage,

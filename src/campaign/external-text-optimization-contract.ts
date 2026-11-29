@@ -1,13 +1,13 @@
+import type {
+  ExternalOptimizerExecutionSummary,
+  ExternalOptimizerObservationSummary,
+} from './external-optimizer-observations'
 import {
   type ExternalEvaluationMeasurement,
   type ExternalOptimizerResumeMode,
   type ExternalTextCandidate,
   isExternalTextCandidate,
 } from './external-optimizer-process'
-import type {
-  ExternalOptimizerExecutionSummary,
-  ExternalOptimizerObservationSummary,
-} from './external-optimizer-observations'
 import type {
   ExternalOptimizationExample,
   ExternalTextEvaluationResponse,
