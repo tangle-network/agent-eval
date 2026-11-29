@@ -193,6 +193,7 @@ describe('anthropic endpoint on the optimizer model proxy', () => {
       body: JSON.stringify(
         messagesRequest({
           stream: true,
+          cache_control: { type: 'ephemeral' },
           tools: [
             {
               name: 'run_eval',
@@ -226,7 +227,7 @@ describe('anthropic endpoint on the optimizer model proxy', () => {
     expect(executions).toHaveLength(1)
     expect(executions[0]).toMatchObject({ path: '/v1/messages', succeeded: true })
     const receipts = ledger.list({
-      tags: { wire: 'anthropic', strippedFields: 'output_config,thinking' },
+      tags: { wire: 'anthropic', strippedFields: 'cache_control,output_config,thinking' },
     })
     expect(receipts).toHaveLength(1)
   })

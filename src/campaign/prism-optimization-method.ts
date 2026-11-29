@@ -149,8 +149,10 @@ async function runPrism(
     label: context.name,
     cleanup: () => closeExternalOptimizerResources({ label: context.name, callback, modelProxy }),
     run: async () => {
+      const storage = fsCampaignStorage()
+      storage.ensureDir(context.artifactDir)
       const executionLog = openExternalOptimizerExecutionLog({
-        storage: fsCampaignStorage(),
+        storage,
         path: `${context.artifactDir}/model-executions.jsonl`,
       })
       modelProxy = await startExternalOptimizerModelProxy({

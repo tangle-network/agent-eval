@@ -75,7 +75,12 @@ const REQUEST_FIELDS = new Set([
 // Claude-specific control fields with no token-billing semantics on the owner
 // wire. The CLI sends `thinking` even under CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING,
 // and `output_config` leaks from user settings through the engine sandbox.
-const STRIPPED_REQUEST_FIELDS = new Set(['thinking', 'context_management', 'output_config'])
+const STRIPPED_REQUEST_FIELDS = new Set([
+  'cache_control',
+  'thinking',
+  'context_management',
+  'output_config',
+])
 
 const REFUSED_REQUEST_FIELDS: Record<string, string> = {
   top_p: 'top_p has no canonical execution-owner slot',
