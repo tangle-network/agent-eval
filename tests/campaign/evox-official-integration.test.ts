@@ -89,7 +89,7 @@ officialIt('scores EvoX programs through Eval and keeps final cases outside sear
             actor: 'evox-fixture',
             budget: {
               maxRequests: 8,
-              maxOutputTokens: 8192,
+              maxOutputTokensPerRequest: 8192,
               maxRequestBytes: 256_000,
               maxResponseBytes: 32_000,
               pricing: { inputUsdPerMillion: 0, outputUsdPerMillion: 0 },
@@ -157,9 +157,9 @@ officialIt('scores EvoX programs through Eval and keeps final cases outside sear
       trainScenarios: [scenario('train', 11)],
       selectionScenarios: [scenario('selection', 18)],
       testScenarios: [scenario('test-1', 97), scenario('test-2', 323)],
-      dispatchWithSurface: async (candidate, task) => {
+      dispatchWithSurface: async (candidate, task, context) => {
         dispatched.add(task.id)
-        return runPython<Execution>('measure', { candidate, number: task.number })
+        return runPython<Execution>('measure', { candidate, number: task.number }, context.signal)
       },
       judges: [{
         name: 'exact-arithmetic',

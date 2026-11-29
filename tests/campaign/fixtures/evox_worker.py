@@ -73,8 +73,12 @@ def discover(context, context_file):
             "retries": 0,
         },
     })
+    # The public API decorates inline input with its own evolve-block markers.
+    # Give it a file so the incumbent remains Eval's exact candidate bytes.
+    seed_path = context_file.parent / "initial.py"
+    seed_path.write_text(context["baseline"])
     result = skydiscover.run_discovery(
-        initial_program=context["baseline"],
+        initial_program=seed_path,
         evaluator=__file__,
         iterations=1,
         config=config,
