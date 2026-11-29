@@ -9,10 +9,12 @@ import type {
   RunPaidCallInput,
 } from '../cost-ledger'
 import {
+  type ExternalEvaluationMeasurement,
   type ExternalTextCandidate,
   type ExternalTextEvaluationRequest,
   safePathComponent,
 } from './external-optimizer-process'
+import { readExternalOptimizerObservationArtifact } from './external-optimizer-observations'
 import {
   externalOptimizerRunKey,
   openExternalOptimizerRunBudget,
@@ -38,6 +40,7 @@ import {
   readExternalOptimizerRunManifest,
   snapshotExternalTextOptimizationConfig,
 } from './external-text-optimization-contract'
+import { recordExternalSearch } from './gepa-search-import'
 import {
   combineComparisonCosts,
   costFromLedgerSummary,
@@ -142,7 +145,7 @@ async function optimizeExternalText<TScenario extends Scenario, TArtifact>(
     const accounts = openRunAccounts(run)
     const session = startOptimizerSession(run, accounts, restoreRequested)
     const result = await awaitOptimizerResult(run, accounts, session, restoreRequested)
-    return finishRun(run, accounts, session, manifest, result)
+    return await finishRun(run, accounts, session, manifest, result)
   } finally {
     if (run.releaseLock) run.lock?.release()
   }
@@ -204,6 +207,7 @@ async function prepareExternalRun<TScenario extends Scenario, TArtifact>(
     maxOptimizerCostUsd: snapshot.maxOptimizerCostUsd,
     maxCandidateChars,
     maxEvidenceChars,
+    ...(snapshot.searchLedger ? { searchLedger: snapshot.searchLedger.identity } : {}),
   }
   const runId = externalOptimizerRunKey({
     material: runMaterial,
@@ -399,6 +403,7 @@ function startOptimizerSession<TScenario extends Scenario, TArtifact>(
   const evaluate = (
     request: ExternalTextEvaluationRequest,
     signal = controller.signal,
+    measured?: (measurement: ExternalEvaluationMeasurement) => void,
   ): Promise<ExternalTextEvaluationResponse> => {
     if (!state.acceptingEvaluations) {
       throw new Error(`${snapshot.name}: evaluate cannot be called after run() completes`)
@@ -410,7 +415,7 @@ function startOptimizerSession<TScenario extends Scenario, TArtifact>(
       signal === controller.signal
         ? controller.signal
         : AbortSignal.any([controller.signal, signal])
-    const pending = score(cloneExternalEvaluationRequest(request), combinedSignal)
+    const pending = score(cloneExternalEvaluationRequest(request), combinedSignal, measured)
     activeEvaluations.add(pending)
     const remove = () => activeEvaluations.delete(pending)
     void pending.then(remove, remove)
@@ -441,6 +446,7 @@ function startOptimizerSession<TScenario extends Scenario, TArtifact>(
         artifactDir,
         signal: controller.signal,
         cost: optimizerCostMeter,
+        storage: run.storage,
         evaluate,
       }),
     ),
@@ -518,13 +524,13 @@ async function awaitOptimizerResult<TScenario extends Scenario, TArtifact>(
 }
 
 /** Measures evaluation and optimizer spend, records completion, and builds the method result. */
-function finishRun<TScenario extends Scenario, TArtifact>(
+async function finishRun<TScenario extends Scenario, TArtifact>(
   run: ExternalRun<TScenario, TArtifact>,
   accounts: ExternalRunAccounts,
   session: OptimizerSession,
   manifest: ExternalOptimizerRunManifest | undefined,
   result: ExternalTextOptimizerResult,
-): OptimizationMethodResult {
+): Promise<OptimizationMethodResult> {
   const { snapshot, input, storage, runId, attemptId } = run
   const { runBudget } = accounts
   const evaluationCost = costFromLedgerSummary(
@@ -544,6 +550,48 @@ function finishRun<TScenario extends Scenario, TArtifact>(
   const externalCostReason =
     result.costAccounting.kind === 'external' ? result.costAccounting.reason : undefined
   const tokenUsage = optimizationTokenUsageFromSummary(optimizerSummary, optimizerReceipts)
+  const winnerSurface = decodeExternalTextCandidate(result.bestCandidate)
+  const ledger = snapshot.searchLedger
+  const observed = result.observations
+    ? readExternalOptimizerObservationArtifact({ summary: result.observations, storage })
+    : undefined
+  if (ledger && !observed) throw new Error(`${snapshot.name}: optimizer omitted callback observations`)
+  const searchHistory = ledger && observed
+    ? await recordExternalSearch({
+        name: snapshot.name,
+        path: ledger.path ?? `${run.artifactDir}/search-ledger.jsonl`,
+        searchId: runId,
+        identity: ledger.identity,
+        storage,
+        seed: input.seed,
+        baselineSurface: input.baselineSurface,
+        trainScenarios: input.trainScenarios,
+        selectionScenarios: input.selectionScenarios,
+        evaluationLimit: snapshot.maxEvaluations,
+        repsPerEvaluation: input.runOptions.reps ?? 1,
+        observations: observed,
+        optimizer: ledger.optimizer,
+        population: null,
+        selected: winnerSurface,
+        generationAccounting: {
+          tokens: optimizerSummary.usageComplete
+            ? {
+                status: 'known',
+                inputTokens: optimizerSummary.inputTokens,
+                outputTokens: optimizerSummary.outputTokens,
+                cachedTokens: optimizerSummary.cachedTokens,
+              }
+            : { status: 'unknown', reason: 'an optimizer call reported no token usage' },
+          cost: optimizerCost.accountingComplete && externalCostReason === undefined
+            ? { status: 'known', usd: optimizerCost.totalCostUsd, source: 'provider' }
+            : {
+                status: 'unknown',
+                knownLowerBoundUsd: optimizerCost.totalCostUsd,
+                reason: externalCostReason ?? 'optimizer spend incomplete',
+              },
+        },
+      })
+    : undefined
   if (run.resume !== 'never') {
     appendExternalOptimizerRunManifestEvent({
       storage,
@@ -557,7 +605,8 @@ function finishRun<TScenario extends Scenario, TArtifact>(
     { label: 'optimizer', cost: optimizerCost },
   ])
   return {
-    winnerSurface: decodeExternalTextCandidate(result.bestCandidate),
+    winnerSurface,
+    ...(searchHistory ? { searchHistory } : {}),
     cost: {
       ...measuredCost,
       ...(externalCostReason ? { costProvenance: { kind: 'uncaptured', usd: null } as const } : {}),
@@ -577,6 +626,8 @@ function finishRun<TScenario extends Scenario, TArtifact>(
       evaluationCount: runBudget.acceptedEvaluations(),
       artifactDir: run.artifactDir,
       ...(tokenUsage ? { tokenUsage } : {}),
+      ...(observed ? { observations: observed.summary } : {}),
+      ...(result.modelExecutions ? { modelExecutions: result.modelExecutions } : {}),
     },
   }
 }

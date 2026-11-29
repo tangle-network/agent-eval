@@ -1,13 +1,20 @@
 import {
+  type ExternalEvaluationMeasurement,
   type ExternalOptimizerResumeMode,
   type ExternalTextCandidate,
   isExternalTextCandidate,
 } from './external-optimizer-process'
 import type {
+  ExternalOptimizerExecutionSummary,
+  ExternalOptimizerObservationSummary,
+} from './external-optimizer-observations'
+import type {
   ExternalOptimizationExample,
   ExternalTextEvaluationResponse,
 } from './external-text-evaluation'
 import type { OptimizationPackageSource } from './optimization-method'
+import type { SearchRunIdentity } from './search-ledger-recording'
+import type { CampaignStorage } from './storage'
 import type { CampaignCostMeter, Scenario } from './types'
 
 export interface ExternalTextOptimizerContext {
@@ -28,15 +35,19 @@ export interface ExternalTextOptimizerContext {
   readonly signal: AbortSignal
   /** Record every optimizer-owned paid call through this attributed account. */
   readonly cost: CampaignCostMeter
+  readonly storage: CampaignStorage
   readonly evaluate: (
     request: import('./external-optimizer-process').ExternalTextEvaluationRequest,
     signal?: AbortSignal,
+    measured?: (measurement: ExternalEvaluationMeasurement) => void,
   ) => Promise<ExternalTextEvaluationResponse>
 }
 
 export interface ExternalTextOptimizerResult {
   bestCandidate: ExternalTextCandidate
   resumed: boolean
+  observations?: ExternalOptimizerObservationSummary
+  modelExecutions?: ExternalOptimizerExecutionSummary
   costAccounting:
     | { kind: 'metered' }
     | { kind: 'no-paid-work' }
@@ -81,6 +92,8 @@ export interface ExternalTextOptimizationMethodConfig<
   maxEvidenceChars?: number
   describeScenario?: (scenario: TScenario) => unknown
   describeArtifact?: (artifact: TArtifact, scenario: TScenario) => unknown
+  /** Import the verified callback observations into the canonical search ledger. */
+  searchLedger?: { identity: SearchRunIdentity; path?: string; optimizer: 'PRISM' }
   run: (context: ExternalTextOptimizerContext) => Promise<ExternalTextOptimizerResult>
 }
 
@@ -169,6 +182,7 @@ export function snapshotExternalTextOptimizationConfig<TScenario extends Scenari
   return {
     ...config,
     source: { ...config.source },
+    ...(config.searchLedger ? { searchLedger: structuredClone(config.searchLedger) } : {}),
   }
 }
 

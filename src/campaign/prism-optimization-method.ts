@@ -1,7 +1,10 @@
 import { randomBytes } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { contentHash } from '../verdict-cache'
-import { openExternalOptimizerExecutionLog } from './external-optimizer-observations'
+import {
+  openExternalOptimizerExecutionLog,
+  openExternalOptimizerObservationLog,
+} from './external-optimizer-observations'
 import {
   closeExternalOptimizerResources,
   type ExternalOptimizerModelProxy,
@@ -22,7 +25,7 @@ import {
   type OpenAICompatibleOptimizerModel,
   snapshotOptimizerModel,
 } from './optimizer-model'
-import { fsCampaignStorage } from './storage'
+import type { SearchRunIdentity } from './search-ledger-recording'
 import type { Scenario } from './types'
 
 const optimizerPackage = 'agent-harness-optimizer'
@@ -35,7 +38,7 @@ type RuntimeIdentity = Awaited<ReturnType<typeof inspectExternalOptimizerRuntime
 export interface PrismOptimizationMethodConfig<TScenario extends Scenario, TArtifact>
   extends Omit<
     ExternalTextOptimizationMethodConfig<TScenario, TArtifact>,
-    'run' | 'source' | 'resume'
+    'run' | 'source' | 'resume' | 'searchLedger'
   > {
   optimizer: OpenAICompatibleOptimizerModel
   python?: string
@@ -44,6 +47,7 @@ export interface PrismOptimizationMethodConfig<TScenario extends Scenario, TArti
   maxConcurrentEvaluations: number
   /** The independent callback score required to count as a pass on PRISM's binary scale. */
   passScore: number
+  searchLedger?: { identity: SearchRunIdentity; path?: string }
 }
 
 /** Run Airbnb PRISM's prompt-only search on Eval's independently scored candidate cases. */
@@ -57,6 +61,7 @@ export function prismOptimizationMethod<TScenario extends Scenario, TArtifact>(
     candidatesPerGeneration,
     maxConcurrentEvaluations,
     passScore,
+    searchLedger,
     ...options
   } = config
   const settings = { generations, candidatesPerGeneration, maxConcurrentEvaluations, passScore }
@@ -104,6 +109,7 @@ export function prismOptimizationMethod<TScenario extends Scenario, TArtifact>(
       }
       const method = externalTextOptimizationMethod<TScenario, TArtifact>({
         ...methodOptions,
+        ...(searchLedger ? { searchLedger: { ...searchLedger, optimizer: 'PRISM' } } : {}),
         source: { kind: 'package', ...runtime.optimizer },
         evaluationId: contentHash({
           ref: methodOptions.evaluationId,
@@ -133,15 +139,21 @@ async function runPrism(
 ) {
   const trainIds = context.trainSet.map(({ id }) => id)
   const train = new Set(trainIds)
+  const storage = context.storage
+  const observationLog = openExternalOptimizerObservationLog({
+    storage,
+    path: `${context.artifactDir}/observations.jsonl`,
+  })
   const callback = await startExternalOptimizerCallback({
     token: randomBytes(32).toString('hex'),
     maxEvaluations: context.maxEvaluations,
-    evaluate: async (request, signal) => {
-      const result = await context.evaluate(request, signal)
+    evaluate: async (request, signal, measured) => {
+      const result = await context.evaluate(request, signal, measured)
       if (train.has(request.exampleId) && result.info.status === 'scored') return result
       const { scenarioId, dimensions, scores, status } = result.info
       return { score: result.score, info: { scenarioId, dimensions, scores, status } }
     },
+    observe: observationLog.observe,
     signal: context.signal,
   })
   let modelProxy: ExternalOptimizerModelProxy | undefined
@@ -149,8 +161,6 @@ async function runPrism(
     label: context.name,
     cleanup: () => closeExternalOptimizerResources({ label: context.name, callback, modelProxy }),
     run: async () => {
-      const storage = fsCampaignStorage()
-      storage.ensureDir(context.artifactDir)
       const executionLog = openExternalOptimizerExecutionLog({
         storage,
         path: `${context.artifactDir}/model-executions.jsonl`,
@@ -210,6 +220,8 @@ async function runPrism(
       return {
         bestCandidate: result.bestCandidate,
         resumed: false,
+        observations: observationLog.summary(),
+        modelExecutions: executionLog.summary(),
         costAccounting: {
           kind: modelProxy.requestAttempts() > 0 ? 'metered' : 'no-paid-work',
         } as const,
