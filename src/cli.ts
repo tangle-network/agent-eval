@@ -141,6 +141,7 @@ async function main(): Promise<number> {
     return await runAnalystBenchmarkCommand(process.argv.slice(3))
   }
   if (command === 'search') return await runSearchCommand(process.argv.slice(3))
+  if (command === 'real-work') return await runRealWorkCommand(process.argv.slice(3))
   if (flags.help === 'true') {
     process.stdout.write(`${HELP}\n`)
     return 0
@@ -212,9 +213,6 @@ async function main(): Promise<number> {
     }
     case 'procedure-registry': {
       return await runProcedureRegistryCommand(process.argv.slice(3))
-    }
-    case 'real-work': {
-      return await runRealWorkCommand(process.argv.slice(3))
     }
     case 'version': {
       process.stdout.write(`${JSON.stringify(handleVersion(), null, 2)}\n`)

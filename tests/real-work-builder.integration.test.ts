@@ -4,6 +4,9 @@
  * delivered pages are checked against the builder's own output contract. The
  * test asserts what the builder promises about every task and candidate, never
  * a product's scale targets.
+ *
+ * The command runs from source through tsx. `REAL_WORK_CLI=dist/cli.js` runs the
+ * built binary instead, after `pnpm build`.
  */
 
 import { spawnSync } from 'node:child_process'
@@ -104,8 +107,12 @@ const recomputedDigest = (receipt: Receipt): string => {
   return hashCanonical(rest)
 }
 
+const CLI = process.env.REAL_WORK_CLI
+  ? [process.env.REAL_WORK_CLI]
+  : ['--import', 'tsx', 'src/cli.ts']
+
 const runBuilder = (stage: string, configPath: string) =>
-  spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'real-work', stage, configPath], {
+  spawnSync(process.execPath, [...CLI, 'real-work', stage, configPath], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
     timeout: BUILD_TIMEOUT_MS,
