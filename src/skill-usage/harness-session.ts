@@ -11,6 +11,7 @@ import type { HarnessSession, SessionToolCall, TokenUsage } from '@tangle-networ
 import type { CostUsage } from '../cost-ledger/contract'
 import type {
   SessionChange,
+  SessionInjectedTurn,
   SessionUserTurn,
   SkillInvocationEvent,
   SkillInvoker,
@@ -103,6 +104,7 @@ export function skillSessionFromHarnessSession(
   const events: SkillSessionEvent[] = []
   const changes: SessionChange[] = []
   const turns: SessionUserTurn[] = []
+  const injectedTurns: SessionInjectedTurn[] = []
 
   const placeModelCall = (id: string): void => {
     const call = modelCalls.get(id)
@@ -159,13 +161,15 @@ export function skillSessionFromHarnessSession(
       }
       continue
     }
-    if (message.role === 'user' && message.actor === 'human') {
+    if (message.role === 'user') {
       const text = message.parts
         .flatMap((part) => (part.type === 'text' ? [part.text] : []))
         .join('\n')
         .trim()
       if (text !== '') {
-        turns.push({ id: message.id, at: message.at, eventIndex: events.length, text })
+        const turn = { id: message.id, at: message.at, eventIndex: events.length, text }
+        if (message.actor === 'human') turns.push(turn)
+        else injectedTurns.push({ ...turn, actor: message.actor })
       }
     }
     const marker = markers.invocationsByMessageId?.get(message.id)
@@ -212,6 +216,7 @@ export function skillSessionFromHarnessSession(
       ? {}
       : { callAliases: markers.callAliases }),
     turns,
+    injectedTurns,
     gaps,
   }
 }

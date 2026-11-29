@@ -100,6 +100,16 @@ export interface SessionUserTurn {
   text: string
 }
 
+/**
+ * A user-role message the person did not type: a harness's injection, a queued command, or a brief a
+ * caller delivered through an SDK (a CLI Bridge writes Claude Code's `entrypoint: "sdk-cli"`). `actor`
+ * is the session reader's label for it. A consumer reads it to find what the sender put in the
+ * message, such as an assignment line, and keeps only a digest of the rest.
+ */
+export interface SessionInjectedTurn extends SessionUserTurn {
+  actor: string
+}
+
 /** One contract's verdict on a session, as counts. */
 export interface SessionContractCheck {
   contract: string
@@ -156,6 +166,11 @@ export interface SkillSessionRecord {
    * tell a person's turn from an agent's relay or a harness's injection.
    */
   turns?: SessionUserTurn[]
+  /**
+   * The user-role messages a harness or caller injected, in recorded order, each with its actor.
+   * Undefined when the reader does not tell an injection from a person's turn.
+   */
+  injectedTurns?: SessionInjectedTurn[]
   /**
    * The instruction files the harness loaded, in recorded order, one entry
    * per file and text. Undefined when the reader does not look for them; an

@@ -20,6 +20,7 @@ export type {
   SessionChange,
   SessionContractCheck,
   SessionInstructionFile,
+  SessionInjectedTurn,
   SessionUserTurn,
   SkillFileRead,
   SkillFileState,
