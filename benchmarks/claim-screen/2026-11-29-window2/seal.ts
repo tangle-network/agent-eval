@@ -1,5 +1,6 @@
 // Seal this registration, verify it, or read out its funnel, through the package's own experiment surface.
 //   pnpm exec tsx benchmarks/claim-screen/2026-11-29-window2/seal.ts seal <sealedAt>          prints the registration
+//   pnpm exec tsx benchmarks/claim-screen/2026-11-29-window2/seal.ts amend <at> <amend.json>  prints design.json amended to spec.json
 //   pnpm exec tsx benchmarks/claim-screen/2026-11-29-window2/seal.ts verify                   checks design.json against spec.json
 //   pnpm exec tsx benchmarks/claim-screen/2026-11-29-window2/seal.ts funnel <rows.jsonl> [U|O] prints the sealed funnel over
 //     rows.py's rows, or over one stratum's rows (the same sealed admission applied to that stratum only)
@@ -8,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import {
+  amendExperiment,
   type ExperimentSpec,
   openSealedExperiment,
   renderFunnelTable,
@@ -21,6 +23,10 @@ const spec = JSON.parse(readFileSync(join(here, 'spec.json'), 'utf8')) as Experi
 const [action, arg, stratum] = process.argv.slice(2)
 if (action === 'seal') {
   console.log(`SEALED ${JSON.stringify(await sealExperiment(spec, { sealedAt: arg }))}`)
+} else if (action === 'amend') {
+  const design = JSON.parse(readFileSync(join(here, 'design.json'), 'utf8')) as SealedExperiment
+  const { reason, blind } = JSON.parse(readFileSync(join(here, stratum), 'utf8')) as { reason: string; blind: string[] }
+  console.log(`SEALED ${JSON.stringify(await amendExperiment(design, { spec, reason, blind, at: arg }))}`)
 } else if (action === 'verify' || action === 'funnel') {
   const design = JSON.parse(readFileSync(join(here, 'design.json'), 'utf8')) as SealedExperiment
   const sealed = await sealExperiment(spec, { sealedAt: design.sealedAt })
@@ -42,4 +48,4 @@ if (action === 'seal') {
       })}`,
     )
   }
-} else throw new Error('usage: seal.ts seal <sealedAt> | verify | funnel <rows.jsonl> [U|O]')
+} else throw new Error('usage: seal.ts seal <sealedAt> | amend <at> <amend.json> | verify | funnel <rows.jsonl> [U|O]')

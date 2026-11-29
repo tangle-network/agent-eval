@@ -38,9 +38,9 @@
     "models": "model calls on Claude seats or the GLM coding plan only; no new paid usage",
     "sends": "nothing is sent to any author; sending is the program owner's decision",
     "sourceDigests": {
-     "rows.py": "sha256:5f9cea5c7714ab0e1dcab4db1927bacfbe880e7c026b9ef3fa0a9a758dd41a34",
+     "rows.py": "sha256:04b010cb1f92d579bc44b9318c7011e4b23afb65a56e1c3c5b15201dcc43f29b",
      "screen_batches.py": "sha256:92f41a91db03151fa66af15f25afe7175ce1a732c7a93ca8a88959954816d033",
-     "attempt_driver.py": "sha256:b83f12c20684daf574dfba8d6535ac0cde9d83480199a4146e6d2ead20025aaa"
+     "attempt_driver.py": "sha256:46c1baa4ad9c20be3d855ea4787ff9ece694cddabb210c10ea31b543a690181b"
     }
    }
   },
