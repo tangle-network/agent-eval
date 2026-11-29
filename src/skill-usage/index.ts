@@ -41,6 +41,7 @@ export type {
   ModelCallEvent,
   SessionChange,
   SessionContractCheck,
+  SessionInjectedTurn,
   SessionInstructionFile,
   SessionUserTurn,
   SkillInvocationEvent,
