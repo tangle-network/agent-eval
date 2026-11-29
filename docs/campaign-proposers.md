@@ -216,6 +216,12 @@ Agent Eval derives the run ID from the complete compatible input instead of requ
 The callback writes checkpoints under `stateDir`, restores them only when `restoreRequested` is true, and reports whether restoration occurred.
 Agent Eval adds the run ID, evaluation count, artifact directory, source identity, and optimizer token usage to the method result.
 
+### SkyDiscover solution search
+
+`skyDiscoverSolutionOptimizationMethod()` adapts SkyDiscover's pinned solution controller to the same evaluator and cost meter. It accepts one Python source string and an `OpenAICompatibleOptimizerModel` from the caller. The generated solution reaches only the caller's dispatch path, which owns code placement and isolation. The adapter sends train and selection IDs to the worker, then independently re-scores the selected program on final cases through `selfImprove()` or `compareOptimizationMethods()`.
+
+The Python bridge disables search-strategy evolution, generated variation operators, and agentic mode. This makes it a fixed-strategy SkyDiscover method. Full EvoX needs a caller-owned isolation and communication boundary for the generated search Python. The package does not install SkyDiscover by default. Prepare the pinned source environment as described in the [isolated proof](../tests/campaign/fixtures/evox-proof.md), then install this repository's Python client into that environment with `uv pip install --python "$sky/.venv/bin/python" -e clients/python`. Set `runner.command` to that environment's Python. Use `iterations`, `maxEvaluations`, and `maxOptimizerCostUsd` with the owner's bounded model configuration.
+
 ## Compare Complete Methods
 
 `compareOptimizationMethods()` gives every method the same:

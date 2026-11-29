@@ -149,6 +149,10 @@ export {
   externalTextOptimizationMethod,
 } from './external-text-optimization'
 export {
+  type SkyDiscoverSolutionMethodConfig,
+  skyDiscoverSolutionOptimizationMethod,
+} from './skydiscover-solution-method'
+export {
   captureFinalEvidencePolicy,
   type FinalEvidencePolicy,
   type FinalEvidenceUse,

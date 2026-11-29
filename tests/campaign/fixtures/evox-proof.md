@@ -1,6 +1,6 @@
 # SkyDiscover EvoX proof
 
-The proof runs SkyDiscover's official EvoX controller on synthetic Python code. Agent Eval owns the independent cases, candidate scoring, bounded model calls, and final paired assessment. The deterministic local model fixture supplies known code and charges zero dollars. This proof exercises solution evolution and the external worker boundary. Its single EvoX iteration leaves generated search strategy evolution unmeasured.
+The proof runs SkyDiscover's official controller on synthetic Python code through Eval's opt-in fixed-strategy method. Agent Eval owns the independent cases, candidate scoring, bounded model calls, and final paired assessment. The deterministic local model fixture supplies known code and charges zero dollars. It runs three solution iterations with search strategy evolution disabled.
 
 EvoX can import generated Python into its controller. Run this fixture only through the isolated Linux launcher, which mounts the official Python source and Eval checkout read-only and gives both the evaluator and optimizer a private loopback network with no external egress.
 

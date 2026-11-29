@@ -1,22 +1,16 @@
-import { randomBytes } from 'node:crypto'
-import { mkdtemp, readlink, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, readlink, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
-import { compareOptimizationMethods, externalTextOptimizationMethod } from '../../src/campaign'
-import {
-  closeExternalOptimizerResources,
-  runExternalOptimizerProcess,
-  startExternalOptimizerCallback,
-  startExternalOptimizerModelProxy,
-} from '../../src/campaign/external-optimizer-process'
+import { compareOptimizationMethods, skyDiscoverSolutionOptimizationMethod } from '../../src/campaign'
+import { runExternalOptimizerProcess } from '../../src/campaign/external-optimizer-process'
 
-const upstream = 'https://github.com/skydiscover-ai/skydiscover'
-const revision = '0d932b690670a7e544388ad362e9876c8bd256a0'
-const version = '0.2.0'
 const python = process.env.AGENT_EVAL_TEST_EVOX_PYTHON?.trim()
 const worker = fileURLToPath(new URL('./fixtures/evox_worker.py', import.meta.url))
+const bridge = fileURLToPath(new URL(
+  '../../clients/python/src/agent_eval_rpc/skydiscover_solution_bridge.py', import.meta.url,
+))
 const model = 'local-model'
 const baseline = 'def triangle(n):\n    total = 0\n    for i in range(1, n + 1):\n        total += i\n    return total\n'
 const optimized = 'def triangle(n):\n    return n * (n + 1) // 2\n'
@@ -36,14 +30,14 @@ function scenario(id: string, number: number): Case {
   return { id, kind: 'deterministic-code', number }
 }
 
-async function runPython<T>(mode: 'discover' | 'measure', input: unknown, signal?: AbortSignal) {
-  return runExternalOptimizerProcess<T>({
+async function measure(input: unknown, signal?: AbortSignal) {
+  return runExternalOptimizerProcess<Execution>({
     label: 'official SkyDiscover EvoX proof',
     tempPrefix: 'eval-evox-',
     module: 'skydiscover',
     input,
-    runner: { command: python!, args: [worker, mode] },
-    timeoutMs: mode === 'discover' ? 90_000 : 10_000,
+    runner: { command: python!, args: [worker] },
+    timeoutMs: 10_000,
     signal,
   })
 }
@@ -55,100 +49,54 @@ officialIt('scores EvoX programs through Eval and keeps final cases outside sear
     throw new Error('Run the EvoX proof with its isolated network launcher')
   }
   const runDir = await mkdtemp(join(tmpdir(), 'eval-evox-campaign-'))
-  const evaluated: Array<{ candidate: string; exampleId: string }> = []
   const modelReceipts: unknown[] = []
   const dispatched = new Set<string>()
   try {
-    const method = externalTextOptimizationMethod<Case, Execution>({
-      name: 'official-skydiscover-evox',
-      source: { kind: 'package', package: 'skydiscover', sourceUrl: upstream, version, revision },
+    const method = skyDiscoverSolutionOptimizationMethod<Case, Execution>({
       objective: 'Reduce executed lines while preserving the exact triangular sum.',
       evaluationId: 'triangle-python-line-count-v1',
-      maxEvaluations: 8,
+      iterations: 3,
+      maxEvaluations: 12,
       maxOptimizerCostUsd: 0,
-      timeoutMs: 100_000,
-      resume: 'never',
-      async run(context) {
-        const callback = await startExternalOptimizerCallback({
-          token: randomBytes(24).toString('hex'),
-          maxEvaluations: context.maxEvaluations,
-          signal: context.signal,
-          evaluate: async (request) => {
-            if (typeof request.candidate !== 'string') throw new Error('Expected Python source')
-            evaluated.push({ candidate: request.candidate, exampleId: request.exampleId })
-            return context.evaluate(request)
-          },
-        })
-        let proxy: Awaited<ReturnType<typeof startExternalOptimizerModelProxy>> | undefined
-        try {
-          proxy = await startExternalOptimizerModelProxy({
-            model,
-            callRef: 'deterministic-evox-wire-fixture-v1',
-            costLedger: context.cost,
-            phase: 'search',
-            actor: 'evox-fixture',
-            budget: {
-              maxRequests: 8,
-              maxOutputTokensPerRequest: 8192,
-              maxRequestBytes: 256_000,
-              maxResponseBytes: 32_000,
-              pricing: { inputUsdPerMillion: 0, outputUsdPerMillion: 0 },
+      runner: { command: python!, args: [bridge] },
+      optimizer: {
+        model,
+        callRef: 'deterministic-evox-wire-fixture-v1',
+        budget: {
+          maxRequests: 10,
+          maxOutputTokensPerRequest: 8192,
+          maxRequestBytes: 256_000,
+          maxResponseBytes: 32_000,
+          pricing: { inputUsdPerMillion: 0, outputUsdPerMillion: 0 },
+        },
+        call: async ({ request }) => {
+          if (JSON.stringify(request.messages).includes('EvolvedProgramDatabase'))
+            throw new Error('Fixed-strategy proof received a meta-strategy generation request')
+          const probe = request.maxTokens === 1
+          const inputTokens = 11
+          const outputTokens = probe ? 1 : 13
+          modelReceipts.push(probe)
+          return {
+            succeeded: true,
+            response: {
+              model,
+              servedModel: model,
+              content: probe ? 'ok' : `\`\`\`python\n${optimized}\`\`\``,
+              usage: {
+                promptTokens: inputTokens,
+                completionTokens: outputTokens,
+                totalTokens: inputTokens + outputTokens,
+                captured: true,
+              },
+              costUsd: 0,
+              durationMs: 0,
+              finishReason: 'stop',
+              raw: {},
             },
-            signal: context.signal,
-            recordExecution: (record) => modelReceipts.push(record),
-            call: async ({ request }) => {
-              const probe = request.maxTokens === 1
-              const inputTokens = 11
-              const outputTokens = probe ? 1 : 13
-              return {
-                succeeded: true,
-                response: {
-                  model,
-                  servedModel: model,
-                  content: probe ? 'ok' : `\`\`\`python\n${optimized}\`\`\``,
-                  usage: {
-                    promptTokens: inputTokens,
-                    completionTokens: outputTokens,
-                    totalTokens: inputTokens + outputTokens,
-                    captured: true,
-                  },
-                  costUsd: 0,
-                  durationMs: 0,
-                  finishReason: 'stop',
-                  raw: {},
-                },
-                receipt: { model, inputTokens, outputTokens, actualCostUsd: 0 },
-                execution: { kind: 'deterministic-protocol-fixture', probe, model },
-              }
-            },
-          })
-          const result = await runPython<{
-            candidate: string
-            score: number
-            revision: string
-            version: string
-          }>('discover', {
-            baseline: context.seedCandidate,
-            examples: [...context.trainSet, ...context.selectionSet].map(({ id }) => id),
-            objective: context.objective,
-            evaluationUrl: callback.url,
-            evaluationToken: callback.token,
-            model,
-            modelUrl: proxy.baseUrl,
-            modelToken: proxy.apiKey,
-            expectedRevision: revision,
-            outputDir: join(context.artifactDir, 'sky'),
-          }, context.signal)
-          proxy.assertExecutionComplete()
-          expect(result).toMatchObject({ revision, version, score: 1 })
-          return { bestCandidate: result.candidate, resumed: false, costAccounting: { kind: 'metered' } }
-        } finally {
-          await closeExternalOptimizerResources({
-            label: 'EvoX callbacks',
-            callback,
-            ...(proxy ? { modelProxy: proxy } : {}),
-          })
-        }
+            receipt: { model, inputTokens, outputTokens, actualCostUsd: 0 },
+            execution: { kind: 'deterministic-protocol-fixture', probe, model },
+          }
+        },
       },
     })
     const result = await compareOptimizationMethods<Case, Execution>({
@@ -159,7 +107,7 @@ officialIt('scores EvoX programs through Eval and keeps final cases outside sear
       testScenarios: [scenario('test-1', 97), scenario('test-2', 323)],
       dispatchWithSurface: async (candidate, task, context) => {
         dispatched.add(task.id)
-        return runPython<Execution>('measure', { candidate, number: task.number }, context.signal)
+        return measure({ candidate, number: task.number }, context.signal)
       },
       judges: [{
         name: 'exact-arithmetic',
@@ -185,6 +133,12 @@ officialIt('scores EvoX programs through Eval and keeps final cases outside sear
     })
     expect(result.best.provenance?.tokenUsage?.calls).toBe(modelReceipts.length)
     expect(modelReceipts.length).toBeGreaterThan(0)
+    const artifactDir = result.best.provenance?.artifactDir
+    if (!artifactDir) throw new Error('Missing SkyDiscover optimizer evidence')
+    const lines = await readFile(join(artifactDir, 'observations.jsonl'), 'utf8')
+    const evaluated = lines.trim().split('\n').map((line) => JSON.parse(line)).filter(
+      (row): row is { candidate: string; exampleId: string } => row.kind === 'evaluation',
+    )
     expect(dispatched).toEqual(new Set(['train', 'selection', 'test-1', 'test-2']))
     expect(new Set(evaluated.map(({ exampleId }) => exampleId))).toEqual(new Set(['train', 'selection']))
     expect(new Set(evaluated.map(({ candidate }) => candidate.trim()))).toEqual(
