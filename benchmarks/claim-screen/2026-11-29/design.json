@@ -16,7 +16,7 @@
       "open": "no later arXiv version of the source and no citing work found by the novelty search (arXiv listing search on the statement's key terms and the source identifier, and the citation index's list of citing papers) resolves it; the row records what was searched and when",
       "paperRange": "recorded on every row that passes open: the range or instances the source says it verified by computer, or 'none stated'; an attempt starts beyond it"
      },
-     "attempt": "exact search code (integers, rationals or modular arithmetic; no floating point in any certificate), run in a cloud sandbox as an agent-run compute job under that run's registered time and dollar cap, at most two such jobs driving at once, at most two attempts per row; a shared build host runs only checks and scratch replays (at most 4 threads and 10 minutes, one at a time); searches completed on the build hosts before the first amendment keep their records; rows passing open are attempted in screen order, and within an attempt the search starts beyond paperRange and goes to the largest instances the budget decides; a model-driven search press is used only where the row names why a model's search helps",
+     "attempt": "exact search code (integers, rationals or modular arithmetic; no floating point in any certificate), run in a cloud sandbox as an agent-run compute job under that run's registered time and dollar cap, at most two such jobs driving at once, with the same budget as registered: at most 48 core-hours per attempt (3 hours of one 16-core host) and at most two attempts per row; the venue changed because the build hosts are shared merge-gate capacity and the searches held other work's gates for over an hour; a shared build host runs only checks and scratch replays (at most 4 threads and 10 minutes, one at a time); searches completed on the build hosts before the first amendment keep their records; rows passing open are attempted in screen order, and within an attempt the search starts beyond paperRange and goes to the largest instances the budget decides; a model-driven search press is used only where the row names why a model's search helps",
      "hitDefinition": "the search's own checker accepts a finite certificate that the statement is false (refutation hit), or the search completes a stated range beyond paperRange in which every instance satisfies the statement and emits a certificate (per-instance witnesses where the statement is existential per instance, per-instance values or counts otherwise) (range hit)",
      "verification": "each hit is checked twice before it counts: (1) an independent derivation written without reading the search code, from the statement and the certificate format alone, by a different method where one exists, which must agree on every instance; (2) a standalone Python standard-library script that reads only the certificate and the statement's parameters and exits 0 only when the certificate establishes the result; a hit failing either is a false positive and keeps its row with the reason",
      "novelty": "verified rows also need verify.novel: for a refutation, no published refutation found at check time; for a range, the range exceeds paperRange and every later range found",
@@ -252,7 +252,7 @@
    ]
   }
  },
- "digest": "464e5e5aefac6c037ac0b8f0a539f8bbe6aa17eb38749a91e1cef0c5a6450560",
+ "digest": "e6a19dd0a4c663bcf2b11b38e05226aabf40f91e1d5f549587bb180939930513",
  "algo": "sha256-rfc8785",
  "sealedAt": "2026-11-29T01:26:05Z",
  "initialDigest": "66653b8087ca3369550f2b08d0a9914fd4e71ffe5462112fe5b14ea618d79343",
@@ -265,6 +265,15 @@
     "Not read: any verification verdict, and the outcomes of the other attempts."
    ],
    "digest": "464e5e5aefac6c037ac0b8f0a539f8bbe6aa17eb38749a91e1cef0c5a6450560"
+  },
+  {
+   "at": "2026-11-29T03:34:27Z",
+   "reason": "Wording only: states the unchanged attempt budget in core-hours (48 per attempt, at most two per row) and why the venue changed; no stage, definition or rule changes.",
+   "blind": [
+    "Read before this amendment: everything listed in amend-1.json; two refutation hits checked by both verifications and judged new; one refutation hit judged not new (prior publication); five range hits whose verifications had not reported.",
+    "Not read: the range hits' verification verdicts."
+   ],
+   "digest": "e6a19dd0a4c663bcf2b11b38e05226aabf40f91e1d5f549587bb180939930513"
   }
  ]
 }
