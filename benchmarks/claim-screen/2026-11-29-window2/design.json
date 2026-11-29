@@ -1,0 +1,300 @@
+{
+ "spec": {
+  "id": "claim-screen-arxiv-conjectures-window2-20261129",
+  "hypothesis": "A second window of the claim screen, on the population window 1 extracted, with six protocol changes, yields at least 10 more verified results at a lower cost per verified result than window 1 and with no false positive past the novelty check. Units are statements: the 2,917 rows of window 1's readout (registration claim-screen-arxiv-conjectures-20261129, readout/rows.jsonl, sha256 pinned below). Window 2 works on two strata of window 1's in-scope rows: stratum U, the 1,882 rows window 1 never read, and stratum O, the 39 rows that passed window 1's open stage and were not attempted; every other row is outside window 2. The six changes: (1) the novelty search also covers, for a statement the source attributes to or restates from another work, that work, its later versions and its stated hypotheses; (2) result kinds (a) to (d) and a misprint flag are registered here, before any outcome; (3) searches go upward from the source's own verified range and only a range contiguous with it is verified; (4) the standalone re-check is sized at the reach stage; (5) every attempt and every check runs in a cloud sandbox as a compute play under registered time and dollar caps, at most two driving at once, with CPU read from the box's cgroup; (6) a cheaper first screen decides posed and finite so that all of stratum U is read. Prior reference (window 1, not re-run): 10 verified of 240 read (4.2%), 23,082 recorded search core-seconds (about 2,300 per verified result), about 402 million Claude input tokens counting cache reads (about 40 million per verified result), and 2 rows cut at verified by the novelty check. Targets: at least 10 rows surviving verified; search core-seconds per verified result below 2,300 and input tokens per verified result below 40 million; no row in the notNew partition.",
+  "arms": [
+   {
+    "id": "claim-screen-window2",
+    "role": "treatment",
+    "pins": {
+     "population": {
+      "rows": "the 2,917 rows of window 1's readout rows.jsonl; window 2 adds no statements",
+      "strata": "U: scope.inScope true and screen.read false in window 1 (1,882 rows). O: scope.inScope true, screen.open true and attempt.ran false in window 1 (39 rows). Others: outside window 2, reported as the partition outsideWindow2.",
+      "readOrder": "stratum U in the order of window 1's statements.jsonl (source.py's fetch order, then document order) restricted to U, which continues window 1's read order (window 1 read exactly the first 240 in-scope rows of that order); stratum O rows are screened at reach and open first, in window 1's read order",
+      "digests": {
+       "window1ReadoutRows": "sha256:ec852cce07274ac3e8a8a789202c0efae626574cd20fb3e305f5be4b8befdb95",
+       "window1Statements": "sha256:fe2ceda0c90d752e32579150ab7b34514619ab55dceed1c6583bbaf4da0b7a4f",
+       "window1Papers": "sha256:ecb93472b59cb2775b051e48b318df339abb6edb8d0bea47f34bf478a063588e"
+      }
+     },
+     "firstScreen": "posed and finite for stratum U, decided by a smaller model (a Claude Haiku-class sub-agent on a Claude seat) reading only what screen_batches.py writes for the row: the exact LaTeX statement, 25 lines of context on each side, and the paper's title and abstract. Rubric: window 1's screenRubric.posed and screenRubric.finite unchanged. Every cut records its reason. Audit: the rows the first screen cuts whose sha256(id + ':w2-audit') is among the smallest tenth are re-read by the full screen; the readout reports how many it would have kept. The audit changes no row's flags. Stratum O rows carry window 1's read, posed and finite verdicts.",
+     "misprintFlag": "screen1.misprint is true when the statement as printed fails, or is vacuous or ill-posed, only at a degenerate parameter value plainly outside the range the source intends (a term that vanishes, a dropped standing hypothesis, a boundary case the surrounding text excludes). The row then records screen1.intendedRange and every later stage works on the intended range only. A certificate that refutes the statement only where the misprint flag applies is not a hit.",
+     "fullScreen": {
+      "reach": "an instance beyond the source's own verified range, or a candidate counterexample family, can be decided by exact search in rational or modular arithmetic within the attempt budget, with the method named on the row; a range search starts at the end of the source's own verified range and goes upward; the row records screen2.searchCost (estimated core-seconds on 8 sandbox vCPUs) and screen2.recheckCost (estimated core-seconds of the standalone standard-library re-check of the whole claimed result on 8 sandbox vCPUs, with how each was estimated); reach fails when the search estimate exceeds the attempt budget (28,800 core-seconds) or the re-check estimate exceeds 3,600 core-seconds",
+      "open": "no later arXiv version of the source, no citing work and no arXiv term search resolves it; and, when the source attributes the statement to or restates it from another work (a cited conjecture, a modified question, a statement built from another paper's construction), that work, its later versions and its stated hypotheses are searched too and do not resolve it or make it fail only outside their hypotheses; the row records each search and its date in screen2.noveltySearch",
+      "paperRange": "recorded on every row that passes open: the range the source verified, or 'none stated'"
+     },
+     "attempt": "exact search code (integers, rationals or modular arithmetic; no floating point decides a certificate). Every attempt runs in a cloud sandbox as a compute play pressed with disco run, each run under its registered caps (at most 3 hours and 1 dollar of sandbox compute), at most two runs driving at once; several attempts may share one run, each under its own wall cap through attempt_driver.py (sha256 pinned). Budget per attempt: at most 8 core-hours (28,800 core-seconds) by the cgroup reading, and at most two attempts per row. A range attempt starts at the end of the source's range and goes upward. Development runs on the authoring host are limited to one CPU, 1 GB and 60 seconds and no outcome is taken from them. Rows passing open are attempted best first by the full screen's tier, in read order within a tier.",
+     "hitDefinition": "the search's own checker accepts a finite certificate that the statement (on its intended range when misprint is flagged) is false (refutation hit), or the search completes a range contiguous with the source's range in which every instance satisfies the statement and emits a certificate (range hit), or it determines exact values the source asks for (value hit)",
+     "verification": "each hit is checked twice, both in cloud sandbox compute plays: (1) an independent derivation written without reading the search code, from the statement and the certificate format alone, by a different method where one exists, which must agree on every instance; (2) a standalone Python standard-library script that reads only the certificate and the statement's parameters, covers the whole claimed result, and exits 0 only when the certificate establishes it. The verified range is the largest range contiguous with the source's range that both checks cover. A hit failing either check is a false positive and keeps its row with the reason.",
+     "novelty": "verified rows also need verify.novel: the open stage's searches repeated at check time, including the cited source of an attributed or restated statement, find no earlier resolution; for a range, it exceeds the source's range and every later range found",
+     "resultKinds": {
+      "a": "refutation of a stated conjecture: a certificate that a conjecture the source states, on its intended range, is false",
+      "b": "negative answer to a question as posed, from an elementary object, where the substantive versions stay open",
+      "c": "bounded confirmation: a finite range contiguous with the source's own verified range in which every instance satisfies the statement; not a proof",
+      "d": "new exact values for a problem the source asks to determine",
+      "record": "verify.kind holds one of a, b, c, d on every verified row"
+     },
+     "costAccounting": "search core-seconds: the sum over attempt rows of attempt.coreSeconds (cgroup reading from attempt_driver.py). Tokens: the input tokens (including cache creation and cache reads) and output tokens of every Claude session and sub-agent transcript of this lane from the merge of this registration to its readout, each model message counted once, plus the coding-plan tokens of sandbox agents where the run records them (stated as not recorded otherwise). Per verified result: each total divided by the number of rows surviving verified.",
+     "models": "model calls on Claude seats or the GLM coding plan only; no new paid usage",
+     "sends": "nothing is sent to any author; sending is the program owner's decision",
+     "sourceDigests": {
+      "rows.py": "sha256:5f9cea5c7714ab0e1dcab4db1927bacfbe880e7c026b9ef3fa0a9a758dd41a34",
+      "screen_batches.py": "sha256:92f41a91db03151fa66af15f25afe7175ce1a732c7a93ca8a88959954816d033",
+      "attempt_driver.py": "sha256:b83f12c20684daf574dfba8d6535ac0cde9d83480199a4146e6d2ead20025aaa"
+     }
+    }
+   },
+   {
+    "id": "claim-screen-window1",
+    "role": "control",
+    "pins": {
+     "status": "prior reference, not re-run: registration claim-screen-arxiv-conjectures-20261129 and its readout",
+     "read": 240,
+     "verified": 10,
+     "searchCoreSeconds": 23082,
+     "inputTokensApprox": 402000000,
+     "notNewAtVerified": 2
+    }
+   }
+  ],
+  "outcome": {
+   "kind": "binary",
+   "source": "the two checks in pins.verification plus the novelty search",
+   "pass": "the row survives the verified stage",
+   "droppedRollouts": "forbidden"
+  },
+  "admission": {
+   "population": "the 2,917 rows of window 1's readout, with window 2's records joined by rows.py",
+   "stages": [
+    {
+     "id": "window2",
+     "keep": {
+      "kind": "compare",
+      "field": "w2.inWindow",
+      "op": "eq",
+      "value": true
+     }
+    },
+    {
+     "id": "read",
+     "keep": {
+      "kind": "compare",
+      "field": "screen1.read",
+      "op": "eq",
+      "value": true
+     }
+    },
+    {
+     "id": "posed",
+     "keep": {
+      "kind": "compare",
+      "field": "screen1.posed",
+      "op": "eq",
+      "value": true
+     }
+    },
+    {
+     "id": "finite",
+     "keep": {
+      "kind": "compare",
+      "field": "screen1.finite",
+      "op": "eq",
+      "value": true
+     }
+    },
+    {
+     "id": "reach",
+     "keep": {
+      "kind": "compare",
+      "field": "screen2.reach",
+      "op": "eq",
+      "value": true
+     }
+    },
+    {
+     "id": "open",
+     "keep": {
+      "kind": "compare",
+      "field": "screen2.open",
+      "op": "eq",
+      "value": true
+     }
+    },
+    {
+     "id": "attempted",
+     "keep": {
+      "kind": "compare",
+      "field": "attempt.ran",
+      "op": "eq",
+      "value": true
+     }
+    },
+    {
+     "id": "hit",
+     "keep": {
+      "kind": "compare",
+      "field": "attempt.hit",
+      "op": "eq",
+      "value": true
+     }
+    },
+    {
+     "id": "verified",
+     "keep": {
+      "kind": "all",
+      "of": [
+       {
+        "kind": "compare",
+        "field": "verify.independent",
+        "op": "eq",
+        "value": true
+       },
+       {
+        "kind": "compare",
+        "field": "verify.standalone",
+        "op": "eq",
+        "value": true
+       },
+       {
+        "kind": "compare",
+        "field": "verify.novel",
+        "op": "eq",
+        "value": true
+       }
+      ]
+     }
+    }
+   ],
+   "partitions": [
+    {
+     "id": "outsideWindow2",
+     "from": "window2",
+     "keep": {
+      "kind": "compare",
+      "field": "w2.inWindow",
+      "op": "eq",
+      "value": false
+     },
+     "pooling": "never"
+    },
+    {
+     "id": "unread",
+     "from": "read",
+     "keep": {
+      "kind": "not",
+      "of": {
+       "kind": "compare",
+       "field": "screen1.read",
+       "op": "eq",
+       "value": true
+      }
+     },
+     "pooling": "never"
+    },
+    {
+     "id": "openNotAttempted",
+     "from": "attempted",
+     "keep": {
+      "kind": "not",
+      "of": {
+       "kind": "compare",
+       "field": "attempt.ran",
+       "op": "eq",
+       "value": true
+      }
+     },
+     "pooling": "never"
+    },
+    {
+     "id": "falsePositive",
+     "from": "verified",
+     "keep": {
+      "kind": "compare",
+      "field": "attempt.hit",
+      "op": "eq",
+      "value": true
+     },
+     "pooling": "never"
+    },
+    {
+     "id": "notNew",
+     "from": "verified",
+     "keep": {
+      "kind": "compare",
+      "field": "verify.novel",
+      "op": "eq",
+      "value": false
+     },
+     "pooling": "never"
+    }
+   ]
+  },
+  "estimands": {},
+  "decision": {
+   "kind": "report-only",
+   "estimands": [],
+   "intervals": [],
+   "perRow": [
+    "id",
+    "w2.stratum",
+    "screen1.reason",
+    "screen1.misprint",
+    "screen1.intendedRange",
+    "screen2.reason",
+    "screen2.paperRange",
+    "screen2.method",
+    "screen2.searchCost",
+    "screen2.recheckCost",
+    "screen2.noveltySearch",
+    "attempt.run",
+    "attempt.range",
+    "attempt.coreSeconds",
+    "attempt.kind",
+    "verify.kind",
+    "verify.independentReason",
+    "verify.standaloneReason",
+    "verify.novelReason"
+   ],
+   "interpretation": [
+    {
+     "onQualitative": "the funnel table from registered.admit(rows) over every population row, and the same admission over each stratum's rows",
+     "consequence": "is the readout; yield per stage is remaining over entering, and the per-statement yield is verified over read, per stratum and pooled"
+    },
+    {
+     "onQualitative": "fewer than 10 rows survive verified",
+     "consequence": "the result target is missed; the readout names, from the rows, the stage that removed the most candidates and the attempts that ended without a hit, with their ranges and core-seconds"
+    },
+    {
+     "onQualitative": "search core-seconds or input tokens per verified result, by pins.costAccounting",
+     "consequence": "reported beside window 1's 2,300 core-seconds and about 40 million tokens per verified result; the cost target is met only if both are lower"
+    },
+    {
+     "onQualitative": "any row in the notNew partition",
+     "consequence": "the no-false-positive-past-novelty target is missed; the row is reported with what the novelty search missed"
+    },
+    {
+     "onQualitative": "a hit fails either check",
+     "consequence": "it is reported in falsePositive with the failing check's reason and never counted as a result"
+    },
+    {
+     "onQualitative": "the first-screen audit",
+     "consequence": "the readout reports how many audited cut rows the full screen would have kept; no row's flags change"
+    },
+    {
+     "onQualitative": "verified rows by kind",
+     "consequence": "the headline gives counts per kind (a) to (d), not one total"
+    },
+    {
+     "onQualitative": "a verified result concerns a published paper",
+     "consequence": "it is sent to the source's authors only by the program owner's decision"
+    }
+   ]
+  }
+ },
+ "digest": "91ab09b7edf84cdc36933b857fddace1b482d3e228ec7d2512aadc53286401b3",
+ "algo": "sha256-rfc8785",
+ "sealedAt": "2026-11-29T18:15:00Z",
+ "initialDigest": "91ab09b7edf84cdc36933b857fddace1b482d3e228ec7d2512aadc53286401b3",
+ "amendments": []
+}
