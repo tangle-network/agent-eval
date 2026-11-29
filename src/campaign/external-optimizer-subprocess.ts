@@ -31,6 +31,8 @@ export async function runExternalOptimizerProcess<TOutput>(args: {
   additionalArgs?: readonly string[]
   timeoutMs: number
   signal?: AbortSignal
+  /** Receive bounded stdout and stderr when the child exits successfully. */
+  onDiagnostics?: (diagnostics: { stdout: string; stderr: string }) => void
 }): Promise<TOutput> {
   if (
     !Number.isSafeInteger(args.timeoutMs) ||
@@ -71,7 +73,7 @@ export async function runExternalOptimizerProcess<TOutput>(args: {
         '--output',
         outputPath,
       ]
-      await runProcess({
+      const diagnostics = await runProcess({
         label: args.label,
         command,
         args: commandArgs,
@@ -81,6 +83,7 @@ export async function runExternalOptimizerProcess<TOutput>(args: {
         maxOutputChars: limits.maxOutputChars,
         signal: args.signal,
       })
+      args.onDiagnostics?.(diagnostics)
       throwIfAborted(args.signal, args.label)
       const raw = JSON.parse(
         await readBoundedTextFile(outputPath, limits.maxResultBytes, `${args.label} output`),
@@ -128,7 +131,7 @@ function runProcess(args: {
   timeoutMs: number
   maxOutputChars: number
   signal: AbortSignal | undefined
-}): Promise<void> {
+}): Promise<{ stdout: string; stderr: string }> {
   throwIfAborted(args.signal, args.label)
   return new Promise((resolvePromise, reject) => {
     const child = spawn(args.command, args.args, {
@@ -151,7 +154,12 @@ function runProcess(args: {
       void terminateProcessTree(child).then(
         () => {
           if (error) reject(error)
-          else resolvePromise()
+          else {
+            resolvePromise({
+              stdout: summarizeProcessOutput(stdout),
+              stderr: summarizeProcessOutput(stderr),
+            })
+          }
         },
         (cleanupError: unknown) => {
           if (error) {

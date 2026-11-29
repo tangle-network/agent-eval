@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
 import { contentHash } from '../verdict-cache'
 import { openExternalOptimizerExecutionLog } from './external-optimizer-observations'
 import {
@@ -161,13 +162,20 @@ async function runPrism(
         anthropicEndpoint: true,
         signal: context.signal,
       })
-      const result = await runExternalOptimizerProcess<{ bestCandidate: string }>({
+      let diagnostics = { stdout: '', stderr: '' }
+      const result = await runExternalOptimizerProcess<{
+        bestCandidate: string
+        stoppedBeforeProposal?: boolean
+      }>({
         label: context.name,
         tempPrefix: 'agent-eval-prism-',
         module,
         runner,
         timeoutMs,
         signal: context.signal,
+        onDiagnostics: (output) => {
+          diagnostics = output
+        },
         input: {
           ...settings,
           runtime,
@@ -189,6 +197,12 @@ async function runPrism(
         },
       })
       modelProxy.assertExecutionComplete()
+      await writeFile(`${context.artifactDir}/process-output.json`, JSON.stringify(diagnostics))
+      if (modelProxy.successfulCompletions() === 0 && result.stoppedBeforeProposal !== true) {
+        throw new Error(
+          `${context.name}: PRISM completed no admitted model calls. stdout=${diagnostics.stdout} stderr=${diagnostics.stderr}`,
+        )
+      }
       return {
         bestCandidate: result.bestCandidate,
         resumed: false,

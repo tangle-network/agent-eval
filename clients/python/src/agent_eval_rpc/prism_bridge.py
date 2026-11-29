@@ -188,7 +188,10 @@ def run(config: dict) -> dict:
             output / "prism-stop.json",
             {"reason": str(stop), "candidate": stop.candidate.to_dict()},
         )
-        return {"bestCandidate": stop.candidate.prompt}
+        return {
+            "bestCandidate": stop.candidate.prompt,
+            "stoppedBeforeProposal": stop.candidate.generation == 0,
+        }
     report = json.loads((output / "report.json").read_text())
     if not report["frontier"]:
         raise RuntimeError("PRISM returned no independently scored frontier")
