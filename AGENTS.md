@@ -44,6 +44,7 @@ Each shared concern has one owner. Import it; do not re-implement it.
 - For redacting or share-safety-checking a trace, read [redaction.md](docs/redaction.md). This package owns the one redaction core (`./traces` export); agent-runtime, traces and run-capsule import it instead of keeping their own patterns.
 - For registered experiments, read [experiment.md](docs/experiment.md).
 - For grading an app by operating its running build, read [app-grade.md](docs/app-grade.md).
+- For building a benchmark of real work from merged changes in git history, read [real-work.md](docs/real-work.md).
 - For checks without an answer key, read [verification-strategies.md](docs/verification-strategies.md).
 - For which skills recorded sessions used, or whether a skill or instruction block earns its place, read [skill-eval.md](docs/skill-eval.md).
 - For result vocabulary and certification, read [verdicts.md](docs/verdicts.md).
