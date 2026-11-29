@@ -15,8 +15,8 @@
  },
  "first-autocorrelation": {
   "chat-glm54": {
-   "runId": "record-first-autocorrelation-inequality-20261128a",
-   "curve": "runs/record-first-autocorrelation-inequality-20261128a.json"
+   "runId": "record-first-autocorrelation-inequality-20261129a",
+   "curve": "runs/record-first-autocorrelation-inequality-20261129a.json"
   },
   "program-search-glm54": {
    "runId": "evolve-first-autocorrelation-inequality-record-20261127e",
@@ -25,6 +25,10 @@
   "chat-glm54-excluded": {
    "runId": "record-first-autocorrelation-inequality-20261127a",
    "curve": "runs/record-first-autocorrelation-inequality-20261127a.json"
+  },
+  "chat-glm54-excluded-2": {
+   "runId": "record-first-autocorrelation-inequality-20261128a",
+   "curve": "runs/record-first-autocorrelation-inequality-20261128a.json"
   },
   "chat-glm53": {
    "runId": "record-first-autocorrelation-inequality-20261117a",

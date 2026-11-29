@@ -150,28 +150,39 @@
   {
    "board": "first-autocorrelation",
    "arm": "chat-glm54",
-   "runId": "record-first-autocorrelation-inequality-20261128a",
+   "runId": "record-first-autocorrelation-inequality-20261129a",
    "progress": 0.0,
    "progressAtFullBudget": 0.0,
-   "bestDistance": null,
-   "bestValue": null,
-   "bestAtFullBudget": null,
-   "matchedFreshTokens": 214843,
-   "freshTokensTotal": 214843,
-   "cachedTokensTotal": 3179200,
+   "bestDistance": 4.440892098500626e-16,
+   "bestValue": 1.5027434867095835,
+   "bestAtFullBudget": {
+    "freshAtBest": 0,
+    "distance": 4.440892098500626e-16,
+    "value": 1.5027434867095835
+   },
+   "matchedFreshTokens": 593737,
+   "freshTokensTotal": 593737,
+   "cachedTokensTotal": 33375104,
    "billedUsd": 0,
-   "samples": 0,
-   "wallHours": 0.0014866666666666667,
+   "samples": 1,
+   "wallHours": 2.114606111111111,
    "wallClockWindow": [
-    "2026-11-28T16:44:13.808Z",
-    "2026-11-28T16:44:19.160Z"
+    "2026-11-29T07:16:32.409Z",
+    "2026-11-29T09:23:24.991Z"
    ],
-   "samplesPerHour": 0.0,
+   "samplesPerHour": 0.47290130996290086,
    "refusals": 0,
    "refusalShare": 0.0,
-   "freshTokensPerSample": null,
-   "modelTurnsPerHour": 1345.2914798206277,
-   "curve": []
+   "freshTokensPerSample": 593737.0,
+   "modelTurnsPerHour": 17.024447158664433,
+   "curve": [
+    {
+     "fresh": 0,
+     "cached": 0,
+     "distance": 4.440892098500626e-16,
+     "value": 1.5027434867095835
+    }
+   ]
   },
   {
    "board": "first-autocorrelation",
@@ -186,7 +197,7 @@
     "distance": -1.0691136864693362e-10,
     "value": 1.5027434866026717
    },
-   "matchedFreshTokens": 214843,
+   "matchedFreshTokens": 593737,
    "freshTokensTotal": 4800181,
    "cachedTokensTotal": 7744,
    "billedUsd": 0,
@@ -231,7 +242,7 @@
    "bestDistance": null,
    "bestValue": null,
    "bestAtFullBudget": null,
-   "matchedFreshTokens": 214843,
+   "matchedFreshTokens": 593737,
    "freshTokensTotal": 253849,
    "cachedTokensTotal": 11645184,
    "billedUsd": 0,
@@ -250,18 +261,44 @@
   },
   {
    "board": "first-autocorrelation",
-   "arm": "chat-glm53",
-   "runId": "record-first-autocorrelation-inequality-20261117a",
+   "arm": "chat-glm54-excluded-2",
+   "runId": "record-first-autocorrelation-inequality-20261128a",
    "progress": 0.0,
    "progressAtFullBudget": 0.0,
    "bestDistance": null,
    "bestValue": null,
+   "bestAtFullBudget": null,
+   "matchedFreshTokens": 593737,
+   "freshTokensTotal": 214843,
+   "cachedTokensTotal": 3179200,
+   "billedUsd": 0,
+   "samples": 0,
+   "wallHours": 0.0014866666666666667,
+   "wallClockWindow": [
+    "2026-11-28T16:44:13.808Z",
+    "2026-11-28T16:44:19.160Z"
+   ],
+   "samplesPerHour": 0.0,
+   "refusals": 0,
+   "refusalShare": 0.0,
+   "freshTokensPerSample": null,
+   "modelTurnsPerHour": 1345.2914798206277,
+   "curve": []
+  },
+  {
+   "board": "first-autocorrelation",
+   "arm": "chat-glm53",
+   "runId": "record-first-autocorrelation-inequality-20261117a",
+   "progress": 0.0,
+   "progressAtFullBudget": 0.0,
+   "bestDistance": 0.05879337149711805,
+   "bestValue": 1.561536858206701,
    "bestAtFullBudget": {
     "freshAtBest": 326397,
     "distance": 0.05879337149711805,
     "value": 1.561536858206701
    },
-   "matchedFreshTokens": 214843,
+   "matchedFreshTokens": 593737,
    "freshTokensTotal": 2016168,
    "cachedTokensTotal": 52359296,
    "billedUsd": 0,
