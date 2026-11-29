@@ -1,7 +1,7 @@
 # Readout: claim screen of recent arXiv conjectures (registration claim-screen-arxiv-conjectures-20261129)
 
 This is the sealed readout of the registration in this folder's parent: `spec.json`, sealed into `design.json` at 2026-11-29T01:26:05Z (initial digest `66653b80`), amended twice before the outcomes it concerns were read (03:20:39Z venue, 03:34:27Z wording; current digest `e6a19dd0`).
-The ledger was frozen for this readout on 2026-11-29 at 06:20Z (screen, attempt and verify records).
+The ledger was frozen for this readout on 2026-11-29 at 06:20Z (screen, attempt and verify records) and updated at 09:10Z for the (7,4) case of 2611.20820#3, which changes no row's stage flags.
 
 ## Funnel
 
@@ -43,7 +43,7 @@ The prior reference (30 hand-picked claims pressed as model-driven runs, 1 verif
 |---|---|---|
 | (a) refutation of a stated conjecture | 2 | 2611.30048#1: no self-orthogonal [q+2,3] MDS code for even q >= 4 (false at q = 16); 2611.27685#1: a remoteness-minimising tree with a given segment sequence is starlike or has two branch vertices (false: three segment sequences whose minimisers all have three branch vertices) |
 | (b) negative answer to a question as posed, elementary; substantive versions open | 1 | 2611.21979#3: the analogue of generic separating weights for other operators (fails on the weighted path P_3 and a single arc) |
-| (c) bounded confirmation, not a proof | 6 | 2611.32465#4 (every graph of order <= 10); 2611.20820#3 (maximum exactly 2^r at five new (n, r); a sixth, (7,4), was decided by a cloud-sandbox search (maximum 16) and is not counted until both checks pass); 2611.26110#1 (8 <= n <= 400, conditional on the source's proven corollary); 2611.28840#1 (3 <= k <= 20); 2611.30684#3 (14,949 further partitions); 2611.21013#1 (65 <= k <= 2526) |
+| (c) bounded confirmation, not a proof | 6 | 2611.32465#4 (every graph of order <= 10); 2611.20820#3 (maximum exactly 2^r at six new (n, r), including (7,4), which the source names the smallest open case of Shukla's conjecture); 2611.26110#1 (8 <= n <= 400, conditional on the source's proven corollary); 2611.28840#1 (3 <= k <= 20); 2611.30684#3 (14,949 further partitions); 2611.21013#1 (65 <= k <= 2526) |
 | (d) new exact values | 1 | 2611.19635#3: N(3,8) = N(4,8) = 84 and N(7,7) = 42 (the first two may have been known to earlier authors who did not list them) |
 
 False positives (partition `falsePositive`), each a correct counterexample that failed the novelty check:
@@ -60,8 +60,8 @@ Searches before the first amendment ran as development jobs on shared build host
 | 2611.27685#1 | (a) | authoring host, 4 threads | 991 | cloud sandbox, 13 core-s |
 | 2611.21979#3 | (b) | two build-host development jobs | 5,792 | authoring host |
 | 2611.32465#4 | (c) | authoring host, one thread (two build-host jobs cancelled before running) | 3.4 (wall) | authoring host |
-| 2611.20820#3 | (c) | four build-host development jobs and two sub-second local runs; (7,4) in a cloud sandbox | 62 (+ 6,215 for (7,4)) | authoring host; (7,4) checks in progress |
-| 2611.26110#1 | (c) | authoring host, 4 processes; an extension towards n = 1000 ran in a cloud sandbox and is not part of the verified range | 322 | authoring host |
+| 2611.20820#3 | (c) | four build-host development jobs and two sub-second local runs; (7,4) in a cloud sandbox | 62 (sandbox 6,215 for (7,4)) | authoring host; (7,4) in a cloud sandbox, 165 core-s |
+| 2611.26110#1 | (c) | authoring host, 4 processes; an extension ran in a cloud sandbox (n = 889..1000, all monotone, unchecked and not contiguous with 400, so not part of the verified range) | 322 (sandbox about 70,000) | authoring host |
 | 2611.28840#1 | (c) | authoring host, sub-minute runs (build-host jobs withdrawn or cancelled before output) | not recorded | authoring host |
 | 2611.30684#3 | (c) | two build-host development jobs | 3,626 | authoring host |
 | 2611.21013#1 | (c) | authoring host, 4 threads; reproduced byte for byte in a cloud sandbox | 863 (sandbox 1,239) | cloud sandbox, 142 core-s |
