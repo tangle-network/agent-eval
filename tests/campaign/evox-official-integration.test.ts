@@ -133,12 +133,21 @@ officialIt('scores EvoX programs through Eval and keeps final cases outside sear
     })
     expect(result.best.provenance?.tokenUsage?.calls).toBe(modelReceipts.length)
     expect(modelReceipts.length).toBeGreaterThan(0)
-    const artifactDir = result.best.provenance?.artifactDir
-    if (!artifactDir) throw new Error('Missing SkyDiscover optimizer evidence')
-    const lines = await readFile(join(artifactDir, 'observations.jsonl'), 'utf8')
+    expect(result.best.provenance).toMatchObject({
+      optimizerModel: model,
+      optimizerCallRef: 'deterministic-evox-wire-fixture-v1',
+      modelExecutions: { calls: modelReceipts.length, failed: 0 },
+    })
+    const observations = result.best.provenance?.observations
+    if (!observations) throw new Error('Missing SkyDiscover optimizer evidence')
+    const lines = await readFile(observations.path, 'utf8')
     const evaluated = lines.trim().split('\n').map((line) => JSON.parse(line)).filter(
       (row): row is { candidate: string; exampleId: string } => row.kind === 'evaluation',
     )
+    expect(observations.evaluations).toBe(evaluated.length)
+    expect(evaluated).toEqual(expect.arrayContaining([
+      expect.objectContaining({ measurement: expect.objectContaining({ source: 'measured' }) }),
+    ]))
     expect(dispatched).toEqual(new Set(['train', 'selection', 'test-1', 'test-2']))
     expect(new Set(evaluated.map(({ exampleId }) => exampleId))).toEqual(new Set(['train', 'selection']))
     expect(new Set(evaluated.map(({ candidate }) => candidate.trim()))).toEqual(

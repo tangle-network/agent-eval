@@ -26,7 +26,6 @@ import {
   type OpenAICompatibleOptimizerModel,
   snapshotOptimizerModel,
 } from './optimizer-model'
-import { fsCampaignStorage } from './storage'
 import type { Scenario } from './types'
 
 const source = Object.freeze({
@@ -41,7 +40,7 @@ const worker = 'agent_eval_rpc.skydiscover_solution_bridge'
 export interface SkyDiscoverSolutionMethodConfig<TScenario extends Scenario, TArtifact>
   extends Omit<
     ExternalTextOptimizationMethodConfig<TScenario, TArtifact>,
-    'name' | 'source' | 'run' | 'resume'
+    'name' | 'source' | 'run' | 'resume' | 'searchLedger'
   > {
   /** Bound on official solution iterations. The strategy remains fixed. */
   iterations: number
@@ -71,12 +70,18 @@ export function skyDiscoverSolutionOptimizationMethod<TScenario extends Scenario
   }
   return externalTextOptimizationMethod({
     ...config,
+    searchLedger: undefined,
     name: 'skydiscover-fixed-strategy',
     source,
     evaluationId: contentHash({
       evaluator: config.evaluationId,
       iterations,
-      optimizer: { model: optimizer.model, callRef: optimizer.callRef, budget: optimizer.budget },
+      optimizer: {
+        model: optimizer.model,
+        callRef: optimizer.callRef,
+        budget: optimizer.budget,
+        servedModelPolicy: optimizer.servedModelPolicy ?? 'exact',
+      },
       runner: identity,
     }),
     timeoutMs,
@@ -86,7 +91,7 @@ export function skyDiscoverSolutionOptimizationMethod<TScenario extends Scenario
         throw new Error('SkyDiscover solution search requires one Python source string')
       const examples = [...context.trainSet, ...context.selectionSet].map(({ id }) => id)
       if (!examples.length) throw new Error('SkyDiscover requires train or selection cases')
-      const storage = fsCampaignStorage()
+      const { storage } = context
       const executions = openExternalOptimizerExecutionLog({
         storage,
         path: join(context.artifactDir, 'model-executions.jsonl'),
@@ -99,9 +104,9 @@ export function skyDiscoverSolutionOptimizationMethod<TScenario extends Scenario
       const callback = await startExternalOptimizerCallback({
         token: randomBytes(24).toString('hex'),
         maxEvaluations: context.maxEvaluations,
-        evaluate: async (request) => {
+        evaluate: async (request, signal, measured) => {
           if (typeof request.candidate !== 'string') throw new Error('Expected Python source')
-          const result = await context.evaluate(request)
+          const result = await context.evaluate(request, signal, measured)
           if (result.info.status === 'scored') {
             const cases = scored.get(request.candidate) ?? new Set<string>()
             cases.add(request.exampleId)
@@ -164,6 +169,12 @@ export function skyDiscoverSolutionOptimizationMethod<TScenario extends Scenario
           return {
             bestCandidate: output.candidate,
             resumed: false,
+            observations: evaluations.summary(),
+            modelExecution: {
+              model: optimizer.model,
+              callRef: optimizer.callRef,
+              log: executions.summary(),
+            },
             costAccounting: { kind: 'metered' as const },
           }
         },
