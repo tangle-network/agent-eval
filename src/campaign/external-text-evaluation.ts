@@ -11,10 +11,10 @@ import {
 import type { OptimizationMethodInput } from './optimization-method'
 import { runCampaign } from './run-campaign'
 import {
+  type ContrastiveEvidencePolicy,
   campaignBreakdown,
   campaignContrastiveEvidence,
   campaignEvidence,
-  type ContrastiveEvidencePolicy,
   type DescribeArtifact,
 } from './score-utils'
 import { type CampaignCellMeasurement, campaignCellMeasurement } from './search-campaign-cell'

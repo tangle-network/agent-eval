@@ -258,7 +258,9 @@ export async function prepareGepaRun<TScenario extends Scenario, TArtifact>(
     if ((input.runOptions.reps ?? 1) < 2) {
       throw new Error(`${name}: contrastiveEvidence requires at least two replicates`)
     }
-    const judge = input.judges.find(({ name: judgeName }) => judgeName === contrastiveEvidence.judge)
+    const judge = input.judges.find(
+      ({ name: judgeName }) => judgeName === contrastiveEvidence.judge,
+    )
     if (!judge?.dimensions.some(({ key }) => key === contrastiveEvidence.dimension)) {
       throw new Error(`${name}: contrastiveEvidence refers to an unconfigured judge or dimension`)
     }
