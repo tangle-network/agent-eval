@@ -239,6 +239,7 @@ def _main() -> None:
                     api=api,
                     model_proxy=model_proxy,
                     proxy_usage=proxy_usage,
+                    owner_budget_exhausted=input_value.get("ownerBudgetExhausted", False),
                 )
             if not restore_tracker.restored:
                 raise RuntimeError(
@@ -397,6 +398,7 @@ def _run_recipe(
     api: GepaApi,
     model_proxy: dict[str, Any] | None,
     proxy_usage: _ProxyUsage | None,
+    owner_budget_exhausted: bool = False,
 ) -> tuple[Any, list[Any]]:
     task = {
         "evaluator": evaluator,
@@ -420,6 +422,7 @@ def _run_recipe(
             seed=seed,
             model_proxy=model_proxy,
             proxy_usage=proxy_usage,
+            owner_budget_exhausted=owner_budget_exhausted,
         )
 
     if recipe["kind"] == "engine":
@@ -825,11 +828,14 @@ def _engine_config(
     seed: int,
     model_proxy: dict[str, Any] | None,
     proxy_usage: _ProxyUsage | None,
+    owner_budget_exhausted: bool = False,
 ) -> Any:
     engine_config = copy.deepcopy(run["engineConfig"])
     if "stop_callbacks" in engine_config:
         raise ValueError("GEPA engineConfig.stop_callbacks cannot be serialized; use stopAtScore")
     stop_callbacks: list[Any] = []
+    if owner_budget_exhausted:
+        stop_callbacks.append(lambda _state: True)
     agent_cli_run = run["engine"] in AGENT_CLI_ENGINES and bool(
         model_proxy is not None and model_proxy.get("anthropicEndpoint")
     )

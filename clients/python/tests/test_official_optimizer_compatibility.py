@@ -757,6 +757,8 @@ def test_agent_eval_gepa_bridge_resumes_state_from_a_real_prior_run(
                 trusted=True,
             )
         first_evaluations = len(evaluations)
+        assert first_evaluations == 4
+        input_value["ownerBudgetExhausted"] = True
         second = run_bridge("second-run")
         # The resumed attempt answers GEPA's discarded seed re-score from the
         # restored state instead of spending the exhausted budget.
