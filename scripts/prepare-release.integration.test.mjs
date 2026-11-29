@@ -64,10 +64,14 @@ function repository() {
   const head = commit(root, 'fix: new after publication')
   return { root, old, release, published, head }
 }
-async function registry(metadata, status = 200) {
+async function registry(metadata, status = 200, latest) {
   const requests = []
   const server = createServer((request, response) => {
     requests.push(request.url)
+    if (request.url === `/${encodeURIComponent(name)}/latest` && latest) {
+      response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(latest))
+      return
+    }
     if (request.url !== `/${encodeURIComponent(name)}/1.0.0`) {
       response.writeHead(404).end()
       return
@@ -166,6 +170,30 @@ test.each([
   expect(result.code).not.toBe(0)
   expect(result.stderr).toMatch(expected)
   expect(snapshot(fixture.root)).toEqual(before)
+})
+
+test('uses the registry publication when a newer release tag never published', async () => {
+  const { root, old, release } = repository()
+  git(root, 'tag', 'v1.0.0', release)
+  const { origin, requests } = await registry({}, 404, { name, version: '0.9.0', gitHead: old })
+  const result = await prepare(root, origin)
+  expect(result.code, result.stderr).toBe(0)
+  expect(requests).toEqual([`/${encodeURIComponent(name)}/1.0.0`, `/${encodeURIComponent(name)}/latest`])
+  expect(result.stdout).toContain('since published 0.9.0')
+  const text = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')
+  expect(text).toContain('- fix: already shipped after release preparation')
+  expect(text).toContain('- fix: new after publication')
+  expect(git(root, 'rev-parse', 'v1.0.0')).toBe(release)
+})
+
+test('refuses an inconsistent registry that reports the unpublished version as latest', async () => {
+  const { root, published } = repository()
+  const before = snapshot(root)
+  const { origin } = await registry({}, 404, { name, version: '1.0.0', gitHead: published })
+  const result = await prepare(root, origin)
+  expect(result.code).not.toBe(0)
+  expect(result.stderr).toMatch(/registry identity does not match/)
+  expect(snapshot(root)).toEqual(before)
 })
 
 test('refuses a stale tag when publication has no exact source identity', async () => {
