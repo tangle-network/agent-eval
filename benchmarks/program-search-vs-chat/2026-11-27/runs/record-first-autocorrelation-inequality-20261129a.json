@@ -1,0 +1,33 @@
+{
+ "runId": "record-first-autocorrelation-inequality-20261129a",
+ "board": "/mnt/traces/scratch/search-compare/2026-11-29/disco-otlp/plays/board-first-autocorrelation-inequality",
+ "prefix": "pages/record-first-autocorrelation-inequality",
+ "versions": [
+  {
+   "commit": "ab4a6a53794f4fecef664145ebc8f7c645f9aa78",
+   "at": "2026-11-29T07:03:56.000Z",
+   "fresh": 0,
+   "cached": 0,
+   "solved": false,
+   "known": true,
+   "grade": {
+    "measure": "distance",
+    "value": 4.440892098500626e-16,
+    "score": 1.5027434867095835,
+    "bar": 1.502743486709583,
+    "direction": "minimize"
+   },
+   "detail": "eached\": 1, \"grade\": {\"measure\": \"distance\", \"value\": 4.440892098500626e-16, \"score\": 1.5027434867095835, \"bar\": 1.502743486709583, \"direction\": \"minimize\"}}\nNOT SOLVED: does not beat the published bar 1.502743486709583 (score 1.5027434867095835, minimum improvement 1e-08); only a strict beat counts"
+  }
+ ],
+ "total": {
+  "at": "2026-11-29T09:23:24.991Z",
+  "startedAt": "2026-11-29T07:16:32.409Z",
+  "meteredRows": 38,
+  "fresh": 593737,
+  "cached": 33375104,
+  "turns": 36,
+  "attempts": 18,
+  "refused": 0
+ }
+}

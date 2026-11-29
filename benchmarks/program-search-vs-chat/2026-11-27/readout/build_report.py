@@ -13,7 +13,8 @@ import re
 import sys
 
 ARM_LABEL = {"chat-glm54": "Chat plays, GLM-5.4", "program-search-glm54": "Program search, GLM-5.4", "chat-glm53": "Chat plays, GLM-5.3 (reference)",
-             "chat-glm54-excluded": "Chat plays, GLM-5.4, stalled run (excluded)"}
+             "chat-glm54-excluded": "Chat plays, GLM-5.4, stalled run 20261127a (excluded)",
+             "chat-glm54-excluded-2": "Chat plays, GLM-5.4, driver-failed run 20261128a (excluded)"}
 ARM_COLOR = {"chat-glm54": "var(--c1)", "program-search-glm54": "var(--c2)", "chat-glm53": "var(--c3)"}
 BOARD_LABEL = {"circle-packing": "Circle packing, 26 circles (validation)", "first-autocorrelation": "First autocorrelation inequality (record attempt)"}
 
