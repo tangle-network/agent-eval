@@ -4,6 +4,43 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.24] — 2026-11-29
+
+- Prepare a new Eval release when the preceding tag never published
+- fix(gepa): load source budget exception only on owner refusal
+- fix(campaign): attach SkyDiscover evidence to shared receipts
+- Document PRISM search-ledger and model provenance
+- Bind each PRISM model execution log to its model and transport identity
+- Use content identity for the PRISM ledger qualification fixture
+- Document the Eval 2.0.23 optimizer changes
+- Retain PRISM candidate and campaign cell lineage in the search ledger
+- Record the SkyDiscover campaign export in the API inventory
+- Stop restored GEPA search before a spent evaluation ceiling
+- Keep the new campaign export ordered
+- Honor the owner evaluation ceiling in parallel GEPA restores
+- Regenerate the live analyst transport implementation digest
+- Expose pinned SkyDiscover solution search through Eval
+- chore(release): 2.0.23
+- Translate top-level Anthropic prompt caching on the bounded wire
+- Identify failed upstream PRISM proposal steps in the fixture
+- benchmarks(claim-screen): the sealed window-2 amendment 2 (digest 38fc09ab)
+- benchmarks(claim-screen): window 2 amendment 2, the driver's drain check ignores zombie workers
+- Preserve the exact EvoX baseline and callback limits
+- Format the nested search resource comparator
+- Bind PRISM model requests to the caller output limit
+- Retain PRISM diagnostics and refuse silent proposer fallback
+- Keep the EvoX gate checkout read-only during test startup
+- Import the resource judge source reference type
+- Qualify PRISM binding and stop on fully passing training cases
+- Prove official EvoX scoring in an isolated Eval campaign
+- Apply campaign evidence formatting and export order
+- Require a verified inner claim for fixed-budget comparisons
+- Score nested optimizer comparisons at fixed resources
+- Adapt official PRISM search to independently scored Eval cases
+- Show GEPA paired training evidence from matched outcomes
+- benchmarks(claim-screen): the sealed window-2 amendment 1 (digest c473487d)
+- benchmarks(claim-screen): window 2 amendment 1, the driver ends an attempt's whole process group and rows.py keeps stratum O's intended range
+
 ## [2.0.23] — 2026-11-29
 
 - Let GEPA retain its chosen state at the owner evaluation limit and skip reflection when a restored run has spent its allowance.
