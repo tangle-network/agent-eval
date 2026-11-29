@@ -1,0 +1,7 @@
+{
+ "reason": "Instrument fixes from review, no stage, definition or rule changes: attempt_driver.py now kills whatever is left of an attempt's process group before its final CPU reading (a worker that outlived its leader could run on and charge its CPU to the next attempt in the same box), and rows.py now carries screen1.intendedRange for stratum O rows as it already did for stratum U. The pinned digests of both files change accordingly.",
+ "blind": [
+  "Read before this amendment (2026-11-29 18:50Z): the first-screen records of all 1,882 stratum U rows (734 kept at posed and finite, 3 flagged misprint) and about 300 full-screen records (about 25 passing reach, about 12 passing open), several of whose open stage is incomplete because the novelty search was rate-limited.",
+  "Not read: any attempt or check outcome; no attempt has run."
+ ]
+}

@@ -29,6 +29,7 @@ def main(w1rows, d):
         if stratum == 'O':
             row['screen1'] = {'read': True, 'posed': True, 'finite': True, 'misprint': s1.get('misprint') is True,
                               'reason': 'carried from window 1 (stratum O)'}
+            row['screen1'].update({k: s1[k] for k in ('intendedRange', 'screener') if k in s1})
         else:
             row['screen1'] = {k: s1.get(k) is True for k in ('read', 'posed', 'finite', 'misprint')}
             row['screen1'].update({k: s1[k] for k in ('reason', 'intendedRange', 'screener') if k in s1})
