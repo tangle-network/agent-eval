@@ -4,6 +4,15 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.21] — 2026-11-29
+
+- style(skill-usage): sort the new SessionInjectedTurn export
+- feat(skill-usage): a session record carries the user messages a caller injected
+- test(skill-usage): a session record carries the user messages a caller injected
+- benchmarks(claim-screen): the sealed funnel readout, results by kind and where each was computed, with a check against the registration's own render
+- benchmarks(claim-screen): sealed readout rows, per-row attempts and survivors, before the funnel render
+- feat(program-search-vs-chat): the readout page's narrative source, read from this folder, its Lab run links from the environment
+
 ## [2.0.20] — 2026-11-29
 
 - benchmarks(claim-screen): the sealed second amendment
