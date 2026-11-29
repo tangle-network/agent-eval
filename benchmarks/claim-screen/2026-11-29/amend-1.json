@@ -1,0 +1,7 @@
+{
+ "reason": "Venue only: the shared build hosts are reserved for gates, so searches move to cloud sandboxes under each run's registered cap; stages, definitions, read order and the decision rule are unchanged.",
+ "blind": [
+  "Read before this amendment: the screen records of 240 rows (53 passing the open stage); one attempt reporting a refutation hit, not yet checked by either verification; one range attempt with five decided instances; one attempt stopped with no output.",
+  "Not read: any verification verdict, and the outcomes of the other attempts."
+ ]
+}
