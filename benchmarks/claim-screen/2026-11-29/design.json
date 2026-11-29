@@ -16,7 +16,7 @@
       "open": "no later arXiv version of the source and no citing work found by the novelty search (arXiv listing search on the statement's key terms and the source identifier, and the citation index's list of citing papers) resolves it; the row records what was searched and when",
       "paperRange": "recorded on every row that passes open: the range or instances the source says it verified by computer, or 'none stated'; an attempt starts beyond it"
      },
-     "attempt": "exact search code (integers, rationals or modular arithmetic; no floating point in any certificate), run as low-priority development jobs on two 16-core build hosts, at most 3 hours of one host per attempt and at most two attempts per row; rows passing open are attempted in screen order, and within an attempt the search starts beyond paperRange and goes to the largest instances the budget decides; a model-driven search press is used only where the row names why a model's search helps",
+     "attempt": "exact search code (integers, rationals or modular arithmetic; no floating point in any certificate), run in a cloud sandbox as an agent-run compute job under that run's registered time and dollar cap, at most two such jobs driving at once, at most two attempts per row; a shared build host runs only checks and scratch replays (at most 4 threads and 10 minutes, one at a time); searches completed on the build hosts before the first amendment keep their records; rows passing open are attempted in screen order, and within an attempt the search starts beyond paperRange and goes to the largest instances the budget decides; a model-driven search press is used only where the row names why a model's search helps",
      "hitDefinition": "the search's own checker accepts a finite certificate that the statement is false (refutation hit), or the search completes a stated range beyond paperRange in which every instance satisfies the statement and emits a certificate (per-instance witnesses where the statement is existential per instance, per-instance values or counts otherwise) (range hit)",
      "verification": "each hit is checked twice before it counts: (1) an independent derivation written without reading the search code, from the statement and the certificate format alone, by a different method where one exists, which must agree on every instance; (2) a standalone Python standard-library script that reads only the certificate and the statement's parameters and exits 0 only when the certificate establishes the result; a hit failing either is a false positive and keeps its row with the reason",
      "novelty": "verified rows also need verify.novel: for a refutation, no published refutation found at check time; for a range, the range exceeds paperRange and every later range found",
@@ -252,9 +252,19 @@
    ]
   }
  },
- "digest": "66653b8087ca3369550f2b08d0a9914fd4e71ffe5462112fe5b14ea618d79343",
+ "digest": "464e5e5aefac6c037ac0b8f0a539f8bbe6aa17eb38749a91e1cef0c5a6450560",
  "algo": "sha256-rfc8785",
  "sealedAt": "2026-11-29T01:26:05Z",
  "initialDigest": "66653b8087ca3369550f2b08d0a9914fd4e71ffe5462112fe5b14ea618d79343",
- "amendments": []
+ "amendments": [
+  {
+   "at": "2026-11-29T03:20:39Z",
+   "reason": "Venue only: the shared build hosts are reserved for gates, so searches move to cloud sandboxes under each run's registered cap; stages, definitions, read order and the decision rule are unchanged.",
+   "blind": [
+    "Read before this amendment: the screen records of 240 rows (53 passing the open stage); one attempt reporting a refutation hit, not yet checked by either verification; one range attempt with five decided instances; one attempt stopped with no output.",
+    "Not read: any verification verdict, and the outcomes of the other attempts."
+   ],
+   "digest": "464e5e5aefac6c037ac0b8f0a539f8bbe6aa17eb38749a91e1cef0c5a6450560"
+  }
+ ]
 }
