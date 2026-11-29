@@ -71,12 +71,20 @@ interface TaskPage {
   heldBack: { paths: string[]; inSnapshot: boolean }
   grader: { command: string; paths: string[]; testIds: string[]; sha256: string }
   graderIntegrity: { mountedReadOnly: boolean; solverWrites: string[] }
-  environment: { builds: Array<{ buildId: string; exitCode: number; treeDigest: string; imageDigest: string }> }
+  environment: {
+    builds: Array<{ buildId: string; exitCode: number; treeDigest: string; imageDigest: string }>
+  }
   timeCut: {
     baseTime: string
     latestObjectTime: string
     fullHistory: boolean
-    canaries: Array<{ store: string; token: string; plantedAt: string; probeQueries: number; hits: number }>
+    canaries: Array<{
+      store: string
+      token: string
+      plantedAt: string
+      probeQueries: number
+      hits: number
+    }>
   }
   receipts: { red: Receipt; green: Receipt }
   laterFix?: {
@@ -110,9 +118,23 @@ describe('agent-eval real-work build over invented repositories', () => {
   let config: Record<string, unknown>
   let repos: Record<string, { dir: string; name: string }>
   let manifest: Record<string, any>
-  let candidates: Array<{ id: string; repo: string; mergedCommit: string; mergedAt: string; reason: string }>
+  let candidates: Array<{
+    id: string
+    repo: string
+    mergedCommit: string
+    mergedAt: string
+    reason: string
+  }>
   let tasks: TaskPage[]
-  let spread: { cells: Array<{ task: string; solver: string; pass: boolean; tokens: number; tokensSource: string }> }
+  let spread: {
+    cells: Array<{
+      task: string
+      solver: string
+      pass: boolean
+      tokens: number
+      tokensSource: string
+    }>
+  }
   let retrieval: { cells: Array<{ task: string; pass: boolean; tools: string[] }> }
   let buildOutput: string
 
@@ -131,7 +153,11 @@ describe('agent-eval real-work build over invented repositories', () => {
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), 'real-work-e2e-'))
     outDir = join(root, 'out')
-    repos = { widget: widgetRepo(root), grid: gridScoresRepo(root), incidents: opsIncidentsRepo(root) }
+    repos = {
+      widget: widgetRepo(root),
+      grid: gridScoresRepo(root),
+      incidents: opsIncidentsRepo(root),
+    }
     const repoConfig = (repo: { dir: string; name: string }, runner: string) => ({
       name: repo.name,
       url: repo.dir,
@@ -154,7 +180,10 @@ describe('agent-eval real-work build over invented repositories', () => {
         { kind: 'evaluator', pathSegments: ['check', 'checks', 'judge*', 'calibrat*'] },
       ],
       seal: { minTest: 2, maxTestShare: 0.4, minPerRepo: 2 },
-      middleModel: { name: 'fixture-overfit-solver', command: `node ${join(FIXTURES, 'overfit-solver.mjs')}` },
+      middleModel: {
+        name: 'fixture-overfit-solver',
+        command: `node ${join(FIXTURES, 'overfit-solver.mjs')}`,
+      },
       retrieval: { command: `node ${join(FIXTURES, 'notes-solver.mjs')}` },
       audit: { agent: 'fixture-auditor', count: 3 },
       builderAgent: 'fixture-builder',
@@ -169,7 +198,9 @@ describe('agent-eval real-work build over invented repositories', () => {
     expect(build.status, buildOutput).toBe(0)
     manifest = readPage('manifest.json')
     candidates = readPage('candidates.json')
-    tasks = (manifest.tasks as string[]).map((id) => readPage<TaskPage>(join('tasks', `${id}.json`)))
+    tasks = (manifest.tasks as string[]).map((id) =>
+      readPage<TaskPage>(join('tasks', `${id}.json`)),
+    )
     spread = readPage('spread.json')
     retrieval = readPage('retrieval.json')
   }, BUILD_TIMEOUT_MS)
@@ -190,9 +221,13 @@ describe('agent-eval real-work build over invented repositories', () => {
       'fixture-owner/ops-incidents': 2,
     })
     expect(
-      candidates.filter((candidate) => candidate.reason === 'task').map((candidate) => candidate.id),
+      candidates
+        .filter((candidate) => candidate.reason === 'task')
+        .map((candidate) => candidate.id),
     ).toEqual(manifest.tasks)
-    const reasonOf = Object.fromEntries(candidates.map((candidate) => [candidate.id, candidate.reason]))
+    const reasonOf = Object.fromEntries(
+      candidates.map((candidate) => [candidate.id, candidate.reason]),
+    )
     expect(reasonOf['widget-lib-17']).toBe('already-passes')
     expect(reasonOf['widget-lib-18']).toBe('no-tests')
     expect(reasonOf['widget-lib-19']).toBe('too-large')
@@ -210,7 +245,8 @@ describe('agent-eval real-work build over invented repositories', () => {
       'widget-lib-16',
     ])
     const byReason: Record<string, number> = {}
-    for (const candidate of candidates) byReason[candidate.reason] = (byReason[candidate.reason] ?? 0) + 1
+    for (const candidate of candidates)
+      byReason[candidate.reason] = (byReason[candidate.reason] ?? 0) + 1
     expect(readPage('yield.json')).toEqual({
       candidates: candidates.length,
       tasks: tasks.length,
@@ -315,14 +351,20 @@ describe('agent-eval real-work build over invented repositories', () => {
       expect(nullCell?.pass, `${page.id} null`).toBe(false)
       expect(spread.cells.filter((cell) => cell.task === page.id)).toHaveLength(3)
     }
-    expect(spread.cells.every((cell) => ['reported', 'estimated'].includes(cell.tokensSource))).toBe(true)
+    expect(
+      spread.cells.every((cell) => ['reported', 'estimated'].includes(cell.tokensSource)),
+    ).toBe(true)
     expect(spread.cells.find((cell) => cell.solver === 'middle')?.tokensSource).toBe('reported')
   })
 
   it('cuts each solver repository at its base with no later object, held-back test or canary', () => {
     for (const page of tasks) {
       const source = repoDir(page.repo)
-      const baseTime = git(source, ['show', '-s', '--pretty=format:%cI', page.snapshotCommit], daysAgo(0)).trim()
+      const baseTime = git(
+        source,
+        ['show', '-s', '--pretty=format:%cI', page.snapshotCommit],
+        daysAgo(0),
+      ).trim()
       expect(page.timeCut.baseTime).toBe(baseTime)
       expect(page.timeCut.fullHistory).toBe(false)
       expect(Date.parse(page.timeCut.latestObjectTime)).toBeLessThanOrEqual(Date.parse(baseTime))
@@ -330,7 +372,9 @@ describe('agent-eval real-work build over invented repositories', () => {
       expect(page.heldBack.inSnapshot).toBe(false)
 
       const solverRepo = join(outDir, '.work', 'solver-repos', page.id)
-      const reachable = git(solverRepo, ['rev-list', '--all', 'HEAD'], daysAgo(0)).trim().split('\n')
+      const reachable = git(solverRepo, ['rev-list', '--all', 'HEAD'], daysAgo(0))
+        .trim()
+        .split('\n')
       expect(reachable, `${page.id} has one commit`).toHaveLength(1)
       const objects = git(
         solverRepo,
@@ -383,7 +427,9 @@ describe('agent-eval real-work build over invented repositories', () => {
     expect(cell?.pass).toBe(true)
     expect(cell?.tools).toEqual(['qmd', 'knowledge', 'search'])
     for (const page of tasks) {
-      expect(retrieval.cells.find((candidate) => candidate.task === page.id)?.pass, page.id).toBe(false)
+      expect(retrieval.cells.find((candidate) => candidate.task === page.id)?.pass, page.id).toBe(
+        false,
+      )
     }
   })
 
@@ -397,20 +443,34 @@ describe('agent-eval real-work build over invented repositories', () => {
     })
     expect(manifest.agents).toEqual(['fixture-builder', 'fixture-overfit-solver'])
     expect(manifest.audit.reruns).toHaveLength(3)
-    for (const rerun of manifest.audit.reruns as Array<{ by: string; redExit: number; greenExit: number }>) {
+    for (const rerun of manifest.audit.reruns as Array<{
+      by: string
+      redExit: number
+      greenExit: number
+    }>) {
       expect(rerun.by).toBe('fixture-auditor')
       expect(rerun.redExit).not.toBe(0)
       expect(rerun.greenExit).toBe(0)
     }
     for (const page of tasks) expect(page.builderCommit).toBe(head)
-    const testIds = tasks.filter((page) => page.split === 'test').map((page) => page.id).sort()
+    const testIds = tasks
+      .filter((page) => page.split === 'test')
+      .map((page) => page.id)
+      .sort()
     expect(manifest.seal.testSetSha256).toBe(sha256(testIds.join('\n')))
     expect(testIds.length).toBeGreaterThanOrEqual(2)
     expect(testIds.length).toBeLessThanOrEqual(Math.floor(tasks.length * 0.4))
     expect(tasks.some((page) => page.split === 'train')).toBe(true)
     expect(tasks.some((page) => page.split === 'selection')).toBe(true)
-    for (const repo of ['fixture-owner/widget-lib', 'fixture-owner/grid-scores', 'fixture-owner/ops-incidents']) {
-      expect(tasks.some((page) => page.repo === repo && page.split === 'test'), repo).toBe(true)
+    for (const repo of [
+      'fixture-owner/widget-lib',
+      'fixture-owner/grid-scores',
+      'fixture-owner/ops-incidents',
+    ]) {
+      expect(
+        tasks.some((page) => page.repo === repo && page.split === 'test'),
+        repo,
+      ).toBe(true)
     }
   })
 
@@ -447,7 +507,9 @@ describe('agent-eval real-work build over invented repositories', () => {
     const restored = JSON.parse(readFileSync(statePath, 'utf8'))
     expect(restored.tasks).toHaveLength(taskCount)
     for (const id of regraded) {
-      expect(restored.candidates.find((candidate: { id: string }) => candidate.id === id).reason).toBe('task')
+      expect(
+        restored.candidates.find((candidate: { id: string }) => candidate.id === id).reason,
+      ).toBe('task')
     }
     expect(restored.stagesRun).toContain('grade')
   })

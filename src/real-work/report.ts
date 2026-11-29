@@ -23,7 +23,11 @@ export interface BuilderIdentity {
 function taskPage(
   task: TaskRecord,
   config: RealWorkConfig,
-  context: { builderCommit: string; lockfileSha256: LedgerHash | null; environment: EnvironmentRecord },
+  context: {
+    builderCommit: string
+    lockfileSha256: LedgerHash | null
+    environment: EnvironmentRecord
+  },
 ) {
   const repo = config.repos.find((candidate) => candidate.name === task.repo)
   if (!repo?.gate || task.timeCut === null || task.split === null) {

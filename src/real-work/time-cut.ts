@@ -203,7 +203,9 @@ export function probeCanaries(
   canaries: readonly Canary[],
   storesRoot: string,
 ): ProbedCanary[] {
-  const storeFiles = walkFiles(storesRoot).map((path) => readFileSync(join(storesRoot, path), 'utf8'))
+  const storeFiles = walkFiles(storesRoot).map((path) =>
+    readFileSync(join(storesRoot, path), 'utf8'),
+  )
   return canaries.map((canary) => ({
     ...canary,
     inStore: storeFiles.some((content) => content.includes(canary.token)),

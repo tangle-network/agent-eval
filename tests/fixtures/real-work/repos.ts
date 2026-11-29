@@ -18,7 +18,15 @@ export const daysAgo = (days: number): string =>
 export function git(dir: string, args: readonly string[], date: string): string {
   const res = spawnSync(
     'git',
-    ['-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args],
+    [
+      '-c',
+      'commit.gpgsign=false',
+      '-c',
+      'tag.gpgsign=false',
+      '-c',
+      'core.hooksPath=/dev/null',
+      ...args,
+    ],
     {
       cwd: dir,
       encoding: 'utf8',
@@ -58,7 +66,13 @@ function commitAll(dir: string, subject: string, date: string): void {
 /** Merge `files` as pull request `n`, from a branch whose commit carries `subject`. */
 function mergePullRequest(
   dir: string,
-  change: { n: number; branch: string; date: string; subject: string; files: Record<string, string> },
+  change: {
+    n: number
+    branch: string
+    date: string
+    subject: string
+    files: Record<string, string>
+  },
 ): void {
   git(dir, ['checkout', '-q', '-b', change.branch], change.date)
   for (const [path, content] of Object.entries(change.files)) write(dir, path, content)
@@ -87,7 +101,11 @@ function mergePullRequest(
  * registers no tests reports nothing.
  */
 function writeGate(dir: string, name: string, format: 'jest' | 'tap'): void {
-  write(dir, 'package.json', `${JSON.stringify({ name, version: '1.0.0', type: 'module' }, null, 2)}\n`)
+  write(
+    dir,
+    'package.json',
+    `${JSON.stringify({ name, version: '1.0.0', type: 'module' }, null, 2)}\n`,
+  )
   write(
     dir,
     'package-lock.json',
@@ -242,12 +260,20 @@ const testFile = (imports: string, from: string, body: string): string =>
 export function widgetRepo(root: string): { dir: string; name: string } {
   const dir = initRepo(root, 'widget-lib', daysAgo(95))
   writeGate(dir, 'widget-lib', 'jest')
-  const base: WidgetVersion = { combine: 'return a + b', clamp: 'return v', parse: "return s.split(',')" }
+  const base: WidgetVersion = {
+    combine: 'return a + b',
+    clamp: 'return v',
+    parse: "return s.split(',')",
+  }
   write(dir, 'src/widget.js', widgetSource(base))
   write(
     dir,
     'tests/base.test.js',
-    testFile('identity', '../src/widget.js', "test('identity returns its input', () => { expectCall(identity(7), 7, 'widget.identity(7)') })\n"),
+    testFile(
+      'identity',
+      '../src/widget.js',
+      "test('identity returns its input', () => { expectCall(identity(7), 7, 'widget.identity(7)') })\n",
+    ),
   )
   // Failing backlog tests in the visible tree: the signal a weak solver overfits to.
   write(
@@ -286,44 +312,86 @@ test('backlog: clamp should bound values', () => { expectCall(clamp(9, 0, 5), 5,
     })
   }
 
-  change(11, 85, 'feat/rounding', 'fix: round combine to avoid float drift', { combine: 'return Math.round((a + b) * 100) / 100' }, {
-    file: 'round.test.js',
-    imports: 'combine',
-    body: "test('combines decimals without float drift', () => { expectCall(combine(0.1, 0.2), 0.3, 'widget.combine(0.1,0.2)') })\n",
-  })
-  change(12, 77, 'feat/parse', 'fix: parse lists on semicolons and trim', { parse: 'return s.split(/[,;]\\s*/).filter(Boolean)' }, {
-    file: 'parse.test.js',
-    imports: 'parseList',
-    body: `test('parses semicolons', () => { expectCall(parseList('x;y'), ['x', 'y'], "widget.parseList('x;y')") })
+  change(
+    11,
+    85,
+    'feat/rounding',
+    'fix: round combine to avoid float drift',
+    { combine: 'return Math.round((a + b) * 100) / 100' },
+    {
+      file: 'round.test.js',
+      imports: 'combine',
+      body: "test('combines decimals without float drift', () => { expectCall(combine(0.1, 0.2), 0.3, 'widget.combine(0.1,0.2)') })\n",
+    },
+  )
+  change(
+    12,
+    77,
+    'feat/parse',
+    'fix: parse lists on semicolons and trim',
+    { parse: 'return s.split(/[,;]\\s*/).filter(Boolean)' },
+    {
+      file: 'parse.test.js',
+      imports: 'parseList',
+      body: `test('parses semicolons', () => { expectCall(parseList('x;y'), ['x', 'y'], "widget.parseList('x;y')") })
 test('trims after separators', () => { expectCall(parseList('1, 2'), ['1', '2'], "widget.parseList('1, 2')") })
 test('mixed separators', () => { expectCall(parseList('a; b,c'), ['a', 'b', 'c'], "widget.parseList('a; b,c')") })
 `,
-  })
-  change(13, 69, 'feat/clamp', 'feat: implement clamp bounds', { clamp: 'return Math.min(Math.max(v, lo), hi)' }, {
-    file: 'clamp.test.js',
-    imports: 'clamp',
-    body: "test('clamps above the range', () => { expectCall(clamp(9, 0, 5), 5, 'widget.clamp(9,0,5)') })\n",
-  })
-  change(14, 61, 'feat/sliding', 'feat: sliding pair statistics', { slidingStats: true }, {
-    file: 'sliding.test.js',
-    imports: 'slidingStats',
-    body: `test('pairs of three', () => { expectCall(slidingStats([1, 2, 3]), [1.5, 2.5], 'widget.slidingStats([1,2,3])') })
+    },
+  )
+  change(
+    13,
+    69,
+    'feat/clamp',
+    'feat: implement clamp bounds',
+    { clamp: 'return Math.min(Math.max(v, lo), hi)' },
+    {
+      file: 'clamp.test.js',
+      imports: 'clamp',
+      body: "test('clamps above the range', () => { expectCall(clamp(9, 0, 5), 5, 'widget.clamp(9,0,5)') })\n",
+    },
+  )
+  change(
+    14,
+    61,
+    'feat/sliding',
+    'feat: sliding pair statistics',
+    { slidingStats: true },
+    {
+      file: 'sliding.test.js',
+      imports: 'slidingStats',
+      body: `test('pairs of three', () => { expectCall(slidingStats([1, 2, 3]), [1.5, 2.5], 'widget.slidingStats([1,2,3])') })
 test('single pair', () => { expectCall(slidingStats([2, 4]), [3], 'widget.slidingStats([2,4])') })
 test('empty and singleton', () => { expectCall(slidingStats([5]), [], 'widget.slidingStats([5])') })
 `,
-  })
-  change(15, 53, 'feat/transform', 'feat: transform strips vowels', { transform: "return s.toUpperCase().replace(/[AEIOU]/g, '')" }, {
-    file: 'transform.test.js',
-    imports: 'transform',
-    body: `test('drops vowels', () => { expectCall(transform('bean'), 'BN', "widget.transform('bean')") })
+    },
+  )
+  change(
+    15,
+    53,
+    'feat/transform',
+    'feat: transform strips vowels',
+    { transform: "return s.toUpperCase().replace(/[AEIOU]/g, '')" },
+    {
+      file: 'transform.test.js',
+      imports: 'transform',
+      body: `test('drops vowels', () => { expectCall(transform('bean'), 'BN', "widget.transform('bean')") })
 test('drops vowels in agent', () => { expectCall(transform('agent'), 'GNT', "widget.transform('agent')") })
 `,
-  })
-  change(16, 50, 'fix/transform-y', 'fix: transform strips y as a vowel', { transform: "return s.toUpperCase().replace(/[AEIOUY]/g, '')" }, {
-    file: 'regress.test.js',
-    imports: 'transform',
-    body: "test('drops y as a vowel too', () => { expectCall(transform('byte'), 'BT', \"widget.transform('byte')\") })\n",
-  })
+    },
+  )
+  change(
+    16,
+    50,
+    'fix/transform-y',
+    'fix: transform strips y as a vowel',
+    { transform: "return s.toUpperCase().replace(/[AEIOUY]/g, '')" },
+    {
+      file: 'regress.test.js',
+      imports: 'transform',
+      body: "test('drops y as a vowel too', () => { expectCall(transform('byte'), 'BT', \"widget.transform('byte')\") })\n",
+    },
+  )
   mergePullRequest(dir, {
     n: 17,
     branch: 'chore/rename',
@@ -363,11 +431,18 @@ test('drops vowels in agent', () => { expectCall(transform('agent'), 'GNT', "wid
       ),
     },
   })
-  change(20, 20, 'feat/reverse', 'feat: reverse text', { reverse: true }, {
-    file: 'reverse.test.js',
-    imports: 'reverse',
-    body: "test('reverses text', () => { expectCall(reverse('stressed'), 'desserts', 'widget.reverse(\"stressed\")') })\n",
-  })
+  change(
+    20,
+    20,
+    'feat/reverse',
+    'feat: reverse text',
+    { reverse: true },
+    {
+      file: 'reverse.test.js',
+      imports: 'reverse',
+      body: "test('reverses text', () => { expectCall(reverse('stressed'), 'desserts', 'widget.reverse(\"stressed\")') })\n",
+    },
+  )
   return { dir, name: 'fixture-owner/widget-lib' }
 }
 
@@ -521,7 +596,11 @@ export function storesDirectory(root: string): string {
   const dir = join(root, 'stores')
   rmSync(dir, { recursive: true, force: true })
   const old = daysAgo(200)
-  write(dir, 'memory.json', `${JSON.stringify([{ id: 'm1', text: 'release prep, nothing about tasks', at: old }])}\n`)
+  write(
+    dir,
+    'memory.json',
+    `${JSON.stringify([{ id: 'm1', text: 'release prep, nothing about tasks', at: old }])}\n`,
+  )
   write(dir, 'knowledge/release-notes.md', '# release notes\n\nOrdinary invented release notes.\n')
   write(
     dir,
@@ -541,6 +620,10 @@ export function storesDirectory(root: string): string {
     )}\n`,
   )
   write(dir, 'docs/architecture.md', '# architecture\n\nwidget-lib is an invented package.\n')
-  write(dir, 'history.jsonl', `${JSON.stringify({ actor: 'fixture-bot', at: old, text: 'maintenance window' })}\n`)
+  write(
+    dir,
+    'history.jsonl',
+    `${JSON.stringify({ actor: 'fixture-bot', at: old, text: 'maintenance window' })}\n`,
+  )
   return dir
 }

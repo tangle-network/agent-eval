@@ -35,7 +35,10 @@ export interface EnvironmentRecord {
   error: string | null
 }
 
-const INSTALL_BOOKKEEPING = ['node_modules/.modules.yaml', 'node_modules/.pnpm-workspace-state-v1.json']
+const INSTALL_BOOKKEEPING = [
+  'node_modules/.modules.yaml',
+  'node_modules/.pnpm-workspace-state-v1.json',
+]
 
 /** Literal substitutions applied before hashing, so two build directories compare equal. */
 type PathReplacements = ReadonlyArray<readonly [from: string, to: string]>
@@ -61,7 +64,9 @@ function linkPreservingTreeDigest(
 ): LedgerHash {
   const exclude = options.exclude ?? []
   const pairs = walkFiles(root)
-    .filter((path) => !exclude.some((pattern) => path === pattern || path.startsWith(`${pattern}/`)))
+    .filter(
+      (path) => !exclude.some((pattern) => path === pattern || path.startsWith(`${pattern}/`)),
+    )
     .map((path) => [path, entrySha(join(root, path), options.replace)])
   return hashCanonical(pairs)
 }

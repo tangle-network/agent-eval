@@ -37,7 +37,8 @@ function parseJestShape(text: string): ParsedTests {
   const report = parseJsonReport(text)
   const passedTests: string[] = []
   const failedTests: string[] = []
-  const suites: unknown[] = report !== null && Array.isArray(report.testResults) ? report.testResults : []
+  const suites: unknown[] =
+    report !== null && Array.isArray(report.testResults) ? report.testResults : []
   for (const suite of suites) {
     if (!isRecord(suite) || !Array.isArray(suite.assertionResults)) continue
     for (const assertion of suite.assertionResults as unknown[]) {

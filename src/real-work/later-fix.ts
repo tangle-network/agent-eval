@@ -12,13 +12,7 @@ import { join } from 'node:path'
 import type { RealWorkRepo } from './config'
 import { changedFiles, type MergedChange } from './git-history'
 import { type Grader, graderAt, isTestFile } from './grader'
-import {
-  type Receipt,
-  type ReceiptHost,
-  receiptVerdict,
-  runsAgree,
-  takeReceipt,
-} from './receipts'
+import { type Receipt, type ReceiptHost, receiptVerdict, runsAgree, takeReceipt } from './receipts'
 
 export const LATER_FIX_DAYS = 7
 const DAY_MS = 86_400_000

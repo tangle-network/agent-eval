@@ -89,7 +89,9 @@ function packageRoot(): string | null {
     const manifest = join(dir, 'package.json')
     if (existsSync(manifest)) {
       try {
-        if ((JSON.parse(readFileSync(manifest, 'utf8')) as { name?: unknown }).name === PACKAGE_NAME)
+        if (
+          (JSON.parse(readFileSync(manifest, 'utf8')) as { name?: unknown }).name === PACKAGE_NAME
+        )
           return dir
       } catch {
         // Not a readable manifest; keep walking.

@@ -25,13 +25,7 @@ import { buildLaterFix, findLaterFixes } from './later-fix'
 import { receiptMachine, receiptVerdict, runsAgree, takeReceipt } from './receipts'
 import { type BuilderIdentity, writeReport } from './report'
 import { sealSplits } from './seal'
-import {
-  middleSolver,
-  nullSolver,
-  oracleSolver,
-  retrievalSolver,
-  runSolverCell,
-} from './solvers'
+import { middleSolver, nullSolver, oracleSolver, retrievalSolver, runSolverCell } from './solvers'
 import {
   type BuildContext,
   type Candidate,
@@ -115,7 +109,10 @@ export function stageCensus(ctx: BuildContext): void {
 }
 
 /** The reason a candidate is rejected before any environment is built, if there is one. */
-function preEnvironmentReason(candidate: Candidate, config: RealWorkConfig): CandidateReason | null {
+function preEnvironmentReason(
+  candidate: Candidate,
+  config: RealWorkConfig,
+): CandidateReason | null {
   if (candidate.testPaths.length === 0) return 'no-tests'
   if (candidate.addedLineCount > config.maxAddedLines || candidate.paths.length > config.maxFiles) {
     return 'too-large'
@@ -349,7 +346,8 @@ export function stageTimeCut(ctx: BuildContext): void {
     const vacuous = probed.find((canary) => !canary.inStore)
     if (vacuous) throw new Error(`the ${vacuous.store} canary for ${task.id} is not in its store`)
     const leaked = probed.find((canary) => canary.hits > 0)
-    if (leaked) throw new Error(`the ${leaked.store} canary reached the solver context of ${task.id}`)
+    if (leaked)
+      throw new Error(`the ${leaked.store} canary reached the solver context of ${task.id}`)
     task.timeCut = {
       baseTime: cut.baseTime,
       latestObjectTime: cut.latestObjectTime,
@@ -420,7 +418,12 @@ export async function stageRetrieval(ctx: BuildContext): Promise<void> {
         prompt: task.prompt,
       })
       const pass = run.exitCode === 0 && run.failed === 0 && run.passed >= 1
-      state.retrievalCells.push({ task: task.id, pass, runId: randomUUID(), tools: report.tools ?? [] })
+      state.retrievalCells.push({
+        task: task.id,
+        pass,
+        runId: randomUUID(),
+        tools: report.tools ?? [],
+      })
       if (pass) answered.add(task.id)
     } finally {
       removeDirectory(workdir)

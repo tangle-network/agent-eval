@@ -145,7 +145,11 @@ export function openBuild(config: RealWorkConfig): BuildContext {
   let state = emptyState()
   if (existsSync(statePath)) {
     const saved = readJsonFile(statePath)
-    if (saved === null || typeof saved !== 'object' || !Array.isArray((saved as RealWorkState).stagesRun)) {
+    if (
+      saved === null ||
+      typeof saved !== 'object' ||
+      !Array.isArray((saved as RealWorkState).stagesRun)
+    ) {
       throw new Error(`${statePath} is not a real-work build state`)
     }
     state = { ...state, ...(saved as RealWorkState) }

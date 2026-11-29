@@ -72,8 +72,14 @@ export function listMerges(
     .split('\n')
     .filter(Boolean)
     .map((line) => {
-      const [mergedCommit = '', parents = '', mergedAt = '', authorName = '', authorEmail = '', subject = ''] =
-        line.split('\t')
+      const [
+        mergedCommit = '',
+        parents = '',
+        mergedAt = '',
+        authorName = '',
+        authorEmail = '',
+        subject = '',
+      ] = line.split('\t')
       const [firstParent = '', branchTip] = parents.split(' ')
       const prMatch = subject.match(/#(\d+)/)
       return {

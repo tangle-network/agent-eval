@@ -56,7 +56,10 @@ function applyChange(workdir: string, files: readonly ChangeFileContent[]): numb
 }
 
 /** Applies every file of the real change except the graders, which only the harness writes. */
-export function oracleSolver(change: readonly ChangeFileContent[], guarded: ReadonlySet<string>): Solver {
+export function oracleSolver(
+  change: readonly ChangeFileContent[],
+  guarded: ReadonlySet<string>,
+): Solver {
   return async ({ workdir }) => ({
     kind: 'apply-merged-change',
     tokens: null,
@@ -79,7 +82,11 @@ export function middleSolver(model: RealWorkConfig['middleModel']): Solver {
     const argv = [...tokenizeCommand(model.command), workdir, repo.gate?.command ?? '', prompt]
     const res = await runCommand(argv, { timeoutMs: model.timeout })
     if (!res.spawned) throw new Error(`the middle model command did not start: ${res.stderr}`)
-    return { kind: 'model', tokens: reportedTokens(`${res.stdout}\n${res.stderr}`), appliedBytes: 0 }
+    return {
+      kind: 'model',
+      tokens: reportedTokens(`${res.stdout}\n${res.stderr}`),
+      appliedBytes: 0,
+    }
   }
 }
 
@@ -113,7 +120,11 @@ export async function runSolverCell(
   task: { id: string; prompt: string; solverSnapshot: string },
   run: { repo: RealWorkRepo; grader: Grader; solver: Solver; name: SpreadCell['solver'] },
 ): Promise<{ cell: SpreadCell; wrote: string[]; report: SolverReport }> {
-  const { run: graded, wrote, report } = await solverRun(workdir, {
+  const {
+    run: graded,
+    wrote,
+    report,
+  } = await solverRun(workdir, {
     repo: run.repo,
     snapshot: task.solverSnapshot,
     grader: run.grader,
