@@ -45,7 +45,11 @@ import type {
 } from '../campaign/search-ledger-types'
 import type { SearchStateView } from '../campaign/search-state'
 import { hashCanonical } from '../ledger-core/canonical'
-import { META_SEARCH_SCORE_SOURCE, type MetaSearchScore, metaSearchScore } from './lenses/meta-search'
+import {
+  META_SEARCH_SCORE_SOURCE,
+  type MetaSearchScore,
+  metaSearchScore,
+} from './lenses/meta-search'
 
 /** The outer cell attempt an inner search runs as. */
 export type NestedSearchContainment = NonNullable<SearchOpenedEvent['containment']>
@@ -215,7 +219,14 @@ export async function runNestedSearch<TConfig>(
         const request = input(work)
         const startedAt = Date.now()
         const inner = await runInner(request)
-        return outerResult(recorder, request, inner, work.lane, Date.now() - startedAt, resourceBudget)
+        return outerResult(
+          recorder,
+          request,
+          inner,
+          work.lane,
+          Date.now() - startedAt,
+          resourceBudget,
+        )
       },
     },
   })

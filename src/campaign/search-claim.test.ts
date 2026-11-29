@@ -184,42 +184,50 @@ describe('nested search resource budgets on zero-dollar models', () => {
       expectedError: 'inner-resource-unknown',
     },
   ]
-  it.each(cases)('scores only eligible inner claims with $name', async (test) => {
-    const judge = test.budget ? nestedSearchResourceJudge(test.budget) : META_SEARCH_SCORE_SOURCE
-    const { codec: _codec, executor: _executor, ...outer } = await searchOptions('maximize', 'z', {
-      searchId: 'budget-comparison',
-      outerJudge: judge,
-    })
-    const { state } = await runNestedSearch({
-      ...outer,
-      maxExpansions: 0,
-      lane: { name: 'comparison', capacity: 1, costCap: 'hard', cellUsd: 0 },
-      ...(test.budget ? { resourceBudget: test.budget } : {}),
-      async runInner({ searchId, containment, resourceBudget }) {
-        expect(resourceBudget).toEqual(test.budget)
-        const result = await runSearch(
-          await searchOptions('maximize', 'x', {
-            searchId,
-            containment,
-            ...(test.tokenUsageUnknown ? { tokenUsageUnknown: true } : {}),
-          }),
-        )
-        expect(result.claim?.decision).toBe('ship')
-        expect(result.state.audit.spend.knownUsd).toBe(0)
-        return result.state
-      },
-    })
-    expect(state.cells()).toHaveLength(1)
-    const [attempt] = state.cells()
-    if (test.expectedError) {
-      expect(attempt?.outcome).toBe('errored')
-      expect(attempt?.outcomeReason?.code).toBe(test.expectedError)
-      expect(attempt?.score).toBeNull()
-    } else {
-      expect(attempt?.outcome).toBe('passed')
-      expect(attempt?.score).toBeGreaterThan(0.4)
-    }
-  }, 60_000)
+  it.each(cases)(
+    'scores only eligible inner claims with $name',
+    async (test) => {
+      const judge = test.budget ? nestedSearchResourceJudge(test.budget) : META_SEARCH_SCORE_SOURCE
+      const {
+        codec: _codec,
+        executor: _executor,
+        ...outer
+      } = await searchOptions('maximize', 'z', {
+        searchId: 'budget-comparison',
+        outerJudge: judge,
+      })
+      const { state } = await runNestedSearch({
+        ...outer,
+        maxExpansions: 0,
+        lane: { name: 'comparison', capacity: 1, costCap: 'hard', cellUsd: 0 },
+        ...(test.budget ? { resourceBudget: test.budget } : {}),
+        async runInner({ searchId, containment, resourceBudget }) {
+          expect(resourceBudget).toEqual(test.budget)
+          const result = await runSearch(
+            await searchOptions('maximize', 'x', {
+              searchId,
+              containment,
+              ...(test.tokenUsageUnknown ? { tokenUsageUnknown: true } : {}),
+            }),
+          )
+          expect(result.claim?.decision).toBe('ship')
+          expect(result.state.audit.spend.knownUsd).toBe(0)
+          return result.state
+        },
+      })
+      expect(state.cells()).toHaveLength(1)
+      const [attempt] = state.cells()
+      if (test.expectedError) {
+        expect(attempt?.outcome).toBe('errored')
+        expect(attempt?.outcomeReason?.code).toBe(test.expectedError)
+        expect(attempt?.score).toBeNull()
+      } else {
+        expect(attempt?.outcome).toBe('passed')
+        expect(attempt?.score).toBeGreaterThan(0.4)
+      }
+    },
+    60_000,
+  )
 })
 
 describe('searchClaimDecision', () => {
