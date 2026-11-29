@@ -6,6 +6,10 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ## [2.0.23] — 2026-11-29
 
+- Let GEPA retain its chosen state at the owner evaluation limit and skip reflection when a restored run has spent its allowance.
+- Add Airbnb PRISM as a prompt optimizer through Eval's metered model proxy.
+- Add official SkyDiscover solution search with a fixed EvoX strategy. Candidate programs are submitted to Eval's caller-owned runner for scoring.
+
 - benchmarks(claim-screen): the sealed window-2 amendment 2 (digest 38fc09ab)
 - benchmarks(claim-screen): window 2 amendment 2, the driver's drain check ignores zombie workers
 - Format the nested search resource comparator
