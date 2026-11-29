@@ -33,7 +33,7 @@ it('honors explicit artifact descriptors across the external evaluator and model
   const runDir = await mkdtemp(join(tmpdir(), 'eval-external-artifact-evidence-'))
   const server = await startModelServer('improved')
   const optimizer = localOptimizerModel(server.baseUrl)
-  const judged = new Map<string, Artifact>()
+  const judged = new Map<string, Artifact[]>()
   try {
     const method = (
       name: string,
@@ -122,33 +122,44 @@ it('honors explicit artifact descriptors across the external evaluator and model
       selectionScenarios: [{ id: 'selection', kind: 'selection' }],
       testScenarios: [{ id: 'final', kind: 'assessment' }, { id: 'final-2', kind: 'assessment' }],
       dispatchWithSurface: async (surface, { id }) => trainingArtifacts.get(id) ?? String(surface),
-      judges: [{
-        name: 'exact-artifact',
-        dimensions: [{ key: 'quality', description: 'The held-out dispatch used the improved policy' }],
-        async score({ artifact, scenario }) {
-          if (trainingArtifacts.has(scenario.id)) judged.set(scenario.id, artifact)
-          const quality = artifact === 'improved' ? 1 : 0
-          return { composite: quality, dimensions: { quality }, notes: '' }
+      judges: [
+        {
+          name: 'exact-artifact',
+          dimensions: [
+            { key: 'quality', description: 'The held-out dispatch used the improved policy' },
+          ],
+          async score({ artifact, scenario }) {
+            if (trainingArtifacts.has(scenario.id)) {
+              const artifacts = judged.get(scenario.id) ?? []
+              artifacts.push(artifact)
+              judged.set(scenario.id, artifacts)
+            }
+            const quality = artifact === 'improved' ? 1 : 0
+            return { composite: quality, dimensions: { quality }, notes: '' }
+          },
         },
-      }],
+      ],
       costCeiling: 2,
       runDir,
-      resamples: 40,
       expectUsage: 'off',
       optimizationRunOptions: { expectUsage: 'off' },
     })
 
     expect(result.best.winnerSurface).toBe('improved')
-    expect(judged).toEqual(trainingArtifacts)
+    for (const [id, original] of trainingArtifacts) {
+      expect(judged.get(id)).toEqual([original, original])
+    }
     expect(server.requests).toHaveLength(2)
-    const received = new Map(server.requests.map(({ body }) => {
-      const messages = body.messages as [{ content: string }]
-      const { name, evidence } = JSON.parse(messages[0].content) as {
-        name: string
-        evidence: Array<{ id: string; artifact?: unknown }>
-      }
-      return [name, evidence]
-    }))
+    const received = new Map(
+      server.requests.map(({ body }) => {
+        const messages = body.messages as [{ content: string }]
+        const { name, evidence } = JSON.parse(messages[0].content) as {
+          name: string
+          evidence: Array<{ id: string; artifact?: unknown }>
+        }
+        return [name, evidence]
+      }),
+    )
     expect(received.get('described')).toEqual([
       { id: 'string', artifact: 'sanitized-string' },
       { id: 'suppressed' },
