@@ -4,6 +4,13 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.22] — 2026-11-29
+
+- Update the official GEPA and Omni source revision
+- feat(program-search-vs-chat): the readout names its pull request
+- feat(program-search-vs-chat): the second first-autocorrelation chat rerun read out: a tie at matched tokens, graded and exact-checked, with each arm's behavior
+- benchmarks(claim-screen): the readout records the verified close-skew (7,4) case and the ending of the Kozlov extension
+
 ## [2.0.21] — 2026-11-29
 
 - style(skill-usage): sort the new SessionInjectedTurn export
