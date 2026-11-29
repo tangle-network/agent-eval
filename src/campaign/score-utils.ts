@@ -116,15 +116,15 @@ export interface CampaignBreakdown {
   scenarios: Array<{ scenarioId: string; composite: number; notes?: string; emitted?: string }>
 }
 
-/** How a caller describes a non-string artifact to an optimizer. The same hook
- *  serves the native reflective path and the GEPA and SkillOpt callbacks. */
+/** How a caller describes an artifact to an optimizer. Return undefined to omit it.
+ * The same hook serves native reflection and external optimizer callbacks. */
 export type DescribeArtifact<TArtifact, TScenario extends Scenario> = (
   artifact: TArtifact,
   scenario: TScenario,
 ) => unknown
 
 export interface ArtifactEvidenceOptions<TArtifact, TScenario extends Scenario> {
-  /** Describes a non-string artifact. Without it, a non-string artifact shows nothing. */
+  /** Overrides the default artifact excerpt. Return undefined to omit the artifact. */
   describeArtifact?: DescribeArtifact<TArtifact, TScenario>
   /** The scenarios the campaign ran, which `describeArtifact` receives. Required with it. */
   scenarios?: readonly TScenario[]
@@ -139,21 +139,21 @@ export interface ContrastiveEvidencePolicy {
 }
 
 /**
- * What a scored cell shows an optimizer about what the agent did. A string
- * artifact is the evidence itself, excerpted to its head and tail; any other
- * artifact is what `describeArtifact` returns for it, a JSON value kept whole
- * (it may carry structure such as inline images); without the hook a
- * non-string artifact, and a blank string, show nothing.
+ * What a scored cell shows an optimizer about what the agent did. An explicit
+ * descriptor selects the evidence for any artifact. Without one, only a
+ * nonblank string artifact is shown. String evidence is excerpted and other
+ * JSON values are kept whole.
  */
 function cellArtifactEvidence<TArtifact, TScenario extends Scenario>(
   artifact: TArtifact,
   scenario: TScenario,
   describeArtifact?: DescribeArtifact<TArtifact, TScenario>,
 ): unknown {
-  if (typeof artifact === 'string') {
-    return artifact.trim().length > 0 ? excerptEvidence(artifact) : undefined
+  if (!describeArtifact) {
+    return typeof artifact === 'string' && artifact.trim().length > 0
+      ? excerptEvidence(artifact)
+      : undefined
   }
-  if (!describeArtifact) return undefined
   const described = structuredClone(describeArtifact(artifact, scenario))
   if (described === undefined) return undefined
   assertJsonValue(described, `described artifact for '${scenario.id}'`)
@@ -231,7 +231,7 @@ export function campaignEvidence<TArtifact, TScenario extends Scenario>(
   const evidence = new Map<string, unknown>()
   for (const [scenarioId, { cell }] of worst) {
     const scenario = options.scenarios?.find((candidate) => candidate.id === scenarioId)
-    if (!scenario && options.describeArtifact && typeof cell.artifact !== 'string') {
+    if (!scenario && options.describeArtifact) {
       throw new Error(`describeArtifact needs scenario '${scenarioId}', which was not supplied`)
     }
     const value = cellArtifactEvidence(

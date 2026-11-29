@@ -122,11 +122,12 @@ export interface OptimizationMethodInput<TScenario extends Scenario, TArtifact> 
   /** Scores artifacts produced by `dispatchWithSurface`. */
   readonly judges: readonly JudgeConfig<TArtifact, TScenario>[]
   /**
-   * How the caller shows a non-string artifact to the method's optimizer, the
-   * same for every method. The GEPA, SkillOpt and external-text methods send
-   * it as each evaluation's evidence and refuse a different hook configured on
-   * the method itself; a custom method forwards it to `runOptimization`. It is
-   * never given to a method that declares `ownsArtifactDescription`.
+   * How the caller shows an artifact to the method's optimizer, the same for
+   * every method. Return undefined to omit it. The GEPA, SkillOpt and
+   * external-text methods send the description as evaluation evidence and
+   * refuse a different hook configured on the method itself. A custom method
+   * forwards it to `runOptimization`. A method that declares
+   * `ownsArtifactDescription` receives no caller hook.
    */
   readonly describeArtifact?: DescribeArtifact<TArtifact, TScenario>
   /** Method-specific artifacts are written below this directory. */

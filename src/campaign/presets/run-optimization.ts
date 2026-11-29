@@ -631,9 +631,9 @@ export interface RunOptimizationOptions<TScenario extends Scenario, TArtifact>
    *  the filesystem, whose identities are the dispatch ref's and proposer's
    *  digests. */
   searchLedger?: SearchLedgerBinding
-  /** Describes a non-string artifact as the evidence each scenario's worst
-   *  cell shows the proposer (`scenarios[].emitted`, as JSON text). The same
-   *  hook the GEPA and SkillOpt callbacks take; a string artifact needs none. */
+  /** Describes the artifact from each scenario's worst cell for the proposer
+   *  (`scenarios[].emitted`). Return undefined to omit this evidence. Without
+   *  a descriptor, the proposer sees an excerpt of a nonblank string artifact. */
   describeArtifact?: DescribeArtifact<TArtifact, TScenario>
 }
 
