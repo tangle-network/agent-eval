@@ -101,11 +101,6 @@ def _main() -> None:
     api = load_gepa_api()
     _require_model_proxy_dependencies(input_value)
 
-    callback_limit: type[Exception] = GepaEvaluationBudgetExhausted
-    if api.config_shape == "engine":
-        from gepa.oa.budget import BudgetExhausted
-
-        callback_limit = BudgetExhausted
     evaluation_count = 0
     evaluation_lock = Lock()
     restore_tracker: GepaRestoreObserver | None = None
@@ -133,7 +128,7 @@ def _main() -> None:
         )
         # A retained owner budget covers every attempt. A batch on a resumed
         # engine can reach that ceiling before its own in-process counter.
-        _raise_for_callback_status(response, callback_limit)
+        _raise_for_callback_status(response, source_engine=api.config_shape == "engine")
         with evaluation_lock:
             evaluation_count += 1
         payload = response.json()
@@ -372,7 +367,8 @@ def _decode_images(value: Any) -> Any:
 
 def _raise_for_callback_status(
     response: httpx.Response,
-    budget_exhausted: type[Exception] = GepaEvaluationBudgetExhausted,
+    *,
+    source_engine: bool = False,
 ) -> None:
     if response.status_code == 429:
         try:
@@ -380,7 +376,11 @@ def _raise_for_callback_status(
         except ValueError:
             payload = None
         if payload == {"error": "evaluation limit reached"}:
-            raise budget_exhausted("GEPA evaluation limit reached")
+            if source_engine:
+                from gepa.oa.budget import BudgetExhausted
+
+                raise BudgetExhausted("GEPA evaluation limit reached")
+            raise GepaEvaluationBudgetExhausted("GEPA evaluation limit reached")
     response.raise_for_status()
 
 

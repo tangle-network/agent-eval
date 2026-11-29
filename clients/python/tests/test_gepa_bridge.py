@@ -88,12 +88,12 @@ def test_source_gepa_receives_its_budget_stop_from_owner_callback() -> None:
     with pytest.raises(budget_exhausted):
         gepa_bridge._raise_for_callback_status(
             httpx.Response(429, json={"error": "evaluation limit reached"}, request=request),
-            budget_exhausted,
+            source_engine=True,
         )
     with pytest.raises(httpx.HTTPStatusError):
         gepa_bridge._raise_for_callback_status(
             httpx.Response(429, json={"error": "rate limited"}, request=request),
-            budget_exhausted,
+            source_engine=True,
         )
 
 
