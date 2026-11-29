@@ -30,6 +30,7 @@ export interface ExternalTextOptimizerContext {
   readonly cost: CampaignCostMeter
   readonly evaluate: (
     request: import('./external-optimizer-process').ExternalTextEvaluationRequest,
+    signal?: AbortSignal,
   ) => Promise<ExternalTextEvaluationResponse>
 }
 

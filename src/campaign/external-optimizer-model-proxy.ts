@@ -31,7 +31,7 @@ type ExternalOptimizerModelProxyArgs = {
   budget: ExternalOptimizerModelBudget
   /** Served-model acceptance for every proxied call. Default `'exact'`. */
   servedModelPolicy?: ServedModelPolicy
-  costLedger: CostLedgerHandle
+  costLedger: Pick<CostLedgerHandle, 'runPaidCall'>
   phase: string
   actor: string
   /** Cost-ledger channel. Defaults to `optimizer`. */

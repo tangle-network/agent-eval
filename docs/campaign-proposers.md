@@ -329,6 +329,21 @@ See [evaluation integrity](./evaluation-integrity.md) for reusable claims and th
 
 The runnable version is in [`examples/compare-optimization-methods`](../examples/compare-optimization-methods/).
 
+## Run Airbnb PRISM
+
+`prismOptimizationMethod()` runs the official prompt-only PRISM search behind Eval's complete optimizer contract.
+Install the pinned [Airbnb agent-harness-optimizer source](https://github.com/airbnb/agent-harness-optimizer) in a separate Python environment alongside `agent-eval-rpc` using `uv sync --project clients/python --frozen --group prism-source`.
+The [dependency group](../clients/python/pyproject.toml) owns the interpreter requirement and source pin.
+Supply that interpreter as `python`, the caller-owned model executor as `optimizer`, and the independent evaluator's passing cutoff as `passScore`.
+
+Give the method a prompt string and non-empty training and selection partitions.
+PRISM proposes `candidatesPerGeneration` alternatives and Eval bounds their measurements with `maxConcurrentEvaluations` and `maxEvaluations`.
+The planner and proposer use a loopback model endpoint with the caller's model and cost limits.
+Only scored training cases return trace and judge evidence to the optimizer.
+When every measured training case passes, the bridge retains the incumbent and a stop receipt without invoking a proposer. An incomplete train cohort with no graded failures stops with an error.
+Selection case scores guide PRISM's frontier. The final cases stay in Eval for independent comparison.
+The adapter admits prompt changes. PRISM's executable middleware and source checkpoint resume require separate execution contracts.
+
 ## Install Official GEPA
 
 From the repository root, install the bridge and locked standard-engine dependencies:
