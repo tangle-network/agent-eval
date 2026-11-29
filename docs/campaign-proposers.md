@@ -342,6 +342,8 @@ The planner and proposer use a loopback model endpoint with the caller's model a
 Only scored training cases return trace and judge evidence to the optimizer.
 When every measured training case passes, the bridge retains the incumbent and a stop receipt without invoking a proposer. An incomplete train cohort with no graded failures stops with an error.
 Selection case scores guide PRISM's frontier. The final cases stay in Eval for independent comparison.
+Supply `searchLedger.identity` to retain a verified [search ledger](./search-ledger.md) with the candidate prompts, measured campaign cells, and optimizer spend.
+The result also identifies the model and transport that answered each optimizer call.
 The adapter admits prompt changes. PRISM's executable middleware and source checkpoint resume require separate execution contracts.
 
 ## Install Official GEPA
