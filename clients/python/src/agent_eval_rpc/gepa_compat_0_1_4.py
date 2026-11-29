@@ -9,7 +9,7 @@ from types import ModuleType
 from typing import Any
 
 GEPA_VERSION = "0.1.4"
-GEPA_REVISION = "d771eb21b5dd3228bc3f567293d2ccfc423fc900"
+GEPA_REVISION = "ce5b0d6e3d6af6c6dbec6de2c54536bbb961d309"
 
 
 class GepaEvaluationBudgetExhausted(BaseException):
