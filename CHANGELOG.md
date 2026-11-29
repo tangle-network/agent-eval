@@ -4,6 +4,32 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.20] — 2026-11-29
+
+- benchmarks(claim-screen): the sealed second amendment
+- benchmarks(claim-screen): second amendment states the unchanged attempt budget in core-hours and why the venue changed
+- benchmarks(claim-screen): the sealed venue amendment
+- feat(program-search-vs-chat): seal the fifth amendment (digest e20b9119), before the second first-autocorrelation chat rerun is pressed
+- benchmarks(claim-screen): amend the attempt venue to cloud sandboxes, stages and definitions unchanged
+- fix(worktree): supply missing managed commit identity
+- fix(search): retain proposer errors with trailing process whitespace
+- feat(program-search-vs-chat): amend the registration for one more first-autocorrelation chat rerun, each death's cause read from records and the served-fix precondition named
+- docs(real-work): name the install and build a checkout needs before the command
+- fix(real-work): route real-work --help to its own usage, and let the test run the built CLI
+- style(real-work): format the builder and its test
+- feat(real-work): build a benchmark of real work from merged changes
+- benchmarks(claim-screen): the sealed registration (digest 66653b80), sealed at 2026-11-29T01:26:05Z before any screen outcome
+- benchmarks(claim-screen): register the arXiv conjecture screen, its sourcing and row instruments, before any outcome
+- feat(program-search-vs-chat): the first-autocorrelation chat rerun read out, the stalled run kept as an excluded row
+- feat(program-search-vs-chat): seal the fourth amendment (digest f1af5ba7), before the first-autocorrelation chat rerun is pressed
+- feat(program-search-vs-chat): amend the registration to rerun the stalled first-autocorrelation chat arm, the stalled run excluded with its evidence
+- feat(program-search-vs-chat): the report prints values and progress exactly, so a near miss never reads as a pass
+- feat(program-search-vs-chat): the report charts read on log tokens with the matched point marked
+- fix(program-search-vs-chat): drop the macOS metadata files the archive copy added
+- feat(program-search-vs-chat): the readout — every arm's curve, the registered comparison and the exact checks, reproducible from the committed records
+- feat(program-search-vs-chat): the readout scripts, the GLM-5.3 reference curves and the engine attempts summary
+- feat(program-search-vs-chat): export each arm's curve from its run records, and the circle-packing engine arm's curve
+
 ## [2.0.19] — 2026-11-28
 
 - feat(skill-usage): a session record names the instruction files its harness loaded
