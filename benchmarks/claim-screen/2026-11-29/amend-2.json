@@ -1,0 +1,7 @@
+{
+ "reason": "Wording only: states the unchanged attempt budget in core-hours (48 per attempt, at most two per row) and why the venue changed; no stage, definition or rule changes.",
+ "blind": [
+  "Read before this amendment: everything listed in amend-1.json; two refutation hits checked by both verifications and judged new; one refutation hit judged not new (prior publication); five range hits whose verifications had not reported.",
+  "Not read: the range hits' verification verdicts."
+ ]
+}
