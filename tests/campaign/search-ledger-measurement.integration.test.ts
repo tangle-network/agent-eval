@@ -782,6 +782,38 @@ describe('an evaluation whose campaign threw keeps what its settled cells spent'
   })
 })
 
+it('records a proposer failure with trailing process whitespace and preserves its original error', async () => {
+  const failure = new Error('git commit failed: missing author identity\n')
+  await expect(
+    runOptimization<Scenario, TextArtifact>({
+      scenarios: [{ id: 'train', kind: 'qa' }],
+      baselineSurface: 'BASE',
+      dispatchWithSurface: async () => ({ text: 'better' }),
+      judges: [betterJudge],
+      proposer: {
+        kind: 'failing-candidate',
+        async propose() {
+          throw failure
+        },
+      },
+      populationSize: 1,
+      maxGenerations: 1,
+      expectUsage: 'off',
+      runDir,
+    }),
+  ).rejects.toBe(failure)
+  expect(readLedger(join(runDir, 'search', 'ledger.jsonl'))).toContainEqual(
+    expect.objectContaining({
+      kind: 'operation-recorded',
+      operationKind: 'candidate-generation',
+      outcome: {
+        status: 'failed',
+        failure: { code: 'proposer-error', message: 'git commit failed: missing author identity' },
+      },
+    }),
+  )
+})
+
 describe('selfImprove shows a described artifact to every optimizer', () => {
   const describeArtifact = (artifact: TextArtifact) => ({ answer: artifact.text })
   const scenarios = ['t1', 't2', 's1', 'h1', 'h2'].map((id) => ({ id, kind: 'qa' }))

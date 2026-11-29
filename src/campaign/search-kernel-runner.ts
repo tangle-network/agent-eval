@@ -804,6 +804,6 @@ function interruptedAccounting(): SearchAttemptAccounting {
 }
 
 function errorMessage(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error)
-  return text.trim().length > 0 ? text : 'the proposer failed without a message'
+  const message = error instanceof Error ? error.message : String(error)
+  return redactText(message, { profile: 'share' }).trim() || 'the proposer failed without a message'
 }
