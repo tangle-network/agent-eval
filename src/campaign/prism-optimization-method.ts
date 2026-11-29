@@ -221,7 +221,11 @@ async function runPrism(
         bestCandidate: result.bestCandidate,
         resumed: false,
         observations: observationLog.summary(),
-        modelExecutions: executionLog.summary(),
+        modelExecution: {
+          model: optimizer.model,
+          callRef: optimizer.callRef,
+          log: executionLog.summary(),
+        },
         costAccounting: {
           kind: modelProxy.requestAttempts() > 0 ? 'metered' : 'no-paid-work',
         } as const,

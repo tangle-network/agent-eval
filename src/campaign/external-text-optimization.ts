@@ -630,7 +630,13 @@ async function finishRun<TScenario extends Scenario, TArtifact>(
       artifactDir: run.artifactDir,
       ...(tokenUsage ? { tokenUsage } : {}),
       ...(observed ? { observations: observed.summary } : {}),
-      ...(result.modelExecutions ? { modelExecutions: result.modelExecutions } : {}),
+      ...(result.modelExecution
+        ? {
+            optimizerModel: result.modelExecution.model,
+            optimizerCallRef: result.modelExecution.callRef,
+            modelExecutions: result.modelExecution.log,
+          }
+        : {}),
     },
   }
 }

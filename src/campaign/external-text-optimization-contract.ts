@@ -47,7 +47,11 @@ export interface ExternalTextOptimizerResult {
   bestCandidate: ExternalTextCandidate
   resumed: boolean
   observations?: ExternalOptimizerObservationSummary
-  modelExecutions?: ExternalOptimizerExecutionSummary
+  modelExecution?: {
+    model: string
+    callRef: string
+    log: ExternalOptimizerExecutionSummary
+  }
   costAccounting:
     | { kind: 'metered' }
     | { kind: 'no-paid-work' }

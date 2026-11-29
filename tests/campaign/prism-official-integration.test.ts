@@ -167,6 +167,11 @@ officialIt.each([
       }
       expect(evaluation.best.winnerSurface).toContain('{"status":"ready"}')
       expect(evaluation.best.winnerComposite).toBe(1)
+      expect(evaluation.best.provenance).toMatchObject({
+        optimizerModel: 'claude-opus-4-7',
+        optimizerCallRef: 'scripted-prism-owner',
+        modelExecutions: { calls: observedCalls.length, failed: 0 },
+      })
       const ledger = await readFile(ledgerPath, 'utf8')
       expect(ledger).toContain('"taskId":"train"')
       expect(ledger).toContain('"taskId":"selection"')
