@@ -248,7 +248,7 @@ function outerResult<TConfig>(
       `runNestedSearch: inner search ${inner.searchId} is open; runInner must return it closed`,
     )
   }
-  const score = metaSearchScore(inner)
+  const score = metaSearchScore(inner, { requireVerifiedClaim: resourceBudget !== undefined })
   const { spend, tokens } = inner.audit
   const metrics: Record<string, number> = {
     knownUsd: spend.knownUsd,
