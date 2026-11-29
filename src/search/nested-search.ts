@@ -39,6 +39,7 @@ import type { SearchRecorder } from '../campaign/search-ledger-recording'
 import type {
   SearchAttemptAccounting,
   SearchOpenedEvent,
+  SearchSourceRef,
   SearchSplit,
   SearchTaskOutcome,
 } from '../campaign/search-ledger-types'
