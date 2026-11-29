@@ -94,8 +94,10 @@ export {
 } from './lenses'
 export {
   type NestedSearchContainment,
+  type NestedSearchResourceBudget,
   type NestedSearchRunInput,
   nestedSearchId,
+  nestedSearchResourceJudge,
   type RunNestedSearchOptions,
   runNestedSearch,
   searchConfigCodec,
