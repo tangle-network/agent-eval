@@ -122,7 +122,10 @@ function defaultGit(args: string[], cwd: string, overrides?: GitEnvironment): Ui
       err && typeof err === 'object' && 'stderr' in err
         ? String((err as { stderr: unknown }).stderr)
         : ''
-    throw new WorktreeAdapterError(`git ${args.join(' ')} failed: ${stderr || String(err)}`, err)
+    throw new WorktreeAdapterError(
+      `git ${args.join(' ')} failed: ${stderr.trim() || String(err).trim()}`,
+      err,
+    )
   }
 }
 
@@ -138,6 +141,38 @@ function gitBytes(git: GitRunner, args: string[], cwd: string, env?: GitEnvironm
 
 function gitText(git: GitRunner, args: string[], cwd: string, env?: GitEnvironment): string {
   return gitBytes(git, args, cwd, env).toString('utf8').trim()
+}
+
+/** Let Git resolve configured identities; fill only a component Git refuses as missing. */
+function managedCommitIdentity(git: GitRunner, cwd: string): GitEnvironment {
+  const env: Record<string, string> = {}
+  for (const role of ['AUTHOR', 'COMMITTER']) {
+    for (let missing = 0; ; missing++) {
+      try {
+        gitText(git, ['var', `GIT_${role}_IDENT`], cwd, env)
+        break
+      } catch (error) {
+        const cause = error instanceof WorktreeAdapterError ? error.cause : undefined
+        const stderr =
+          cause && typeof cause === 'object' && 'stderr' in cause ? String(cause.stderr) : ''
+        const component =
+          /^fatal: (?:empty ident name \(.+\) not allowed|no name was given and auto-detection is disabled)$/m.test(
+            stderr,
+          )
+            ? 'NAME'
+            : /^fatal: (?:unable to auto-detect email address \(.+\)|no email was given and auto-detection is disabled)$/m.test(
+                  stderr,
+                )
+              ? 'EMAIL'
+              : undefined
+        if (!component) throw error
+        const key = `GIT_${role}_${component}`
+        if (missing >= 2 || env[key] !== undefined) throw error
+        env[key] = component === 'NAME' ? 'agent-eval' : 'agent-eval@localhost'
+      }
+    }
+  }
+  return env
 }
 
 function hasRegisteredWorktree(git: GitRunner, repoRoot: string, path: string): boolean {
@@ -723,7 +758,12 @@ export function gitWorktreeAdapter(opts: GitWorktreeAdapterOptions): WorktreeAda
       )
       if (status.length > 0) {
         gitText(git, ['add', '-A'], worktree.path)
-        gitText(git, ['commit', '-m', summary], worktree.path)
+        gitText(
+          git,
+          ['commit', '-m', summary],
+          worktree.path,
+          managedCommitIdentity(git, worktree.path),
+        )
       }
       const candidateCommit = resolveCommit(git, worktree.path, 'HEAD')
       const candidateTree = gitText(
