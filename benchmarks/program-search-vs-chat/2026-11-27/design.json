@@ -17,7 +17,7 @@
       "first-autocorrelation": "plays/board-first-autocorrelation-inequality/record.md: hours 4, stop at the deadline, from the published construction (published.json sha256 41728c8f9f903f3a6e3567096a865e7b0fff1bfa61c737bebbed2036fb2ba6f2)"
      },
      "excludedRuns": {
-      "first-autocorrelation": "record-first-autocorrelation-inequality-20261127a, stalled and stopped by the Lab keeper with no construction; the arm's run for this board is a rerun of the same play pressed after the fourth amendment"
+      "first-autocorrelation": "record-first-autocorrelation-inequality-20261127a and record-first-autocorrelation-inequality-20261128a, each ended in the harness with no construction; the arm's run for this board is the one rerun of the same play pressed after the fifth amendment, once its precondition holds"
      }
     }
    },
@@ -148,6 +148,26 @@
     {
      "onQualitative": "the rerun stalls, or ends without a construction for a cause outside the play (a keeper stop, a harness or seat failure)",
      "consequence": "it is reported as such with its evidence and the first-autocorrelation pair stays uninformative; no further rerun without a new amendment"
+    },
+    {
+     "onQualitative": "the fifth amendment reads both first-autocorrelation chat deaths from records. Run record-first-autocorrelation-inequality-20261127a (admitted 01:25:59Z, box sandbox-4718c5a73958): its root stream (root-stream.jsonl) printed its last reasoning delta at 02:39:08Z and its last event, awaiting-result, at 02:47:08Z; the box's Sandbox sidecar had exhausted its V8 heap at 02:38:47Z (FATAL ERROR: Ineffective mark-compacts near heap limit, exit 134) and the host-agent recovered its session at 02:38:59Z, but the root's execution never streamed again, and the Lab keeper stopped the run at 03:56Z for 75 minutes without a stream (result.json source discovery-lab/keeper/stalled). Run record-first-autocorrelation-inequality-20261128a (admitted 15:33:28Z, box sandbox-91453757a7b8): the sidecar exhausted its default heap of about 2 GB at 16:28:21Z after 3,280 s of uptime in the same long reasoning-heavy OpenCode session shape; the root stream's last reasoning delta is at 16:28:09Z and its awaiting-result at 16:36:10Z; the host-agent had restarted at 15:46:42Z and never tailed the running box, so the respawned sidecar kept its boot identity and refused every session token, and Runtime's replacement failed with SandboxError: HTTP 403: Invalid authentication token, settling the run driver-failed at 16:46:01Z (result.json error.failure, code retained-unobservable). The sidecar and host-agent log lines are as the owning investigations read them from the hosts: agent-container #21641 (merge commit e16d45cf49fff382948e64e15823fe52ef68023e) and the sidecar-heap and sandbox-runpath investigations' notes (status/sidecar-heap.md, status/sandbox-runpath.md, outside this repository)",
+     "consequence": "both runs are excluded and disclosed with this evidence; neither committed a construction (deliverables.git holds no commit in either, play-check.json reads no pages), and with smoothed surrogate values set aside neither root stream printed a score below the published 1.502743486709583; their metered tokens (253,849 and 214,843 fresh, 11,645,184 and 3,179,200 cached) and tool calls (119 and 63) are reported beside the comparison, never graded into it"
+    },
+    {
+     "onQualitative": "the precondition for the fifth amendment's rerun: the Sandbox release served on the cell the run uses contains both fixes, agent-container #21641 (merge commit e16d45cf49fff382948e64e15823fe52ef68023e) and the merge commit of the sidecar heap fix (agent-container branch fix/sidecar-reasoning-heap)",
+     "consequence": "before the press, the served sha is read from the orchestrator's /version through tangle-ops release latest --json, with its controller, Worker and Platform versions agreeing and host drift 0, and the GitHub compare API (repos/tangle-network/agent-container/compare/<fix merge commit>...<served sha>) must read ahead or identical with behind_by 0 for each fix; both outputs are kept with the readout, and the box's sidecar image digest is read back from the run's session capture and reported beside them; until the precondition holds no rerun is pressed, and if it never holds the pair stays uninformative"
+    },
+    {
+     "onQualitative": "exactly one further chat run on the first-autocorrelation board: the same play plays/board-first-autocorrelation-inequality/record.md (hours 4, stop at the deadline, from the published construction, its registered Sandbox cap of 1.80 USD), pressed with --seat opencode/zai-coding-plan/glm-5.4 on the single-stage seat chain opencode/zai-coding-plan/glm-5.4 with reasoningEffort low and the root profile profiles/roles/board-solver.json, queued on the seat without preemption or priority, graded by the same play_check.py and exact_check.py and exported the same way (export.py chat, then compare.py)",
+     "consequence": "its graded curve is the chat arm's first-autocorrelation run and the program-search arm stays as recorded; a stop for harness or infrastructure inside the registered four hours is continued on the same run (disco resume --reopen with total hours 4, or disco steer), never pressed afresh; the four hours count from its first admission, so time down is not added back, and the Sandbox cap is not raised"
+    },
+    {
+     "onQualitative": "for the fifth amendment's rerun, a result is what the run delivered by the end of its registered four hours under its own play: every committed construction version, graded by play_check.py at its cumulative fresh tokens and read at the board's matched token point, including no construction at all, which scores 0 and is a result. A harness death is an end before the deadline for a cause outside the play (a driver failure, a keeper stall stop whose silence follows a harness, sidecar, box, Sandbox or seat failure, a refused replacement) that a continuation within the four hours does not bring back to driving through the deadline",
+     "consequence": "the cause of every stop is read from the run's own records (result.json, lifecycle.jsonl, root-stream.jsonl, traces facts and traces behavior) and, for a box or sidecar failure, from the owning investigation, and is named in the readout before the run is classified as a result or a death"
+    },
+    {
+     "onQualitative": "the fifth amendment's rerun dies in the harness",
+     "consequence": "the first-autocorrelation pair stays uninformative, with the cause named from records; the two-board figure keeps that board at zero difference (missing: zero-diff); any construction it committed before the death is graded, exact-checked and reported beside the comparison, outside the estimand; no further rerun without another amendment"
     }
    ]
   },
@@ -166,7 +186,7 @@
    "onFail": "refuse-contrast"
   }
  },
- "digest": "f1af5ba7ca39308928cd44a88afa8eed9258698a0dfe478af009576f8e775a21",
+ "digest": "e20b911908086e75b3f3df4cf3adc2544af2247220a093becab6a71edf83352e",
  "algo": "sha256-rfc8785",
  "sealedAt": "2026-11-27T21:40:00Z",
  "initialDigest": "5482568bfcc6d643bfa4ffd1d1c93fd681879de4e8bbeb7907d2e05648e62fff",
@@ -206,6 +226,16 @@
     "No outcome of the rerun exists: it is pressed after this amendment is sealed."
    ],
    "digest": "f1af5ba7ca39308928cd44a88afa8eed9258698a0dfe478af009576f8e775a21"
+  },
+  {
+   "at": "2026-11-29T02:45:00Z",
+   "reason": "Both first-autocorrelation GLM-5.4 chat runs died in the harness, not in the play: in each the box's Sandbox sidecar exhausted its V8 heap in a long reasoning-heavy OpenCode session (record-first-autocorrelation-inequality-20261127a at 02:38:47Z, after which its root never streamed again and the Lab keeper stopped it at 03:56Z; record-first-autocorrelation-inequality-20261128a at 16:28:21Z, after which the respawned sidecar refused every session token, Runtime's replacement failed with HTTP 403 and the run settled driver-failed at 16:46:01Z), so the one pair that can separate search from recall has no chat result. The fourth amendment allows no further rerun without a new amendment; this one allows exactly one more run of the same play on the same seat chain, budget and grading, pressed only once the served Sandbox contains agent-container #21641 and the sidecar heap fix, and says what counts as a harness death and what follows from another one. The program-search arm is unchanged.",
+   "blind": [
+    "Every outcome of the registered runs and of the first rerun had been read and reported (agent-eval #1377 and #1380): searchMinusChat -0.50 over two boards; program search's first-autocorrelation best 1.50274348660267122, exactly feasible and 1.07e-10 under the bar, below the 1e-8 minimum improvement; both GLM-5.4 chat runs on that board ended with no construction.",
+    "For this amendment the two dead chat runs' records were read: result.json, lifecycle.jsonl, seat-admission.json, play-check.json, wrapup-recorded.json, the session capture headers, root-stream.jsonl (event kinds, tool calls and every printed score-like value, none below the published value once a smoothed surrogate is set aside) and traces facts and traces behavior. The Sandbox host and sidecar logs were not read directly; they are cited as agent-container #21641 and the sidecar-heap investigation read them.",
+    "No outcome of the rerun exists: it is pressed after this amendment is sealed and merged, and only once its precondition holds. At seal time the orchestrator served 357538383646df40ae6b8a64857973096e7fc222, which contains #21641 (GitHub compare: ahead 112, behind 0), and the sidecar heap fix was not yet merged (branch fix/sidecar-reasoning-heap at d61e35fe)."
+   ],
+   "digest": "e20b911908086e75b3f3df4cf3adc2544af2247220a093becab6a71edf83352e"
   }
  ]
 }
