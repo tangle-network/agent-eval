@@ -32,31 +32,37 @@ if (new RegExp(`^## \\[${version.replaceAll('.', '\\.')}\\]`, 'm').test(old)) {
   throw new Error(`CHANGELOG.md already contains ${version}`)
 }
 
-// Manual publication may be untagged and may ship commits after the nominal
-// release commit. npm's exact-version gitHead identifies what actually shipped.
-// Only a missing gitHead can use the native publisher's exact version tag;
-// inconsistent publication evidence must never fall back to an older boundary.
+// npm's exact-version gitHead identifies what shipped even when publication
+// included commits beyond the version bump. A 404 means the current bump has
+// not published. In that case use the registry's last published stable version.
 const registry = (process.env.npm_config_registry || process.env.NPM_CONFIG_REGISTRY || 'https://registry.npmjs.org').replace(/\/$/, '')
-const url = `${registry}/${encodeURIComponent(name)}/${encodeURIComponent(current)}`
-const response = await fetch(url, { signal: AbortSignal.timeout(15_000) })
+const metadata = (release) => fetch(`${registry}/${encodeURIComponent(name)}/${encodeURIComponent(release)}`, {
+  signal: AbortSignal.timeout(15_000),
+})
+const exact = await metadata(current)
+const response = exact.status === 404 ? await metadata('latest') : exact
 if (!response.ok) throw new Error(`cannot identify published ${name}@${current}: registry answered ${response.status}`)
 const published = await response.json()
-if (published.name !== name || published.version !== current) {
-  throw new Error(`registry identity does not match ${name}@${current}`)
+const lastPublished = published.version
+if (published.name !== name || (exact.status === 404
+  ? !isEarlierVersion(lastPublished, current)
+  : lastPublished !== current)) {
+  throw new Error(`registry identity does not match a published version of ${name} at or before ${current}`)
 }
+// The exact published version tag is allowed only when npm omitted gitHead.
 let source = published.gitHead
 if (source === undefined) {
-  source = git('rev-parse', '--verify', `refs/tags/v${current}^{commit}`)
+  source = git('rev-parse', '--verify', `refs/tags/v${lastPublished}^{commit}`)
 } else if (typeof source !== 'string' || !/^[0-9a-f]{40}$/.test(source)) {
-  throw new Error(`published ${name}@${current} has an invalid gitHead`)
+  throw new Error(`published ${name}@${lastPublished} has an invalid gitHead`)
 }
 git('merge-base', '--is-ancestor', source, 'HEAD')
 const previous = JSON.parse(git('show', `${source}:package.json`))
-if (previous.name !== name || previous.version !== current) {
-  throw new Error(`published source ${source} does not contain ${name}@${current}`)
+if (previous.name !== name || previous.version !== lastPublished) {
+  throw new Error(`published source ${source} does not contain ${name}@${lastPublished}`)
 }
 const subjects = git('log', '--no-merges', '--format=%s', `${source}..HEAD`).split('\n').filter(Boolean)
-if (!subjects.length) throw new Error(`no commits since published ${current} (${source})`)
+if (!subjects.length) throw new Error(`no commits since published ${lastPublished} (${source})`)
 const date = new Date().toISOString().slice(0, 10)
 const section = `## [${version}] — ${date}\n\n${subjects.map((subject) => `- ${subject}`).join('\n')}`
 edits.push({
@@ -65,4 +71,12 @@ edits.push({
 })
 
 for (const { path, text } of edits) writeFileSync(path, text)
-console.log(`Prepared ${version} from ${subjects.length} commits since published ${current} (${source})`)
+console.log(`Prepared ${version} from ${subjects.length} commits since published ${lastPublished} (${source})`)
+
+function isEarlierVersion(left, right) {
+  if (typeof left !== 'string' || !/^\d+\.\d+\.\d+$/.test(left)) return false
+  const a = left.split('.').map(BigInt)
+  const b = right.split('.').map(BigInt)
+  const differing = a.findIndex((value, index) => value !== b[index])
+  return differing >= 0 && a[differing] < b[differing]
+}
