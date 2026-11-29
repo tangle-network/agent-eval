@@ -1,14 +1,31 @@
 # Readout: claim screen of recent arXiv conjectures (registration claim-screen-arxiv-conjectures-20261129)
 
 This is the sealed readout of the registration in this folder's parent: `spec.json`, sealed into `design.json` at 2026-11-29T01:26:05Z (initial digest `66653b80`), amended twice before the outcomes it concerns were read (03:20:39Z venue, 03:34:27Z wording; current digest `e6a19dd0`).
-The ledger was frozen for this readout on 2026-11-29 at __FROZEN__.
+The ledger was frozen for this readout on 2026-11-29 at 06:20Z (screen, attempt and verify records).
 
 ## Funnel
 
-`funnel.txt` is the registration's own render, `seal.ts funnel readout/rows.jsonl`, over every population row; the gate that merges this readout runs `seal.ts verify`, re-renders the funnel from `rows.jsonl` and compares it with `funnel.txt` and `survivors.json`.
+`funnel.txt` is the registration's own render, `seal.ts funnel readout/rows.jsonl`, over every population row; `check.sh` (run in this repository's gate) runs `seal.ts verify`, re-renders the funnel from `rows.jsonl` and compares it with `funnel.txt` and `survivors.json`.
 
 ```
-__FUNNEL__
+population: statements extracted by source.py from the window's papers
+input: 2917
+stage      entering  excluded  remaining
+---------  --------  --------  ---------
+inScope    2917      795       2122     
+read       2122      1882      240      
+posed      240       70        170      
+finite     170       110       60       
+reach      60        7         53       
+open       53        0         53       
+attempted  53        39        14       
+hit        14        2         12       
+verified   12        2         10       
+surviving: 10  (input 2917 = surviving 10 + excluded 2907)
+partition notInScope: 795 rows from 'inScope' — reported separately, never pooled
+partition unread: 1882 rows from 'read' — reported separately, never pooled
+partition openNotAttempted: 39 rows from 'attempted' — reported separately, never pooled
+partition falsePositive: 2 rows from 'verified' — reported separately, never pooled
 ```
 
 Yield per stage (remaining over entering): read 240/2122 (11.3%), posed 170/240, finite 60/170, reach 53/60, open 53/53, attempted 14/53, hit 12/14, verified 10/12.
@@ -26,7 +43,7 @@ The prior reference (30 hand-picked claims pressed as model-driven runs, 1 verif
 |---|---|---|
 | (a) refutation of a stated conjecture | 2 | 2611.30048#1: no self-orthogonal [q+2,3] MDS code for even q >= 4 (false at q = 16); 2611.27685#1: a remoteness-minimising tree with a given segment sequence is starlike or has two branch vertices (false: three segment sequences whose minimisers all have three branch vertices) |
 | (b) negative answer to a question as posed, elementary; substantive versions open | 1 | 2611.21979#3: the analogue of generic separating weights for other operators (fails on the weighted path P_3 and a single arc) |
-| (c) bounded confirmation, not a proof | 6 | 2611.32465#4 (every graph of order <= 10); 2611.20820#3 (maximum exactly 2^r at five new (n, r)__CS74__); 2611.26110#1 (8 <= n <= 400, conditional on the source's proven corollary); 2611.28840#1 (3 <= k <= 20); 2611.30684#3 (14,949 further partitions); 2611.21013#1 (65 <= k <= 2526) |
+| (c) bounded confirmation, not a proof | 6 | 2611.32465#4 (every graph of order <= 10); 2611.20820#3 (maximum exactly 2^r at five new (n, r); a sixth, (7,4), was decided by a cloud-sandbox search (maximum 16) and is not counted until both checks pass); 2611.26110#1 (8 <= n <= 400, conditional on the source's proven corollary); 2611.28840#1 (3 <= k <= 20); 2611.30684#3 (14,949 further partitions); 2611.21013#1 (65 <= k <= 2526) |
 | (d) new exact values | 1 | 2611.19635#3: N(3,8) = N(4,8) = 84 and N(7,7) = 42 (the first two may have been known to earlier authors who did not list them) |
 
 False positives (partition `falsePositive`), each a correct counterexample that failed the novelty check:
@@ -43,8 +60,8 @@ Searches before the first amendment ran as development jobs on shared build host
 | 2611.27685#1 | (a) | authoring host, 4 threads | 991 | cloud sandbox, 13 core-s |
 | 2611.21979#3 | (b) | two build-host development jobs | 5,792 | authoring host |
 | 2611.32465#4 | (c) | authoring host, one thread (two build-host jobs cancelled before running) | 3.4 (wall) | authoring host |
-| 2611.20820#3 | (c) | four build-host development jobs and two sub-second local runs__CS74V__ | 62__CS74C__ | authoring host__CS74K__ |
-| 2611.26110#1 | (c) | authoring host, 4 processes__KOZV__ | 322__KOZC__ | authoring host |
+| 2611.20820#3 | (c) | four build-host development jobs and two sub-second local runs; (7,4) in a cloud sandbox | 62 (+ 6,215 for (7,4)) | authoring host; (7,4) checks in progress |
+| 2611.26110#1 | (c) | authoring host, 4 processes; an extension towards n = 1000 ran in a cloud sandbox and is not part of the verified range | 322 | authoring host |
 | 2611.28840#1 | (c) | authoring host, sub-minute runs (build-host jobs withdrawn or cancelled before output) | not recorded | authoring host |
 | 2611.30684#3 | (c) | two build-host development jobs | 3,626 | authoring host |
 | 2611.21013#1 | (c) | authoring host, 4 threads; reproduced byte for byte in a cloud sandbox | 863 (sandbox 1,239) | cloud sandbox, 142 core-s |
@@ -66,5 +83,5 @@ The stage that removed the most candidates is `read`: 1,882 in-scope statements 
 
 - `rows.jsonl`: every population row (2,917), with its id and the fields the sealed admission reads.
 - `attempts.jsonl`: every attempted row with the registration's per-row fields (screen reason, source's own range, method, novelty search, attempt range, kind and core-seconds, the three verification reasons) and its outcome.
-- `funnel.txt`, `survivors.json`: the protocol's render and the survivor and false-positive ids, both compared by the gate.
+- `funnel.txt`, `survivors.json`: the protocol's render and the survivor and false-positive ids, both compared by `check.sh`.
 - Certificates, the two checks per result and draft notes to the authors are kept outside this repository; nothing has been sent to any author.
