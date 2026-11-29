@@ -4,6 +4,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -51,6 +52,116 @@ beforeEach(() => {
 afterEach(() => rmSync(repoRoot, { recursive: true, force: true }))
 
 describe('gitWorktreeAdapter — real git worktrees', { timeout: 30_000 }, () => {
+  it.each([
+    {
+      name: 'missing identities',
+      config: [],
+      identity: {},
+      expected: 'agent-eval <agent-eval@localhost>|agent-eval <agent-eval@localhost>',
+    },
+    {
+      name: 'configured identities',
+      config: [
+        ['user.name', 'Configured'],
+        ['user.email', 'configured@example.invalid'],
+      ],
+      identity: {},
+      expected: 'Configured <configured@example.invalid>|Configured <configured@example.invalid>',
+    },
+    {
+      name: 'a configured email with a missing name',
+      config: [['user.email', 'configured@example.invalid']],
+      identity: {},
+      expected: 'agent-eval <configured@example.invalid>|agent-eval <configured@example.invalid>',
+    },
+    {
+      name: 'explicit separate author and committer identities',
+      config: [
+        ['user.name', 'Configured'],
+        ['user.email', 'configured@example.invalid'],
+      ],
+      identity: {
+        GIT_AUTHOR_NAME: 'Author',
+        GIT_AUTHOR_EMAIL: 'author@example.invalid',
+        GIT_COMMITTER_NAME: 'Committer',
+        GIT_COMMITTER_EMAIL: 'committer@example.invalid',
+      },
+      expected: 'Author <author@example.invalid>|Committer <committer@example.invalid>',
+    },
+  ] satisfies Array<{
+    name: string
+    config: Array<[string, string]>
+    identity: NodeJS.ProcessEnv
+    expected: string
+  }>)(
+    'finalizes with $name without changing Git configuration',
+    ({ config, identity, expected }) => {
+      const privateHome = mkdtempSync(join(tmpdir(), 'wt-identity-'))
+      try {
+        git(['config', '--unset', 'user.name'], repoRoot)
+        git(['config', '--unset', 'user.email'], repoRoot)
+        git(['config', 'user.useConfigOnly', 'true'], repoRoot)
+        for (const [key, value] of config) git(['config', key, value], repoRoot)
+        const configuration = readFileSync(join(repoRoot, '.git', 'config'))
+        const env: NodeJS.ProcessEnv = {
+          ...process.env,
+          HOME: privateHome,
+          XDG_CONFIG_HOME: privateHome,
+        }
+        for (const key of Object.keys(env))
+          if (/^GIT_(AUTHOR|COMMITTER)_/.test(key) || key === 'EMAIL') delete env[key]
+        Object.assign(env, identity)
+        const output = execFileSync(
+          process.execPath,
+          [
+            '--import',
+            'tsx',
+            '--input-type=module',
+            '-e',
+            `import {execFileSync} from 'node:child_process';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {gitWorktreeAdapter,verifyCodeSurface} from ${JSON.stringify(new URL('../../src/campaign/worktree/index.ts', import.meta.url).href)};
+const adapter=gitWorktreeAdapter({repoRoot:${JSON.stringify(repoRoot)}});
+const worktree=await adapter.create({baseRef:'main',label:'identity'});
+writeFileSync(join(worktree.path,'prompt.txt'),'managed candidate\\n');
+const surface=await adapter.finalize(worktree,'managed candidate');
+verifyCodeSurface(surface);
+process.stdout.write(execFileSync('git',['show','-s','--format=%an <%ae>|%cn <%ce>'],{cwd:worktree.path,encoding:'utf8'}));
+await adapter.discard(worktree);`,
+          ],
+          { cwd: process.cwd(), env, encoding: 'utf8' },
+        )
+        expect(output.trim()).toBe(expected)
+        expect(readFileSync(join(repoRoot, '.git', 'config'))).toEqual(configuration)
+      } finally {
+        rmSync(privateHome, { recursive: true, force: true })
+      }
+    },
+  )
+
+  it('preserves a real commit-hook failure and does not retry the commit', async () => {
+    const attempts = join(repoRoot, '.git', 'hook-attempts')
+    writeFileSync(
+      join(repoRoot, '.empty-hooks', 'pre-commit'),
+      `#!/usr/bin/env node
+const fs=require('node:fs');fs.appendFileSync(${JSON.stringify(attempts)},'attempt\\n');process.stderr.write('hook refused\\n');process.exit(1)
+`,
+      { mode: 0o755 },
+    )
+    const adapter = gitWorktreeAdapter({ repoRoot })
+    const worktree = await adapter.create({ baseRef: 'main', label: 'hook-failure' })
+    writeFileSync(join(worktree.path, 'prompt.txt'), 'candidate\n')
+    await expect(adapter.finalize(worktree, 'candidate')).rejects.toMatchObject({
+      name: 'WorktreeAdapterError',
+      message: expect.stringMatching(/failed: hook refused$/),
+      cause: { status: 1, stderr: expect.any(Buffer) },
+    })
+    expect(readFileSync(attempts, 'utf8')).toBe('attempt\n')
+    expect(git(['rev-parse', 'HEAD'], worktree.path)).toBe(worktree.baseCommit)
+    await adapter.discard(worktree)
+  })
+
   it.each(['repository', 'worktree directory'])(
     'returns a canonical worktree path when the %s is a symbolic link',
     async (linkedOption) => {
