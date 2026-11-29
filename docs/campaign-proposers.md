@@ -335,6 +335,23 @@ See [evaluation integrity](./evaluation-integrity.md) for reusable claims and th
 
 The runnable version is in [`examples/compare-optimization-methods`](../examples/compare-optimization-methods/).
 
+## Run Airbnb PRISM
+
+`prismOptimizationMethod()` runs the official prompt-only PRISM search behind Eval's complete optimizer contract.
+Install the pinned [Airbnb agent-harness-optimizer source](https://github.com/airbnb/agent-harness-optimizer) in a separate Python environment alongside `agent-eval-rpc` using `uv sync --project clients/python --frozen --group prism-source`.
+The [dependency group](../clients/python/pyproject.toml) owns the interpreter requirement and source pin.
+Supply that interpreter as `python`, the caller-owned model executor as `optimizer`, and the independent evaluator's passing cutoff as `passScore`.
+
+Give the method a prompt string and non-empty training and selection partitions.
+PRISM proposes `candidatesPerGeneration` alternatives and Eval bounds their measurements with `maxConcurrentEvaluations` and `maxEvaluations`.
+The planner and proposer use a loopback model endpoint with the caller's model and cost limits.
+Only scored training cases return trace and judge evidence to the optimizer.
+When every measured training case passes, the bridge retains the incumbent and a stop receipt without invoking a proposer. An incomplete train cohort with no graded failures stops with an error.
+Selection case scores guide PRISM's frontier. The final cases stay in Eval for independent comparison.
+Supply `searchLedger.identity` to retain a verified [search ledger](./search-ledger.md) with the candidate prompts, measured campaign cells, and optimizer spend.
+The result also identifies the model and transport that answered each optimizer call.
+The adapter admits prompt changes. PRISM's executable middleware and source checkpoint resume require separate execution contracts.
+
 ## Install Official GEPA
 
 From the repository root, install the bridge and locked standard-engine dependencies:
@@ -492,6 +509,14 @@ The evidence is the case's lowest-scoring cell: a string artifact is sent as is 
 `selfImprove({ describeArtifact })` forwards the hook to whichever optimizer it runs: its reflective proposer, or a `method` through `OptimizationMethodInput.describeArtifact`.
 `compareOptimizationMethods({ describeArtifact })` gives every method the same hook the same way.
 A method configured with its own `describeArtifact` refuses a different hook from its caller, so one evaluation never has two descriptions.
+
+Set `contrastiveEvidence` in the GEPA method to show a matched success and failure from separate replicates of the same training case.
+Name a configured judge and its independently checked outcome dimension, then set `failureAtMost` and `successAtLeast` on that dimension's original scale.
+Set at least two optimization replicates.
+The callback pairs complete grades with observed artifacts and withholds execution artifacts and judge notes on selection cases.
+Train cases without an observed contrast still return their numeric score.
+The original attempts, costs, and scoring records remain available in the campaign.
+The thresholds label proposal evidence and do not change the objective or the release gate.
 
 `maxEvidenceChars` bounds the JSON of each evaluation response the optimizer reads.
 A response over the bound is excerpted, not refused: the judge notes, the error message and a text artifact keep their head and tail around an omitted-character count and share the room the other fields leave.

@@ -1,0 +1,7 @@
+{
+ "reason": "Instrument fix from review, no stage, definition or rule changes: attempt_driver.py's drain check now reads each process's state from /proc/<pid>/stat and ignores zombies, so a group whose killed workers are left unreaped is treated as finished at once instead of after a 30-second wait that also stretched the cgroup reading. The pinned digest of attempt_driver.py changes accordingly.",
+ "blind": [
+  "Read before this amendment (2026-11-29 19:14Z): everything listed in amend-1.json, and full-screen records for 360 rows in all (40 passing reach, 12 passing open; several rows' open stage still pending a serial novelty pass).",
+  "Not read: any attempt or check outcome; no attempt has run."
+ ]
+}

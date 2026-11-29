@@ -10,7 +10,13 @@ import {
 } from './external-optimizer-process'
 import type { OptimizationMethodInput } from './optimization-method'
 import { runCampaign } from './run-campaign'
-import { campaignBreakdown, campaignEvidence, type DescribeArtifact } from './score-utils'
+import {
+  type ContrastiveEvidencePolicy,
+  campaignBreakdown,
+  campaignContrastiveEvidence,
+  campaignEvidence,
+  type DescribeArtifact,
+} from './score-utils'
 import { type CampaignCellMeasurement, campaignCellMeasurement } from './search-campaign-cell'
 import { surfaceContentHash } from './surface-identity'
 import type {
@@ -59,6 +65,7 @@ export function createExternalTextEvaluator<TScenario extends Scenario, TArtifac
   maxEvidenceChars: number
   /** The method's own hook; the caller's `input.describeArtifact` applies when it is absent. */
   describeArtifact?: DescribeArtifact<TArtifact, TScenario>
+  contrastiveEvidence?: ContrastiveEvidencePolicy
 }): (
   request: ExternalTextEvaluationRequest,
   signal?: AbortSignal,
@@ -71,6 +78,10 @@ export function createExternalTextEvaluator<TScenario extends Scenario, TArtifac
     )
   }
   const describeArtifact = args.describeArtifact ?? shared
+  const contrastiveEvidence = args.contrastiveEvidence
+  const trainIds = contrastiveEvidence
+    ? new Set(args.input.trainScenarios.map(({ id }) => id))
+    : undefined
   // One entry per candidate and case: a repeated request is answered from the
   // cells the first request measured, and reports them as reused.
   const cached = new Map<string, Promise<ScoredScenario>>()
@@ -115,6 +126,14 @@ export function createExternalTextEvaluator<TScenario extends Scenario, TArtifac
       costLedger: args.costLedger,
       maxEvidenceChars: args.maxEvidenceChars,
       ...(describeArtifact ? { describeArtifact } : {}),
+      ...(contrastiveEvidence
+        ? {
+            contrastiveEvidence: {
+              policy: contrastiveEvidence,
+              training: trainIds?.has(exampleId) ?? false,
+            },
+          }
+        : {}),
       signal,
     })
     cached.set(cacheKey, result)
@@ -211,6 +230,7 @@ async function scoreOneScenario<TScenario extends Scenario, TArtifact>(args: {
   costLedger: CostLedgerHandle
   maxEvidenceChars: number
   describeArtifact?: DescribeArtifact<TArtifact, TScenario>
+  contrastiveEvidence?: { policy: ContrastiveEvidencePolicy; training: boolean }
   signal?: AbortSignal
 }): Promise<ScoredScenario> {
   const { runOptions } = args.input
@@ -273,7 +293,9 @@ async function scoreOneScenario<TScenario extends Scenario, TArtifact>(args: {
   const failedCell = campaign.cells.find((cell) => cell.error !== undefined)
   if (failedCell) {
     const stage = failedCell.errorStage ?? 'unknown'
-    const message = failedCell.error?.slice(0, 2_000) ?? 'cell failed without an error message'
+    const diagnostic = args.contrastiveEvidence
+      ? 'See the retained campaign cell.'
+      : (failedCell.error?.slice(0, 2_000) ?? 'cell failed without an error message')
     return respond({
       // GEPA requires a finite score for every callback response. This zero is
       // an optimizer penalty only; the campaign cell remains unscored below.
@@ -282,8 +304,8 @@ async function scoreOneScenario<TScenario extends Scenario, TArtifact>(args: {
         scenarioId: failedCell.scenarioId,
         dimensions: {},
         status: 'failed',
-        notes: `Evaluation failed at ${stage}; optimizer penalty score 0 is not a measured zero. ${message}`,
-        error: { stage, message },
+        notes: `Evaluation failed at ${stage}; optimizer penalty score 0 is not a measured zero. ${diagnostic}`,
+        error: { stage, message: diagnostic },
       },
     })
   }
@@ -295,12 +317,23 @@ async function scoreOneScenario<TScenario extends Scenario, TArtifact>(args: {
       refusal: new Error(`${args.label} evaluation produced no score for '${args.scenario.id}'`),
     }
   }
-  // The evidence the native reflective path shows, kept as a JSON value so a
-  // described artifact may carry inline images.
-  const artifact = campaignEvidence(campaign.cells, {
-    scenarios: [args.scenario],
-    ...(args.describeArtifact ? { describeArtifact: args.describeArtifact } : {}),
-  }).get(args.scenario.id)
+  // Keep a described artifact as JSON so it can carry structure and inline images.
+  const contrast = args.contrastiveEvidence
+  let artifact: unknown
+  if (!contrast) {
+    artifact = campaignEvidence(campaign.cells, {
+      scenarios: [args.scenario],
+      ...(args.describeArtifact ? { describeArtifact: args.describeArtifact } : {}),
+    }).get(args.scenario.id)
+  }
+  if (contrast?.training) {
+    artifact = campaignContrastiveEvidence(
+      campaign.cells,
+      args.scenario,
+      contrast.policy,
+      args.describeArtifact,
+    )
+  }
   return respond({
     score: row.composite,
     info: {
@@ -308,7 +341,7 @@ async function scoreOneScenario<TScenario extends Scenario, TArtifact>(args: {
       dimensions: breakdown.dimensions,
       scores: { ...breakdown.dimensions },
       status: 'scored',
-      ...(row.notes ? { notes: row.notes } : {}),
+      ...(!contrast && row.notes ? { notes: row.notes } : {}),
       ...(artifact !== undefined ? { artifact } : {}),
     },
   })

@@ -361,6 +361,10 @@ export {
   type RunProfileMatrixSegmentOptions,
   runProfileMatrixSegment,
 } from './presets/segmented-profile-matrix'
+export {
+  type PrismOptimizationMethodConfig,
+  prismOptimizationMethod,
+} from './prism-optimization-method'
 // ── Loop provenance (durable record + OTLP spans) ────────────────────
 export {
   type BuildLoopProvenanceArgs,
@@ -403,6 +407,7 @@ export {
   type ScenarioSignal,
   scoreDiscrimination,
 } from './scenario-selection'
+export type { ContrastiveEvidencePolicy } from './score-utils'
 export {
   type ArtifactEvidenceOptions,
   type CampaignBreakdown,

@@ -33,16 +33,29 @@ def signal_group(pgid, sig):
         pass
 
 
-def group_gone(pgid, timeout=30.0):
-    """Wait until no process is left in process group pgid (reads /proc; returns early when /proc is unavailable)."""
-    end = time.time() + timeout
-    while time.time() < end:
+def live_members(pgid):
+    """Pids in process group pgid that can still run: from /proc/<pid>/stat, zombies (Z) and dead (X) excluded."""
+    out = []
+    for d in os.listdir('/proc'):
+        if not d.isdigit():
+            continue
         try:
-            live = [d for d in os.listdir('/proc') if d.isdigit() and os.getpgid(int(d)) == pgid] if os.path.isdir('/proc') else []
-        except (ProcessLookupError, PermissionError):
-            live = ['retry']
-        if not live:
-            return
+            stat = open(f'/proc/{d}/stat').read()
+        except OSError:
+            continue
+        fields = stat[stat.rindex(')') + 2:].split()  # after "pid (comm) ": state ppid pgrp ...
+        if int(fields[2]) == pgid and fields[0] not in ('Z', 'X'):
+            out.append(int(d))
+    return out
+
+
+def group_gone(pgid, timeout=30.0):
+    """Wait until no process that can still run is left in process group pgid (zombies do not count); returns at once
+    when /proc is unavailable."""
+    if not os.path.isdir('/proc'):
+        return
+    end = time.time() + timeout
+    while time.time() < end and live_members(pgid):
         time.sleep(0.2)
 
 

@@ -161,6 +161,9 @@ function gepaRunMaterial<TScenario extends Scenario, TArtifact>(
     maxCandidateChars,
     maxPopulationCandidates,
     maxEvidenceChars,
+    ...(config.contrastiveEvidence
+      ? { contrastiveEvidence: config.contrastiveEvidence, reps: input.runOptions.reps }
+      : {}),
     evaluationCallbackLimits: resolveExternalOptimizerCallbackLimits(
       config.evaluationCallbackLimits,
     ),
@@ -220,6 +223,7 @@ async function startGepaCallback<TScenario extends Scenario, TArtifact>(
     maxCandidateChars,
     maxEvidenceChars,
     describeArtifact: config.describeArtifact,
+    contrastiveEvidence: config.contrastiveEvidence,
   })
   let attemptEvaluationCount = 0
   return startExternalOptimizerCallback({
@@ -248,6 +252,18 @@ export async function prepareGepaRun<TScenario extends Scenario, TArtifact>(
   signal?.throwIfAborted()
   if (typeof input.baselineSurface !== 'string' && input.baselineSurface.kind !== 'components') {
     throw new Error(`${name}: GEPA bridge supports text and component surfaces`)
+  }
+  const contrastiveEvidence = config.contrastiveEvidence
+  if (contrastiveEvidence) {
+    if ((input.runOptions.reps ?? 1) < 2) {
+      throw new Error(`${name}: contrastiveEvidence requires at least two replicates`)
+    }
+    const judge = input.judges.find(
+      ({ name: judgeName }) => judgeName === contrastiveEvidence.judge,
+    )
+    if (!judge?.dimensions.some(({ key }) => key === contrastiveEvidence.dimension)) {
+      throw new Error(`${name}: contrastiveEvidence refers to an unconfigured judge or dimension`)
+    }
   }
   const expectsComponents = typeof input.baselineSurface !== 'string'
   if (expectsComponents) {
@@ -394,6 +410,7 @@ export async function runBridge<TScenario extends Scenario, TArtifact>(
     compatibleRunId,
     runId,
     runBudget,
+    evaluationLimit,
     executionLog,
     callback,
     name,
@@ -470,6 +487,7 @@ export async function runBridge<TScenario extends Scenario, TArtifact>(
           runtimeIdentity,
           resume,
           trustedResumeState: config.trustResumeState === true,
+          ownerBudgetExhausted: runBudget.acceptedEvaluations() >= evaluationLimit,
           evaluationId: config.evaluationId,
           seed: input.seed,
           callbackUrl: callback.url,

@@ -4,6 +4,19 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.23] — 2026-11-29
+
+- benchmarks(claim-screen): the sealed window-2 amendment 2 (digest 38fc09ab)
+- benchmarks(claim-screen): window 2 amendment 2, the driver's drain check ignores zombie workers
+- Format the nested search resource comparator
+- Import the resource judge source reference type
+- Apply campaign evidence formatting and export order
+- Require a verified inner claim for fixed-budget comparisons
+- Score nested optimizer comparisons at fixed resources
+- Show GEPA paired training evidence from matched outcomes
+- benchmarks(claim-screen): the sealed window-2 amendment 1 (digest c473487d)
+- benchmarks(claim-screen): window 2 amendment 1, the driver ends an attempt's whole process group and rows.py keeps stratum O's intended range
+
 ## [2.0.22] — 2026-11-29
 
 - Update the official GEPA and Omni source revision

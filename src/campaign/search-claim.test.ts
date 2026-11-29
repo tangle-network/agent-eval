@@ -4,6 +4,13 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openFinalEvidenceLedger } from '../experiment/final-evidence'
 import { hashCanonical } from '../ledger-core/canonical'
+import {
+  META_SEARCH_SCORE_SOURCE,
+  type NestedSearchContainment,
+  type NestedSearchResourceBudget,
+  nestedSearchResourceJudge,
+  runNestedSearch,
+} from '../search'
 import { uniform } from './allocation'
 import { prepareSearchFinalEvidence, withFinalEvidenceSources } from './final-evidence'
 import { searchClaimDecision, verifySearchClaim } from './search-claim'
@@ -16,6 +23,7 @@ import {
 } from './search-kernel'
 import { openSearchLedger } from './search-ledger'
 import { SearchRecorder, surfaceNode } from './search-ledger-recording'
+import type { SearchOpenedEvent } from './search-ledger-types'
 import { incumbent } from './search-policy'
 import { inMemoryCampaignStorage } from './storage'
 
@@ -33,6 +41,12 @@ const tasks = (prefix: string, count: number) =>
 async function searchOptions(
   direction: 'maximize' | 'minimize',
   testPrefix = 'x',
+  outerOrInner?: {
+    searchId: string
+    outerJudge?: SearchOpenedEvent['objective']['judge']
+    containment?: NestedSearchContainment
+    tokenUsageUnknown?: boolean
+  },
 ): Promise<RunSearchOptions<string>> {
   const storage = inMemoryCampaignStorage()
   let clock = Date.parse('2026-10-06T00:00:00Z')
@@ -40,7 +54,7 @@ async function searchOptions(
     {
       ledger: openSearchLedger({
         path: '/search/ledger.jsonl',
-        searchId: 'claim-test',
+        searchId: outerOrInner?.searchId ?? 'claim-test',
         store: storage,
       }),
       storage,
@@ -49,11 +63,11 @@ async function searchOptions(
     {
       subject: 'test/prompt',
       process: { name: 'claim-test', executionRef: SOURCE },
-      artifactKind: 'prompt',
+      artifactKind: outerOrInner?.outerJudge ? 'runtime-config' : 'prompt',
       objective: {
         metric: 'score',
         direction,
-        judge: SOURCE,
+        judge: outerOrInner?.outerJudge ?? SOURCE,
         claim: {
           population: { id: 'claim-test', description: 'synthetic units' },
           samplingFrame: 'every synthetic unit',
@@ -64,9 +78,9 @@ async function searchOptions(
         },
       },
       splits: {
-        train: tasks('t', 2),
-        selection: tasks('s', 8),
-        test: tasks(testPrefix, 24),
+        train: outerOrInner?.outerJudge ? [] : tasks('t', 2),
+        selection: tasks('s', outerOrInner?.outerJudge ? 1 : 8),
+        test: outerOrInner?.outerJudge ? [] : tasks(testPrefix, 24),
         heldOutUnits: true,
       },
       policy: { expansion: 'incumbent', allocation: 'uniform', seed: 7 },
@@ -78,7 +92,7 @@ async function searchOptions(
         maxConcurrency: null,
         reservedClaimUsd: 0,
       },
-      containment: null,
+      containment: outerOrInner?.containment ?? null,
       derivedFrom: null,
       identity: {
         model: { provider: 'test', alias: 'test', unknown: 'no model' },
@@ -104,7 +118,9 @@ async function searchOptions(
       return {
         outcome: { status: 'passed', score, metrics: { score } },
         accounting: {
-          tokens: { status: 'known', inputTokens: 0, outputTokens: 0, cachedTokens: 0 },
+          tokens: outerOrInner?.tokenUsageUnknown
+            ? { status: 'unknown', reason: 'fixture did not report tokens' }
+            : { status: 'known', inputTokens: 2, outputTokens: 1, cachedTokens: 0 },
           cost: { status: 'known', usd: 0, source: 'free' },
         },
         identity: {
@@ -145,6 +161,74 @@ async function searchOptions(
 
 const closedSearch = async (direction: 'maximize' | 'minimize') =>
   runSearch(await searchOptions(direction))
+
+describe('nested search resource budgets on zero-dollar models', () => {
+  const allowed = { maxCellAttempts: 100, maxOperations: 4, maxTokens: 1000 }
+  const cases: ReadonlyArray<{
+    name: string
+    budget?: NestedSearchResourceBudget
+    expectedError?: string
+    tokenUsageUnknown?: boolean
+  }> = [
+    { name: 'known dollar default', expectedError: 'inner-cost-unknown' },
+    { name: 'fixed resource objective', budget: allowed },
+    {
+      name: 'observed attempt overrun',
+      budget: { ...allowed, maxCellAttempts: 1 },
+      expectedError: 'inner-resource-budget-exceeded',
+    },
+    {
+      name: 'missing token data',
+      budget: allowed,
+      tokenUsageUnknown: true,
+      expectedError: 'inner-resource-unknown',
+    },
+  ]
+  it.each(cases)(
+    'scores only eligible inner claims with $name',
+    async (test) => {
+      const judge = test.budget ? nestedSearchResourceJudge(test.budget) : META_SEARCH_SCORE_SOURCE
+      const {
+        codec: _codec,
+        executor: _executor,
+        ...outer
+      } = await searchOptions('maximize', 'z', {
+        searchId: 'budget-comparison',
+        outerJudge: judge,
+      })
+      const { state } = await runNestedSearch({
+        ...outer,
+        maxExpansions: 0,
+        lane: { name: 'comparison', capacity: 1, costCap: 'hard', cellUsd: 0 },
+        ...(test.budget ? { resourceBudget: test.budget } : {}),
+        async runInner({ searchId, containment, resourceBudget }) {
+          expect(resourceBudget).toEqual(test.budget)
+          const result = await runSearch(
+            await searchOptions('maximize', 'x', {
+              searchId,
+              containment,
+              ...(test.tokenUsageUnknown ? { tokenUsageUnknown: true } : {}),
+            }),
+          )
+          expect(result.claim?.decision).toBe('ship')
+          expect(result.state.audit.spend.knownUsd).toBe(0)
+          return result.state
+        },
+      })
+      expect(state.cells()).toHaveLength(1)
+      const [attempt] = state.cells()
+      if (test.expectedError) {
+        expect(attempt?.outcome).toBe('errored')
+        expect(attempt?.outcomeReason?.code).toBe(test.expectedError)
+        expect(attempt?.score).toBeNull()
+      } else {
+        expect(attempt?.outcome).toBe('passed')
+        expect(attempt?.score).toBeGreaterThan(0.4)
+      }
+    },
+    60_000,
+  )
+})
 
 describe('searchClaimDecision', () => {
   it.each(['maximize', 'minimize'] as const)(

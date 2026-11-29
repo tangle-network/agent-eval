@@ -90,6 +90,7 @@ export type MetaSearchUnscoredReason =
   | 'open'
   | 'no-claim'
   | 'claim-mismatch'
+  | 'claim-unverified'
   | 'test-cannot-resolve'
   | 'no-valid-finalist'
   | 'insufficient'
@@ -375,13 +376,21 @@ export const META_SEARCH_SCORE_SOURCE: SearchSourceRef = {
  * cells. Pure; it reads the test split, so a policy view (which holds no test
  * cells) cannot call it; an outer search reads it from a closed inner search.
  */
-export function metaSearchScore(state: SearchStateView): MetaSearchScore {
-  return scoreSearch(state, state.closed?.claim ? verifySearchClaim(state) : null)
+export function metaSearchScore(
+  state: SearchStateView,
+  options: { requireVerifiedClaim?: boolean } = {},
+): MetaSearchScore {
+  return scoreSearch(
+    state,
+    state.closed?.claim ? verifySearchClaim(state) : null,
+    options.requireVerifiedClaim,
+  )
 }
 
 function scoreSearch(
   state: SearchStateView,
   verification: SearchClaimVerification | null,
+  requireVerifiedClaim = false,
 ): MetaSearchScore {
   const header = state.header
   if (!header) throw new Error(`search ${state.searchId} has not been opened`)
@@ -410,6 +419,13 @@ function scoreSearch(
     return unscored(
       'claim-mismatch',
       `the claim differs from what its ledger supports: ${verification.differences.join('; ')}`,
+      claim.decision,
+    )
+  }
+  if (requireVerifiedClaim && verification?.status !== 'verified') {
+    return unscored(
+      'claim-unverified',
+      verification?.reason ?? 'the claim did not produce a verification receipt',
       claim.decision,
     )
   }

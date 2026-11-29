@@ -536,9 +536,10 @@ The signal `metaSearch.bestPolicyConfiguration` names the configuration with the
 `runNestedSearch` runs an outer search whose cells are inner searches, on the same kernel.
 An outer node is a configuration (`runtime-config`), an outer task is a problem, and each outer cell runs one inner search of its node's configuration on its task's problem.
 The inner search records the outer cell attempt as its `containment`, and its id is a digest of that attempt, so a rerun resumes the inner ledger instead of starting again.
-The outer cell scores `metaSearchScore` of the closed inner search, costs what the inner search spent, and binds the inner head hash.
-An inner search without a known lift per dollar settles its cell `errored` and not retryable, so its configuration cannot lead on missing evidence.
-The outer search's judge is `META_SEARCH_SCORE_SOURCE`, and with a test split it claims once, on held-out problems, whether a configuration beats the root configuration.
+The outer cell scores the closed inner search, costs what the inner search spent, and binds the inner head hash.
+By default it uses `metaSearchScore` and requires `META_SEARCH_SCORE_SOURCE` in the outer ledger. Without a known lift per dollar, the cell settles `errored` and cannot lead.
+To compare subscription or free campaigns, pass the same `resourceBudget` to all inner configurations and declare `nestedSearchResourceJudge(resourceBudget)` as the outer judge. The inner runner receives the allowance before dispatch. The outer scorer checks all recorded cell attempts and operations, including retries and assessment, and compares verified held-out lift. An optional token ceiling requires complete reported token usage. An overrun or missing required usage leaves the cell unscored.
+With a test split the outer search claims once, on held-out problems, whether a configuration beats the root configuration.
 `scripts/search-meta-sim.ts` runs one over simulator configurations with no model spend.
 
 ## Ship a search
