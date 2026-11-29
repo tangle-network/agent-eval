@@ -149,10 +149,6 @@ export {
   externalTextOptimizationMethod,
 } from './external-text-optimization'
 export {
-  type SkyDiscoverSolutionMethodConfig,
-  skyDiscoverSolutionOptimizationMethod,
-} from './skydiscover-solution-method'
-export {
   captureFinalEvidencePolicy,
   type FinalEvidencePolicy,
   type FinalEvidenceUse,
@@ -598,6 +594,10 @@ export {
   type SkillOptTrainerConfig,
   skillOptOptimizationMethod,
 } from './skillopt-optimization-method'
+export {
+  type SkyDiscoverSolutionMethodConfig,
+  skyDiscoverSolutionOptimizationMethod,
+} from './skydiscover-solution-method'
 export {
   type CampaignStorage,
   createRunCostLedger,
