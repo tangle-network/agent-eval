@@ -36,4 +36,5 @@ exec bwrap --unshare-all --die-with-parent --new-session --clearenv \
   --setenv AGENT_EVAL_TEST_EVOX_PYTHON "$python" \
   --setenv AGENT_EVAL_EVOX_OUTER_NETNS "$outer_netns" \
   /eval-tools/node node_modules/vitest/vitest.mjs run \
+  --configLoader runner --no-cache --no-fsModuleCache \
   tests/campaign/evox-official-integration.test.ts
