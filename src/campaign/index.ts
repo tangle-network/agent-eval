@@ -403,6 +403,7 @@ export {
   type ScenarioSignal,
   scoreDiscrimination,
 } from './scenario-selection'
+export type { ContrastiveEvidencePolicy } from './score-utils'
 export {
   type ArtifactEvidenceOptions,
   type CampaignBreakdown,

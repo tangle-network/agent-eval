@@ -43,6 +43,9 @@ export function snapshotGepaOptimizationConfig<TScenario extends Scenario, TArti
   return {
     ...config,
     recipe: structuredClone(config.recipe),
+    ...(config.contrastiveEvidence
+      ? { contrastiveEvidence: { ...config.contrastiveEvidence } }
+      : {}),
     ...(config.engineModules ? { engineModules: [...config.engineModules] } : {}),
     ...(config.optimizer ? { optimizer: snapshotOptimizerModel(config.optimizer) } : {}),
     ...(config.evaluationCallbackLimits
@@ -97,6 +100,24 @@ export function assertGepaOptimizationConfig<TScenario extends Scenario, TArtifa
     throw new Error('gepaOptimizationMethod: trustResumeState must be a boolean')
   }
   assertRecipe(config.recipe)
+  const contrast = config.contrastiveEvidence
+  if (
+    contrast !== undefined &&
+    (!contrast ||
+      typeof contrast.judge !== 'string' ||
+      !contrast.judge.trim() ||
+      contrast.judge.trim() !== contrast.judge ||
+      typeof contrast.dimension !== 'string' ||
+      !contrast.dimension.trim() ||
+      contrast.dimension.trim() !== contrast.dimension ||
+      !Number.isFinite(contrast.failureAtMost) ||
+      !Number.isFinite(contrast.successAtLeast) ||
+      contrast.failureAtMost >= contrast.successAtLeast)
+  ) {
+    throw new Error(
+      'gepaOptimizationMethod: contrastiveEvidence requires a trimmed judge and dimension and strictly ordered finite thresholds',
+    )
+  }
   if (
     config.resume !== undefined &&
     config.resume !== 'never' &&
