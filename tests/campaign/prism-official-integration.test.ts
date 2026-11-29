@@ -5,6 +5,7 @@ import { expect, it } from 'vitest'
 import { compareOptimizationMethods, prismOptimizationMethod } from '../../src/campaign'
 import type { Scenario } from '../../src/campaign/types'
 import type { LlmToolCall } from '../../src/llm-client/contract'
+import { contentHash } from '../../src/verdict-cache'
 
 const python = process.env.AGENT_EVAL_PRISM_TEST_PYTHON?.trim()
 const officialIt = python ? it : it.skip
@@ -23,6 +24,9 @@ officialIt.each([
     const observedCalls: string[] = []
     const requests: Array<{ tools: string[]; system: string }> = []
     const caseFor = (id: string): Scenario => ({ id, kind: 'json-response' })
+    const source = { uri: 'fixture:prism-search', revision: contentHash('prism-fixture-v1') }
+    const model = { provider: 'fixture', alias: 'prism-fixture', unknown: 'scripted fixture' }
+    const ledgerPath = join(runDir, 'search-ledger.jsonl')
     try {
       const method = prismOptimizationMethod<Scenario, string>({
         name: 'prism-official',
@@ -35,6 +39,15 @@ officialIt.each([
         maxEvaluations: 8,
         maxOptimizerCostUsd: 0,
         passScore: 1,
+        searchLedger: {
+          path: ledgerPath,
+          identity: {
+            agent: source,
+            model,
+            search: source,
+            proposer: { kind: 'model', model, source },
+          },
+        },
         optimizer: {
           model: 'claude-opus-4-7',
           callRef: 'scripted-prism-owner',
@@ -102,7 +115,13 @@ officialIt.each([
                 finishReason: tool ? 'tool_calls' : 'stop',
                 raw: {},
               },
-              receipt: { inputTokens: 20, outputTokens: 10, cachedTokens: 0, model, actualCostUsd: 0 },
+              receipt: {
+                inputTokens: 20,
+                outputTokens: 10,
+                cachedTokens: 0,
+                model,
+                actualCostUsd: 0,
+              },
               execution: { model, kind: 'scripted-prism-owner' },
             }
           },
@@ -134,6 +153,8 @@ officialIt.each([
         seed: 3,
         expectUsage: 'off',
         optimizationRunOptions: { expectUsage: 'off' },
+        searchHistoryPolicy: 'require-complete',
+        searchHistoryVerification: 'ledger',
       })
       const artifactDir = evaluation.best.provenance!.artifactDir
       if (proposes) {
@@ -146,6 +167,16 @@ officialIt.each([
       }
       expect(evaluation.best.winnerSurface).toContain('{"status":"ready"}')
       expect(evaluation.best.winnerComposite).toBe(1)
+      expect(evaluation.best.provenance).toMatchObject({
+        optimizerModel: 'claude-opus-4-7',
+        optimizerCallRef: 'scripted-prism-owner',
+        modelExecutions: { calls: observedCalls.length, failed: 0 },
+      })
+      const ledger = await readFile(ledgerPath, 'utf8')
+      expect(ledger).toContain('"taskId":"train"')
+      expect(ledger).toContain('"taskId":"selection"')
+      expect(ledger).not.toContain('final-1')
+      expect(ledger).not.toContain('final-2')
       const report = await readFile(join(artifactDir, artifact), 'utf8')
       expect(report).toContain('artifact for train')
       expect(report).not.toContain('artifact for selection')

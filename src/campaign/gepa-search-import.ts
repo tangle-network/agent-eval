@@ -1,14 +1,14 @@
 /**
  * Import an external optimizer's own record into a search ledger.
  *
- * GEPA and SkillOpt search inside their own processes. The evaluation
- * callback's observation log holds every candidate either one evaluated, and
+ * GEPA, SkillOpt, and PRISM search inside their own processes. The evaluation
+ * callback's observation log holds every candidate they evaluated, and
  * GEPA's candidate population also names each candidate's parents by index.
  * The importer turns both into ledger events: one node per distinct candidate,
  * one `correlated` edge per population entry (joined by content digest from
  * GEPA's own parent record), and one cell per campaign cell an evaluation
  * measured (one per evaluation for a log that names no cells). Nothing is inferred
- * from timing or order: a candidate with no parent record (every SkillOpt
+ * from timing or order: a candidate with no parent record (a SkillOpt or PRISM
  * candidate, and a candidate GEPA kept out of its population) has an `unknown`
  * edge and no parents.
  */
@@ -45,7 +45,7 @@ import type { CampaignStorage } from './storage'
 import type { MutableSurface, Scenario } from './types'
 
 /** The external optimizers whose searches this module records. */
-export type ExternalSearchOptimizer = 'GEPA' | 'SkillOpt'
+export type ExternalSearchOptimizer = 'GEPA' | 'SkillOpt' | 'PRISM'
 
 function noRationale(optimizer: ExternalSearchOptimizer): SearchUnknown {
   return {
@@ -428,7 +428,7 @@ export async function recordSkillOptSearch(
   return recordExternalSearch({ ...input, optimizer: 'SkillOpt', population: null })
 }
 
-async function recordExternalSearch(
+export async function recordExternalSearch(
   input: ExternalSearchRecordInput & {
     optimizer: ExternalSearchOptimizer
     population: GepaCandidatePopulationArtifact | null
