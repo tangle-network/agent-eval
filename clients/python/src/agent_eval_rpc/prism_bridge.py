@@ -6,7 +6,6 @@ import argparse
 import asyncio
 import json
 import math
-import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -32,7 +31,8 @@ def run(config: dict) -> dict:
     from agent_harness_optimizer.framework.optimizer import OptimizeConfig
     from agent_harness_optimizer.optimizers.prism.loop import PRISMConfig, PRISMOptimizer
     from agent_harness_optimizer.optimizers.prism.types import Candidate
-    from agent_harness_optimizer.utils.llm import build_model
+    from agent_harness_optimizer.utils import llm
+    from langchain_anthropic import ChatAnthropic
 
     validate_runtime_identity(runtime_identity(), config["runtime"], "Airbnb PRISM")
     evaluator = config["evaluator"]
@@ -41,13 +41,23 @@ def run(config: dict) -> dict:
         origin = urlsplit(endpoint)
         if origin.scheme != "http" or origin.hostname != "127.0.0.1" or origin.port is None:
             raise ValueError("PRISM requires Agent Eval loopback endpoints")
-    # The official proposer imports its model builder internally. Its qualified
-    # provider identifier selects ChatAnthropic, which reads this explicit origin.
-    os.environ["ANTHROPIC_API_URL"] = model["origin"]
-    os.environ["ANTHROPIC_BASE_URL"] = model["origin"]
-    os.environ["ANTHROPIC_API_KEY"] = model["token"]
-    os.environ.pop("ANTHROPIC_AUTH_TOKEN", None)
-    outer_model = "anthropic:" + model["id"]
+    outer_model = model["id"]
+
+    def build_owned_model(model_name: str) -> ChatAnthropic:
+        if model_name != outer_model:
+            raise ValueError("PRISM model must use the configured Agent Eval transport")
+        return ChatAnthropic(
+            model=outer_model,
+            base_url=model["origin"],
+            api_key=model["token"],
+            max_tokens=model["maxOutputTokens"],
+            max_retries=0,
+            timeout=model["timeoutMs"] / 1000,
+        )
+
+    # The pinned proposer imports this factory inside every planner and mutation call.
+    # Install the caller-owned transport throughout this isolated Python process.
+    llm.build_model = build_owned_model
     case_ids = {"train": config["trainIds"], "holdout": config["selectionIds"]}
     evaluation_slots = asyncio.Semaphore(config["maxConcurrentEvaluations"])
 
@@ -57,9 +67,7 @@ def run(config: dict) -> dict:
         default_system_prompt = config["seedCandidate"]
 
         def build_model(self, model_name: str):
-            if model_name != outer_model:
-                raise ValueError("PRISM model must use the configured Agent Eval transport")
-            return build_model(model_name)
+            return build_owned_model(model_name)
 
         async def score_async(
             self,

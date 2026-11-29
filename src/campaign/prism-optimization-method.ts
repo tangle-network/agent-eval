@@ -193,6 +193,8 @@ async function runPrism(
             id: optimizer.model,
             origin: new URL(modelProxy.baseUrl).origin,
             token: modelProxy.apiKey,
+            maxOutputTokens: optimizer.budget.maxOutputTokensPerRequest,
+            timeoutMs: optimizer.budget.requestTimeoutMs ?? 300_000,
           },
         },
       })

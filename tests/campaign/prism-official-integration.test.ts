@@ -41,11 +41,12 @@ officialIt.each([
             maxRequests: 12,
             maxRequestBytes: 300_000,
             maxResponseBytes: 30_000,
-            maxOutputTokensPerRequest: 32_000,
+            maxOutputTokensPerRequest: 2_000,
             pricing: { inputUsdPerMillion: 0, outputUsdPerMillion: 0 },
           },
           call: async ({ request }) => {
             const model = request.model
+            expect(request.maxTokens).toBe(2_000)
             const tools = new Set(request.tools?.map(({ function: tool }) => tool.name))
             const previousCalls = request.messages.flatMap((message) => message.toolCalls ?? [])
             let tool: LlmToolCall | undefined
