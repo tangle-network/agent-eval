@@ -21,6 +21,7 @@ officialIt.each([
   async ({ baseline, generations, proposes, artifact }) => {
     const runDir = await mkdtemp(join(tmpdir(), 'agent-eval-official-prism-'))
     const observedCalls: string[] = []
+    const requests: Array<{ tools: string[]; system: string }> = []
     const caseFor = (id: string): Scenario => ({ id, kind: 'json-response' })
     try {
       const method = prismOptimizationMethod<Scenario, string>({
@@ -48,6 +49,12 @@ officialIt.each([
             const model = request.model
             expect(request.maxTokens).toBe(2_000)
             const tools = new Set(request.tools?.map(({ function: tool }) => tool.name))
+            requests.push({
+              tools: [...tools],
+              system: JSON.stringify(
+                request.messages.find(({ role }) => role === 'system') ?? {},
+              ).slice(0, 420),
+            })
             const previousCalls = request.messages.flatMap((message) => message.toolCalls ?? [])
             let tool: LlmToolCall | undefined
             let content = 'The prompt now requires the JSON response.'
@@ -128,14 +135,18 @@ officialIt.each([
         expectUsage: 'off',
         optimizationRunOptions: { expectUsage: 'off' },
       })
+      const artifactDir = evaluation.best.provenance!.artifactDir
       if (proposes) {
-        expect(observedCalls).toEqual(expect.arrayContaining(['read_file', 'edit_file']))
+        const processOutput = await readFile(join(artifactDir, 'process-output.json'), 'utf8')
+        expect(observedCalls, `${processOutput}\n${JSON.stringify(requests)}`).toEqual(
+          expect.arrayContaining(['read_file', 'edit_file']),
+        )
       } else {
         expect(observedCalls).toEqual([])
       }
       expect(evaluation.best.winnerSurface).toContain('{"status":"ready"}')
       expect(evaluation.best.winnerComposite).toBe(1)
-      const report = await readFile(join(evaluation.best.provenance!.artifactDir, artifact), 'utf8')
+      const report = await readFile(join(artifactDir, artifact), 'utf8')
       expect(report).toContain('artifact for train')
       expect(report).not.toContain('artifact for selection')
       expect(report).not.toContain('artifact for final')
