@@ -49,7 +49,7 @@ export async function handleModelProxyRequest(args: {
     model: string
     budget: ExternalOptimizerModelBudget
     servedModelPolicy?: ServedModelPolicy
-    costLedger: CostLedgerHandle
+    costLedger: Pick<CostLedgerHandle, 'runPaidCall'>
     phase: string
     actor: string
     channel?: CostChannel
