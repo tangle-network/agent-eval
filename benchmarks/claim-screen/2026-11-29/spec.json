@@ -1,0 +1,253 @@
+{
+ "id": "claim-screen-arxiv-conjectures-20261129",
+ "hypothesis": "A staged screen of recent arXiv conjectures, followed by exact computer search and two independent checks of every hit, yields verified new results at a measured rate per stage. A result is either a refutation (a finite certificate that the statement is false) or a confirmation over a stated finite range beyond the source's own verified range and beyond every later range the novelty search finds. Units are statements: one row per theorem-like environment that the source prints as a Conjecture, Question, Problem or Open problem. The population is every such statement extracted by source.py (sha256 pinned below) from the LaTeX source of papers submitted to arXiv between 2026-08-30T00:00Z and the listing time, whose primary category is math.CO, math.NT, math.MG, cs.IT or cs.DM and whose abstract carries a strong cue (conjecture, open problem, open question, we ask, we pose, we raise, question of whether, remains open). The screen reads rows in a fixed order that uses listing fields only: papers by source.py's fetch order (newest first within the strong-cue target-category stratum), statements in document order within a paper. Each stage records its reason on every row it cuts. Prior reference, not re-run: 30 distinct published claims pressed as model-driven agent runs (34 runs, 2026-11-16 to 2026-11-17, chosen by hand with no recorded screen) produced 1 verified refutation, 3.3% per claim. Target for this registration: at least 100 statements read by the screen with every stage's denominator recorded, and at least 3 rows surviving the verified stage.",
+ "arms": [
+  {
+   "id": "claim-screen",
+   "role": "treatment",
+   "pins": {
+    "sourcing": "source.py in this folder: arXiv API listing per category newest first (one request per 3.1 s), the abstract cue in its CUE constant, e-print download keeping .tex files only, extraction of environments whose \\newtheorem or \\declaretheorem printed name begins with Conjecture, Question, Problem or Open problem, plus the default names conjecture, question, problem, openproblem, conj, quest, prob; each row keeps the arXiv identifier and version, the environment, its label, file, line range, exact LaTeX text and 25 lines of context on each side",
+    "readOrder": "fetch order of source.py (target-category primary, strong cue, newest first), then document order; rows outside the strong-cue target-category stratum are not read and are reported as the partition notInScope",
+    "screenRubric": {
+     "posed": "the source poses the statement as open (its own conjecture or question, or an open one it attributes to others); cut when the same paper proves, refutes or answers it, when it is an exercise or the problem the paper solves, or when it is a restated classical problem used only as context",
+     "finite": "a finite object, checkable by exact finite computation, could refute it, or it has finite instances whose confirmation is decidable by exact finite computation; cut for asymptotic, limiting, density or 'infinitely many' statements, for real-valued optimisation with no finite certificate, and for statements whose every instance is infinite",
+     "reach": "at least one instance beyond the source's own verified range, or a candidate counterexample family, can be decided by exact search in rational or modular arithmetic within the attempt budget, with the method named on the row",
+     "open": "no later arXiv version of the source and no citing work found by the novelty search (arXiv listing search on the statement's key terms and the source identifier, and the citation index's list of citing papers) resolves it; the row records what was searched and when",
+     "paperRange": "recorded on every row that passes open: the range or instances the source says it verified by computer, or 'none stated'; an attempt starts beyond it"
+    },
+    "attempt": "exact search code (integers, rationals or modular arithmetic; no floating point in any certificate), run as low-priority development jobs on two 16-core build hosts, at most 3 hours of one host per attempt and at most two attempts per row; rows passing open are attempted in screen order, and within an attempt the search starts beyond paperRange and goes to the largest instances the budget decides; a model-driven search press is used only where the row names why a model's search helps",
+    "hitDefinition": "the search's own checker accepts a finite certificate that the statement is false (refutation hit), or the search completes a stated range beyond paperRange in which every instance satisfies the statement and emits a certificate (per-instance witnesses where the statement is existential per instance, per-instance values or counts otherwise) (range hit)",
+    "verification": "each hit is checked twice before it counts: (1) an independent derivation written without reading the search code, from the statement and the certificate format alone, by a different method where one exists, which must agree on every instance; (2) a standalone Python standard-library script that reads only the certificate and the statement's parameters and exits 0 only when the certificate establishes the result; a hit failing either is a false positive and keeps its row with the reason",
+    "novelty": "verified rows also need verify.novel: for a refutation, no published refutation found at check time; for a range, the range exceeds paperRange and every later range found",
+    "sourceDigests": {
+     "source.py": "sha256:f3d7be686f89a3ff45e3c4522df9540443affd5826581dcad88eafb8bbb9a4bd",
+     "rows.py": "sha256:e6e94980d5eb7f534c042beeaa0f2c4f666aff4114b319f7677723b3c2fc8b1f"
+    }
+   }
+  },
+  {
+   "id": "claim-hunt-hand-picked",
+   "role": "control",
+   "pins": {
+    "status": "prior reference, not re-run",
+    "claims": 30,
+    "runs": 34,
+    "window": "2026-11-16 to 2026-11-17",
+    "selection": "hand-picked claims with no recorded screen or denominators",
+    "verifiedRefutations": 1
+   }
+  }
+ ],
+ "outcome": {
+  "kind": "binary",
+  "source": "the two checks in pins.verification plus the novelty search",
+  "pass": "the row survives the verified stage",
+  "droppedRollouts": "forbidden"
+ },
+ "admission": {
+  "population": "statements extracted by source.py from the window's papers",
+  "stages": [
+   {
+    "id": "inScope",
+    "keep": {
+     "kind": "compare",
+     "field": "scope.inScope",
+     "op": "eq",
+     "value": true
+    }
+   },
+   {
+    "id": "read",
+    "keep": {
+     "kind": "compare",
+     "field": "screen.read",
+     "op": "eq",
+     "value": true
+    }
+   },
+   {
+    "id": "posed",
+    "keep": {
+     "kind": "compare",
+     "field": "screen.posed",
+     "op": "eq",
+     "value": true
+    }
+   },
+   {
+    "id": "finite",
+    "keep": {
+     "kind": "compare",
+     "field": "screen.finite",
+     "op": "eq",
+     "value": true
+    }
+   },
+   {
+    "id": "reach",
+    "keep": {
+     "kind": "compare",
+     "field": "screen.reach",
+     "op": "eq",
+     "value": true
+    }
+   },
+   {
+    "id": "open",
+    "keep": {
+     "kind": "compare",
+     "field": "screen.open",
+     "op": "eq",
+     "value": true
+    }
+   },
+   {
+    "id": "attempted",
+    "keep": {
+     "kind": "compare",
+     "field": "attempt.ran",
+     "op": "eq",
+     "value": true
+    }
+   },
+   {
+    "id": "hit",
+    "keep": {
+     "kind": "compare",
+     "field": "attempt.hit",
+     "op": "eq",
+     "value": true
+    }
+   },
+   {
+    "id": "verified",
+    "keep": {
+     "kind": "all",
+     "of": [
+      {
+       "kind": "compare",
+       "field": "verify.independent",
+       "op": "eq",
+       "value": true
+      },
+      {
+       "kind": "compare",
+       "field": "verify.standalone",
+       "op": "eq",
+       "value": true
+      },
+      {
+       "kind": "compare",
+       "field": "verify.novel",
+       "op": "eq",
+       "value": true
+      }
+     ]
+    }
+   }
+  ],
+  "partitions": [
+   {
+    "id": "notInScope",
+    "from": "inScope",
+    "keep": {
+     "kind": "compare",
+     "field": "scope.inScope",
+     "op": "eq",
+     "value": false
+    },
+    "pooling": "never"
+   },
+   {
+    "id": "unread",
+    "from": "read",
+    "keep": {
+     "kind": "not",
+     "of": {
+      "kind": "compare",
+      "field": "screen.read",
+      "op": "eq",
+      "value": true
+     }
+    },
+    "pooling": "never"
+   },
+   {
+    "id": "openNotAttempted",
+    "from": "attempted",
+    "keep": {
+     "kind": "not",
+     "of": {
+      "kind": "compare",
+      "field": "attempt.ran",
+      "op": "eq",
+      "value": true
+     }
+    },
+    "pooling": "never"
+   },
+   {
+    "id": "falsePositive",
+    "from": "verified",
+    "keep": {
+     "kind": "compare",
+     "field": "attempt.hit",
+     "op": "eq",
+     "value": true
+    },
+    "pooling": "never"
+   }
+  ]
+ },
+ "estimands": {},
+ "decision": {
+  "kind": "report-only",
+  "estimands": [],
+  "intervals": [],
+  "perRow": [
+   "id",
+   "arxiv",
+   "version",
+   "label",
+   "file",
+   "lines",
+   "screen.reason",
+   "screen.paperRange",
+   "screen.method",
+   "screen.noveltySearch",
+   "attempt.gateIds",
+   "attempt.range",
+   "attempt.coreSeconds",
+   "attempt.kind",
+   "verify.independentReason",
+   "verify.standaloneReason",
+   "verify.novelReason"
+  ],
+  "interpretation": [
+   {
+    "onQualitative": "the funnel table from registered.admit(rows) over every population row, with each stage's entering, excluded and remaining counts and the four partitions",
+    "consequence": "is the readout; yield per stage is remaining over entering, and the per-statement yield is verified over read"
+   },
+   {
+    "onQualitative": "fewer than 100 rows are read",
+    "consequence": "the denominator target is missed and the readout says which limit stopped the screen"
+   },
+   {
+    "onQualitative": "fewer than 3 rows survive verified",
+    "consequence": "the result target is missed; the readout names, from the rows, the stage that removed the most candidates and the attempts that ended without a hit, with their ranges and core-seconds"
+   },
+   {
+    "onQualitative": "a hit fails either check",
+    "consequence": "it is reported in falsePositive with the failing check's reason and never counted as a result"
+   },
+   {
+    "onQualitative": "verified over read compared with the hand-picked reference's 1 in 30 claims",
+    "consequence": "reported side by side as rates on different selection procedures, not as a controlled comparison: the reference pressed model-driven runs on hand-picked claims, this arm screens a defined population and searches with exact code"
+   },
+   {
+    "onQualitative": "a verified result concerns a published paper",
+    "consequence": "it is sent to the source's authors only by the program owner's decision; the readout may hold the statement identifiers until then"
+   }
+  ]
+ }
+}
