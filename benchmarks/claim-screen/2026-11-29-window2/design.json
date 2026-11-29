@@ -39,9 +39,9 @@
      "models": "model calls on Claude seats or the GLM coding plan only; no new paid usage",
      "sends": "nothing is sent to any author; sending is the program owner's decision",
      "sourceDigests": {
-      "rows.py": "sha256:5f9cea5c7714ab0e1dcab4db1927bacfbe880e7c026b9ef3fa0a9a758dd41a34",
+      "rows.py": "sha256:04b010cb1f92d579bc44b9318c7011e4b23afb65a56e1c3c5b15201dcc43f29b",
       "screen_batches.py": "sha256:92f41a91db03151fa66af15f25afe7175ce1a732c7a93ca8a88959954816d033",
-      "attempt_driver.py": "sha256:b83f12c20684daf574dfba8d6535ac0cde9d83480199a4146e6d2ead20025aaa"
+      "attempt_driver.py": "sha256:46c1baa4ad9c20be3d855ea4787ff9ece694cddabb210c10ea31b543a690181b"
      }
     }
    },
@@ -292,9 +292,19 @@
    ]
   }
  },
- "digest": "91ab09b7edf84cdc36933b857fddace1b482d3e228ec7d2512aadc53286401b3",
+ "digest": "c473487d1ed95aabdaf4af63525b9233f6c08663c4be2ebca40032f03118d5c4",
  "algo": "sha256-rfc8785",
  "sealedAt": "2026-11-29T18:15:00Z",
  "initialDigest": "91ab09b7edf84cdc36933b857fddace1b482d3e228ec7d2512aadc53286401b3",
- "amendments": []
+ "amendments": [
+  {
+   "at": "2026-11-29T18:51:00Z",
+   "reason": "Instrument fixes from review, no stage, definition or rule changes: attempt_driver.py now kills whatever is left of an attempt's process group before its final CPU reading (a worker that outlived its leader could run on and charge its CPU to the next attempt in the same box), and rows.py now carries screen1.intendedRange for stratum O rows as it already did for stratum U. The pinned digests of both files change accordingly.",
+   "blind": [
+    "Read before this amendment (2026-11-29 18:50Z): the first-screen records of all 1,882 stratum U rows (734 kept at posed and finite, 3 flagged misprint) and about 300 full-screen records (about 25 passing reach, about 12 passing open), several of whose open stage is incomplete because the novelty search was rate-limited.",
+    "Not read: any attempt or check outcome; no attempt has run."
+   ],
+   "digest": "c473487d1ed95aabdaf4af63525b9233f6c08663c4be2ebca40032f03118d5c4"
+  }
+ ]
 }
