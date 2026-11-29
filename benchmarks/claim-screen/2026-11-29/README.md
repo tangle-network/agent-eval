@@ -47,3 +47,7 @@ The extraction reads only environments, so a conjecture stated inline in prose i
 | `rows.py` | `e6e94980d5eb7f534c042beeaa0f2c4f666aff4114b319f7677723b3c2fc8b1f` |
 
 Both use the Python standard library only.
+
+## Readout
+
+The sealed readout (funnel, results by kind, where each was computed) is in [`readout/`](readout/README.md).
