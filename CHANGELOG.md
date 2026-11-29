@@ -4,6 +4,13 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.25] — 2026-11-29
+
+- test(campaign): retain model executions in the wire regression
+- fix(campaign): honor explicit string artifact descriptors
+- test(campaign): use simultaneous comparison defaults in wire fixture
+- test(campaign): prove artifact descriptors on the optimizer wire
+
 ## [2.0.24] — 2026-11-29
 
 - Prepare a new Eval release when the preceding tag never published
