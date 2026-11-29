@@ -130,6 +130,14 @@ export interface ArtifactEvidenceOptions<TArtifact, TScenario extends Scenario> 
   scenarios?: readonly TScenario[]
 }
 
+/** A designated judge's outcome dimension, on its original measurement scale. */
+export interface ContrastiveEvidencePolicy {
+  readonly judge: string
+  readonly dimension: string
+  readonly failureAtMost: number
+  readonly successAtLeast: number
+}
+
 /**
  * What a scored cell shows an optimizer about what the agent did. A string
  * artifact is the evidence itself, excerpted to its head and tail; any other
@@ -150,6 +158,53 @@ function cellArtifactEvidence<TArtifact, TScenario extends Scenario>(
   if (described === undefined) return undefined
   assertJsonValue(described, `described artifact for '${scenario.id}'`)
   return typeof described === 'string' ? excerptEvidence(described) : described
+}
+
+/** An informative contrast needs two complete grades and two observed artifacts
+ * from the same task. A score between the two thresholds is not a label. */
+export function campaignContrastiveEvidence<TArtifact, TScenario extends Scenario>(
+  cells: readonly CampaignCellResult<TArtifact>[],
+  scenario: TScenario,
+  policy: ContrastiveEvidencePolicy,
+  describeArtifact?: DescribeArtifact<TArtifact, TScenario>,
+) {
+  type GradedCell = { cell: CampaignCellResult<TArtifact>; score: number; notes: string }
+  const successful: GradedCell[] = []
+  const failed: GradedCell[] = []
+  for (const cell of cells) {
+    if (cell.scenarioId !== scenario.id) continue
+    const quality = projectCampaignCellQuality(cell)
+    if (quality.score === undefined) continue
+    if (!Object.hasOwn(quality.successfulJudgeScores, policy.judge)) continue
+    const judge = quality.successfulJudgeScores[policy.judge]
+    if (!judge || !Object.hasOwn(judge.dimensions, policy.dimension)) continue
+    const score = judge.dimensions[policy.dimension]
+    if (score === undefined || !Number.isFinite(score)) continue
+    const graded = { cell, score, notes: judge.notes }
+    if (score >= policy.successAtLeast) successful.push(graded)
+    if (score <= policy.failureAtMost) failed.push(graded)
+  }
+  if (successful.length === 0 || failed.length === 0) return undefined
+
+  const firstObserved = (ranked: GradedCell[]) => {
+    for (const { cell, score, notes } of ranked) {
+      const artifact = cellArtifactEvidence(cell.artifact, scenario, describeArtifact)
+      if (artifact !== undefined) {
+        return { rep: cell.rep, score, artifact, ...(notes.trim() ? { notes } : {}) }
+      }
+    }
+    return undefined
+  }
+  // Callback completion order is nondeterministic when replicates run in parallel.
+  const success = firstObserved(
+    successful.sort((left, right) => right.score - left.score || left.cell.rep - right.cell.rep),
+  )
+  const failure = firstObserved(
+    failed.sort((left, right) => left.score - right.score || left.cell.rep - right.cell.rep),
+  )
+  return success && failure
+    ? { judge: policy.judge, dimension: policy.dimension, failure, success }
+    : undefined
 }
 
 /** Evidence as reflection-prompt text: a string as is, a described value as its

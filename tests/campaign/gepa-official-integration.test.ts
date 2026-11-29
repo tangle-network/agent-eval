@@ -23,7 +23,7 @@ const officialPython = process.env.AGENT_EVAL_TEST_PYTHON?.trim()
 const officialIt = officialPython ? it : it.skip
 
 officialIt(
-  'runs the installed GEPA optimizer and observes an upstream-generated candidate',
+  'proposes a candidate from matched training contrasts while keeping selection and final artifacts private',
   async () => {
     const runDir = await mkdtemp(join(tmpdir(), 'agent-eval-official-gepa-'))
     const modelServer = await startModelServer('```\n{"k":2}\n```')
@@ -56,8 +56,17 @@ officialIt(
           },
         },
         optimizer: localOptimizerModel(modelServer.baseUrl),
+        contrastiveEvidence: {
+          judge: 'k-equals-two',
+          dimension: 'correctness',
+          failureAtMost: 0,
+          successAtLeast: 1,
+        },
         describeScenario: (scenario) => ({ prompt: scenario.prompt }),
-        describeArtifact: (artifact) => ({ text: artifact.text }),
+        describeArtifact: (artifact, scenario) => {
+          expect(scenario.id).toBe('train')
+          return { text: artifact.text }
+        },
         runner: {
           command: officialPython!,
           args: ['-m', 'agent_eval_rpc.gepa_bridge'],
@@ -73,14 +82,42 @@ officialIt(
           { id: 'test-1', kind: 'qa', prompt: 'Set k to 2.' },
           { id: 'test-2', kind: 'qa', prompt: 'Set k to 2 again.' },
         ],
-        dispatchWithSurface: async (surface) => ({ text: String(surface) }),
-        judges: [kEqualsTwoJudge],
+        dispatchWithSurface: async (surface, scenario, ctx) => {
+          const candidate = JSON.parse(String(surface)) as { k: number }
+          const train = scenario.id === 'train'
+          const hit = train && ctx.rep === 1
+          return {
+            text: JSON.stringify({
+              k: hit ? 2 : candidate.k,
+              evidence: train
+                ? hit
+                  ? 'VERIFIED_TRAINING_SUCCESS'
+                  : 'OBSERVED_TRAINING_ATTEMPT'
+                : `PRIVATE_ARTIFACT_${scenario.id}`,
+            }),
+          }
+        },
+        judges: [
+          {
+            ...kEqualsTwoJudge,
+            async score(input) {
+              const result = await kEqualsTwoJudge.score(input)
+              return {
+                ...result,
+                notes:
+                  input.scenario.id === 'train'
+                    ? result.notes
+                    : `PRIVATE_JUDGE_${input.scenario.id}`,
+              }
+            },
+          },
+        ],
         runDir,
         costCeiling: 1,
         seed: 7,
         resamples: 40,
         expectUsage: 'off',
-        optimizationRunOptions: { expectUsage: 'off' },
+        optimizationRunOptions: { expectUsage: 'off', reps: 2 },
       })
 
       expect(modelServer.requests).toHaveLength(1)
@@ -92,6 +129,11 @@ officialIt(
           max_tokens: 2_000,
         },
       })
+      const request = JSON.stringify(modelServer.requests[0]!.body)
+      expect(request).toContain('VERIFIED_TRAINING_SUCCESS')
+      expect(request).toContain('OBSERVED_TRAINING_ATTEMPT')
+      expect(request).not.toContain('PRIVATE_ARTIFACT_')
+      expect(request).not.toContain('PRIVATE_JUDGE_')
       expect(JSON.parse(String(result.best.winnerSurface))).toEqual({ k: 2 })
       expect(result.best).toMatchObject({
         winnerComposite: 1,

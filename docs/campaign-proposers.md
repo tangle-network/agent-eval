@@ -487,6 +487,14 @@ The evidence is the case's lowest-scoring cell: a string artifact is sent as is 
 `compareOptimizationMethods({ describeArtifact })` gives every method the same hook the same way.
 A method configured with its own `describeArtifact` refuses a different hook from its caller, so one evaluation never has two descriptions.
 
+Set `contrastiveEvidence` in the GEPA method to show a matched success and failure from separate replicates of the same training case.
+Name a configured judge and its independently checked outcome dimension, then set `failureAtMost` and `successAtLeast` on that dimension's original scale.
+Set at least two optimization replicates.
+The callback pairs complete grades with observed artifacts and withholds execution artifacts and judge notes on selection cases.
+Train cases without an observed contrast still return their numeric score.
+The original attempts, costs, and scoring records remain available in the campaign.
+The thresholds label proposal evidence and do not change the objective or the release gate.
+
 `maxEvidenceChars` bounds the JSON of each evaluation response the optimizer reads.
 A response over the bound is excerpted, not refused: the judge notes, the error message and a text artifact keep their head and tail around an omitted-character count and share the room the other fields leave.
 A described artifact stays whole when excerpting those texts makes room; otherwise it is sent as its excerpted JSON text, as the native reflective path shows it, which drops any inline image.

@@ -19,6 +19,7 @@ import {
 } from './gepa-optimization-run'
 import type { OptimizationMethod } from './optimization-method'
 import type { OpenAICompatibleOptimizerModel } from './optimizer-model'
+import type { ContrastiveEvidencePolicy } from './score-utils'
 import type { SearchRunIdentity } from './search-ledger-recording'
 import type { Scenario } from './types'
 
@@ -137,6 +138,12 @@ export interface GepaOptimizationMethodConfig<TScenario extends Scenario, TArtif
   describeScenario?: (scenario: TScenario) => unknown
   /** Optional bounded artifact evidence returned to GEPA after each evaluation. */
   describeArtifact?: (artifact: TArtifact, scenario: TScenario) => unknown
+  /**
+   * Show the execution contrast between a measured failure and success on the
+   * same training case. Requires at least two replicates. Selection callbacks
+   * still return scores and omit artifact and judge notes.
+   */
+  contrastiveEvidence?: ContrastiveEvidencePolicy
   /** Default: `never`. Compatible runs resume only when explicitly enabled. */
   resume?: ExternalOptimizerResumeMode
   /**
