@@ -6,7 +6,7 @@
 agent-eval real-work build real-work.config.json
 ```
 
-From a checkout, after `pnpm build`, the same command is `node dist/cli.js real-work build real-work.config.json`. `build` runs every stage. `census`, `build-env`, `grade`, `laterfix`, `timecut`, `seal` and `report` run the incomplete stages up to that one. Progress persists in `<outDir>/.work/state.json` and is checkpointed after every candidate, so a stopped build resumes; `gradeBatchSize` bounds how many buildable candidates one invocation grades. The schema in [`src/real-work/config.ts`](../src/real-work/config.ts) owns every config field and default.
+From an agent-eval checkout, after `pnpm install --frozen-lockfile` and `pnpm build`, the same command is `node dist/cli.js real-work build real-work.config.json`; it runs on Node 22 and later. `build` runs every stage. `census`, `build-env`, `grade`, `laterfix`, `timecut`, `seal` and `report` run the incomplete stages up to that one. Progress persists in `<outDir>/.work/state.json` and is checkpointed after every candidate, so a stopped build resumes; `gradeBatchSize` bounds how many buildable candidates one invocation grades. The schema in [`src/real-work/config.ts`](../src/real-work/config.ts) owns every config field and default.
 
 The builder records its own commit in the manifest: HEAD of the agent-eval checkout running it. An installed package is not a checkout, so it needs `builderCommit` in the config, and a `builderCommit` that disagrees with the checkout is refused.
 
