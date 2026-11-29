@@ -1,0 +1,135 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import { compareOptimizationMethods, prismOptimizationMethod } from '../../src/campaign'
+import type { Scenario } from '../../src/campaign/types'
+import type { LlmToolCall } from '../../src/llm-client/contract'
+
+const python = process.env.AGENT_EVAL_PRISM_TEST_PYTHON?.trim()
+const officialIt = python ? it : it.skip
+
+officialIt(
+  'runs the pinned PRISM proposer and independently grades the prompt it writes',
+  async () => {
+    const runDir = await mkdtemp(join(tmpdir(), 'agent-eval-official-prism-'))
+    const observedCalls: string[] = []
+    const caseFor = (id: string): Scenario => ({ id, kind: 'json-response' })
+    try {
+      const method = prismOptimizationMethod<Scenario, string>({
+        name: 'prism-official',
+        objective: 'Update the baseline instruction to require a JSON response with status ready.',
+        evaluationId: 'official-prism-json-response',
+        python,
+        generations: 1,
+        candidatesPerGeneration: 1,
+        maxConcurrentEvaluations: 2,
+        maxEvaluations: 8,
+        maxOptimizerCostUsd: 0,
+        passScore: 1,
+        optimizer: {
+          model: 'claude-opus-4-7',
+          callRef: 'scripted-prism-owner',
+          budget: {
+            maxRequests: 12,
+            maxRequestBytes: 300_000,
+            maxResponseBytes: 30_000,
+            maxOutputTokensPerRequest: 32_000,
+            pricing: { inputUsdPerMillion: 0, outputUsdPerMillion: 0 },
+          },
+          call: async ({ request }) => {
+            const model = request.model
+            const tools = new Set(request.tools?.map(({ function: tool }) => tool.name))
+            const previousCalls = request.messages.flatMap((message) => message.toolCalls ?? [])
+            let tool: LlmToolCall | undefined
+            let content = 'The prompt now requires the JSON response.'
+            if (tools.size === 0) {
+              content = JSON.stringify({
+                clusters: [
+                  {
+                    root_cause: 'The prompt asks for a text response.',
+                    fix_surface: 'prompt_only',
+                    case_ids: ['train'],
+                    reasoning: 'Specify the response format in the prompt.',
+                  },
+                ],
+              })
+            } else if (!previousCalls.some((entry) => entry.name === 'read_file')) {
+              expect(tools.has('read_file')).toBe(true)
+              tool = {
+                id: 'read_prompt',
+                name: 'read_file',
+                argumentsJson: JSON.stringify({ file_path: '/current/system_prompt.txt' }),
+              }
+            } else if (!previousCalls.some((entry) => entry.name === 'edit_file')) {
+              expect(tools.has('edit_file')).toBe(true)
+              tool = {
+                id: 'edit_prompt',
+                name: 'edit_file',
+                argumentsJson: JSON.stringify({
+                  file_path: '/current/system_prompt.txt',
+                  old_string: 'Reply with plain text.',
+                  new_string: 'Reply with this JSON: {"status":"ready"}.',
+                }),
+              }
+            }
+            observedCalls.push(tool?.name ?? 'text')
+            return {
+              succeeded: true,
+              response: {
+                content: tool ? '' : content,
+                ...(tool ? { toolCalls: [tool] } : {}),
+                usage: { promptTokens: 20, completionTokens: 10, totalTokens: 30 },
+                costUsd: 0,
+                model,
+                servedModel: model,
+                durationMs: 1,
+                finishReason: tool ? 'tool_calls' : 'stop',
+                raw: {},
+              },
+              receipt: { inputTokens: 20, outputTokens: 10, cachedTokens: 0, model, actualCostUsd: 0 },
+              execution: { model, kind: 'scripted-prism-owner' },
+            }
+          },
+        },
+      })
+      const evaluation = await compareOptimizationMethods({
+        methods: [method],
+        baselineSurface: 'Reply with plain text.',
+        trainScenarios: [caseFor('train')],
+        selectionScenarios: [caseFor('selection')],
+        testScenarios: [caseFor('final-1'), caseFor('final-2')],
+        dispatchWithSurface: async (surface) => String(surface),
+        judges: [
+          {
+            name: 'response-contract',
+            dimensions: [{ key: 'format', description: 'Requires ready JSON' }],
+            score: ({ artifact, scenario }) => {
+              const score = artifact.includes('{"status":"ready"}') ? 1 : 0
+              return {
+                dimensions: { format: score },
+                composite: score,
+                notes: `artifact for ${scenario.id}`,
+              }
+            },
+          },
+        ],
+        runDir,
+        costCeiling: 0,
+        seed: 3,
+        expectUsage: 'off',
+        optimizationRunOptions: { expectUsage: 'off' },
+      })
+      expect(observedCalls).toEqual(expect.arrayContaining(['read_file', 'edit_file']))
+      expect(evaluation.best.winnerSurface).toContain('{"status":"ready"}')
+      expect(evaluation.best.winnerComposite).toBe(1)
+      const report = await readFile(join(evaluation.best.provenance!.artifactDir, 'report.json'), 'utf8')
+      expect(report).toContain('artifact for train')
+      expect(report).not.toContain('artifact for selection')
+      expect(report).not.toContain('artifact for final')
+    } finally {
+      await rm(runDir, { recursive: true, force: true })
+    }
+  },
+  300_000,
+)

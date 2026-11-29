@@ -173,6 +173,10 @@ export {
 // ── Gates ────────────────────────────────────────────────────────────
 export { composeGate } from './gates/compose'
 export {
+  type PrismOptimizationMethodConfig,
+  prismOptimizationMethod,
+} from './prism-optimization-method'
+export {
   type DefaultProductionGateCheck,
   type DefaultProductionGateOptions,
   type DefaultProductionRewardHackingOptions,
