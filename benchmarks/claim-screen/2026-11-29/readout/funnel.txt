@@ -1,0 +1,18 @@
+population: statements extracted by source.py from the window's papers
+input: 2917
+stage      entering  excluded  remaining
+---------  --------  --------  ---------
+inScope    2917      795       2122     
+read       2122      1882      240      
+posed      240       70        170      
+finite     170       110       60       
+reach      60        7         53       
+open       53        0         53       
+attempted  53        39        14       
+hit        14        2         12       
+verified   12        2         10       
+surviving: 10  (input 2917 = surviving 10 + excluded 2907)
+partition notInScope: 795 rows from 'inScope' — reported separately, never pooled
+partition unread: 1882 rows from 'read' — reported separately, never pooled
+partition openNotAttempted: 39 rows from 'attempted' — reported separately, never pooled
+partition falsePositive: 2 rows from 'verified' — reported separately, never pooled
