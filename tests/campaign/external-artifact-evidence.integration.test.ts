@@ -8,6 +8,7 @@ import {
   externalTextOptimizationMethod,
   type Scenario,
 } from '../../src/campaign'
+import { openExternalOptimizerExecutionLog } from '../../src/campaign/external-optimizer-observations'
 import {
   closeExternalOptimizerResources,
   type ExternalOptimizerModelProxy,
@@ -48,6 +49,10 @@ it('honors explicit artifact descriptors across the external evaluator and model
         maxOptimizerCostUsd: 1,
         ...(describeArtifact ? { describeArtifact } : {}),
         async run(context) {
+          const executions = openExternalOptimizerExecutionLog({
+            storage: context.storage,
+            path: join(context.artifactDir, 'model-executions.jsonl'),
+          })
           const callback = await startExternalOptimizerCallback({
             token: 'local-evidence-callback',
             maxEvaluations: context.maxEvaluations,
@@ -64,6 +69,7 @@ it('honors explicit artifact descriptors across the external evaluator and model
                 costLedger: context.cost,
                 phase: 'search',
                 actor: name,
+                recordExecution: executions.observe,
                 signal: context.signal,
               })
               const evidence = []
@@ -102,6 +108,11 @@ it('honors explicit artifact descriptors across the external evaluator and model
               return {
                 bestCandidate: response.choices[0].message.content,
                 resumed: false,
+                modelExecution: {
+                  model: optimizer.model,
+                  callRef: optimizer.callRef,
+                  log: executions.summary(),
+                },
                 costAccounting: { kind: 'metered' as const },
               }
             },
