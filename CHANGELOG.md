@@ -4,6 +4,10 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.26] — 2026-11-30
+
+- feat(campaign): search YAML sources with fixed SkyDiscover
+
 ## [2.0.25] — 2026-11-29
 
 - test(campaign): retain model executions in the wire regression
