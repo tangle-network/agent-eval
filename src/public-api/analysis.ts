@@ -74,6 +74,7 @@ export type {
   FailureContext,
   FailureReasonRule,
   FailureRule,
+  RunClassification,
 } from '../failure-taxonomy'
 export type {
   DataAcquisitionPlan,
