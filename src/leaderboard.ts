@@ -68,8 +68,13 @@ export function leaderboard(records: RunRecord[], opts: LeaderboardOptions): Lea
   }
 
   const rows: LeaderboardRow[] = [...groups.entries()].map(([key, rs]) => {
+    // The predicate's answer is read as truthy, as it always was; a record with no outcome has
+    // no score.
     const forms = summarizeScoreForms(
-      rs.map((r) => ({ score: runTaskScore(r) ?? null, passed: opts.passed(r) })),
+      rs.map((r) => ({
+        score: r.outcome ? (runTaskScore(r) ?? null) : null,
+        passed: Boolean(opts.passed(r)),
+      })),
     )
     const profile = rs[0]!.agentProfile
     const harness = profile?.harness?.id

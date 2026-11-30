@@ -258,8 +258,10 @@ function summarizeBenchmarkCampaign<TPayload, TArtifact>(input: {
       scenario,
       score,
       measured,
-      // Only a declared pass counts; a score is never projected into one.
-      passed: judge?.dimensions.passed === undefined ? undefined : judge.dimensions.passed >= 1,
+      // Only a declared pass counts; a score is never projected into one. It is read from the
+      // evaluation the cell retained, so a cell cached before this rule (whose `passed`
+      // dimension was projected from its score) reports what its adapter declared.
+      passed: declaredPass(judge),
       dimensions: judge?.dimensions ?? {},
     }
   })
@@ -408,6 +410,15 @@ function summarizeSlices<T>(
     }
   }
   return out
+}
+
+/** The pass the adapter declared for a cell, from the evaluation its judge score retained. */
+function declaredPass(judge: JudgeScore | undefined): boolean | undefined {
+  const evidence = judge?.evidence as
+    | { evaluation?: { passed?: unknown }; benchmarkResult?: { evaluation?: { passed?: unknown } } }
+    | undefined
+  const passed = evidence?.benchmarkResult?.evaluation?.passed ?? evidence?.evaluation?.passed
+  return typeof passed === 'boolean' ? passed : undefined
 }
 
 function firstJudgeScore(
