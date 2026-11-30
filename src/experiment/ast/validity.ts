@@ -1,4 +1,5 @@
 import { ValidationError } from '../../errors'
+import { MIN_ORACLE_REPLICATES, oracleFlipRate } from '../../oracle-flip'
 import type { EvidenceRecord, JsonValue } from './evidence'
 import { evaluatePredicate, type Predicate, readField } from './predicate'
 
@@ -45,21 +46,65 @@ export interface ValidityGateResult {
 /**
  * Replicate-flip counting over graded states. A state whose replicates split
  * between pass and fail is flipping; its flip rate is the minority share.
+ *
+ * Each state needs the registered replicate count (and never fewer than
+ * `MIN_ORACLE_REPLICATES`): a state with fewer is `under-replicated` and fails
+ * the gate, since 0 or 1 replicate shows flip rate 0 whatever the oracle does.
+ * Evidence with no state fails too. Both refusals stay inside the result.
  */
 export function evaluateOracleDeterminismGate(
   id: string,
   gate: Extract<ValidityGate, { kind: 'oracle-determinism' }>,
   repsByState: Record<string, readonly boolean[]>,
 ): ValidityGateResult {
+  const required = Math.max(gate.replicates, MIN_ORACLE_REPLICATES)
+  const states = Object.entries(repsByState)
+  if (states.length === 0) {
+    return { id, passed: false, evidence: { status: 'no-states', states: 0, required } }
+  }
   const evidence: Record<string, JsonValue> = {}
   let passed = true
-  for (const [state, reps] of Object.entries(repsByState)) {
+  for (const [state, reps] of states) {
     const passes = reps.filter(Boolean).length
-    const flipRate = reps.length === 0 ? 0 : Math.min(passes, reps.length - passes) / reps.length
-    evidence[state] = { passes, replicates: reps.length, flipRate }
-    if (flipRate > gate.maxFlipRate) passed = false
+    if (reps.length < required) {
+      evidence[state] = { passes, replicates: reps.length, required, status: 'under-replicated' }
+      passed = false
+      continue
+    }
+    const flipRate = oracleFlipRate(passes, reps.length)
+    const flipping = flipRate > gate.maxFlipRate
+    evidence[state] = {
+      passes,
+      replicates: reps.length,
+      required,
+      flipRate,
+      status: flipping ? 'flipping' : 'stable',
+    }
+    if (flipping) passed = false
   }
   return { id, passed, evidence }
+}
+
+/**
+ * Registration problems with an oracle-determinism gate. Unit `assertion` is
+ * refused until the gate takes per-assertion evidence: it would be evaluated
+ * on suite booleans and read as a per-assertion check it never made.
+ */
+export function oracleDeterminismProblems(
+  gate: Extract<ValidityGate, { kind: 'oracle-determinism' }>,
+): string[] {
+  const problems: string[] = []
+  if (gate.unit !== 'suite') {
+    problems.push(
+      `unit '${gate.unit}' needs per-assertion evidence, which this gate does not take; register unit 'suite'`,
+    )
+  }
+  if (!Number.isSafeInteger(gate.replicates) || gate.replicates < MIN_ORACLE_REPLICATES) {
+    problems.push(
+      `replicates must be an integer of at least ${MIN_ORACLE_REPLICATES}: a flip needs two replicates to show`,
+    )
+  }
+  return problems
 }
 
 /**
