@@ -10,6 +10,8 @@
  * entities that OTEL leaves as free-form attributes.
  */
 
+import type { AgentReport } from '../agent-report'
+
 // ── Run ──────────────────────────────────────────────────────────────
 
 export type RunStatus = 'running' | 'completed' | 'failed' | 'aborted'
@@ -26,6 +28,8 @@ export interface TraceRunOutcome {
   pass?: boolean
   failureClass?: FailureClass
   notes?: string
+  /** What the agent said it achieved, read from its own words; never a grade. */
+  agentReport?: AgentReport
 }
 
 /**
