@@ -4,6 +4,12 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## Unreleased
+
+### Changed meanings
+
+- `diffScorecard` (`@stable`) decides each cell on the mean of its repeats, not the median. The verdict's sign is `meanDelta`'s. When every score on both sides is 0 or 1, Fisher's exact test on the success counts gives the p-value (Welch's otherwise). Binary repeats 6/10 → 10/10 now read `flat` (p ≈ 0.087), where they read `regressed`; 0/10 → 10/10 reads `improved`, where it read `flat`. With fewer than 2 repeats on a side, `minDelta` applies to the mean difference. `delta` stays the median difference and no longer decides. New fields on each cell: `currentMean`, `baselineMean`, `meanDelta`, `test`, `currentRepeats`, `baselineRepeats` (success counts of 0/1 entries), `passAllK` (pass^k on both sides at equal k) and `consistencyChanged` (allPass / mixed / allFail). `formatScorecardDiff` prints the means (and counts) that decided, and the medians when they differ.
+
 ## [2.0.27] — 2026-11-30
 
 - Bound concurrent SkyDiscover case scoring

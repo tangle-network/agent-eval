@@ -12,7 +12,8 @@
  * never read-modify-write, so concurrent campaign runs cannot clobber each
  * other; `loadScorecard` folds the log into the queryable `Scorecard`, and a
  * malformed line never breaks the read. `diffScorecard` compares the latest
- * entry of each cell against its predecessor with Cohen's d + Welch's t-test.
+ * entry of each cell against its predecessor on the mean of its repeats: Fisher's
+ * exact test when every score is 0 or 1, otherwise Cohen's d + Welch's t-test.
  */
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
@@ -22,7 +23,9 @@ import { agentProfileHash, agentProfileModelId } from './agent-profile'
 import { welchsTTest } from './baseline'
 import { type RunRecord, runTaskScore } from './run-record'
 import { cohensD } from './statistics'
+import { fisherExactTwoSided } from './statistics/inference'
 import { medianInPlace } from './statistics/internal'
+import { mean } from './statistics/mean'
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -212,21 +215,54 @@ export function loadScorecard(logPath: string): Scorecard {
 
 export type CellVerdict = 'improved' | 'regressed' | 'flat' | 'new'
 
+/** Which rule decided a cell's verdict. */
+export type ScorecardDiffTest = 'fisher-exact' | 'welch' | 'raw-delta'
+
+/** How a binary entry's repeats agree: every repeat passed, none did, or some did. */
+export type ScoreConsistency = 'allPass' | 'mixed' | 'allFail'
+
+/** An entry whose every score is 0 or 1, counted. */
+export interface BinaryRepeats {
+  successes: number
+  repeats: number
+  consistency: ScoreConsistency
+}
+
 export interface ScorecardCellDiff {
   scenarioId: string
   profileHash: string
   model: string
+  /** Decided on the means: their difference gives the sign, and `test` the significance. */
   verdict: CellVerdict
-  /** Composite of the latest entry. */
+  /** Composite (median) of the latest entry. */
   current: number
-  /** Composite of the comparison entry — `null` when `verdict === 'new'`. */
+  /** Composite (median) of the comparison entry — `null` when `verdict === 'new'`. */
   baseline: number | null
-  /** `current − baseline` — `null` when new. */
+  /** Median difference `current − baseline` — `null` when new. It never decides the verdict. */
   delta: number | null
+  /** Mean of the latest entry's scores. */
+  currentMean: number
+  /** Mean of the comparison entry's scores — `null` when new. */
+  baselineMean: number | null
+  /** `currentMean − baselineMean`, the difference the verdict tests — `null` when new. */
+  meanDelta: number | null
+  /** The rule that decided the verdict — `null` when new. */
+  test: ScorecardDiffTest | null
   /** Cohen's d of current vs baseline samples — `null` when new or n < 2. */
   cohensD: number | null
-  /** Welch's t-test p-value — `null` when new or n < 2. */
+  /** The deciding test's p-value (Fisher's exact or Welch's) — `null` when new, n < 2 or untestable. */
   pValue: number | null
+  /** The latest entry counted, when every score in it is 0 or 1. */
+  currentRepeats: BinaryRepeats | null
+  /** The comparison entry counted, when every score in it is 0 or 1 — `null` when new. */
+  baselineRepeats: BinaryRepeats | null
+  /**
+   * pass^k on each side: whether all k repeats passed. `null` unless both entries are binary
+   * with the same repeat count k.
+   */
+  passAllK: { k: number; baseline: boolean; current: boolean } | null
+  /** How the repeats' agreement moved, when both entries are binary and it changed; else `null`. */
+  consistencyChanged: { from: ScoreConsistency; to: ScoreConsistency } | null
   currentCommit: string
   baselineCommit: string | null
 }
@@ -250,11 +286,26 @@ export interface DiffScorecardOptions {
   minDelta?: number
 }
 
+const isBinary = (scores: readonly number[]) =>
+  scores.length > 0 && scores.every((score) => score === 0 || score === 1)
+
+function binaryRepeats(scores: readonly number[]): BinaryRepeats | null {
+  if (!isBinary(scores)) return null
+  const successes = scores.filter((score) => score === 1).length
+  const consistency: ScoreConsistency =
+    successes === scores.length ? 'allPass' : successes === 0 ? 'allFail' : 'mixed'
+  return { successes, repeats: scores.length, consistency }
+}
+
 /**
  * Compare the latest entry of every cell against its predecessor (or against
- * `baselineCommit`) and classify the move. A move is `improved`/`regressed`
- * only when it clears both the effect-size and significance gates; otherwise
- * `flat`. Cells with no prior entry are `new`.
+ * `baselineCommit`) and classify the move of the mean score. A move is
+ * `improved`/`regressed` only when it clears both the effect-size and
+ * significance gates; otherwise `flat`. With every score 0 or 1 the test is
+ * Fisher's exact on the success counts (Welch's test has no answer when a side
+ * has zero spread, as 0/10 → 10/10 does); otherwise Welch's t-test. With fewer
+ * than 2 repeats on a side, the mean difference against `minDelta` decides.
+ * Cells with no prior entry are `new`.
  */
 export function diffScorecard(
   scorecard: Scorecard,
@@ -274,14 +325,14 @@ export function diffScorecard(
       ? [...timeline].reverse().find((e) => e.commitSha === opts.baselineCommit && e !== current)
       : timeline[timeline.length - 2]
 
-    const base: Omit<
-      ScorecardCellDiff,
-      'verdict' | 'baseline' | 'delta' | 'cohensD' | 'pValue' | 'baselineCommit'
-    > = {
+    const currentRepeats = binaryRepeats(current.scores)
+    const base = {
       scenarioId: cell.scenarioId,
       profileHash: cell.profileHash,
       model: cell.model,
       current: current.composite,
+      currentMean: mean(current.scores),
+      currentRepeats,
       currentCommit: current.commitSha,
     }
 
@@ -291,41 +342,82 @@ export function diffScorecard(
         verdict: 'new',
         baseline: null,
         delta: null,
+        baselineMean: null,
+        meanDelta: null,
+        test: null,
         cohensD: null,
         pValue: null,
+        baselineRepeats: null,
+        passAllK: null,
+        consistencyChanged: null,
         baselineCommit: null,
       })
       continue
     }
 
-    const delta = current.composite - baseline.composite
+    const baselineMean = mean(baseline.scores)
+    const meanDelta = base.currentMean - baselineMean
+    const baselineRepeats = binaryRepeats(baseline.scores)
     const canStat = baseline.scores.length >= 2 && current.scores.length >= 2
     let d: number | null = null
     let p: number | null = null
+    let test: ScorecardDiffTest
     let verdict: CellVerdict
 
     if (canStat) {
       d = cohensD(baseline.scores, current.scores)
-      const t = welchsTTest(baseline.scores, current.scores)
-      p = Number.isFinite(t.p) ? t.p : null
+      if (baselineRepeats && currentRepeats) {
+        test = 'fisher-exact'
+        p = fisherExactTwoSided(
+          currentRepeats.successes,
+          currentRepeats.repeats - currentRepeats.successes,
+          baselineRepeats.successes,
+          baselineRepeats.repeats - baselineRepeats.successes,
+        )
+      } else {
+        test = 'welch'
+        const t = welchsTTest(baseline.scores, current.scores)
+        p = Number.isFinite(t.p) ? t.p : null
+      }
       // `canStat` guarantees ≥ 2 samples per side, so a null d means zero
       // pooled spread across a real mean gap — an unbounded standardized
       // effect, which clears any finite threshold.
       const effectClears = d === null || Math.abs(d) >= minEffect
-      const significant = effectClears && p !== null && p <= maxP
-      verdict = significant ? (delta > 0 ? 'improved' : 'regressed') : 'flat'
+      const significant = effectClears && p !== null && p <= maxP && meanDelta !== 0
+      verdict = significant ? (meanDelta > 0 ? 'improved' : 'regressed') : 'flat'
     } else {
-      // Too few samples for a real test — fall back to a raw-delta threshold.
-      verdict = Math.abs(delta) >= minDelta ? (delta > 0 ? 'improved' : 'regressed') : 'flat'
+      // Too few samples for a real test — fall back to a raw threshold on the means.
+      test = 'raw-delta'
+      verdict =
+        Math.abs(meanDelta) >= minDelta ? (meanDelta > 0 ? 'improved' : 'regressed') : 'flat'
     }
 
+    const passAllK =
+      baselineRepeats && currentRepeats && baselineRepeats.repeats === currentRepeats.repeats
+        ? {
+            k: currentRepeats.repeats,
+            baseline: baselineRepeats.consistency === 'allPass',
+            current: currentRepeats.consistency === 'allPass',
+          }
+        : null
     cells.push({
       ...base,
       verdict,
       baseline: baseline.composite,
-      delta,
+      delta: current.composite - baseline.composite,
+      baselineMean,
+      meanDelta,
+      test,
       cohensD: d,
       pValue: p,
+      baselineRepeats,
+      passAllK,
+      consistencyChanged:
+        baselineRepeats &&
+        currentRepeats &&
+        baselineRepeats.consistency !== currentRepeats.consistency
+          ? { from: baselineRepeats.consistency, to: currentRepeats.consistency }
+          : null,
       baselineCommit: baseline.commitSha,
     })
   }
@@ -338,7 +430,8 @@ export function diffScorecard(
 /**
  * Render a scorecard diff as a human-readable report — the block a feature
  * PR prints. Regressions are listed first; flat cells are summarised, not
- * enumerated.
+ * enumerated. Each listed cell shows the means its verdict tested (as success
+ * counts when its repeats are 0 or 1), and the medians when they differ.
  */
 export function formatScorecardDiff(diff: ScorecardDiff): string {
   const lines: string[] = []
@@ -352,22 +445,38 @@ export function formatScorecardDiff(diff: ScorecardDiff): string {
   const noteworthy = diff.cells
     .filter((c) => c.verdict === 'regressed' || c.verdict === 'improved')
     .sort((a, b) => {
-      // Regressions first, then by magnitude of delta.
+      // Regressions first, then by magnitude of the tested (mean) difference.
       if (a.verdict !== b.verdict) return a.verdict === 'regressed' ? -1 : 1
-      return Math.abs(b.delta ?? 0) - Math.abs(a.delta ?? 0)
+      return Math.abs(b.meanDelta ?? 0) - Math.abs(a.meanDelta ?? 0)
     })
 
+  const signed = (n: number) => (n >= 0 ? `+${fmt(n)}` : fmt(n))
   for (const cell of noteworthy) {
     const mark = cell.verdict === 'regressed' ? 'REGRESSED' : 'improved'
-    const deltaStr =
-      cell.delta !== null ? (cell.delta >= 0 ? `+${fmt(cell.delta)}` : fmt(cell.delta)) : '—'
-    const stat =
-      cell.cohensD !== null
-        ? ` (d=${cell.cohensD.toFixed(2)}${cell.pValue !== null ? `, p=${cell.pValue.toFixed(3)}` : ''})`
+    const counts =
+      cell.baselineRepeats && cell.currentRepeats
+        ? `${cell.baselineRepeats.successes}/${cell.baselineRepeats.repeats} → ` +
+          `${cell.currentRepeats.successes}/${cell.currentRepeats.repeats}`
+        : null
+    const means = `mean ${fmt(cell.baselineMean ?? 0)} → ${fmt(cell.currentMean)}`
+    const medians =
+      cell.baseline !== null &&
+      (cell.baseline !== cell.baselineMean || cell.current !== cell.currentMean)
+        ? ` (median ${fmt(cell.baseline)} → ${fmt(cell.current)})`
         : ''
+    const test = cell.test === 'fisher-exact' ? 'Fisher p' : cell.test === 'welch' ? 'Welch p' : 'p'
+    const parts = [
+      cell.cohensD !== null ? `d=${cell.cohensD.toFixed(2)}` : null,
+      cell.pValue !== null ? `${test}=${cell.pValue.toFixed(3)}` : null,
+    ].filter((part): part is string => part !== null)
+    const stat = parts.length ? ` (${parts.join(', ')})` : ''
+    const consistency = cell.consistencyChanged
+      ? ` [${cell.consistencyChanged.from} → ${cell.consistencyChanged.to}]`
+      : ''
     lines.push(
       `  ${mark}  ${cell.scenarioId} · ${cell.model} · ${cell.profileHash.slice(0, 8)}  ` +
-        `${fmt(cell.baseline ?? 0)} → ${fmt(cell.current)}  ${deltaStr}${stat}`,
+        `${counts ? `${counts}, ` : ''}${means}${medians}  ` +
+        `${cell.meanDelta !== null ? signed(cell.meanDelta) : '—'}${stat}${consistency}`,
     )
   }
 
