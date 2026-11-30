@@ -91,15 +91,28 @@ export interface SemanticConceptJudgeInput {
 export interface SemanticConceptJudgeResult {
   kind: 'semantic-concept'
   version: string
-  /** Normalized 0..1 score — mean of per-concept scores / 10. */
+  /**
+   * Normalized 0..1 score — the weighted mean of every expected concept's score / 10. 0 when
+   * `available` is false: an unavailable result carries no score.
+   */
   score: number
   presentCount: number
   totalCount: number
+  /** One finding per expected concept the judge graded, named as declared. */
   findings: ConceptFinding[]
+  /** Expected concepts the judge did not grade. Any makes the result unavailable. */
+  omittedConcepts: string[]
+  /** Names the judge returned that no expected concept matches; dropped, never scored. */
+  droppedConcepts: string[]
   summary: string
   durationMs: number
   costUsd: number | null
-  /** False on LLM/JSON error — treat as "skipped / unable to judge" in pipelines. */
+  /** The model the transport reported serving the call; `null` when it reported none. */
+  servedModel: string | null
+  /**
+   * False on LLM/JSON error, or when the judge left an expected concept ungraded — treat as
+   * "skipped / unable to judge" in pipelines (`gradeSemanticStatus` returns `error`).
+   */
   available: boolean
   error?: string
 }
@@ -151,7 +164,7 @@ export interface SemanticConceptJudgeOptions {
 
 // ─── Prompt assembly ────────────────────────────────────────────────────
 
-export const SEMANTIC_CONCEPT_JUDGE_VERSION = 'semantic-concept-judge-v1-2026-04-24'
+export const SEMANTIC_CONCEPT_JUDGE_VERSION = 'semantic-concept-judge-v2-2026-11-30'
 
 const DEFAULT_MAX_SOURCE = 45_000
 const DEFAULT_MAX_HTML = 30_000
@@ -159,30 +172,41 @@ const DEFAULT_MAX_PER_FILE = 20_000
 const DEFAULT_TIMEOUT = 300_000
 const DEFAULT_MAX_TOKENS = 16_000
 
-const SEMANTIC_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['summary', 'concepts'],
-  properties: {
-    summary: { type: 'string', minLength: 20, maxLength: 600 },
-    concepts: {
-      type: 'array',
-      minItems: 1,
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['concept', 'present', 'score', 'evidence', 'severity'],
-        properties: {
-          concept: { type: 'string', minLength: 1, maxLength: 120 },
-          present: { type: 'boolean' },
-          score: { type: 'number', minimum: 0, maximum: 10 },
-          evidence: { type: 'string', minLength: 5, maxLength: 400 },
-          severity: { type: 'string', enum: ['critical', 'major', 'minor', 'info'] },
+/**
+ * The response schema for one call: exactly one finding per expected concept, each named by an
+ * expected name. A schema-honouring transport cannot return fewer, more, or invented concepts;
+ * the scorer still checks, since not every transport enforces a schema.
+ */
+function semanticSchema(names: readonly string[]) {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['summary', 'concepts'],
+    properties: {
+      summary: { type: 'string', minLength: 20, maxLength: 600 },
+      concepts: {
+        type: 'array',
+        minItems: names.length,
+        maxItems: names.length,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['concept', 'present', 'score', 'evidence', 'severity'],
+          properties: {
+            concept: { type: 'string', enum: [...names] },
+            present: { type: 'boolean' },
+            score: { type: 'number', minimum: 0, maximum: 10 },
+            evidence: { type: 'string', minLength: 5, maxLength: 400 },
+            severity: { type: 'string', enum: ['critical', 'major', 'minor', 'info'] },
+          },
         },
       },
     },
-  },
+  }
 }
+
+/** A concept name as matched: trimmed and case-folded. */
+const conceptKey = (name: string) => name.trim().toLowerCase()
 
 function truncate(body: string, cap: number, label: string): string {
   if (body.length <= cap) return body
@@ -263,9 +287,12 @@ export async function runSemanticConceptJudge(
       presentCount: 0,
       totalCount: 0,
       findings: [],
+      omittedConcepts: [],
+      droppedConcepts: [],
       summary: 'no expected concepts declared',
       durationMs: 0,
       costUsd: null,
+      servedModel: null,
       available: false,
       error: 'no expected concepts declared',
     }
@@ -300,9 +327,7 @@ export async function runSemanticConceptJudge(
     }
     return 1
   }
-  const weightByName = new Map<string, number>(
-    input.expectedConcepts.map((c) => [c.name, weightForConcept(c)]),
-  )
+  const expectedByKey = new Map(input.expectedConcepts.map((c) => [conceptKey(c.name), c]))
 
   let receipt: CostReceipt | undefined
   try {
@@ -316,7 +341,10 @@ export async function runSemanticConceptJudge(
         },
         { role: 'user' as const, content: buildPrompt(input, opts) },
       ],
-      jsonSchema: { name: 'semantic_concept_judge', schema: SEMANTIC_SCHEMA },
+      jsonSchema: {
+        name: 'semantic_concept_judge',
+        schema: semanticSchema(input.expectedConcepts.map((c) => c.name)),
+      },
       temperature: 0,
       maxTokens: opts.maxTokens,
       timeoutMs: opts.timeoutMs,
@@ -340,28 +368,63 @@ export async function runSemanticConceptJudge(
       throw new Error('judge returned malformed response — expected array under "concepts"')
     }
 
-    const findings: ConceptFinding[] = value.concepts.map((c) => ({
-      concept: String(c.concept),
-      present: Boolean(c.present),
-      score: Math.max(0, Math.min(10, Number(c.score ?? 0))),
-      evidence: String(c.evidence ?? ''),
-      severity: (['critical', 'major', 'minor', 'info'] as const).includes(c.severity)
-        ? c.severity
-        : 'info',
-    }))
-
+    // Match each returned name to an expected concept (trimmed, case-folded); an unexpected or
+    // repeated name is dropped. The score averages over the EXPECTED concepts: averaging over
+    // what the model chose to return scored four expected, two returned at 10/10 as 1.0.
+    const graded = new Map<string, ConceptFinding>()
+    const droppedConcepts: string[] = []
+    for (const c of value.concepts) {
+      const spec = expectedByKey.get(conceptKey(String(c.concept ?? '')))
+      if (!spec || graded.has(conceptKey(spec.name))) {
+        droppedConcepts.push(String(c.concept ?? ''))
+        continue
+      }
+      graded.set(conceptKey(spec.name), {
+        concept: spec.name,
+        present: Boolean(c.present),
+        score: Math.max(0, Math.min(10, Number(c.score ?? 0))),
+        evidence: String(c.evidence ?? ''),
+        severity: (['critical', 'major', 'minor', 'info'] as const).includes(c.severity)
+          ? c.severity
+          : 'info',
+      })
+    }
+    const findings = input.expectedConcepts.flatMap((c) => graded.get(conceptKey(c.name)) ?? [])
+    const omittedConcepts = input.expectedConcepts
+      .filter((c) => !graded.has(conceptKey(c.name)))
+      .map((c) => c.name)
     const presentCount = findings.filter((f) => f.present && f.score >= 7).length
+    const servedModel = paid.response.servedModel ?? null
+    const costUsd = paid.receipt.costUnknown ? null : paid.receipt.costUsd
+
+    // An ungraded expected concept is unknown, not 0: the result is unavailable.
+    if (omittedConcepts.length > 0) {
+      return {
+        kind: 'semantic-concept',
+        version: SEMANTIC_CONCEPT_JUDGE_VERSION,
+        score: 0,
+        presentCount,
+        totalCount,
+        findings,
+        omittedConcepts,
+        droppedConcepts,
+        summary: String(value.summary ?? ''),
+        durationMs: Date.now() - start,
+        costUsd,
+        servedModel,
+        available: false,
+        error: `judge left ${omittedConcepts.length} of ${totalCount} expected concept(s) ungraded: ${omittedConcepts.join(', ')}`,
+      }
+    }
+
     let weightSum = 0
     let weightedScoreSum = 0
-    for (const f of findings) {
-      const w = weightByName.get(f.concept) ?? 1
+    for (const c of input.expectedConcepts) {
+      const w = weightForConcept(c)
       weightSum += w
-      weightedScoreSum += w * f.score
+      weightedScoreSum += w * graded.get(conceptKey(c.name))!.score
     }
-    const scoreAvg =
-      weightSum > 0
-        ? weightedScoreSum / weightSum
-        : findings.reduce((a, f) => a + f.score, 0) / Math.max(1, findings.length)
+    const scoreAvg = weightSum > 0 ? weightedScoreSum / weightSum : 0
 
     return {
       kind: 'semantic-concept',
@@ -370,9 +433,12 @@ export async function runSemanticConceptJudge(
       presentCount,
       totalCount,
       findings,
+      omittedConcepts,
+      droppedConcepts,
       summary: String(value.summary ?? ''),
       durationMs: Date.now() - start,
-      costUsd: paid.receipt.costUnknown ? null : paid.receipt.costUsd,
+      costUsd,
+      servedModel,
       available: true,
     }
   } catch (err) {
@@ -383,9 +449,12 @@ export async function runSemanticConceptJudge(
       presentCount: 0,
       totalCount,
       findings: [],
+      omittedConcepts: input.expectedConcepts.map((c) => c.name),
+      droppedConcepts: [],
       summary: '',
       durationMs: Date.now() - start,
       costUsd: receipt && !receipt.costUnknown ? receipt.costUsd : null,
+      servedModel: null,
       available: false,
       error: err instanceof Error ? err.message : String(err),
     }
