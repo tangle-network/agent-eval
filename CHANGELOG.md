@@ -4,6 +4,12 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## Unreleased
+
+### Changed meanings
+
+- `diffScorecard` (`@stable`) decides a cell with at least 2 repeats a side on the mean of its repeats, not the median: the verdict's sign is `meanDelta`'s. When every score on both sides is 0 or 1, Fisher's exact test on the success counts gives the p-value and the pass-rate difference must reach `minDelta` (Cohen's d no longer gates 0/1 cells); when both sides have zero spread, an exact Mann-Whitney test; otherwise Welch's with Cohen's d against `minEffect`. Binary repeats 6/10 → 10/10 now read `flat` (p ≈ 0.087) where they read `regressed`; 0/10 → 10/10 reads `improved` where it threw; 30/50 → 18/50 reads `regressed` where it read `flat`. A cell with fewer than 2 repeats on a side keeps the median rule. `delta` stays the median difference. New fields on each cell: `currentMean`, `baselineMean`, `meanDelta`, `test`, `currentRepeats`, `baselineRepeats` (success counts of 0/1 entries), `passAllK` (pass^k on both sides at equal k) and `consistencyChanged` (allPass / mixed / allFail). `formatScorecardDiff` prints the counts and means that decided, and the medians when they differ.
+
 ## [2.0.28] — 2026-11-30
 
 - style(stages): biome format
