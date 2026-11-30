@@ -8,10 +8,11 @@
  *
  * Use is read from what the run itself recorded: wall time from `endedAt − startedAt`, tokens and
  * dollars from its LLM spans, steps from `Run.stop`. Calls have no other source, so they come from
- * the budget ledger. The ledger is otherwise only a cross-check, because it is written only when
- * a charge happens. A dimension whose use the run did not record (an unpriced LLM span, a span
- * with no token counts, calls with no ledger entry) reads `used: null`, never 0. A run with no
- * allotment at all is counted apart, never at 0%.
+ * the budget ledger, and so do tokens and dollars of a run with no LLM spans (the control runtime
+ * charges dollars to the ledger alone). Otherwise the ledger is only a cross-check, because it is
+ * written only when a charge happens. A dimension whose use the run did not record (an unpriced
+ * LLM span, a span with no token counts, nothing in the ledger) reads `used: null`, never 0. A
+ * run with no allotment at all is counted apart, never at 0%.
  */
 
 import { type SeriesDistribution, summarizeNumberSeries } from '../statistics/descriptive'
@@ -30,9 +31,10 @@ export interface BudgetUseReading {
   allotted: number
   /** Consumption the run recorded; `null` when it recorded none for this dimension. */
   used: number | null
-  /** `used / allotted`; `null` when `used` is. Above 1 is an overrun. */
+  /** `used / allotted`; `null` when `used` is, or a zero allotment was overrun. Above 1 is an overrun. */
   fraction: number | null
-  source: BudgetUseSource
+  /** What `used` was read from; `null` when nothing recorded it. */
+  source: BudgetUseSource | null
   /** The budget ledger's last consumption for this dimension, when it recorded one. */
   ledgerUsed: number | null
 }
@@ -56,7 +58,7 @@ export interface BudgetUseGroup {
   outcome: BudgetUseOutcome
   /** Runs in the group whose use was recorded. */
   measured: number
-  /** Runs in the group with an allotment whose use was not recorded. */
+  /** Runs in the group with no fraction: use not recorded, or a zero allotment overrun. */
   unmeasured: number
   /** Distribution of `fraction` over the measured runs; `null` when none was measured. */
   fraction: SeriesDistribution | null
@@ -123,38 +125,57 @@ async function readUse(store: TraceStore, run: Run): Promise<BudgetUseReading[]>
   }
   const spans = await llmSpans(store, run.runId)
   const totals = aggregateLlm(spans)
-  const tokensRecorded = spans.every(
-    (span) => span.inputTokens !== undefined && span.outputTokens !== undefined,
-  )
-  const dollarsRecorded = spans.every((span) => span.costUsd !== undefined)
+  // The spans speak for tokens and dollars only when there are spans and each carries the value;
+  // a run with none (the control runtime charges dollars to the ledger alone) reads the ledger.
+  const tokensFromSpans =
+    spans.length > 0 &&
+    spans.every((span) => span.inputTokens !== undefined && span.outputTokens !== undefined)
+  const dollarsFromSpans = spans.length > 0 && spans.every((span) => span.costUsd !== undefined)
 
   const readings: BudgetUseReading[] = []
   const read = (
     dimension: BudgetUseDimension,
     allotted: number | undefined,
-    used: number | null,
-    source: BudgetUseSource,
+    reading: { used: number; source: BudgetUseSource } | null,
   ) => {
-    if (allotted === undefined || !(allotted > 0)) return
+    if (allotted === undefined || !Number.isFinite(allotted) || allotted < 0) return
+    const used = reading?.used ?? null
     readings.push({
       dimension,
       allotted,
       used,
-      fraction: used === null ? null : used / allotted,
-      source,
+      // A zero allotment has a fraction only when nothing was used; an overrun of it has none.
+      fraction: used === null ? null : allotted === 0 ? (used === 0 ? 0 : null) : used / allotted,
+      source: reading?.source ?? null,
       ledgerUsed: dimension === 'steps' ? null : (ledger.get(dimension) ?? null),
     })
   }
-  read('wallMs', budget.wallMs, run.endedAt! - run.startedAt, 'timestamps')
+  const fromLedger = (dimension: keyof BudgetSpec) => {
+    const used = ledger.get(dimension)
+    return used === undefined ? null : { used, source: 'ledger' as const }
+  }
+  read('wallMs', budget.wallMs, { used: run.endedAt! - run.startedAt, source: 'timestamps' })
   read(
     'tokens',
     budget.tokens,
-    tokensRecorded ? totals.inputTokens + totals.outputTokens : null,
-    'llm-spans',
+    tokensFromSpans
+      ? { used: totals.inputTokens + totals.outputTokens, source: 'llm-spans' }
+      : spans.length === 0
+        ? fromLedger('tokens')
+        : null,
   )
-  read('usd', budget.usd, dollarsRecorded ? totals.costUsd : null, 'llm-spans')
-  read('calls', budget.calls, ledger.get('calls') ?? null, 'ledger')
-  read('steps', run.stop?.maxSteps, run.stop?.steps ?? null, 'stop')
+  read(
+    'usd',
+    budget.usd,
+    dollarsFromSpans
+      ? { used: totals.costUsd, source: 'llm-spans' }
+      : spans.length === 0
+        ? fromLedger('usd')
+        : null,
+  )
+  read('calls', budget.calls, fromLedger('calls'))
+  const steps = run.stop?.steps
+  read('steps', run.stop?.maxSteps, steps === undefined ? null : { used: steps, source: 'stop' })
   return readings
 }
 

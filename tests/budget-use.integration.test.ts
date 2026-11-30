@@ -69,6 +69,17 @@ async function corpus() {
   })
   // Still running: no end, so no use.
   await run('still-running', { wallMs: 10_000 }, async () => {})
+  // A zero dollar allotment overrun: no finite fraction, never dropped.
+  await run('zero-allotment', { usd: 0 }, async (e, clock) => {
+    await call(e, { inputTokens: 5, outputTokens: 5, costUsd: 0.05 })
+    clock.t += 500
+    await e.endRun({ pass: true })
+  })
+  // No model call and nothing in the ledger: its dollar use is unrecorded, not 0.
+  await run('no-calls', { usd: 1 }, async (e, clock) => {
+    clock.t += 500
+    await e.endRun({ pass: true })
+  })
 
   // The control runtime: two steps of five allotted, then its policy stopped.
   await runAgentControlLoop<{ count: number }, { type: 'increment' }, { count: number }>({
@@ -86,6 +97,39 @@ async function corpus() {
         : { type: 'continue', action: { type: 'increment' } },
     act: (_action, { history }) => ({ count: history.length + 1 }),
   })
+
+  // The control runtime: its dollar budget spent through the ledger alone (no LLM spans).
+  await runAgentControlLoop<{ count: number }, { type: 'increment' }, { count: number }>({
+    intent: 'spend past the cap',
+    budget: { maxSteps: 5, maxCostUsd: 1 },
+    store,
+    scenarioId: 'control-dollar-cap',
+    getActionCostUsd: () => 0.6,
+    observe: ({ history }) => ({ count: history.length }),
+    validate: () => [objectiveEval({ id: 'never', passed: false, severity: 'critical' })],
+    decide: () => ({ type: 'continue', action: { type: 'increment' } }),
+    act: (_action, { history }) => ({ count: history.length + 1 }),
+  })
+  // The control runtime: its own wall clock ran out, and a caller cancelled another run.
+  const slowLoop = (scenarioId: string, extra: { maxWallMs?: number; signal?: AbortSignal }) =>
+    runAgentControlLoop<{ count: number }, { type: 'increment' }, { count: number }>({
+      intent: 'wait',
+      budget: { maxSteps: 5, ...(extra.maxWallMs ? { maxWallMs: extra.maxWallMs } : {}) },
+      ...(extra.signal ? { signal: extra.signal } : {}),
+      store,
+      scenarioId,
+      observe: ({ history }) => ({ count: history.length }),
+      validate: () => [objectiveEval({ id: 'never', passed: false, severity: 'critical' })],
+      decide: () => ({ type: 'continue', action: { type: 'increment' } }),
+      act: async (_action, { history }) => {
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        return { count: history.length + 1 }
+      },
+    })
+  await slowLoop('control-wall-cap', { maxWallMs: 100 })
+  const cancel = new AbortController()
+  setTimeout(() => cancel.abort(new Error('cancelled by user')), 100)
+  await slowLoop('control-cancelled', { signal: cancel.signal })
 
   return { store: new FileSystemTraceStore({ dir }), ids }
 }
@@ -132,9 +176,39 @@ describe('budgetUseView', () => {
     // Its model call carried no price: its dollar use is unknown, not 0.
     expect(reading('operator-cancelled', 'usd')).toMatchObject({ used: null, fraction: null })
 
+    // A zero allotment overrun keeps its reading, with no finite fraction.
+    expect(reading('zero-allotment', 'usd')).toMatchObject({
+      allotted: 0,
+      used: 0.05,
+      fraction: null,
+    })
+    // No call and nothing in the ledger: unrecorded, never 0.
+    expect(reading('no-calls', 'usd')).toMatchObject({ used: null, fraction: null, source: null })
+
     expect(report.noAllotment.runs).toBe(1)
     expect(report.unfinished.runs).toBe(1)
-    expect(report.totalRuns).toBe(6)
+    expect(report.totalRuns).toBe(11)
+  })
+
+  it('reads the control runtime dollar spend from the ledger when it made no model call', async () => {
+    const { store } = await corpus()
+    const [capped] = await store.listRuns({ scenarioId: 'control-dollar-cap' })
+    expect(capped!.stop?.by).toBe('budget')
+    const report = await budgetUseView(store, { scenarioId: 'control-dollar-cap' })
+    const usd = report.runs[0]!.readings.find((r) => r.dimension === 'usd')!
+    expect(usd).toMatchObject({ allotted: 1, source: 'ledger' })
+    expect(usd.used).toBeCloseTo(1.2, 10)
+    expect(usd.fraction).toBeCloseTo(1.2, 10)
+  })
+
+  it('records a wall-clock stop as the budget and a caller cancel as an outside abort', async () => {
+    const { store } = await corpus()
+    const [wall] = await store.listRuns({ scenarioId: 'control-wall-cap' })
+    expect(wall!.stop?.by).toBe('budget')
+    expect(wall!.outcome?.failureClass).toBe('timeout')
+    const [cancelled] = await store.listRuns({ scenarioId: 'control-cancelled' })
+    expect(cancelled!.stop?.by).toBe('abort')
+    expect(cancelled!.outcome?.failureClass).toBe('cancelled')
   })
 
   it('records the control runtime stop and steps on the Run, with its wall allotment', async () => {

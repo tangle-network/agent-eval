@@ -34,6 +34,9 @@ import { canonicalString } from './ledger-core/canonical'
 import { type SpanHandle, TraceEmitter } from './trace/emitter'
 
 /** What every step of one loop shares. `state` and `evals` are the latest observation. */
+/** The abort reason the run's own wall clock gives; any other abort is a cancel from outside. */
+const WALL_TIMEOUT = 'control runtime wall timeout'
+
 interface ControlRun<TState, TAction, TActionResult, TEval extends ControlEvalResult> {
   config: ControlRuntimeConfig<TState, TAction, TActionResult, TEval>
   budget: ControlBudget
@@ -94,10 +97,7 @@ export async function runAgentControlLoop<
 
   const started = Date.now()
   const wallTimer = budget.maxWallMs
-    ? setTimeout(
-        () => controller.abort(new Error('control runtime wall timeout')),
-        budget.maxWallMs,
-      )
+    ? setTimeout(() => controller.abort(new Error(WALL_TIMEOUT)), budget.maxWallMs)
     : undefined
   const run: ControlRun<TState, TAction, TActionResult, TEval> = {
     config,
@@ -306,13 +306,16 @@ async function checkAbortAndBudget<TState, TAction, TActionResult, TEval extends
   run: ControlRun<TState, TAction, TActionResult, TEval>,
 ): Promise<RunResult<TState, TAction, TActionResult, TEval> | undefined> {
   if (run.signal.aborted) {
+    // The run's own wall clock is its budget; any other abort came from outside, a cancel. Both
+    // were recorded as an outside abort classed timeout, which put wall-capped runs beside cancels.
+    const wall = run.signal.reason instanceof Error && run.signal.reason.message === WALL_TIMEOUT
     return settle(run, {
       pass: false,
       completed: false,
       reason: abortReason(run.signal),
       score: undefined,
-      failureClass: 'timeout',
-      stoppedBy: 'abort',
+      failureClass: wall ? 'timeout' : 'cancelled',
+      stoppedBy: wall ? 'budget' : 'abort',
     })
   }
   const budgetStop = budgetStopDecision(run.budget, run.spentCostUsd)
