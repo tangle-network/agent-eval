@@ -22,11 +22,12 @@ describe('CostTracker.recordVerdict', () => {
     expect(s.completedCount).toBe(1) // verdict === 'pass' → markOutcome(true)
   })
 
-  it('returns null + no-ops when verdict has no usage (e.g. compile-gate short-circuit)', () => {
+  it('counts a verdict with no usage, with unknown cost, instead of dropping it', () => {
     const t = new CostTracker()
     const entry = t.recordVerdict({ verdict: 'fail' }, 'scn-no-usage')
     expect(entry).toBeNull()
-    expect(t.summary().scenarioCount).toBe(0)
+    expect(t.summary().scenarioCount).toBe(1)
+    expect(t.summary().costComplete).toBe(false)
   })
 
   it('verdict !== "pass" → markOutcome(false)', () => {
