@@ -4,7 +4,9 @@ import argparse
 import json
 import os
 import subprocess
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from importlib.util import find_spec
+from itertools import islice
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -17,8 +19,8 @@ def evaluate(program_path):
     if urlsplit(url).hostname != "127.0.0.1":
         raise RuntimeError("SkyDiscover requires the local Eval scoring callback")
     candidate = Path(program_path).read_text()
-    scores = []
-    for case in context["examples"]:
+
+    def score_case(case):
         request = Request(
             url,
             data=json.dumps({"candidate": candidate, "exampleId": case}).encode(),
@@ -31,11 +33,40 @@ def evaluate(program_path):
             answer = json.load(response)
         if answer["info"].get("status") != "scored":
             raise RuntimeError(f"Independent evaluation failed for {case}")
-        scores.append(answer["score"])
+        return answer["score"]
+
+    examples = context["examples"]
+    workers = min(context.get("evaluationWorkers", 1), len(examples))
+    if workers == 1:
+        scores = [score_case(case) for case in examples]
+    else:
+        scores = score_cases_concurrently(examples, workers, score_case)
     return {"combined_score": sum(scores) / len(scores)}
 
 
+def score_cases_concurrently(examples, workers, score_case):
+    # Bound outstanding requests and preserve case order for the mean. If any
+    # request fails, stop submitting cases and let the active requests settle.
+    remaining = iter(enumerate(examples))
+    scores = [0.0] * len(examples)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        pending = {
+            pool.submit(score_case, case): index
+            for index, case in islice(remaining, workers)
+        }
+        while pending:
+            done, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                scores[pending.pop(future)] = future.result()
+            for index, case in islice(remaining, len(done)):
+                pending[pool.submit(score_case, case)] = index
+    return scores
+
+
 def discover(context, context_file):
+    evaluation_workers = context.get("evaluationWorkers", 1)
+    if type(evaluation_workers) is not int or evaluation_workers < 1:
+        raise ValueError("SkyDiscover evaluationWorkers must be a positive integer")
     source_format = context.get("sourceFormat", "python")
     if source_format not in ("python", "yaml"):
         raise ValueError("SkyDiscover source format must be python or yaml")
@@ -107,6 +138,7 @@ def discover(context, context_file):
         "revision": revision,
         "version": skydiscover.__version__,
         "sourceFormat": source_format,
+        "evaluationWorkers": evaluation_workers,
     }
 
 
