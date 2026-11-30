@@ -1,0 +1,931 @@
+{
+ "audited": 115,
+ "disagreeWithFirstScreen": [
+  "2609.11456#2",
+  "2610.32644#1",
+  "2611.11404#5"
+ ],
+ "rows": [
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2608.29655#1",
+   "posed": false,
+   "reason": "de Saint Germain's conjecture is settled: 'we settle a conjecture made by de Saint Germain that all such Y-frieze patterns arise' (main.tex:328-333 and abstract).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.00777#2",
+   "posed": true,
+   "reason": "own conjecture isolating a cancellation estimate, an o-bound in an asymptotic regime (Universal_Murmuration_with_code.tex:524)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2609.04257#1",
+   "posed": false,
+   "reason": "Teschner's conjecture is refuted by the paper's cubic bipartite counterexample, 'so Conjecture is false' (Teschner/_s_Conjecture.tex:83-88 and after).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.05268#1",
+   "posed": true,
+   "reason": "Open problem in the paper's 'Open problems' section, but 'there exists N(H) such that for all n >= N(H)' is a threshold-existence, asymptotic claim (sections/section4.tex:6-8).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.06319#4",
+   "posed": true,
+   "reason": "\"the following problem still remains challenging\"; existence of a polynomial f over all graphs (main_1.tex:421)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2609.06442#1",
+   "posed": false,
+   "reason": "Conjecture is proved by the paper ('A proof of the maximum Laplacian energy conjecture', maximum_laplacian_energy.tex:136-143).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.06553#4",
+   "posed": true,
+   "reason": "own classification conjecture (\"numerical evidence suggests\"), but a real-valued shape-space claim with no finite certificate (morley_tetrahedron_converse.tex:539)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.07285#1",
+   "posed": false,
+   "reason": "Paper determines m(C_k) for odd cycles (abstract: 'previously known general infinite family ... stars'), and 'for every sufficiently large odd integer k' is asymptotic (New_version.tex:257-263).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.07481#4",
+   "posed": true,
+   "reason": "\"It is not known whether there are such algorithms for digraphs in general\"; algorithm existence over all digraphs (main.tex:1119)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.07481#6",
+   "posed": true,
+   "reason": "open problem on closure under substitution for classes of digraphs, class-level (main.tex:1131)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.07481#8",
+   "posed": true,
+   "reason": "open problem asking to characterize dic-bounding tournaments, a class-level property (main.tex:1143)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.07567#1",
+   "posed": false,
+   "reason": "Kleiner's conjecture is resolved: 'Our main result resolves this conjecture in full generality' (cat_dimension.tex:68-70 and after); about all CBA spaces.",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.09354#1",
+   "posed": true,
+   "reason": "Open question posed (the paper proves only a random-family variant), but torsion-speciality of an infinite set of algebraic numbers has no finite certificate (GMM.tex:498-502).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.09366#4",
+   "posed": true,
+   "reason": "Open problem posed ('Three questions remain'), but about Schur weights and kernels over all beta, infinite objects (RAF_V192.tex:5638-5660).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": false,
+   "finite": false,
+   "id": "2609.11456#2",
+   "posed": false,
+   "reason": "paper refutes it: \"we prove that the conjecture fails in general\" (abstract); also infinite over all global function fields (etale-finiteness-counterexamples-revised.tex:110)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2609.11500#1",
+   "posed": false,
+   "reason": "Gamma-Theta conjecture is refuted by the paper's 243-vertex graph ('disproving the Gamma-Theta conjecture', counterexample.tex:160-163 and abstract).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.11534#2",
+   "posed": false,
+   "reason": "The paper's own conjecture is proved in the locally finite case: 'The locally finite case, which will be established in Section loc'; about infinite graphs (trees.tex:183-186).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.11813#1",
+   "posed": false,
+   "reason": "\"We prove Conjecture conj:DNS\"; infinite congruence family anyway (frobenius.tex:164)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2609.12009#1",
+   "posed": false,
+   "reason": "Conjecture is proved: 'Our main result settles Conjecture conj:ty in this generality' (tratnik_ye_medianity_submission_revised.tex:61-63 and after).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.12135#2",
+   "posed": true,
+   "reason": "open question on existence of a constant B(t) for all n (Long-cycles-tough-graphs-9Sep26.tex:128)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.12338#1",
+   "posed": true,
+   "reason": "Open question posed, but asks for a dimension function distinguishing Hausdorff measures of infinite sets E(psi) (arxiv-flinthills.tex:1194-1203).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.13088#1",
+   "posed": true,
+   "reason": "Paper's own conjecture ('We recall the following signed Iwasawa main conjectures'-style, conj:main), but about Lambda-module rank and characteristic ideals, infinite Iwasawa modules (version2.tex:786-792).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.13119#2",
+   "posed": true,
+   "reason": "Paper's own conjecture (proved only for n<=2), but an equality of spaces of smooth functions on real points is infinite (Transfer_GL2_arxiv-v2.tex:488-491).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.13757#2",
+   "posed": true,
+   "reason": "Paper's own conjecture, but 'udcr(H)=Theta(n^2 log n)' is an asymptotic order statement (hamming_hd3.tex:1611-1616).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.14054#4",
+   "posed": true,
+   "reason": "Open question posed ('we ask the following question'), but asking which statistics underlie the triangles is a construction, not a checkable claim (main.tex:1220-1223).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.14295#10",
+   "posed": false,
+   "reason": "\"We settle this conjecture by proving the following theorem\"; asymptotic \"n >> 1\" (arxiv.tex:550)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.14295#2",
+   "posed": false,
+   "reason": "\"Conjectures conj0 and conj1 hold\" proved here; \"n >> 1\" (arxiv.tex:305)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.14479#1",
+   "posed": false,
+   "reason": "Weak form is proved ('This proves the weak Chinburg conjecture'), and existence of R and r has no finite certificate (WCC20260920.tex:125-130).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.14681#2",
+   "posed": true,
+   "reason": "Talagrand conjecture still open (paper gets only a bound toward it); existence of k and universal constant L (260913_arXiv.tex:375)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.15166#2",
+   "posed": true,
+   "reason": "twin-prime-type conjecture stated open; \"-> infinity\" as x -> infinity (pinte2.tex:148)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.18476#3",
+   "posed": true,
+   "reason": "\"We conjecture that there are infinitely many more missing partial sums\"; infinitely-many statement (Barrycades_26.09.2026.tex:316)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.20546#2",
+   "posed": true,
+   "reason": "Dubroff-Kahn-Park conjecture stated open (paper reduces to it); \"absolute constant C\" (kkc2_v3.tex:208)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.22324#1",
+   "posed": false,
+   "reason": "Resolved by the paper ('We resolve four of their conjectures completely'); sign patterns for all n are infinite statements (sz_joint.tex:62-74).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.22324#3",
+   "posed": false,
+   "reason": "title \"resolution of four conjectures\" and paper proves the pattern; also asymptotic coefficient signs (sz_joint.tex:86)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.23543#1",
+   "posed": false,
+   "reason": "\"Our main result confirms Conjecture\"; existence of delta, n_0 asymptotic (tree_poset_linear_blowups.tex:78)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.24920#1",
+   "posed": true,
+   "reason": "Andrews-Petsche conjecture is open and attributed to others, but abelianness of the infinite Galois group G_infty is an infinite-object statement (arXiv_final_.tex:119-121).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2609.28595#1",
+   "posed": false,
+   "reason": "Conjecture proved in the paper: 'The purpose of the present paper is to prove this conjecture' (0923permutation_binomail.tex:134-136 and after).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2609.28983#2",
+   "posed": false,
+   "reason": "Conjecture proved in the paper: 'We give an independent proof of Conjecture conj:DD-three-chains' (AP924.tex:228-236 and after).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.29054#1",
+   "posed": true,
+   "reason": "own FPT conjecture; complexity-class statement over all temporal graphs (arxiv.tex:864)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.29414#1",
+   "posed": false,
+   "reason": "tagged \"disproved\"; \"the conjecture is false\"; also infinite quasi-isometry statement (main.tex:287)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.30927#1",
+   "posed": true,
+   "reason": "Bollobas-Scott conjecture is open and the paper proves a different theorem, but the bound has an 'O(n)' term, asymptotic (Bounds_for_Unions...tex:127-132).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.31331#2",
+   "posed": true,
+   "reason": "Paper's own conjecture ('We end this section with a conjecture'), but 'For n sufficiently large' is asymptotic (main.tex:1079-1082).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.32403#2",
+   "posed": false,
+   "reason": "Thomasse's problem 'was answered by the authors' as NP-complete; the paper's new result is only the acyclic case (ArXivversion.tex:399-401 and after).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.32903#2",
+   "posed": true,
+   "reason": "Paper's own conjecture ('it is natural to conjecture'), but equality of barred densities for all alpha in [0,1] is a limiting statement (main.tex:1078-1080).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.33111#1",
+   "posed": true,
+   "reason": "Paper's own conjectures ('We formulate this behavior as conjectures') but 'imaginary parts ... is unbounded' and uniqueness over all fixed points are infinite (main.tex:256-269).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.33744#1",
+   "posed": false,
+   "reason": "Extracted statement is a preamble macro, not a problem; the paper resolves the Landman-Robertson problem ('This note proves that the Fibonacci numbers are not 3-accessible', main.tex:28); arbitrarily long diffsequences is infinite.",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.36045#3",
+   "posed": true,
+   "reason": "Open ('We ask whether an algebraic correspondence realizes this factor'), but existence of a cycle in CH^2 is not finitely checkable (p_adic_attractor.tex:1380-1383).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.36186#1",
+   "posed": false,
+   "reason": "Conjecture 'has been proved to be false in general' (main.tex after :148), so not open; also quantifies over infinite graphs and f(K)-quasi-isometry.",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.36186#2",
+   "posed": true,
+   "reason": "\"For which finite graphs H\" with K-fat minors and bounded distortion maps is asymptotic; paper answers only the K_{2,t} case (main.tex:154)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.36818#2",
+   "posed": false,
+   "reason": "Question 3.14 is answered by the paper (Theorem main-constant characterizes IDP via negative continued fraction) (HermiteNormalForm-BCJ7.tex:218-220 and after).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.37252#1",
+   "posed": true,
+   "reason": "Boston's conjecture is open (the paper proves only GL_2 over Q cases), but 'finite image for every pro-p ring' over all number fields concerns infinite Galois groups (Boston_GL2_revised.tex:75-83).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2609.37886#3",
+   "posed": false,
+   "reason": "title/abstract: paper proves Smyth conjecture (trinomial-Mahler-measure-conjecture-arxiv-2026-09-29.tex:133)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.01240#1",
+   "posed": false,
+   "reason": "\"This article proves Conjecture prelim:trichotomy\" (prelim/trichotomy.tex:8)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.02119#2",
+   "posed": false,
+   "reason": "\"we resolve the two remaining cases ... confirming both conjectures of BGLW\"; also asymptotic (TIF.tex:128)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.03038#4",
+   "posed": true,
+   "reason": "open question \"Where is the boundary?\" over families of tableaux, not finite-checkable (paper_arxiv.tex:855)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.04527#1",
+   "posed": false,
+   "reason": "Godbersen conjecture is proved (inequality by Kotrbaty-Mouamine, equality case completed here); continuous convex bodies (EqualityCaseGodbersen-andHighG.tex:44)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.07248#2",
+   "posed": false,
+   "reason": "Log-Brunn-Minkowski is a classical open conjecture restated as context; the paper studies a Gaussian Poincare-type inequality; statement is over all convex bodies with real volumes (CommuPoincaType.tex:107-112).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.07927#1",
+   "posed": false,
+   "reason": "\"we first answer an open question of Roberson\" (arxiv.tex:2607)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2610.08567#1",
+   "posed": false,
+   "reason": "Conjecture is proved: 'We prove the simplex-cluster conjecture of Keevash and Mubayi' (Keevash-Mubayi_Conjecture.tex:173-181 and abstract).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.13972#5",
+   "posed": true,
+   "reason": "\"Determine lim_{n->infty} nR_n\" is open and a limit (a_c20261003.tex:2164)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2610.16756#2",
+   "posed": false,
+   "reason": "Conjecture III is proved: 'we prove Conjecture III here for arbitrary partitions' (hl.tex:165-175 and before).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.17135#2",
+   "posed": false,
+   "reason": "paper shows log-concavity fails for augmented Chow polynomials, refuting real-rootedness (BCEL-non-log-concavity.tex:1719)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.18065#1",
+   "posed": false,
+   "reason": "\"Our main theorems resolve the above two conjectures\"; zeros location over infinite families (Berndt-Straub-arxiv.tex:283)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.19450#1",
+   "posed": false,
+   "reason": "\"Every cubic graph has four total dominating sets covering each vertex at most twice\" proves it (00_main_cubic_4_2.tex:152)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.20648#7",
+   "posed": true,
+   "reason": "open question; Theta-asymptotics of diameter in n (arXiv.tex:3605)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.21298#3",
+   "posed": true,
+   "reason": "Own open conjecture, but 'every irreducible component Z of Spec(R/2R)' over all number fields is not finitely checkable (dimconjforp=2.tex:1924).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2610.21812#1",
+   "posed": false,
+   "reason": "Falk's conjecture is settled by the paper: 'This conjecture had remained unresolved ... In this paper, we establish the following theorem' (Orlik--Solomon...tex:211-214 and after).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.22808#6",
+   "posed": true,
+   "reason": "Paper's own closing conjecture, but 'has infinitely many distinct families of solutions' as d to infinity is an infinitude statement (chila=2-d=2-3-arxiv-final.tex:1249).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.25365#3",
+   "posed": true,
+   "reason": "\"weaker version of Kim's Conjecture\" for \"sufficiently large\" quotients, p-adic infinite objects (main.tex:1524)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.25863#1",
+   "posed": true,
+   "reason": "conjecture for k>=3 open; \"there exists n_0 such that for any n>=n_0\" is asymptotic in n (mlcol2.tex:580)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2610.25886#1",
+   "posed": false,
+   "reason": "Conjecture is proved: 'We prove that every alternating orientation of a plane Eulerian multigraph minimizes ... resolve Conjectures 5.1 and 5.4' (main_v2.1.tex:108-110).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.26122#1",
+   "posed": false,
+   "reason": "\"Conjectures conj:gao-li and conj:han both hold\" proved here (EGZ_theorem_for_finite_groups.tex:79)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.27095#1",
+   "posed": false,
+   "reason": "Neumann-Zagier conjecture is settled by the paper: 'Theorem main implies the aforementioned conjecture' (arXiv_v1.tex:128-131 and before).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.28395#1",
+   "posed": true,
+   "reason": "IMSZ coupling conjecture only confirmed for d <= n^{1/10}; statement is P = 1-o(1) with d = omega(1) (main.tex:126)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.28782#1",
+   "posed": true,
+   "reason": "Dynamical Schinzel-Zassenhaus is open ('we propose the following dynamical analog'), but 'There exists a constant C(K,f)' over all wandering integers is an existence-of-constant claim (1-introduction.tex:99-110).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2610.29044#1",
+   "posed": false,
+   "reason": "Alon-Katona conjecture is already disproved: 'In 2018, Kwan, Sudakov and Vieira disproved Conjecture conj-1' (Non-trivial_-Product-04-05.tex:181-187 and after).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.29044#2",
+   "posed": false,
+   "reason": "Problem is answered by the same paper: 'In the present paper, we answer Problem 1 and Problem 2' (Non-trivial_-Product-04-05.tex:236-238 and after).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.30025#1",
+   "posed": true,
+   "reason": "transcendence conjecture over all lattices; paper only shows equivalence (Proposition equiv-zero-conj) (e2_zeros.tex:279)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.31531#1",
+   "posed": false,
+   "reason": "Cheng-Murray conjecture is proved in the paper ('we prove the Cheng--Murray conjecture in the remaining range', Deep-Holes-JCTA-Final-v8.tex:141-145); infinite family in q.",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": false,
+   "finite": false,
+   "id": "2610.32644#1",
+   "posed": false,
+   "reason": "\"We prove Conjecture conj:main\"; also existence of a constant c for all n (main.tex:197)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.35027#2",
+   "posed": true,
+   "reason": "\"we have not found a proof for infinite sets\"; liminf over infinite sets (temp.tex:694)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.36290#3",
+   "posed": true,
+   "reason": "own meta-conjecture; bounded cop number over an infinite hereditary class (preprint.tex:1556)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.37920#1",
+   "posed": false,
+   "reason": "\"we confirm their suspicion by disproving Conjecture conj:NSS\"; also existence of integer d (Main.tex:110)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.39235#1",
+   "posed": true,
+   "reason": "Open conjecture (paper proves only k=2), but the bound carries '-o(|A|)' over all finite sets A, an asymptotic claim (two_linear_transformations_rewritten_V3.tex:86-95).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.39298#2",
+   "posed": false,
+   "reason": "paper gives negative answers to Problem ques-1 (abstract) (C-M-W-V1.tex:141)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.40458#2",
+   "posed": false,
+   "reason": "paper gives a counterexample answering Diestel-Kuhn Problem 7.7; infinite graphs (BowlerPitz_SpanningTrees_Arxiv.tex:94)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2610.41787#1",
+   "posed": false,
+   "reason": "Erdos Matching Conjecture is stated at main.tex:60-67 as 'celebrated' background with a progress list; the paper's target is the Ore-degree conjecture, so classical-problem-as-context. Borderline: it is open and finite per instance, so a reader who counts it as posed would keep it.",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.41977#2",
+   "posed": true,
+   "reason": "Paper's own weaker conjecture, but 'if both graph capacities tend to infinity' is limiting (main.tex:234-239).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.42005#1",
+   "posed": true,
+   "reason": "Open question posed, but asks whether a theorem can be proved without a classification, a proof-method question (Binary_Tiles_Threshold.tex:1152-1155).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2610.42022#2",
+   "posed": true,
+   "reason": "Open question posed, but 'general sets whose boundaries have a finite Minkowski content' on even spheres is infinite-object, no finite certificate (mainarxiv.tex:3696-3706).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.00220#2",
+   "posed": true,
+   "reason": "conjecture on supercuspidal correspondence over p-adic groups, not finitely checkable (CuspSheaves.tex:3234)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.01793#5",
+   "posed": true,
+   "reason": "\"does N_d(X) -> infinity\" is a limiting statement (pg.tex:1806)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.02128#2",
+   "posed": true,
+   "reason": "\"A related conjecture, which is also still open, is due to Wormald\"; whp statement is asymptotic (main.tex:577)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.03515#1",
+   "posed": false,
+   "reason": "The paper is the exposition of the proof of the Harary-Hill conjecture ('The proof of the Harary--Hill conjecture'), and it ranges over all n (hillexp3.tex:138-141).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.05321#2",
+   "posed": true,
+   "reason": "\"Determining the asymptotics in the other residue classes remains open\"; asymptotic order (main.tex:1098)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.05631#4",
+   "posed": false,
+   "reason": "Question 'When is Br(k,d) finite?' is the problem the paper solves (title 'A proof of Brass's Conjecture'), and a sup over all finite point sets is an existence-of-bound claim (main.tex:1284-1286); first screen cut at finite, also cut here.",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.06362#1",
+   "posed": false,
+   "reason": "paper disproves it (\"every monochromatic path partition contains at least five paths\") (Four-colour_counterexamples_for_monochromatic_path_partitions.tex:66)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.06362#3",
+   "posed": false,
+   "reason": "\"We answer this question with the following theorem\" (Four-colour_counterexamples_for_monochromatic_path_partitions.tex:139)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.07924#1",
+   "posed": false,
+   "reason": "paper disproves the Gravier-Maffray-Mohar conjecture (gravier_maffray_mohar_counterexample_reorganized.tex:182)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2611.07924#4",
+   "posed": false,
+   "reason": "Triangle-free conjecture is established in the paper: 'This joint estimate yields the conjectured minimum' / Theorem trianglefree (gravier_maffray_mohar_counterexample_reorganized.tex:266-270 and after).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.08230#1",
+   "posed": false,
+   "reason": "First assertion is proved by the paper ('we prove the first assertion of the Xing--Yuan conjecture'), and 'asymptotic rate strictly larger than B_q' is asymptotic (PH-codes.tex:116-118).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.08230#3",
+   "posed": true,
+   "reason": "Open problem in the paper, but 'q^{O(1)}' bound over all Latin squares is an existence-of-constant claim (PH-codes.tex:1125-1127).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.08316#1",
+   "posed": true,
+   "reason": "general p-parity conjecture stated as open; over all Galois representations, not finitely checkable (p-parity_arxiv.tex:243)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.09627#2",
+   "posed": true,
+   "reason": "Gartland-Lokshtanov structural conjecture left open in general; \"there exists a constant k_H\" (intro.tex:57)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.10478#2",
+   "posed": true,
+   "reason": "Paper's own conjecture, but the formula ranges over infinite spaces of automorphic forms and Schwartz functions (AIPFb.tex:761-769).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.10478#3",
+   "posed": true,
+   "reason": "Beilinson-Bloch type conjecture stated open; infinite-dimensional modules and L-function orders (AIPFb.tex:875)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.11191#3",
+   "posed": true,
+   "reason": "open conjecture (paper gives bounds only); statement is \"lim_{n->infty}\" (token-star.tex:950)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": false,
+   "finite": false,
+   "id": "2611.11404#5",
+   "posed": true,
+   "reason": "\"no known examples ... so it makes sense to state the following\" poses uniform Schanuel as open; infinite exponential-field statement (2schanuelshapiro.tex:1234)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.12199#2",
+   "posed": false,
+   "reason": "\"the conjecture ... is false for every t>=3\" (paper refutes it) (Hilton-Conjecture-10-1-2026.tex:195)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.13604#1",
+   "posed": false,
+   "reason": "Erdos-Mahler conjecture is disproved in the same paper: 'We disprove the conjecture' (main/13_.tex:69-72 and after); infinite-sequence statement.",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.14070#2",
+   "posed": true,
+   "reason": "Gartland-Lokshtanov structural conjecture left open; existence of d and c over all graphs of a class (main.tex:138)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.14569#3",
+   "posed": true,
+   "reason": "own conjecture about divergent trajectories, \"is empty\" over infinite objects (divergent3x1_rev.tex:1009)",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.15599#3",
+   "posed": true,
+   "reason": "Open question posed, but asks for an intrinsic characterization of metric spaces, not a checkable claim (cov13.tex:1027-1031).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": true,
+   "id": "2611.16055#2",
+   "posed": false,
+   "reason": "Conjecture is refuted: 'the Petersen graph provides a counterexample to both' (main.tex:186-193 and after).",
+   "wouldKeep": false
+  },
+  {
+   "agreesWithFirstScreen": true,
+   "finite": false,
+   "id": "2611.16204#3",
+   "posed": true,
+   "reason": "Open problem ('Is it less than area(H_15)?'), but least area of a convex cover is real-valued optimisation with no finite certificate (one_sided_trim.tex:1868-1872).",
+   "wouldKeep": false
+  }
+ ],
+ "wouldKeep": 0
+}
