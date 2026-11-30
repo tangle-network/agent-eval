@@ -191,6 +191,7 @@ export {
   selfReportOutcomeTable,
 } from './agent-report'
 export { budgetBreachView } from './pipelines/budget-breach'
+export { budgetUseView } from './pipelines/budget-use'
 export { failureClusterView } from './pipelines/failure-cluster'
 export { judgeAgreementView } from './pipelines/judge-agreement'
 export { toolWasteView } from './pipelines/tool-waste'
