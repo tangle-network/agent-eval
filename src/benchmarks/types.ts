@@ -58,7 +58,10 @@ export interface BenchmarkEvaluation {
    *  benchmarks use 0/1; partial-credit benchmarks may return
    *  fractional values. */
   score: number
-  /** Optional pass/fail projection. Defaults to `score > 0` when absent. */
+  /**
+   * Optional pass/fail projection. When absent the pass is undeclared: a pass rate over this
+   * row reads `null` with reason `undeclared`. It is never derived from `score`.
+   */
   passed?: boolean
   /** Numeric sub-metrics. These become report dimensions. */
   dimensions?: Record<string, number>
