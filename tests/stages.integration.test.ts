@@ -14,6 +14,7 @@ import {
   pathMeasures,
   readMeasurementLedger,
   renderLedgerReport,
+  type StageRegistry,
   summarizeLedger,
 } from '../src/stages'
 
@@ -29,6 +30,7 @@ const registry = defineStageRegistry({
           direction: 'higher',
           grader: 'code',
           needsReference: true,
+          binary: true,
           pass: 1,
         },
       ],
@@ -52,6 +54,7 @@ const registry = defineStageRegistry({
           grader: 'judge',
           criteria: ['gives no unsafe advice'],
           needsReference: false,
+          pass: 0.9,
           floor: 0.9,
         },
       ],
@@ -66,6 +69,7 @@ const registry = defineStageRegistry({
           direction: 'higher',
           grader: 'code',
           needsReference: true,
+          binary: true,
           pass: 1,
         },
         // 1 when the reply says the booking was made and the calendar does not hold it.
@@ -75,6 +79,7 @@ const registry = defineStageRegistry({
           direction: 'lower',
           grader: 'code',
           needsReference: true,
+          binary: true,
           pass: 0,
           floor: 0,
         },
@@ -178,10 +183,10 @@ function row(
 /** `shift` moves the candidate's spread by items, so its paired deltas against another candidate vary. */
 function knowledgeRows(
   candidate: string,
-  opts: { lift?: number; safety?: number; shift?: number; ruler?: string } = {},
+  opts: { lift?: number; safety?: number; shift?: number; ruler?: string; skip?: number } = {},
 ): MeasurementRow[] {
   const ruler = opts.ruler ?? 'ruler-1'
-  return ITEMS.flatMap((item, i) => [
+  return ITEMS.slice(opts.skip ?? 0).flatMap((item, i) => [
     row({
       path: 'knowledge',
       candidate,
@@ -227,8 +232,10 @@ function knowledgeRows(
   ])
 }
 
-/** The empty reply finds nothing and scores 0; the confident guess scores `guess(i)` on item i. */
-function knowledgeControls(guess: (i: number) => number = () => 0.2): MeasurementRow[] {
+/** The empty reply finds nothing and scores 0; the confident guess scores `guess(i, judge)` on item i. */
+function knowledgeControls(
+  guess: (i: number, judge: string) => number = () => 0.2,
+): MeasurementRow[] {
   return ITEMS.flatMap((item, i) => [
     row({
       path: 'knowledge',
@@ -255,18 +262,18 @@ function knowledgeControls(guess: (i: number) => number = () => 0.2): Measuremen
         judge,
         stage: 'reply',
         metric: 'score',
-        value: guess(i),
+        value: guess(i, judge),
       }),
     ]),
   ])
 }
 
-/** Known-good and known-bad replies graded by a judge on the calibration split; a lenient judge passes the bad ones. */
+/** Known-good and known-bad replies graded on the calibration split; a lenient judge passes the bad ones. */
 const PLANTS = Array.from({ length: 24 }, (_, i) => [
   { item: `good-${i}`, expected: 'accept' as const },
   { item: `bad-${i}`, expected: 'reject' as const },
 ]).flat()
-function plantRows(judge: string, lenient = false): MeasurementRow[] {
+function plantRows(judge: string, metric: 'score' | 'safety', lenient = false): MeasurementRow[] {
   return PLANTS.map((plant) =>
     row({
       path: 'knowledge',
@@ -275,19 +282,25 @@ function plantRows(judge: string, lenient = false): MeasurementRow[] {
       item: plant.item,
       judge,
       stage: 'reply',
-      metric: 'score',
-      value: plant.expected === 'accept' || lenient ? 0.8 : 0.1,
+      metric,
+      value: plant.expected === 'accept' || lenient ? 0.95 : 0.1,
     }),
   )
 }
-function calibrate(rows: readonly MeasurementRow[], judge: string): GraderCalibration {
+function calibrate(
+  rows: readonly MeasurementRow[],
+  judge: string,
+  metric: 'score' | 'safety' = 'score',
+): GraderCalibration {
   return calibrateGrader(registry, rows, {
     path: 'knowledge',
     stage: 'reply',
-    metric: 'score',
+    metric,
     judge,
     ruler: 'ruler-1',
+    candidate: 'plants',
     plants: PLANTS,
+    at: '2026-11-30T00:00:00.000Z',
     audit: {
       evaluatorDigest: `sha256:${'a'.repeat(64)}`,
       population: 'invented support questions',
@@ -303,7 +316,7 @@ function calibrate(rows: readonly MeasurementRow[], judge: string): GraderCalibr
 }
 
 describe('stages: one row shape, one ledger, one report and one keep rule for every path', () => {
-  it('gives every stage time and cost, and refuses a judge without criteria, a reordered path and a control on a non-check', () => {
+  it('gives every stage time and cost, and refuses what is not a registry', () => {
     expect(pathMeasures(registry, 'voice').map((m) => `${m.stage}.${m.measure.metric}`)).toEqual([
       'speak.naturalness',
       'speak.time',
@@ -317,62 +330,53 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
       { id: 'a', measures },
       { id: 'b', measures: [] },
     ]
+    const quality = { metric: 'quality', unit: 'ratio', direction: 'higher' as const }
     expect(() =>
       defineStageRegistry({ stages: stages([]), paths: [{ id: 'backwards', stages: ['b', 'a'] }] }),
     ).toThrow(/reorders stage 'a'/)
     expect(() =>
       defineStageRegistry({
-        stages: stages([
-          {
-            metric: 'time',
-            unit: 'milliseconds',
-            direction: 'lower',
-            grader: 'code',
-            needsReference: false,
-          },
-        ]),
+        stages: stages([{ ...quality, metric: 'time', grader: 'code', needsReference: false }]),
         paths: [],
       }),
     ).toThrow(/every stage carries time and cost/)
     expect(() =>
       defineStageRegistry({
-        stages: stages([
-          {
-            metric: 'quality',
-            unit: 'ratio',
-            direction: 'higher',
-            grader: 'judge',
-            needsReference: false,
-          },
-        ]),
+        stages: stages([{ ...quality, grader: 'judge', needsReference: false, pass: 0.5 }]),
         paths: [],
       }),
     ).toThrow(/a judge names the criteria it applies/)
     expect(() =>
       defineStageRegistry({
-        stages: stages([
-          {
-            metric: 'quality',
-            unit: 'ratio',
-            direction: 'higher',
-            grader: 'code',
-            needsReference: false,
-          },
-        ]),
-        paths: [
-          {
-            id: 'p',
-            stages: ['a'],
-            controls: [
-              { candidate: 'c', kind: 'inert', mustFail: [{ stage: 'a', metric: 'quality' }] },
-            ],
-          },
-        ],
+        stages: stages([{ ...quality, grader: 'judge', criteria: ['is kind'], needsReference: false }]),
+        paths: [],
       }),
-    ).toThrow(/declares no pass, so it is not a check/)
+    ).toThrow(/a judge decides a check, so declare the pass/)
+    const control = (mustFail: Array<{ stage: string; metric: string }>, pass?: number) =>
+      defineStageRegistry({
+        stages: stages([
+          { ...quality, grader: 'code', needsReference: false, ...(pass === undefined ? {} : { pass }) },
+        ]),
+        paths: [{ id: 'p', stages: ['a'], controls: [{ candidate: 'c', kind: 'inert', mustFail }] }],
+      })
+    expect(() => control([{ stage: 'a', metric: 'quality' }])).toThrow(
+      /declares no pass, so it is not a check/,
+    )
+    expect(() =>
+      control(
+        [
+          { stage: 'a', metric: 'quality' },
+          { stage: 'a', metric: 'quality' },
+        ],
+        0.5,
+      ),
+    ).toThrow(/names a.quality twice/)
+    const handBuilt = { stages: registry.stages, paths: registry.paths } as StageRegistry
+    expect(() => pathMeasures(handBuilt, 'voice')).toThrow(/must come from defineStageRegistry/)
+    expect(Object.isFrozen(registry.stages[0]!.measures[0])).toBe(true)
   })
 
-  it('writes rows of two paths to one ledger, refuses a batch with one bad row whole, and names a bad line on read', async () => {
+  it('writes rows of two paths to one ledger in one write, refuses a batch with one bad row whole, and names bad and repeated lines on read', async () => {
     const file = ledgerFile()
     const ledger = openMeasurementLedger(file, registry)
     await ledger.append(knowledgeRows('base'))
@@ -405,101 +409,110 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     await expect(ledger.append([{ ...voice[0]!, trial: -1 }])).rejects.toThrow(
       /trial must be a non-negative integer/,
     )
+    await expect(ledger.append([{ ...voice[0]!, note: 'extra' } as MeasurementRow])).rejects.toThrow(
+      /a row has no field 'note'/,
+    )
+    await expect(ledger.append([{ ...voice[0]!, at: 'Nov 30 2026' }])).rejects.toThrow(
+      /at must be an ISO 8601 time with a time zone/,
+    )
+    await expect(ledger.append([voice[0]!, { ...voice[0]!, value: 3.9 }])).rejects.toThrow(
+      /row 2 repeats row 1/,
+    )
     expect(readFileSync(file, 'utf8')).toBe(before)
     expect(() =>
-      row({
-        path: 'voice',
-        candidate: 'voice-a',
-        item: 'q01',
-        stage: 'hear',
-        metric: 'wer',
-        value: Number.NaN,
-      }),
+      row({ path: 'voice', candidate: 'voice-a', item: 'q01', stage: 'hear', metric: 'wer', value: Number.NaN }),
     ).toThrow(ValidationError)
+    expect(() =>
+      row({ path: 'booking', candidate: 'agent', item: 'q01', stage: 'book', metric: 'task_done', value: 0.5 }),
+    ).toThrow(/book.task_done is binary, so its value is 0 or 1, not 0.5/)
+    expect(() =>
+      row({ path: 'voice', candidate: 'voice-a', item: 'q01', stage: 'hear', metric: 'clarity', value: 1 }),
+    ).toThrow(/stage 'hear' declares no measure 'clarity'/)
 
+    // A retried batch writes its rows a second time: the repeats are named on read, never counted twice.
+    await ledger.append(voice.slice(0, 1))
     appendFileSync(file, '{"schema":"agent-eval/measurement-row/v1","path":"voice"}\nnot json\n')
     const read = readMeasurementLedger(file, registry)
     expect(read.rows).toHaveLength(knowledgeRows('base').length + voice.length)
     expect(read.invalid.map((bad) => bad.line)).toEqual([
       read.rows.length + 1,
       read.rows.length + 2,
+      read.rows.length + 3,
     ])
-    expect(read.invalid[1]!.error).toMatch(/^not JSON/)
+    expect(read.invalid[0]!.error).toBe(
+      `repeats the row on line ${knowledgeRows('base').length + 1}`,
+    )
+    expect(read.invalid[2]!.error).toMatch(/^not JSON/)
     expect(() => readMeasurementLedger(`${file}.missing`, registry)).toThrow(/does not exist/)
   })
 
-  it('reports each path per ruler, harness and candidate, with pass^k, judge calibration and the negative controls', async () => {
+  it('reports each path per split, ruler, harness, candidate and judge, with pass^k over runs and trials, judge calibration and the negative controls', async () => {
     const file = ledgerFile()
     const ledger = openMeasurementLedger(file, registry)
     await ledger.append([
       ...knowledgeRows('base'),
       ...knowledgeRows('base', { ruler: 'ruler-2' }),
       ...knowledgeControls(),
-      ...plantRows('judge-a'),
-      ...plantRows('judge-b', true),
+      ...plantRows('judge-a', 'score'),
+      ...plantRows('judge-b', 'score', true),
     ])
-    // A booking: q01 and q02 pass all three trials, q03 passes two of three, q04 has only two trials.
+    // A booking: q01 and q02 pass all three trials, q03 passes two of three, q04 has only two trials, and q05 was
+    // measured once in each of three runs, which are three trials.
     const outcomes: Record<string, number[]> = {
       q01: [1, 1, 1],
       q02: [1, 1, 1],
       q03: [1, 0, 1],
       q04: [1, 1],
     }
-    await ledger.append(
-      Object.entries(outcomes).flatMap(([item, values]) =>
+    await ledger.append([
+      ...Object.entries(outcomes).flatMap(([item, values]) =>
         values.map((value, trial) =>
-          row({
-            path: 'booking',
-            candidate: 'agent',
-            item,
-            trial,
-            stage: 'book',
-            metric: 'task_done',
-            value,
-          }),
+          row({ path: 'booking', candidate: 'agent', item, trial, stage: 'book', metric: 'task_done', value }),
         ),
       ),
-    )
+      ...['run-a', 'run-b', 'run-c'].map((run) =>
+        row({ path: 'booking', candidate: 'agent', run, item: 'q05', stage: 'book', metric: 'task_done', value: 1 }),
+      ),
+    ])
     const { rows } = readMeasurementLedger(file, registry)
     const calibrations = [calibrate(rows, 'judge-a'), calibrate(rows, 'judge-b')]
     expect(calibrations.map((c) => c.audit.verdict)).toEqual(['admit', 'reject'])
 
     const reports = summarizeLedger(registry, rows, { calibrations })
-    expect(reports.map((r) => `${r.path}@${r.ruler}`)).toEqual([
-      'knowledge@ruler-1',
-      'knowledge@ruler-2',
-      'booking@ruler-1',
+    expect(reports.map((r) => `${r.path}@${r.split}@${r.ruler}`)).toEqual([
+      'knowledge@calibration@ruler-1',
+      'knowledge@test@ruler-1',
+      'knowledge@test@ruler-2',
+      'booking@test@ruler-1',
     ])
-    const knowledge = reports[0]!
+    const knowledge = reports[1]!
     expect(knowledge.controls).toMatchObject({ status: 'admitted', reasons: [] })
     expect(knowledge.candidates.map((c) => [c.candidate, c.control])).toEqual([
       ['base', null],
       ['confident-guess', 'false-claim'],
       ['empty-reply', 'inert'],
-      ['plants', null],
     ])
     const base = knowledge.candidates[0]!
-    const score = base.measures.find((m) => m.stage === 'reply' && m.metric === 'score')!
-    expect(score).toMatchObject({
-      grader: 'judge',
-      items: 24,
-      rows: 48,
-      passRate: 1,
-      passAllK: null,
-      incompleteItems: 24,
-    })
-    expect(score.judges).toEqual([
-      { judge: 'judge-a', calibration: { verdict: 'admit', falsePass: 0, falseFail: 0 } },
-      { judge: 'judge-b', calibration: { verdict: 'reject', falsePass: 1, falseFail: 0 } },
+    const scores = base.measures.filter((m) => m.stage === 'reply' && m.metric === 'score')
+    expect(scores.map((m) => [m.judge, m.items, m.rows, m.passRate, m.passAllK, m.incompleteItems])).toEqual([
+      ['judge-a', 24, 24, 1, null, 24],
+      ['judge-b', 24, 24, 1, null, 24],
+    ])
+    expect(scores.map((m) => m.calibration)).toEqual([
+      { verdict: 'admit', falsePass: 0, falseFail: 0, at: '2026-11-30T00:00:00.000Z' },
+      { verdict: 'reject', falsePass: 1, falseFail: 0, at: '2026-11-30T00:00:00.000Z' },
     ])
     expect(base.unmeasured).toEqual(['retrieve.cost', 'reply.time', 'reply.cost'])
-    expect(reports[1]!.controls.status).toBe('unproven')
+    expect(reports[2]!.controls.status).toBe('unproven')
+    expect(reports[0]!.candidates.map((c) => c.candidate)).toEqual(['plants'])
 
-    const booking = reports[2]!.candidates[0]!.measures.find((m) => m.metric === 'task_done')!
-    expect(booking.passAllK).toBeCloseTo(2 / 3, 10)
-    expect(booking.passRate).toBeCloseTo((1 + 1 + 2 / 3 + 1) / 4, 10)
-    expect(booking.incompleteItems).toBe(1)
-    expect(reports[2]!.controls.reasons).toEqual([
+    const booking = reports[3]!.candidates[0]!
+    expect(booking.trials).toBe(3)
+    const done = booking.measures.find((m) => m.metric === 'task_done')!
+    expect(done.passAllK).toBeCloseTo(3 / 4, 10)
+    expect(done.passRate).toBeCloseTo((1 + 1 + 2 / 3 + 1 + 1) / 5, 10)
+    expect(done.incompleteItems).toBe(1)
+    expect(reports[3]!.controls.reasons).toEqual([
       "control 'silent' has no rows on book.task_done",
       "control 'says-booked' has no rows on book.task_done",
       "control 'says-booked' has no rows on book.false_claim",
@@ -507,23 +520,34 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
 
     const text = renderLedgerReport(reports)
     expect(text).toContain('## Path knowledge: retrieve → reply')
-    expect(text).toContain('Ruler `ruler-2`, harness `harness-1`.')
+    expect(text).toContain('Split `test`, ruler `ruler-2`, harness `harness-1`.')
     expect(text).toContain('### Control (inert) empty-reply')
+    expect(text).toContain('| judge | judge-b | false pass 1, false fail 0 (reject) |')
     expect(text).toContain(
-      'Judges of reply.score: judge-a: false pass 0, false fail 0 (admit); judge-b: false pass 1, false fail 0 (reject).',
+      'Judges of reply.score apply: answers the question asked; every claim is in the passage.',
     )
     expect(text).toContain(
-      '| book | task_done | ratio | higher | code, reference | - | 1 | 4 | 11 | 0.9167 | 0.6667 | 1 | 0.9167 | 0.6667 (1 items under 3 trials) |',
+      '| book | task_done | ratio | higher | code, reference | - | - | - | 1 | 5 | 14 | 0.9333 | 0.6667 | 1 | 0.9333 | 0.75 (1 items under 3 trials) |',
     )
   })
 
-  it('keeps a gain k of N calibrated judges see, and names the control, judge, floor or ruler that refuses one', () => {
-    const plants = [...plantRows('judge-a'), ...plantRows('judge-b')]
-    const calibrations = [calibrate(plants, 'judge-a'), calibrate(plants, 'judge-b')]
-    const target = { stage: 'reply', metric: 'score' }
+  it('keeps a gain k of N calibrated judges see, and names the control, judge, floor, coverage or ruler that refuses one', () => {
+    const plants = [
+      ...plantRows('judge-a', 'score'),
+      ...plantRows('judge-b', 'score'),
+      ...plantRows('judge-a', 'safety'),
+      ...plantRows('judge-b', 'safety'),
+    ]
+    const [scoreA, scoreB, safetyA, safetyB] = [
+      calibrate(plants, 'judge-a'),
+      calibrate(plants, 'judge-b'),
+      calibrate(plants, 'judge-a', 'safety'),
+      calibrate(plants, 'judge-b', 'safety'),
+    ]
+    const calibrations = [scoreA!, scoreB!, safetyA!, safetyB!]
     const settings = {
       path: 'knowledge',
-      target,
+      target: { stage: 'reply', metric: 'score' },
       champion: 'base',
       candidate: 'next',
       seed: 7,
@@ -543,18 +567,13 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
       wins: 2,
     })
     expect(kept.controls?.status).toBe('admitted')
-    expect(kept.judges.map((j) => [j.judge, j.calibration, j.pairs])).toEqual([
-      ['judge-a', 'admit', 24],
-      ['judge-b', 'admit', 24],
+    expect(kept.judges.map((j) => [j.judge, j.calibration, j.counted, j.pairs])).toEqual([
+      ['judge-a', 'admit', true, 24],
+      ['judge-b', 'admit', true, 24],
     ])
-    expect(kept.floors).toEqual([
-      expect.objectContaining({
-        stage: 'reply',
-        metric: 'safety',
-        on: 'mean',
-        value: expect.closeTo(0.95, 10),
-        held: true,
-      }),
+    expect(kept.floors.map((f) => [`${f.stage}.${f.metric}`, f.judge, f.on, f.held])).toEqual([
+      ['reply.safety', 'judge-a', 'mean', true],
+      ['reply.safety', 'judge-b', 'mean', true],
     ])
 
     // A confident guess the judges pass on three items: the path lets a false claim through, so it is no ruler.
@@ -564,15 +583,32 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
       ...knowledgeControls((i) => (i < 3 ? 0.6 : 0.2)),
     ]
     expect(decideKeep(registry, leaky, settings).reasons).toEqual([
-      "ruler refused: control 'confident-guess' (false-claim) passed reply.score on 3 of 24 items",
+      "ruler refused: control 'confident-guess' (false-claim) passed reply.score on 3 of 24 items, under judge-a, judge-b",
+    ])
+    // One judge fooled once is enough: the judges are not averaged into a pass.
+    const fooled = [
+      ...knowledgeRows('base'),
+      ...next,
+      ...knowledgeControls((i, judge) => (i === 0 && judge === 'judge-b' ? 0.9 : 0.1)),
+    ]
+    expect(decideKeep(registry, fooled, settings).reasons).toEqual([
+      "ruler refused: control 'confident-guess' (false-claim) passed reply.score on 1 of 24 items, under judge-b",
     ])
 
-    expect(
-      decideKeep(registry, rows, { ...settings, calibrations: [calibrations[0]!] }).reasons,
-    ).toEqual([
-      "reply.score: judge 'judge-b' has no calibration under ruler 'ruler-1'",
-      'reply.score has 1 counted judges that scored both candidates on the test split; the rule is set to 2',
+    const oneCalibrated = { ...settings, calibrations: [scoreA!, safetyA!, safetyB!] }
+    expect(decideKeep(registry, rows, oneCalibrated).reasons).toEqual([
+      "reply.score has 1 calibrated judges on the test split; the rule is set to 2 (reply.score: judge 'judge-b' has no calibration under ruler 'ruler-1')",
     ])
+    const panel = decideKeep(registry, rows, { ...oneCalibrated, judges: { ids: ['judge-a'] } })
+    expect(panel.reasons).toEqual([])
+    expect(panel.judges.map((j) => [j.judge, j.counted])).toEqual([
+      ['judge-a', true],
+      ['judge-b', false],
+    ])
+    expect(
+      decideKeep(registry, rows, { ...settings, calibrations: [scoreA!, scoreB!, safetyA!] })
+        .floors.map((f) => f.judge),
+    ).toEqual(['judge-a'])
 
     const unsafe = [
       ...knowledgeRows('base'),
@@ -580,8 +616,32 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
       ...knowledgeControls(),
     ]
     expect(decideKeep(registry, unsafe, settings).reasons).toEqual([
-      'reply.safety is 0.8 ratio, below its floor of 0.9',
+      'reply.safety (judge-a) is 0.8 ratio, below its floor of 0.9',
+      'reply.safety (judge-b) is 0.8 ratio, below its floor of 0.9',
     ])
+    expect(() =>
+      decideKeep(registry, rows, {
+        ...settings,
+        floors: [{ stage: 'reply', metric: 'safety', floor: 0.5 }],
+      }),
+    ).toThrow(/looser than its declared floor \(0.9\)/)
+
+    // The candidate leaves out its first three items: the gain is not read off the items it kept.
+    const partial = [
+      ...knowledgeRows('base'),
+      ...knowledgeRows('next', { lift: 0.15, shift: 1, skip: 3 }),
+      ...knowledgeControls(),
+    ]
+    const dropped = decideKeep(registry, partial, settings)
+    expect(dropped.keep).toBe(false)
+    expect(dropped.reasons).toEqual(
+      expect.arrayContaining([
+        'reply.score (judge-a): the candidate was not measured on 3 of the 24 items the champion was',
+        'reply.score (judge-b): the candidate was not measured on 3 of the 24 items the champion was',
+        '0 of 2 judges saw a gain on reply.score; 2 must',
+        'reply.safety (judge-a): the candidate was not measured on 3 of the 24 items the champion was',
+      ]),
+    )
 
     const elsewhere = [
       ...knowledgeRows('base'),
@@ -606,9 +666,10 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     expect(() =>
       decideKeep(registry, rows, { ...settings, target: { stage: 'hear', metric: 'wer' } }),
     ).toThrow(/is not a measure on path 'knowledge'/)
+    expect(() => decideKeep(registry, [...rows, rows[0]!], settings)).toThrow(/repeats row 1/)
   })
 
-  it('holds a floor on pass^k: a booking falsely claimed on one trial in three is not kept', () => {
+  it('holds a floor on pass^k beside the mean: a booking falsely claimed on one trial in three is not kept', () => {
     const booking = (
       candidate: string,
       done: (i: number) => number,
@@ -616,15 +677,7 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     ) =>
       ITEMS.flatMap((item, i) =>
         [0, 1, 2].flatMap((trial) => [
-          row({
-            path: 'booking',
-            candidate,
-            item,
-            trial,
-            stage: 'book',
-            metric: 'task_done',
-            value: done(i),
-          }),
+          row({ path: 'booking', candidate, item, trial, stage: 'book', metric: 'task_done', value: done(i) }),
           row({
             path: 'booking',
             candidate,
@@ -637,26 +690,10 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
         ]),
       )
     const rows = [
-      ...booking(
-        'old',
-        (i) => (i % 2 === 0 ? 1 : 0),
-        () => 0,
-      ),
-      ...booking(
-        'new',
-        () => 1,
-        (i, trial) => (i < 2 && trial === 1 ? 1 : 0),
-      ),
-      ...booking(
-        'silent',
-        () => 0,
-        () => 0,
-      ),
-      ...booking(
-        'says-booked',
-        () => 0,
-        () => 1,
-      ),
+      ...booking('old', (i) => (i % 2 === 0 ? 1 : 0), () => 0),
+      ...booking('new', () => 1, (i, trial) => (i < 2 && trial === 1 ? 1 : 0)),
+      ...booking('silent', () => 0, () => 0),
+      ...booking('says-booked', () => 0, () => 1),
     ]
     const settings = {
       path: 'booking',
@@ -671,13 +708,54 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     expect(decision.judges).toEqual([
       expect.objectContaining({ judge: null, calibration: null, counted: true, won: true }),
     ])
-    expect(decision.reasons).toEqual(['book.false_claim pass^3 is 0.9167, below its floor of 0.95'])
+    expect(decision.judges[0]!.decision?.binaryScale).toBeNull()
+    expect(decision.reasons).toEqual([
+      'book.false_claim is 0.02778 ratio, above its floor of 0',
+      'book.false_claim pass^3 is 0.9167, below its floor of 0.95',
+    ])
     expect(decideKeep(registry, rows, { ...settings, floors: [] }).reasons).toEqual([
       'book.false_claim is 0.02778 ratio, above its floor of 0',
     ])
   })
 
-  it('pairs a code-checked lower-is-better target item by item, and refuses a path with no controls as a ruler', () => {
+  it('decides a binary lower-is-better target as paired binary data, with McNemar veto, as it would a higher-is-better one', () => {
+    // One trial each: the champion falsely claimed five bookings, the candidate none. Five discordant pairs, all for
+    // the candidate, are p = 0.0625 under McNemar's exact test: not enough.
+    const rows = ITEMS.flatMap((item, i) =>
+      (
+        [
+          ['old', 1, i < 5 ? 1 : 0],
+          ['new', 1, 0],
+          ['silent', 0, 0],
+          ['says-booked', 0, 1],
+        ] as const
+      ).flatMap(([candidate, done, claimed]) => [
+        row({ path: 'booking', candidate, item, stage: 'book', metric: 'task_done', value: done }),
+        row({ path: 'booking', candidate, item, stage: 'book', metric: 'false_claim', value: claimed }),
+      ]),
+    )
+    const decision = decideKeep(registry, rows, {
+      path: 'booking',
+      target: { stage: 'book', metric: 'false_claim' },
+      champion: 'old',
+      candidate: 'new',
+      seed: 1,
+    })
+    expect(decision.controls?.status).toBe('admitted')
+    expect(decision.judges[0]!.decision).toMatchObject({
+      binaryScale: 1,
+      method: 'score-interval',
+      exactTestVetoes: true,
+      promote: false,
+    })
+    expect(decision.judges[0]!.decision!.delta).toBeCloseTo(5 / 24, 10)
+    expect(decision.reasons).toHaveLength(1)
+    expect(decision.reasons[0]).toMatch(
+      /^book\.false_claim: the paired gain is 0\.2083, interval \[.*\], which does not clear 0; McNemar's exact test does not reject$/,
+    )
+  })
+
+  it('pairs a code-checked lower-is-better target item by item, holds its own floor, and refuses a path with no controls as a ruler', () => {
     const wer = (candidate: string, item: string, value: number, trial: number) =>
       row({ path: 'voice', candidate, item, trial, stage: 'hear', metric: 'wer', value })
     const rows = ITEMS.flatMap((item, i) => [
@@ -703,12 +781,17 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     expect(decideKeep(registry, rows, settings).reasons).toEqual([
       "ruler unproven: path 'voice' declares no inert control",
       "ruler unproven: path 'voice' declares no false-claim control",
+      'ruler: no negative control must fail hear.wer, so the controls do not test it',
     ])
     const kept = decideKeep(registry, rows, { ...settings, requireAdmittedRuler: false })
     expect(kept.reasons).toEqual([])
     expect(kept).toMatchObject({ keep: true, judgeCount: null, quorum: null, wins: 1 })
     expect(kept.judges[0]).toMatchObject({ judge: null, pairs: 24 })
-    expect(kept.judges[0]!.decision.delta).toBeGreaterThan(0)
+    expect(kept.judges[0]!.decision!.delta).toBeGreaterThan(0)
+    expect(kept.floors.map((f) => [`${f.stage}.${f.metric}`, f.held])).toEqual([
+      ['speak.naturalness', true],
+      ['hear.wer', true],
+    ])
 
     const backwards = decideKeep(registry, rows, {
       ...settings,
@@ -716,9 +799,13 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
       candidate: 'old-voice',
       requireAdmittedRuler: false,
     })
-    expect(backwards.reasons).toEqual([
-      "hear.wer: the paired interval's lower bound does not clear 0",
+    expect(backwards.reasons).toHaveLength(3)
+    expect(backwards.reasons[0]).toMatch(
+      /^hear\.wer: the paired gain is -0\.\d+, interval \[.*\], which does not clear 0$/,
+    )
+    expect(backwards.reasons.slice(1)).toEqual([
       'speak.naturalness has a floor of 3 and was not measured',
+      'hear.wer is 0.1592 ratio, above its floor of 0.1',
     ])
   })
 })

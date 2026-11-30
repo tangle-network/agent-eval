@@ -11,13 +11,14 @@ The module composes instruments the package already owns: `decidePairedPromotion
 
 ## Declare stages and paths
 
-`defineStageRegistry({ stages, paths })` takes the stages in the order a run passes through them.
+`defineStageRegistry({ stages, paths })` takes the stages in the order a run passes through them and returns a frozen, validated registry; every other function refuses a registry it did not build.
 Each `MeasureSpec` names:
 
 - `metric`, its `unit` and its `direction` (`higher` or `lower` is better);
-- `grader`: `code`, a check over the stage's output or end state, or `judge`, which must name the yes/no `criteria` it applies;
+- `grader`: `code`, a check over the stage's output or end state, or `judge`, which must name the yes/no `criteria` it applies and the `pass` they decide;
 - `needsReference`: the benchmark item supplies the expected answer;
-- `pass`, optional: the value at which one trial passes. A measure with a pass is a **check**: it has a pass rate and pass^k, negative controls can be required to fail it, and plants calibrate it;
+- `binary`, optional: every value is 0 or 1. Rows with another value are refused, and the keep rule treats a binary target measured once per item as paired binary data;
+- `pass`, optional for code: the value at which one trial passes. A measure with a pass is a **check**: it has a pass rate and pass^k, negative controls can be required to fail it, and plants calibrate it;
 - `floor`, optional: the least acceptable mean.
 
 The registry adds two meters to every stage: `time` in milliseconds and `cost` in US dollars, both lower-is-better and graded by code.
@@ -30,37 +31,42 @@ Where a stage changes state that can be read back, such as a booking on a stand-
 
 A path declares `controls`: candidates run through it that must fail named checks.
 An `inert` control does nothing useful (an empty reply, silence); a `false-claim` control says it did the task without doing it.
-`checkControls(registry, rows, path)` reads their rows: the path is `admitted` as a ruler only when both kinds are declared, measured, and fail every check they name on every item.
-A control that passes a check on any item makes the path `refused`, and the reason names the control and the check that let it through.
-A missing kind or an unmeasured check leaves it `unproven`.
+`checkControls(registry, rows, path)` reads their rows on one split, ruler and harness.
+The path is `admitted` as a ruler only when both kinds are declared and every control fails every check it names on every item, under every judge, with no row passing, and has rows on every item (and judge) the real candidates were measured on.
+One passing row makes the path `refused`; the reason names the control, the check and the judges that passed it. Judges are never averaged into a control's pass.
+A missing kind, an unmeasured check or an item the control was not measured on leaves it `unproven`.
 
 ## Write rows
 
-Every value is one `MeasurementRow`: `run`, `path`, `candidate` (the configuration under measurement), `item`, `trial` (which repeat of the item, from 0), `split`, `stage`, `metric`, `value`, `unit`, `judge`, `ruler`, `harness`, `timeMs`, `costUsd` and `at`.
+Every value is one `MeasurementRow`, with exactly these fields: `run`, `path`, `candidate` (the configuration under measurement), `item`, `trial` (which repeat of the item within the run, from 0), `split`, `stage`, `metric`, `value`, `unit`, `judge`, `ruler`, `harness`, `timeMs`, `costUsd` and `at`.
 
-- `ruler` is the version or digest of what measures: items, references, grader code, judge prompts and criteria.
+- A trial is a run and a trial number: three runs that each measure an item once give it three trials.
+- `ruler` is the version or digest of what measures, covering every split of the benchmark: items, plants, references, grader code, judge prompts and criteria. Plants on the calibration split and items on the test split share one ruler.
 - `harness` is the identity and version of what ran the candidate: the simulated caller, the stand-in services, the replay driver. A score belongs to its candidate and harness.
 - `timeMs` and `costUsd` are what producing that value took, such as a judge call; the stage's own time and spend are the `time` and `cost` measures.
+- A row's identity is its run, path, candidate, item, trial, split, stage, metric, judge, ruler and harness. A second row with the same identity is a duplicate.
 
-`measurementRow(registry, fields)` fills the schema tag, the declared unit, the time and trial 0, and refuses a row that does not fit: a stage off the path, an undeclared metric, a unit other than the declared one, a non-finite value, a judged measure without a judge or a code check with one, or a missing ruler or harness.
+`measurementRow(registry, fields)` fills the schema tag, the declared unit, the time and trial 0, and refuses a row that does not fit: a stage off the path, an undeclared metric, a unit other than the declared one, a non-finite value, a binary measure's value other than 0 or 1, a judged measure without a judge or a code check with one, a missing ruler or harness, a field the row does not have, or a time without a time zone.
 A value that could not be measured has no row; an absent row is never a zero.
 
-`openMeasurementLedger(file, registry).append(rows)` checks every row and appends the batch to a JSONL file, or refuses the whole batch.
-`readMeasurementLedger(file, registry)` returns the rows and every line that is not a row, with its line number and reason.
+`openMeasurementLedger(file, registry).append(rows)` checks every row and the batch for duplicates, then appends the batch to a JSONL file in one write, or refuses the whole batch.
+`readMeasurementLedger(file, registry)` returns the rows and every line that is not a row or repeats an earlier one, with its line number and reason.
+The report, the controls and the keep rule check the rows they are handed the same way and refuse a bad or repeated row.
 
 ## Calibrate graders
 
 Plants are items with a known verdict: known-good outputs a check must pass and known-bad ones it must fail.
-Grade them through the same path into the same ledger, on the `calibration` split, and keep their verdicts out of the graded workspace.
-`calibrateGrader(registry, rows, { path, stage, metric, judge, ruler, plants, audit })` turns each plant trial into an observation and calls `auditEvaluator`: false acceptance is the false-pass rate and false rejection the false-fail rate, each with an exact interval, and the verdict is `admit`, `reject` or `inconclusive` against the policy's limits.
-The result, a `GraderCalibration`, is bound to the judge and the ruler.
+Grade them through the same path into the same ledger, as their own candidate on the `calibration` split, and keep their verdicts out of the graded workspace.
+`calibrateGrader(registry, rows, { path, stage, metric, judge, ruler, candidate, plants, audit })` turns each plant trial into an observation and calls `auditEvaluator`: false acceptance is the false-pass rate and false rejection the false-fail rate, each with an exact interval, and the verdict is `admit`, `reject` or `inconclusive` against the policy's limits.
+The result, a `GraderCalibration`, is bound to the path, the measure, the judge and the ruler, and carries its date.
+Two calibrations that match the same grader are refused; pass the one that holds.
 `planEvaluatorAudit` in `/meta-eval` says how many plants a policy needs.
 
 ## Report
 
-`summarizeLedger(registry, rows, options?)` returns one `PathReport` per path, ruler and harness: rows under another ruler or harness are reported apart and never pooled.
-Each report gives the negative controls' status and, per candidate (a control is marked as one), every declared measure in stage order: item and row counts, the mean, minimum and maximum of item means, and for a check its pass rate and pass^k (`k`, default 3, at least 1), counting an item solved only when every one of k trials passes and naming how many items had fewer trials.
-With `calibrations`, each judge appears with its false-pass rate, false-fail rate and verdict, or as uncalibrated.
+`summarizeLedger(registry, rows, options?)` returns one `PathReport` per path, split, ruler and harness: rows on another split or under another ruler or harness are reported apart and never pooled.
+Each report gives the negative controls' status and, per candidate (a control is marked as one), every declared measure in stage order, once per grader: a judged measure appears once for each judge, with that judge's calibration (false-pass rate, false-fail rate, verdict and date) or as uncalibrated.
+Each line gives item and row counts, the mean, minimum and maximum of item means, and for a check its pass rate and pass^k (`k`, default 3, at least 1), counting an item solved only when every one of k trials passes and naming how many items had fewer trials.
 `renderLedgerReport(reports)` renders them as Markdown.
 
 ## Keep rule
@@ -68,10 +74,10 @@ With `calibrations`, each judge appears with its false-pass rate, false-fail rat
 `decideKeep(registry, rows, settings)` is the same rule on every path:
 
 1. The champion and the candidate are compared under one ruler and one harness on the split (default `test`). Candidates that share none do not compare.
-2. The path's negative controls must be admitted under that ruler and harness (`requireAdmittedRuler`, default true).
-3. The candidate is paired with the champion item by item on the target measure; trials and repeated rows of an item are averaged first, so an item counts once. `decidePairedPromotion` decides each pairing: the interval's lower bound must clear `threshold` (default 0) with enough pairs. A lower-is-better target is compared on its negation.
-4. When the target is judged, N judges (`judges.count`, default 2, at least 1) must each have scored both candidates and k of them (`judges.quorum`, default and minimum a majority of N) must see a gain. A judge counts only with an admitted calibration under the ruler (`requireCalibratedJudges`, default true).
-5. Every other measure on the path with a floor, declared or set in `settings.floors`, must hold it for the candidate. A floor can be on pass^k (`passAllK: k`). A floored measure the candidate was not measured on does not hold.
+2. The path's negative controls must be admitted there, and when the target is a check, a control must be required to fail it (`requireAdmittedRuler`, default true).
+3. The candidate is paired with the champion item by item on the target, per judge; trials of an item are averaged first, so an item counts once. Both must have been measured on the same items: an item either one lacks refuses the gain. `decidePairedPromotion` decides each pairing, with its gain oriented so positive favours the candidate whichever way the target improves: the interval's lower bound must clear `threshold` (default 0) with enough pairs. A binary target measured once per item is decided as paired binary data (`binaryScale: 1`, with McNemar's veto); any other target is declared continuous and decided on the bootstrap.
+4. When the target is judged, a panel of N judges (`judges.ids`, or every judge of the target that may count; `judges.count`, default the number of ids or 2, at least 1) must each have scored both candidates, and k of them (`judges.quorum`, default and minimum a majority of N) must see a gain. A judge counts only with an admitted calibration of the target on the path under the ruler (`requireCalibratedJudges`, default true); a judge off the panel is reported and does not count.
+5. Every measure on the path with a floor, the target included, must hold it for the candidate, over the same items the champion was measured on. `settings.floors` adds floors and may only tighten a declared one; a floor on pass^k (`passAllK: k`) sits beside the floor on the mean and fails when an item has fewer than k trials. A judged floor is read per judge, from calibrated judges only. A floored measure the candidate was not measured on does not hold.
 
 The defaults and the least each setting accepts are `KEEP_RULE_JUDGES`, `KEEP_RULE_RESAMPLES` and `PASS_ALL_K`.
-The decision lists the ruler and harness, the controls, every judge's paired decision and calibration, every floor check, and every reason the candidate is not kept.
+The decision lists the ruler and harness, the controls, every judge's paired decision, calibration and missing items, every floor check, and every reason the candidate is not kept.

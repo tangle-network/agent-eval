@@ -39,6 +39,15 @@ export class LockedJsonlAppender {
       appendFileSync(this.path, line)
     })
   }
+
+  /** Appends every entry in one write, so a failed write leaves none of them half-recorded behind the others. */
+  async appendAll(entries: readonly unknown[]): Promise<void> {
+    if (entries.length === 0) return
+    const lines = entries.map((entry) => `${JSON.stringify(entry)}\n`).join('')
+    await this.mutex.runExclusive(() => {
+      appendFileSync(this.path, lines)
+    })
+  }
 }
 
 /** Reset all internal mutex state — tests only. */

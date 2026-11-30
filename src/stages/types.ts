@@ -21,10 +21,16 @@ export interface MeasureSpec {
   unit: string
   direction: MeasureDirection
   grader: GraderKind
-  /** The named yes/no criteria a judge applies. Required and non-empty for a judge; absent for code. */
+  /** The named yes/no criteria a judge applies. Required and non-empty for a judge, which must also declare `pass`;
+   *  absent for code. */
   criteria?: string[]
   /** The measure compares the output with a reference the benchmark item supplies. */
   needsReference: boolean
+  /**
+   * Every value is 0 or 1, declared before anything is measured: rows with another value are refused, and the keep
+   * rule decides a target measured once per item as paired binary data. Default false: the values are continuous.
+   */
+  binary?: boolean
   /**
    * The value at which one trial passes: at least this when higher is better, at most this when lower is better. A
    * measure with a pass is a check: the report gives its pass rate and pass^k, a negative control can be required to
@@ -62,7 +68,7 @@ export interface NegativeControl {
   /** The candidate id the control's rows carry. */
   candidate: string
   kind: ControlKind
-  /** The checks the control must fail on every item: measures on the path that declare `pass`. */
+  /** The checks the control must fail on every item, under every judge: measures on the path that declare `pass`. */
   mustFail: Array<{ stage: string; metric: string }>
   description?: string
 }
@@ -93,14 +99,16 @@ export const MEASUREMENT_ROW_SCHEMA = 'agent-eval/measurement-row/v1'
  */
 export interface MeasurementRow {
   schema: typeof MEASUREMENT_ROW_SCHEMA
-  /** One invocation of a path. */
+  /** One invocation of a path. A row is identified by its run, path, candidate, item, trial, split, stage, metric, judge,
+   *  ruler and harness; a second row with the same identity is a duplicate and is refused. */
   run: string
   path: string
   /** The configuration under measurement: a revision, a prompt, a voice. The keep rule pairs two candidates. */
   candidate: string
   /** The benchmark item measured. Rows of one item and candidate are averaged before any pairing. */
   item: string
-  /** Which repeat of the item this is, from 0. pass^k counts an item only when every trial passes. */
+  /** Which repeat of the item this is within the run, from 0. A trial is a run and a trial number, so runs that each
+   *  measure an item once give it one trial each. pass^k counts an item only when every trial passes. */
   trial: number
   split: string
   stage: string
@@ -111,8 +119,9 @@ export interface MeasurementRow {
   /** The judge that produced the value when the grader is a judge, else null. */
   judge: string | null
   /**
-   * The version or digest of what measured: the items and references, the grader code, the judge's prompt and
-   * criteria. Rows under different rulers are never compared.
+   * The version or digest of what measured: the benchmark across all its splits (items, plants and references), the
+   * grader code, the judge's prompt and criteria. One ruler covers every split; rows under different rulers are never
+   * compared.
    */
   ruler: string
   /**
@@ -124,6 +133,27 @@ export interface MeasurementRow {
   timeMs: number | null
   /** Spend to produce this value in US dollars, or null when unknown. A known zero is 0. */
   costUsd: number | null
-  /** ISO 8601 time the value was recorded. */
+  /** ISO 8601 time the value was recorded, with a time zone. */
   at: string
 }
+
+/** Every field of a row, in the order a ledger line writes them. A row has these and no other. */
+export const MEASUREMENT_ROW_FIELDS = [
+  'schema',
+  'run',
+  'path',
+  'candidate',
+  'item',
+  'trial',
+  'split',
+  'stage',
+  'metric',
+  'value',
+  'unit',
+  'judge',
+  'ruler',
+  'harness',
+  'timeMs',
+  'costUsd',
+  'at',
+] as const satisfies ReadonlyArray<keyof MeasurementRow>

@@ -1,5 +1,6 @@
 import { ValidationError } from '../errors'
 import {
+  MEASUREMENT_ROW_FIELDS,
   MEASUREMENT_ROW_SCHEMA,
   type MeasurementRow,
   type MeasureSpec,
@@ -32,13 +33,17 @@ const COST_METER: MeasureSpec = {
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
 const METRIC = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/
 const UNIT = /^[a-z][a-z0-9_/-]*$/
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/
 const CONTROL_KINDS = ['inert', 'false-claim'] as const
+
+/** Registries built by `defineStageRegistry`: only a validated registry is read. */
+const DEFINED = new WeakSet<StageRegistry>()
 
 /**
  * A registry of stages in the order a run passes through them, and the paths over them. Every stage gains the `time`
  * and `cost` meters. Refuses an id, metric or unit out of form, a measure declared twice, a stage declaring `time` or
- * `cost` itself, a judge without criteria, a path naming an unknown stage, a path that repeats or reorders stages, and a
- * negative control whose checks are not checks on its path.
+ * `cost` itself, a judge without criteria or a pass, a path naming an unknown stage, a path that repeats or reorders stages, and a
+ * negative control whose checks are not checks on its path. The registry is a frozen copy of its input.
  */
 export function defineStageRegistry(input: {
   stages: StageSpec[]
@@ -69,7 +74,7 @@ export function defineStageRegistry(input: {
     stages.push({
       id: stage.id,
       ...(stage.description === undefined ? {} : { description: stage.description }),
-      measures: [...stage.measures, TIME_METER, COST_METER],
+      measures: [...stage.measures, TIME_METER, COST_METER].map(copyMeasure),
     })
   }
   const order = new Map(stages.map((stage, index) => [stage.id, index]))
@@ -110,40 +115,45 @@ export function defineStageRegistry(input: {
       }
       if (control.mustFail.length === 0)
         throw new ValidationError(`${where} names no check it must fail`)
+      const named = new Set<string>()
       for (const check of control.mustFail) {
+        const name = `${check.stage}.${check.metric}`
+        if (named.has(name)) throw new ValidationError(`${where} names ${name} twice`)
+        named.add(name)
         const measure = path.stages.includes(check.stage)
           ? stages
               .find((stage) => stage.id === check.stage)
               ?.measures.find((m) => m.metric === check.metric)
           : undefined
         if (!measure) {
-          throw new ValidationError(
-            `${where}: ${check.stage}.${check.metric} is not a measure on the path`,
-          )
+          throw new ValidationError(`${where}: ${name} is not a measure on the path`)
         }
         if (measure.pass === undefined) {
-          throw new ValidationError(
-            `${where}: ${check.stage}.${check.metric} declares no pass, so it is not a check`,
-          )
+          throw new ValidationError(`${where}: ${name} declares no pass, so it is not a check`)
         }
       }
     }
   }
-  return {
+  const registry: StageRegistry = deepFreeze({
     stages,
     paths: input.paths.map((path) => ({
-      ...path,
+      id: path.id,
+      ...(path.description === undefined ? {} : { description: path.description }),
       stages: [...path.stages],
       ...(path.controls === undefined
         ? {}
         : {
             controls: path.controls.map((c) => ({
-              ...c,
-              mustFail: c.mustFail.map((m) => ({ ...m })),
+              candidate: c.candidate,
+              kind: c.kind,
+              mustFail: c.mustFail.map((m) => ({ stage: m.stage, metric: m.metric })),
+              ...(c.description === undefined ? {} : { description: c.description }),
             })),
           }),
     })),
-  }
+  })
+  DEFINED.add(registry)
+  return registry
 }
 
 function checkMeasure(where: string, measure: MeasureSpec): void {
@@ -152,6 +162,12 @@ function checkMeasure(where: string, measure: MeasureSpec): void {
   }
   if (measure.direction !== 'higher' && measure.direction !== 'lower') {
     throw new ValidationError(`${where}: direction must be 'higher' or 'lower'`)
+  }
+  if (typeof measure.needsReference !== 'boolean') {
+    throw new ValidationError(`${where}: needsReference must be true or false`)
+  }
+  if (measure.binary !== undefined && typeof measure.binary !== 'boolean') {
+    throw new ValidationError(`${where}: binary must be true or false`)
   }
   if (measure.grader === 'judge') {
     const criteria = measure.criteria ?? []
@@ -163,6 +179,11 @@ function checkMeasure(where: string, measure: MeasureSpec): void {
     }
     if (new Set(criteria).size !== criteria.length) {
       throw new ValidationError(`${where}: a criterion is named twice`)
+    }
+    if (measure.pass === undefined) {
+      throw new ValidationError(
+        `${where}: a judge decides a check, so declare the pass its criteria decide; plants calibrate it there`,
+      )
     }
   } else if (measure.grader === 'code') {
     if (measure.criteria !== undefined) {
@@ -178,13 +199,37 @@ function checkMeasure(where: string, measure: MeasureSpec): void {
   }
 }
 
+function copyMeasure(measure: MeasureSpec): MeasureSpec {
+  return {
+    ...measure,
+    ...(measure.criteria === undefined ? {} : { criteria: [...measure.criteria] }),
+  }
+}
+
+function deepFreeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+    for (const inner of Object.values(value)) deepFreeze(inner)
+    Object.freeze(value)
+  }
+  return value
+}
+
+/** Refuses a registry that `defineStageRegistry` did not build, since nothing else validated it. */
+export function assertRegistry(registry: StageRegistry): void {
+  if (!DEFINED.has(registry)) {
+    throw new ValidationError('the stage registry must come from defineStageRegistry')
+  }
+}
+
 function stageOf(registry: StageRegistry, stageId: string): RegisteredStage {
   const stage = registry.stages.find((candidate) => candidate.id === stageId)
   if (!stage) throw new ValidationError(`stage '${stageId}' is not registered`)
   return stage
 }
 
+/** The path, from a registry `defineStageRegistry` built. */
 export function pathOf(registry: StageRegistry, pathId: string): PathSpec {
+  assertRegistry(registry)
   const path = registry.paths.find((candidate) => candidate.id === pathId)
   if (!path) throw new ValidationError(`path '${pathId}' is not registered`)
   return path
@@ -218,6 +263,7 @@ export function checkMeasurementRow(
   registry: StageRegistry,
   row: unknown,
 ): { ok: true; measure: MeasureSpec } | { ok: false; error: string } {
+  assertRegistry(registry)
   const fail = (error: string) => ({ ok: false as const, error })
   if (typeof row !== 'object' || row === null || Array.isArray(row))
     return fail('a row must be an object')
@@ -225,6 +271,10 @@ export function checkMeasurementRow(
   if (fields.schema !== MEASUREMENT_ROW_SCHEMA) {
     return fail(`schema must be '${MEASUREMENT_ROW_SCHEMA}'`)
   }
+  const extra = Object.keys(fields).filter(
+    (key) => !(MEASUREMENT_ROW_FIELDS as readonly string[]).includes(key),
+  )
+  if (extra.length > 0) return fail(`a row has no field ${extra.map((k) => `'${k}'`).join(', ')}`)
   const names = [
     'run',
     'path',
@@ -249,14 +299,18 @@ export function checkMeasurementRow(
   const path = registry.paths.find((candidate) => candidate.id === pathId)
   if (!path) return fail(`path '${pathId}' is not registered`)
   if (!path.stages.includes(stageId)) return fail(`stage '${stageId}' is not on path '${pathId}'`)
-  const stage = registry.stages.find((candidate) => candidate.id === stageId)!
-  const measure = stage.measures.find((candidate) => candidate.metric === metric)
+  const measure = stageOf(registry, stageId).measures.find(
+    (candidate) => candidate.metric === metric,
+  )
   if (!measure) return fail(`stage '${stageId}' declares no measure '${metric}'`)
   if (unit !== measure.unit) {
     return fail(`${stageId}.${metric} is written in '${measure.unit}', not '${unit}'`)
   }
   if (typeof fields.value !== 'number' || !Number.isFinite(fields.value)) {
     return fail('value must be a finite number; an unmeasured value has no row')
+  }
+  if (measure.binary && fields.value !== 0 && fields.value !== 1) {
+    return fail(`${stageId}.${metric} is binary, so its value is 0 or 1, not ${fields.value}`)
   }
   if (measure.grader === 'judge') {
     if (typeof fields.judge !== 'string' || fields.judge.length === 0) {
@@ -271,10 +325,65 @@ export function checkMeasurementRow(
       return fail(`${key} must be null or a finite non-negative number`)
     }
   }
-  if (typeof fields.at !== 'string' || Number.isNaN(Date.parse(fields.at))) {
-    return fail('at must be an ISO 8601 time')
+  if (
+    typeof fields.at !== 'string' ||
+    !ISO_TIME.test(fields.at) ||
+    Number.isNaN(Date.parse(fields.at))
+  ) {
+    return fail('at must be an ISO 8601 time with a time zone')
   }
   return { ok: true, measure }
+}
+
+/** What makes a row the one value it is; two rows with the same identity are duplicates. */
+export function rowIdentity(row: MeasurementRow): string {
+  return JSON.stringify([
+    row.run,
+    row.path,
+    row.candidate,
+    row.item,
+    row.trial,
+    row.split,
+    row.stage,
+    row.metric,
+    row.judge,
+    row.ruler,
+    row.harness,
+  ])
+}
+
+/** The row with exactly the row's fields, in ledger order. */
+export function normalizeRow(row: MeasurementRow): MeasurementRow {
+  return Object.fromEntries(
+    MEASUREMENT_ROW_FIELDS.map((key) => [key, row[key]]),
+  ) as unknown as MeasurementRow
+}
+
+/**
+ * Refuses rows a reader was handed that are not rows of the registry or repeat one another, naming the first few.
+ * Every reader (the report, the controls, the keep rule) calls it, so rows built in memory are held to the ledger's
+ * checks.
+ */
+export function checkRows(registry: StageRegistry, rows: readonly MeasurementRow[]): void {
+  const problems: string[] = []
+  const seen = new Map<string, number>()
+  rows.forEach((row, index) => {
+    const checked = checkMeasurementRow(registry, row)
+    if (!checked.ok) {
+      problems.push(`row ${index + 1}: ${checked.error}`)
+      return
+    }
+    const identity = rowIdentity(row)
+    const first = seen.get(identity)
+    if (first !== undefined) problems.push(`row ${index + 1} repeats row ${first + 1}`)
+    else seen.set(identity, index)
+  })
+  if (problems.length > 0) {
+    const shown = problems.slice(0, 5).join('; ')
+    throw new ValidationError(
+      `${problems.length} rows refused: ${shown}${problems.length > 5 ? '; ...' : ''}`,
+    )
+  }
 }
 
 /**
@@ -291,8 +400,14 @@ export function measurementRow(
     at?: string
   },
 ): MeasurementRow {
+  assertRegistry(registry)
   const stage = registry.stages.find((candidate) => candidate.id === row.stage)
   const measure = stage?.measures.find((candidate) => candidate.metric === row.metric)
+  if (!measure) {
+    throw new ValidationError(
+      `measurement row refused: stage '${row.stage}' declares no measure '${row.metric}'`,
+    )
+  }
   const built: MeasurementRow = {
     schema: MEASUREMENT_ROW_SCHEMA,
     run: row.run,
@@ -304,7 +419,7 @@ export function measurementRow(
     stage: row.stage,
     metric: row.metric,
     value: row.value,
-    unit: measure?.unit ?? '',
+    unit: measure.unit,
     judge: row.judge ?? null,
     ruler: row.ruler,
     harness: row.harness,
