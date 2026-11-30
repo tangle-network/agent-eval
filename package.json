@@ -104,6 +104,11 @@
       "import": "./dist/multishot/index.js",
       "default": "./dist/multishot/index.js"
     },
+    "./stages": {
+      "types": "./dist/stages/index.d.ts",
+      "import": "./dist/stages/index.js",
+      "default": "./dist/stages/index.js"
+    },
     "./multishot/golden": {
       "types": "./dist/multishot/golden/index.d.ts",
       "import": "./dist/multishot/golden/index.js",

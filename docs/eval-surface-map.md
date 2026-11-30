@@ -85,6 +85,7 @@ Use the decision diagnostics and intervals to distinguish insufficient evidence 
 | `/benchmarks`, `/fuzz` | Adapt benchmark data and explore a declared behavior space. |
 | `/builder-eval`, `/multishot`, [`/multishot/golden`](./multishot-golden-records.md) | Evaluate generated applications and multi-turn conversations; [optimize an agent over conversations](./multi-turn-optimization.md). |
 | `/matrix` | Schedule Cartesian experiment grids. |
+| [`/stages`](./stages-and-paths.md) | Declare a product's stages and paths, write every measured value as one row to one ledger, report any path and apply one keep rule. |
 | `/rl` | Build reward, preference, and supervised datasets from eligible evidence. |
 | `/profile-cell` | Create and validate portable agent-profile identities. |
 | `/authenticity`, `/ledger-core` | Check evidence authenticity and maintain canonical hash-chained journals. |

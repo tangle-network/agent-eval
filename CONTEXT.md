@@ -19,4 +19,10 @@
 
 **Record-only question:** an ancillary choice with no routing authority, calibration certificate or independent truth-label duty in decision reliability.
 
+**Stage:** one step of a product a run can pass through, with the measures it can take at its output; every stage also carries the `time` and `cost` meters. _Avoid:_ layer, lane.
+
+**Path:** an ordered set of stages, in the registry's stage order, that a run passes through; it reports every measure its stages declare.
+
+**Measurement row:** the one shape every measured value takes: run, path, candidate, item, split, stage, metric, value, unit, judge, time, cost. An unmeasured value has no row.
+
 **Harness expectation:** a named Boolean check with optional expected/actual/message details. It normalizes to the same assertion report as an explicit assertion object.
