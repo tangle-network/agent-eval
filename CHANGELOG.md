@@ -4,6 +4,17 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.28] — 2026-11-30
+
+- style(stages): biome format
+- fix(stages): read controls beside the compared pair; floor judges from both candidates
+- style(stages): format; census the narrowed stages subpath
+- fix(stages): resolve review findings on the stage and path contract
+- docs(public-api): census the stages subpath
+- feat(stages): narrow the published surface; format and census
+- feat(stages): grader kinds, judge calibration, negative controls, pass^k, and ruler and harness identity
+- feat(stages): stages, paths, one measurement row, one ledger, one report and one keep rule
+
 ## [2.0.27] — 2026-11-30
 
 - Bound concurrent SkyDiscover case scoring

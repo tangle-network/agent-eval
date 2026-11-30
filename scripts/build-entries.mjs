@@ -20,6 +20,7 @@ export const buildEntries = {
   'matrix/index': 'src/matrix/index.ts',
   'multishot/index': 'src/multishot/index.ts',
   'multishot/golden/index': 'src/multishot/golden/index.ts',
+  'stages/index': 'src/stages/index.ts',
   'campaign/index': 'src/campaign/index.ts',
   'search/index': 'src/search/index.ts',
   'ledger-core/index': 'src/ledger-core/index.ts',
