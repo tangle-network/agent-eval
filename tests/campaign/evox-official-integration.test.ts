@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, readlink, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { compareOptimizationMethods, skyDiscoverSolutionOptimizationMethod } from '../../src/campaign'
@@ -18,12 +19,14 @@ const proofs = [
   {
     language: 'python',
     sourceFormat: undefined,
+    evaluationWorkers: undefined,
     baseline: pythonBaseline,
     optimized: 'def triangle(n):\n    return n * (n + 1) // 2\n',
   },
   {
     language: 'yaml',
     sourceFormat: 'yaml',
+    evaluationWorkers: 2,
     baseline: yamlBaseline,
     optimized: yamlBaseline.replace('sum-in-loop', 'closed-form'),
   },
@@ -58,7 +61,7 @@ async function measure(input: unknown, signal?: AbortSignal) {
 
 const officialIt = python ? it : it.skip
 officialIt.each(proofs)('scores EvoX $language candidates through Eval and keeps final cases outside search', async ({
-  language, sourceFormat, baseline, optimized,
+  language, sourceFormat, evaluationWorkers, baseline, optimized,
 }) => {
   const outer = process.env.AGENT_EVAL_EVOX_OUTER_NETNS
   if (!outer || outer === await readlink('/proc/self/ns/net')) {
@@ -67,12 +70,17 @@ officialIt.each(proofs)('scores EvoX $language candidates through Eval and keeps
   const runDir = await mkdtemp(join(tmpdir(), 'eval-evox-campaign-'))
   const modelReceipts: unknown[] = []
   const dispatched = new Set<string>()
+  const searchTasks = new Set(['train', 'train-2', 'selection'])
+  const overlap = Promise.withResolvers<void>()
+  let activeSearchEvaluations = 0
+  let peakSearchEvaluations = 0
   try {
     const method = skyDiscoverSolutionOptimizationMethod<Case, Execution>({
       objective: 'Reduce executed lines while preserving the exact triangular sum.',
       evaluationId: `triangle-${language}-line-count-v1`,
       iterations: 3,
       sourceFormat,
+      evaluationWorkers,
       maxEvaluations: 12,
       maxOptimizerCostUsd: 0,
       runner: { command: python!, args: [bridge] },
@@ -119,12 +127,24 @@ officialIt.each(proofs)('scores EvoX $language candidates through Eval and keeps
     const result = await compareOptimizationMethods<Case, Execution>({
       methods: [method],
       baselineSurface: baseline,
-      trainScenarios: [scenario('train', 11)],
+      trainScenarios: [scenario('train', 11), scenario('train-2', 23)],
       selectionScenarios: [scenario('selection', 18)],
       testScenarios: [scenario('test-1', 97), scenario('test-2', 323)],
       dispatchWithSurface: async (candidate, task, context) => {
         dispatched.add(task.id)
-        return measure({ candidate, number: task.number, language }, context.signal)
+        const executionInput = { candidate, number: task.number, language }
+        if (!searchTasks.has(task.id)) return measure(executionInput, context.signal)
+        activeSearchEvaluations += 1
+        peakSearchEvaluations = Math.max(peakSearchEvaluations, activeSearchEvaluations)
+        if (activeSearchEvaluations === evaluationWorkers) overlap.resolve()
+        try {
+          if (evaluationWorkers !== undefined) {
+            await Promise.race([overlap.promise, delay(2_000)])
+          }
+          return await measure(executionInput, context.signal)
+        } finally {
+          activeSearchEvaluations -= 1
+        }
       },
       judges: [{
         name: 'exact-arithmetic',
@@ -162,11 +182,13 @@ officialIt.each(proofs)('scores EvoX $language candidates through Eval and keeps
       (row): row is { candidate: string; exampleId: string } => row.kind === 'evaluation',
     )
     expect(observations.evaluations).toBe(evaluated.length)
+    expect(observations.evaluations).toBeLessThanOrEqual(12)
+    expect(peakSearchEvaluations).toBe(evaluationWorkers ?? 1)
     expect(evaluated).toEqual(expect.arrayContaining([
       expect.objectContaining({ measurement: expect.objectContaining({ source: 'measured' }) }),
     ]))
-    expect(dispatched).toEqual(new Set(['train', 'selection', 'test-1', 'test-2']))
-    expect(new Set(evaluated.map(({ exampleId }) => exampleId))).toEqual(new Set(['train', 'selection']))
+    expect(dispatched).toEqual(new Set([...searchTasks, 'test-1', 'test-2']))
+    expect(new Set(evaluated.map(({ exampleId }) => exampleId))).toEqual(searchTasks)
     expect(new Set(evaluated.map(({ candidate }) => candidate.trim()))).toEqual(
       new Set([baseline.trim(), optimized.trim()]),
     )
