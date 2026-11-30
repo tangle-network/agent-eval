@@ -117,7 +117,9 @@ describe('verifyCompletion — structural + correctness', () => {
       gold([
         DISPUTE_REQ,
         { reqId: 'memo', title: 'Peg Staleness Risk Memo' },
-        { reqId: 'model', title: 'Adjusted Working Capital Model' },
+        // Not 'Adjusted Working Capital Model': a requirement is matched on its own now, and that
+        // title reaches the dispute notice's path at the 0.5 recall threshold.
+        { reqId: 'model', title: 'Peg Reset Calculation Workbook' },
       ]),
       { ...emptyState(), artifacts: [artifact('vault/working-capital-dispute-notice.md', LONG)] },
       alwaysCorrect,
