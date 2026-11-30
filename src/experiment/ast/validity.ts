@@ -104,6 +104,10 @@ export function oracleDeterminismProblems(
       `replicates must be an integer of at least ${MIN_ORACLE_REPLICATES}: a flip needs two replicates to show`,
     )
   }
+  // NaN compares false with every flip rate, so the gate could never fail.
+  if (!Number.isFinite(gate.maxFlipRate) || gate.maxFlipRate < 0) {
+    problems.push('maxFlipRate must be a finite number of at least 0')
+  }
   return problems
 }
 

@@ -102,6 +102,11 @@ describe('the oracle-determinism gate reads its registered replicate count', () 
         sealedAt: '2026-08-10T00:00:00Z',
       }),
     ).rejects.toThrow(/replicates must be an integer of at least 2/)
+    await expect(
+      sealExperiment(withGate({ maxFlipRate: Number.NaN }) as typeof killtestSpec, {
+        sealedAt: '2026-08-10T00:00:00Z',
+      }),
+    ).rejects.toThrow(/maxFlipRate must be a finite number/)
   })
 })
 
