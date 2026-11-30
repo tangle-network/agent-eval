@@ -9,8 +9,7 @@ import {
 } from '../campaign'
 import { type CampaignStorage, fsCampaignStorage } from '../campaign/storage'
 import type { RunSplitTag } from '../run-record'
-import { summarizeNumberSeries } from '../statistics'
-import { mean } from '../statistics/mean'
+import { type PassRateUnavailable, summarizeNumberSeries, summarizeScoreForms } from '../statistics'
 import { benchmarkDefinitionDigest } from './definition'
 import { defineBenchmarkResult } from './result'
 import type {
@@ -77,8 +76,12 @@ export interface BenchmarkReport {
 
 export interface BenchmarkSliceSummary {
   n: number
-  meanScore: number
-  passRate: number
+  /** Mean normalized score; `null` for a slice with no measured cell. */
+  meanScore: number | null
+  /** Share of cells that passed; `null` unless every cell declared its pass. */
+  passRate: number | null
+  /** Why `passRate` is null: a cell's evaluation declared no pass, or the slice is empty. */
+  passRateUnavailable: PassRateUnavailable | null
   score: BenchmarkDistribution
   costUsd: BenchmarkDistribution
   latencyMs: BenchmarkDistribution
@@ -255,7 +258,8 @@ function summarizeBenchmarkCampaign<TPayload, TArtifact>(input: {
       scenario,
       score,
       measured,
-      passed: (judge?.dimensions.passed ?? (score > 0 ? 1 : 0)) >= 1,
+      // Only a declared pass counts; a score is never projected into one.
+      passed: judge?.dimensions.passed === undefined ? undefined : judge.dimensions.passed >= 1,
       dimensions: judge?.dimensions ?? {},
     }
   })
@@ -350,7 +354,7 @@ function normalizeEvaluationDimensions(evaluation: BenchmarkEvaluation): Record<
   for (const [key, value] of Object.entries(evaluation.dimensions ?? {})) {
     if (key !== 'score' && key !== 'passed' && Number.isFinite(value)) dimensions[key] = value
   }
-  dimensions.passed = (evaluation.passed ?? evaluation.score > 0) ? 1 : 0
+  if (typeof evaluation.passed === 'boolean') dimensions.passed = evaluation.passed ? 1 : 0
   return dimensions
 }
 
@@ -388,15 +392,16 @@ function summarizeSlices<T>(
   for (const [key, list] of grouped) {
     const withShape = list as Array<{
       score: number
-      passed: boolean
+      passed: boolean | undefined
       cell: { costUsd: number; durationMs: number }
     }>
     const scores = withShape.map((row) => row.score).filter(Number.isFinite)
-    const passed = withShape.filter((row) => row.passed).length
+    const forms = summarizeScoreForms(withShape)
     out[key] = {
       n: list.length,
-      meanScore: scores.length ? mean(scores) : 0,
-      passRate: list.length ? passed / list.length : 0,
+      meanScore: forms.meanScore,
+      passRate: forms.passRate,
+      passRateUnavailable: forms.passRateUnavailable,
       score: distribution(scores),
       costUsd: distribution(withShape.map((row) => row.cell.costUsd)),
       latencyMs: distribution(withShape.map((row) => row.cell.durationMs)),
@@ -425,7 +430,8 @@ function clamp01(value: number): number {
   return value
 }
 
-function fmt(value: number): string {
+function fmt(value: number | null): string {
+  if (value === null) return '—'
   if (!Number.isFinite(value)) return '0'
   return value.toFixed(value === 0 || Math.abs(value) >= 10 ? 0 : 3)
 }

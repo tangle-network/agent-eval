@@ -1,7 +1,8 @@
 /**
  * Cross-profile leaderboard — rank agent profiles (or any grouping) over a corpus
- * of RunRecords on pass-rate with a Wilson CI, joined with the cost / token /
- * latency rollup every benchmark wants next to the score.
+ * of RunRecords on pass-rate with a Wilson CI, beside the mean score (partial
+ * credit) with its interval, joined with the cost / token / latency rollup every
+ * benchmark wants next to the score.
  *
  * This is substrate, not benchmark-specific: any consumer of agent-eval gets a
  * cross-harness × model leaderboard without re-implementing grouping, binomial
@@ -9,8 +10,8 @@
  * means; everything else composes existing primitives (`wilson`, the RunRecord
  * cost/token/wall fields, the AgentProfileCell grouping key).
  */
-import type { RunRecord } from './run-record'
-import { wilson } from './statistics'
+import { type RunRecord, runTaskScore } from './run-record'
+import { summarizeScoreForms } from './statistics'
 
 export interface LeaderboardRow {
   /** Group key — the agent-profile cellId by default, else a caller dimension. */
@@ -24,6 +25,13 @@ export interface LeaderboardRow {
   n: number
   passRate: number
   passRateCi95: [number, number]
+  /**
+   * Mean task score (partial credit) over the runs that carry one, beside the all-or-nothing
+   * pass rate: the two forms can rank groups differently. `null` when no run carried a score.
+   */
+  meanScore: number | null
+  /** Student-t interval for `meanScore`; `null` below 2 scored runs. */
+  meanScoreCi95: [number, number] | null
   /** Observability rollup — means over the group; null when no run reported it. */
   meanCostUsd: number | null
   meanTokensIn: number | null
@@ -60,8 +68,9 @@ export function leaderboard(records: RunRecord[], opts: LeaderboardOptions): Lea
   }
 
   const rows: LeaderboardRow[] = [...groups.entries()].map(([key, rs]) => {
-    const passes = rs.filter((r) => opts.passed(r)).length
-    const ci = wilson(passes, rs.length)
+    const forms = summarizeScoreForms(
+      rs.map((r) => ({ score: runTaskScore(r) ?? null, passed: opts.passed(r) })),
+    )
     const profile = rs[0]!.agentProfile
     const harness = profile?.harness?.id
     const model = profile?.model
@@ -73,8 +82,11 @@ export function leaderboard(records: RunRecord[], opts: LeaderboardOptions): Lea
       ...(model ? { model } : {}),
       rank: 0,
       n: rs.length,
-      passRate: ci.estimate,
-      passRateCi95: [ci.lower, ci.upper],
+      // Every run has a pass here (the predicate decides), so neither form is null.
+      passRate: forms.passRate!,
+      passRateCi95: forms.passRateCi95!,
+      meanScore: forms.meanScore,
+      meanScoreCi95: forms.meanScoreCi95,
       meanCostUsd: knownCosts.length === rs.length ? mean(knownCosts) : null,
       meanTokensIn: mean(rs.map((r) => r.tokenUsage.input)),
       meanTokensOut: mean(rs.map((r) => r.tokenUsage.output)),

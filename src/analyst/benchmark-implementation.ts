@@ -157,6 +157,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
   'src/statistics/random.ts',
   'src/statistics/rank-tests.ts',
   'src/statistics/samples.ts',
+  'src/statistics/score-forms.ts',
   'src/statistics/sequential-eprocess.ts',
   'src/trace-analyst/errors.ts',
   'src/trace-analyst/otlp-span.ts',
@@ -182,7 +183,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
 ])
 
 export const ANALYST_BENCHMARK_IMPLEMENTATION_SHA256 =
-  '695c71ecf157cff41e970e1c2086cfa0524550d65183dbf9c0f50435dd65cac3'
+  '5c39aec15522c451660bcb74a38ef15e4cccacecbb9fc0f9765bd7382be95a49'
 
 export function analystBenchmarkImplementationDigest() {
   return ANALYST_BENCHMARK_IMPLEMENTATION_SHA256
