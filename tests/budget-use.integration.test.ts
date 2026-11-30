@@ -230,8 +230,14 @@ describe('budgetUseView', () => {
     const wall = (stoppedBy: string) =>
       report.groups.find((g) => g.dimension === 'wallMs' && g.stoppedBy === stoppedBy)
     expect(wall('policy')!.fraction!.max).toBeLessThan(0.5)
-    expect(wall('budget')!.fraction!.min).toBe(0.9)
-    expect(wall('abort')!.fraction!.p50).toBe(0.2)
+    // Stopped by a budget: the token cap at 0.9 of its wall, the wall cap past its allotment, and
+    // the dollar cap early in the runtime's default wall allotment.
+    expect(wall('budget')!.measured).toBe(3)
+    expect(wall('budget')!.fraction!.max).toBeGreaterThan(1)
+    // Stopped from outside: the operator cancel at 0.2, and the caller-cancelled control loop early
+    // in the runtime's default wall allotment.
+    expect(wall('abort')!.measured).toBe(2)
+    expect(wall('abort')!.fraction!.max).toBe(0.2)
     const usdAbort = report.groups.find((g) => g.dimension === 'usd' && g.stoppedBy === 'abort')!
     expect(usdAbort).toMatchObject({ measured: 0, unmeasured: 1, fraction: null })
 
