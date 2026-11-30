@@ -263,7 +263,11 @@ describe('budgetUseView', () => {
     const usdAbort = report.groups.find((g) => g.dimension === 'usd' && g.stoppedBy === 'abort')!
     expect(usdAbort).toMatchObject({ measured: 0, unmeasured: 1, fraction: null })
 
+    // The breach view sees only the two capped runs (the token cap and the control loop's dollar
+    // cap); the runs that stopped early with budget left are visible only here.
     const breaches = await budgetBreachView(store)
-    expect(new Set(breaches.findings.map((f) => f.runId)).size).toBe(1)
+    const breached = new Set(breaches.findings.map((f) => f.scenarioId))
+    expect([...breached].sort()).toEqual(['capped', 'control-dollar-cap'])
+    expect(report.runs.length).toBeGreaterThan(breached.size)
   })
 })
