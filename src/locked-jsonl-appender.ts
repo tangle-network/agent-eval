@@ -39,6 +39,18 @@ export class LockedJsonlAppender {
       appendFileSync(this.path, line)
     })
   }
+
+  /**
+   * Appends every entry in one write call. A write the disk cuts short can still leave part of the batch, ending in a
+   * partial line that a reader of the file sees is not JSON.
+   */
+  async appendAll(entries: readonly unknown[]): Promise<void> {
+    if (entries.length === 0) return
+    const lines = entries.map((entry) => `${JSON.stringify(entry)}\n`).join('')
+    await this.mutex.runExclusive(() => {
+      appendFileSync(this.path, lines)
+    })
+  }
 }
 
 /** Reset all internal mutex state — tests only. */
