@@ -149,6 +149,7 @@ describe('diffScorecard on a recorded scorecard log', () => {
     expect(rise.verdict).toBe('improved')
     const drop = cell('deterministic-drop')
     expect(drop.test).toBe('mann-whitney')
+    expect(drop.cohensD).toBeNull()
     expect(drop.verdict).toBe('regressed')
   })
 
@@ -176,7 +177,10 @@ describe('diffScorecard on a recorded scorecard log', () => {
     expect(report).toContain('2 regressed · 3 improved · 3 flat · 0 new')
     expect(report).not.toMatch(/REGRESSED {2}(six-to-ten|one-repeat-baseline)/)
     expect(report).toMatch(
-      /REGRESSED {2}binary-moderate-drop .* 30\/50 → 18\/50, mean 0\.600 → 0\.360 {2}-0\.240 \(d=-0\.49, Fisher p=0\.027\)/,
+      /REGRESSED {2}binary-moderate-drop .* 30\/50 → 18\/50, mean 0\.600 → 0\.360 \(median 1\.000 → 0\.000\) {2}-0\.240 \(d=-0\.49, Fisher p=0\.027\)/,
+    )
+    expect(report).toMatch(
+      /REGRESSED {2}deterministic-drop .* mean 0\.800 → 0\.300 {2}-0\.500 \(Mann-Whitney p=0\.000\)/,
     )
     expect(report).toMatch(
       /improved {2}zero-to-ten .* 0\/10 → 10\/10, mean 0\.000 → 1\.000 {2}\+1\.000 \(Fisher p=0\.000\) \[allFail → allPass\]/,

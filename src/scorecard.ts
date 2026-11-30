@@ -395,6 +395,9 @@ export function diffScorecard(
           // repeat on one side beyond every repeat on the other, its exact p is 2 / C(n1+n2, n1).
           test = 'mann-whitney'
           p = meanDelta === 0 ? 1 : mannWhitneyU(baseline.scores, current.scores).p
+          // cohensD reads summation residue as spread here (0.8 x 10 gave d = -5.4e15); with no
+          // spread the standardized effect is unbounded, which the gate below reads as null.
+          d = meanDelta === 0 ? 0 : null
         } else {
           test = 'welch'
           const t = welchsTTest(baseline.scores, current.scores)
