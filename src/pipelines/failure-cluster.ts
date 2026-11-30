@@ -9,6 +9,7 @@
 import { classifyFailure, DEFAULT_RULES, type FailureRule } from '../failure-taxonomy'
 import { argHash, hasCapturedToolArgs, toolSpans } from '../trace/query'
 import type { FailureClass, Span } from '../trace/schema'
+import { isUngradedRun } from '../trace/schema'
 import type { TraceStore } from '../trace/store'
 
 export interface FailureCluster {
@@ -33,6 +34,8 @@ export interface FailureCluster {
 export interface FailureClusterReport {
   clusters: FailureCluster[]
   totalFailures: number
+  /** Completed runs with no pass verdict: neither failures nor successes, and in no cluster. */
+  ungradedRuns: number
   totalRuns: number
 }
 
@@ -47,13 +50,20 @@ export async function failureClusterView(
   type Key = string
   const clusters = new Map<Key, FailureCluster>()
   let totalFailures = 0
+  let ungradedRuns = 0
 
   for (const run of runs) {
+    if (isUngradedRun(run)) {
+      ungradedRuns++
+      continue
+    }
     if (run.status === 'completed' && run.outcome?.pass !== false) continue
     totalFailures++
     const spans = await store.spans({ runId: run.runId })
     const events = await store.events({ runId: run.runId })
     const cls = classifyFailure({ run, spans, events }, rules)
+    // Unreachable for a failed run (only a completed run is ungraded); it narrows the class.
+    if (cls.failureClass === 'ungraded') continue
 
     let toolName: string | undefined
     let argPrefix: string | undefined
@@ -107,7 +117,7 @@ export async function failureClusterView(
     .filter((c) => c.runCount >= minSize)
     .sort((a, b) => b.runCount - a.runCount)
 
-  return { clusters: arr, totalFailures, totalRuns: runs.length }
+  return { clusters: arr, totalFailures, ungradedRuns, totalRuns: runs.length }
 }
 
 function firstErrorMessage(spans: Span[]): string | undefined {

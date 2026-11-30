@@ -121,7 +121,8 @@ export async function proposeSynthesisTargets(
     const spans = await traceStore.spans({ runId: run.runId })
     const events = await traceStore.events({ runId: run.runId })
     const { failureClass } = classifyFailure({ run, spans, events })
-    if (failureClass === 'success' || failureClass === 'unknown') continue
+    if (failureClass === 'success' || failureClass === 'ungraded' || failureClass === 'unknown')
+      continue
     const arr = failureByClass.get(failureClass) ?? []
     arr.push(run)
     failureByClass.set(failureClass, arr)
