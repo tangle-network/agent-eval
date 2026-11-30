@@ -21,7 +21,9 @@ export function openMeasurementLedger(file: string, registry: StageRegistry): Me
         return checked.ok ? [] : [`row ${index + 1}: ${checked.error}`]
       })
       if (refused.length > 0) {
-        throw new ValidationError(`measurement ledger ${file} refused the batch: ${refused.join('; ')}`)
+        throw new ValidationError(
+          `measurement ledger ${file} refused the batch: ${refused.join('; ')}`,
+        )
       }
       for (const row of rows) await appender.append(row)
     },
@@ -35,7 +37,10 @@ export interface MeasurementLedgerRead {
 }
 
 /** Reads a ledger. A missing file is refused, so an empty ledger is never mistaken for a missing one. */
-export function readMeasurementLedger(file: string, registry: StageRegistry): MeasurementLedgerRead {
+export function readMeasurementLedger(
+  file: string,
+  registry: StageRegistry,
+): MeasurementLedgerRead {
   if (!existsSync(file)) throw new ValidationError(`measurement ledger ${file} does not exist`)
   const rows: MeasurementRow[] = []
   const invalid: MeasurementLedgerRead['invalid'] = []

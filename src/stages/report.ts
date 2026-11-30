@@ -1,7 +1,19 @@
-import { type ControlCheck, checkControls, type GraderCalibration, PASS_ALL_K, passAllK } from './checks'
+import {
+  type ControlCheck,
+  checkControls,
+  type GraderCalibration,
+  PASS_ALL_K,
+  passAllK,
+} from './checks'
 import { itemMeans } from './keep'
 import { pathMeasures, pathOf } from './registry'
-import type { ControlKind, GraderKind, MeasureDirection, MeasurementRow, StageRegistry } from './types'
+import type {
+  ControlKind,
+  GraderKind,
+  MeasureDirection,
+  MeasurementRow,
+  StageRegistry,
+} from './types'
 
 /** A judge of a measure, with its calibration under the report's ruler when one was supplied. */
 export interface JudgeStanding {
@@ -111,12 +123,23 @@ export function summarizeLedger(
       const candidates = unique(scoped.map((row) => row.candidate)).map((candidate) => {
         const mine = scoped.filter((row) => row.candidate === candidate)
         const measures = pathMeasures(registry, path.id).map(({ stage, measure }) => {
-          const measured = mine.filter((row) => row.stage === stage && row.metric === measure.metric)
+          const measured = mine.filter(
+            (row) => row.stage === stage && row.metric === measure.metric,
+          )
           const means = [...itemMeans(measured).values()]
-          const reliability = measure.pass === undefined || measured.length === 0 ? null : passAllK(measured, measure, k)
-          const judges = unique(measured.flatMap((row) => (row.judge === null ? [] : [row.judge]))).map((judge) => {
+          const reliability =
+            measure.pass === undefined || measured.length === 0
+              ? null
+              : passAllK(measured, measure, k)
+          const judges = unique(
+            measured.flatMap((row) => (row.judge === null ? [] : [row.judge])),
+          ).map((judge) => {
             const found = options.calibrations?.find(
-              (c) => c.stage === stage && c.metric === measure.metric && c.judge === judge && c.ruler === ruler,
+              (c) =>
+                c.stage === stage &&
+                c.metric === measure.metric &&
+                c.judge === judge &&
+                c.ruler === ruler,
             )
             return {
               judge,
@@ -142,7 +165,10 @@ export function summarizeLedger(
             rows: measured.length,
             items: means.length,
             judges,
-            mean: means.length === 0 ? null : means.reduce((sum, value) => sum + value, 0) / means.length,
+            mean:
+              means.length === 0
+                ? null
+                : means.reduce((sum, value) => sum + value, 0) / means.length,
             min: means.length === 0 ? null : Math.min(...means),
             max: means.length === 0 ? null : Math.max(...means),
             passRate: reliability?.passRate ?? null,
@@ -151,7 +177,8 @@ export function summarizeLedger(
           }
         })
         const trials = new Map<string, Set<number>>()
-        for (const row of mine) trials.set(row.item, (trials.get(row.item) ?? new Set()).add(row.trial))
+        for (const row of mine)
+          trials.set(row.item, (trials.get(row.item) ?? new Set()).add(row.trial))
         return {
           candidate,
           control: path.controls?.find((control) => control.candidate === candidate)?.kind ?? null,
@@ -201,7 +228,10 @@ export function renderLedgerReport(reports: readonly PathReport[]): string {
       )
       for (const m of candidate.measures) {
         const grader = m.grader === 'judge' ? `judge (${m.criteria.join(', ')})` : 'code'
-        const passK = m.incompleteItems > 0 ? `${number(m.passAllK)} (${m.incompleteItems} items under ${report.k} trials)` : number(m.passAllK)
+        const passK =
+          m.incompleteItems > 0
+            ? `${number(m.passAllK)} (${m.incompleteItems} items under ${report.k} trials)`
+            : number(m.passAllK)
         lines.push(
           `| ${m.stage} | ${m.metric} | ${m.unit} | ${m.direction} | ${grader}${m.needsReference ? ', reference' : ''} | ${number(m.floor)} | ${number(m.pass)} | ${m.items} | ${m.rows} | ${number(m.mean)} | ${number(m.min)} | ${number(m.max)} | ${number(m.passRate)} | ${passK} |`,
         )

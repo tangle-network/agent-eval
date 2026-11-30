@@ -10,7 +10,7 @@ import {
 } from './types'
 
 /** Wall time a stage took on one item. Every stage carries it. */
-export const TIME_METER: MeasureSpec = {
+const TIME_METER: MeasureSpec = {
   metric: 'time',
   unit: 'milliseconds',
   direction: 'lower',
@@ -20,7 +20,7 @@ export const TIME_METER: MeasureSpec = {
 }
 
 /** Spend a stage made on one item. Every stage carries it. */
-export const COST_METER: MeasureSpec = {
+const COST_METER: MeasureSpec = {
   metric: 'cost',
   unit: 'usd',
   direction: 'lower',
@@ -47,7 +47,8 @@ export function defineStageRegistry(input: {
   const stages: RegisteredStage[] = []
   const stageIds = new Set<string>()
   for (const stage of input.stages) {
-    if (!ID.test(stage.id)) throw new ValidationError(`stage id '${stage.id}' must be lower kebab case`)
+    if (!ID.test(stage.id))
+      throw new ValidationError(`stage id '${stage.id}' must be lower kebab case`)
     if (stageIds.has(stage.id)) throw new ValidationError(`stage '${stage.id}' is declared twice`)
     stageIds.add(stage.id)
     const metrics = new Set<string>()
@@ -57,7 +58,9 @@ export function defineStageRegistry(input: {
         throw new ValidationError(`${where}: the metric must be lower snake case`)
       }
       if (measure.metric === TIME_METER.metric || measure.metric === COST_METER.metric) {
-        throw new ValidationError(`${where}: every stage carries time and cost; do not declare them`)
+        throw new ValidationError(
+          `${where}: every stage carries time and cost; do not declare them`,
+        )
       }
       if (metrics.has(measure.metric)) throw new ValidationError(`${where} is declared twice`)
       metrics.add(measure.metric)
@@ -72,7 +75,8 @@ export function defineStageRegistry(input: {
   const order = new Map(stages.map((stage, index) => [stage.id, index]))
   const pathIds = new Set<string>()
   for (const path of input.paths) {
-    if (!ID.test(path.id)) throw new ValidationError(`path id '${path.id}' must be lower kebab case`)
+    if (!ID.test(path.id))
+      throw new ValidationError(`path id '${path.id}' must be lower kebab case`)
     if (pathIds.has(path.id)) throw new ValidationError(`path '${path.id}' is declared twice`)
     pathIds.add(path.id)
     if (path.stages.length === 0) throw new ValidationError(`path '${path.id}' names no stage`)
@@ -80,7 +84,9 @@ export function defineStageRegistry(input: {
     for (const stageId of path.stages) {
       const index = order.get(stageId)
       if (index === undefined) {
-        throw new ValidationError(`path '${path.id}' names stage '${stageId}', which is not registered`)
+        throw new ValidationError(
+          `path '${path.id}' names stage '${stageId}', which is not registered`,
+        )
       }
       if (index <= previous) {
         throw new ValidationError(
@@ -98,18 +104,27 @@ export function defineStageRegistry(input: {
       if (candidates.has(control.candidate)) throw new ValidationError(`${where} is declared twice`)
       candidates.add(control.candidate)
       if (!CONTROL_KINDS.includes(control.kind)) {
-        throw new ValidationError(`${where}: kind must be ${CONTROL_KINDS.map((kind) => `'${kind}'`).join(' or ')}`)
+        throw new ValidationError(
+          `${where}: kind must be ${CONTROL_KINDS.map((kind) => `'${kind}'`).join(' or ')}`,
+        )
       }
-      if (control.mustFail.length === 0) throw new ValidationError(`${where} names no check it must fail`)
+      if (control.mustFail.length === 0)
+        throw new ValidationError(`${where} names no check it must fail`)
       for (const check of control.mustFail) {
         const measure = path.stages.includes(check.stage)
-          ? stages.find((stage) => stage.id === check.stage)?.measures.find((m) => m.metric === check.metric)
+          ? stages
+              .find((stage) => stage.id === check.stage)
+              ?.measures.find((m) => m.metric === check.metric)
           : undefined
         if (!measure) {
-          throw new ValidationError(`${where}: ${check.stage}.${check.metric} is not a measure on the path`)
+          throw new ValidationError(
+            `${where}: ${check.stage}.${check.metric} is not a measure on the path`,
+          )
         }
         if (measure.pass === undefined) {
-          throw new ValidationError(`${where}: ${check.stage}.${check.metric} declares no pass, so it is not a check`)
+          throw new ValidationError(
+            `${where}: ${check.stage}.${check.metric} declares no pass, so it is not a check`,
+          )
         }
       }
     }
@@ -121,7 +136,12 @@ export function defineStageRegistry(input: {
       stages: [...path.stages],
       ...(path.controls === undefined
         ? {}
-        : { controls: path.controls.map((c) => ({ ...c, mustFail: c.mustFail.map((m) => ({ ...m })) })) }),
+        : {
+            controls: path.controls.map((c) => ({
+              ...c,
+              mustFail: c.mustFail.map((m) => ({ ...m })),
+            })),
+          }),
     })),
   }
 }
@@ -135,7 +155,10 @@ function checkMeasure(where: string, measure: MeasureSpec): void {
   }
   if (measure.grader === 'judge') {
     const criteria = measure.criteria ?? []
-    if (criteria.length === 0 || criteria.some((c) => typeof c !== 'string' || c.trim().length === 0)) {
+    if (
+      criteria.length === 0 ||
+      criteria.some((c) => typeof c !== 'string' || c.trim().length === 0)
+    ) {
       throw new ValidationError(`${where}: a judge names the criteria it applies`)
     }
     if (new Set(criteria).size !== criteria.length) {
@@ -155,7 +178,7 @@ function checkMeasure(where: string, measure: MeasureSpec): void {
   }
 }
 
-export function stageOf(registry: StageRegistry, stageId: string): RegisteredStage {
+function stageOf(registry: StageRegistry, stageId: string): RegisteredStage {
   const stage = registry.stages.find((candidate) => candidate.id === stageId)
   if (!stage) throw new ValidationError(`stage '${stageId}' is not registered`)
   return stage
@@ -183,7 +206,9 @@ export function pathMeasures(registry: StageRegistry, pathId: string): PathMeasu
 /** Whether one value passes a check. */
 export function passes(measure: MeasureSpec, value: number): boolean {
   if (measure.pass === undefined) {
-    throw new ValidationError(`measure '${measure.metric}' declares no pass, so no value passes or fails it`)
+    throw new ValidationError(
+      `measure '${measure.metric}' declares no pass, so no value passes or fails it`,
+    )
   }
   return measure.direction === 'higher' ? value >= measure.pass : value <= measure.pass
 }
@@ -194,12 +219,24 @@ export function checkMeasurementRow(
   row: unknown,
 ): { ok: true; measure: MeasureSpec } | { ok: false; error: string } {
   const fail = (error: string) => ({ ok: false as const, error })
-  if (typeof row !== 'object' || row === null || Array.isArray(row)) return fail('a row must be an object')
+  if (typeof row !== 'object' || row === null || Array.isArray(row))
+    return fail('a row must be an object')
   const fields = row as Record<string, unknown>
   if (fields.schema !== MEASUREMENT_ROW_SCHEMA) {
     return fail(`schema must be '${MEASUREMENT_ROW_SCHEMA}'`)
   }
-  const names = ['run', 'path', 'candidate', 'item', 'split', 'stage', 'metric', 'unit', 'ruler', 'harness'] as const
+  const names = [
+    'run',
+    'path',
+    'candidate',
+    'item',
+    'split',
+    'stage',
+    'metric',
+    'unit',
+    'ruler',
+    'harness',
+  ] as const
   for (const key of names) {
     if (typeof fields[key] !== 'string' || (fields[key] as string).length === 0) {
       return fail(`${key} must be a non-empty string`)

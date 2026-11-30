@@ -16,7 +16,7 @@ export const PASS_ALL_K = { default: 3, floor: 1 } as const
  * Each item's trials of a check and how many passed. A trial's value is the mean of its rows (one per judge, say),
  * and it passes when that value meets the measure's pass.
  */
-export function trialOutcomes(
+function trialOutcomes(
   rows: readonly MeasurementRow[],
   measure: MeasureSpec,
 ): Map<string, { trials: number; passes: number }> {
@@ -30,7 +30,8 @@ export function trialOutcomes(
   for (const [item, trials] of byTrial) {
     let passed = 0
     for (const values of trials.values()) {
-      if (passes(measure, values.reduce((sum, value) => sum + value, 0) / values.length)) passed += 1
+      if (passes(measure, values.reduce((sum, value) => sum + value, 0) / values.length))
+        passed += 1
     }
     outcomes.set(item, { trials: trials.size, passes: passed })
   }
@@ -50,18 +51,28 @@ export interface PassAllK {
 }
 
 /** pass^k beside the pass rate: an item counts as solved only when every one of k trials passes. */
-export function passAllK(rows: readonly MeasurementRow[], measure: MeasureSpec, k: number): PassAllK {
+export function passAllK(
+  rows: readonly MeasurementRow[],
+  measure: MeasureSpec,
+  k: number,
+): PassAllK {
   if (!Number.isSafeInteger(k) || k < PASS_ALL_K.floor) {
-    throw new ValidationError(`pass^k: k must be an integer of at least ${PASS_ALL_K.floor}, got ${k}`)
+    throw new ValidationError(
+      `pass^k: k must be an integer of at least ${PASS_ALL_K.floor}, got ${k}`,
+    )
   }
   const outcomes = [...trialOutcomes(rows, measure)]
   const complete = outcomes.filter(([, o]) => o.trials >= k)
   return {
     k,
-    value: complete.length === 0 ? null : mean(complete.map(([, o]) => passHatK(o.trials, o.passes, k))),
+    value:
+      complete.length === 0 ? null : mean(complete.map(([, o]) => passHatK(o.trials, o.passes, k))),
     passRate: outcomes.length === 0 ? null : mean(outcomes.map(([, o]) => o.passes / o.trials)),
     complete: complete.length,
-    incomplete: outcomes.filter(([, o]) => o.trials < k).map(([item]) => item).sort(),
+    incomplete: outcomes
+      .filter(([, o]) => o.trials < k)
+      .map(([item]) => item)
+      .sort(),
   }
 }
 
@@ -83,7 +94,11 @@ export interface ControlCheck {
  * was measured on. A control that passes a check on any item refuses the path as a ruler; a missing control kind or a
  * check a control was never measured on leaves it unproven. Pass rows of one ruler and harness.
  */
-export function checkControls(registry: StageRegistry, rows: readonly MeasurementRow[], pathId: string): ControlCheck {
+export function checkControls(
+  registry: StageRegistry,
+  rows: readonly MeasurementRow[],
+  pathId: string,
+): ControlCheck {
   const path = pathOf(registry, pathId)
   const measures = pathMeasures(registry, path.id)
   const controls = path.controls ?? []
@@ -98,15 +113,24 @@ export function checkControls(registry: StageRegistry, rows: readonly Measuremen
     candidate: control.candidate,
     kind: control.kind,
     checks: control.mustFail.map(({ stage, metric }) => {
-      const measure = measures.find((m) => m.stage === stage && m.measure.metric === metric)!.measure
+      const measure = measures.find(
+        (m) => m.stage === stage && m.measure.metric === metric,
+      )!.measure
       const own = rows.filter(
         (row) =>
-          row.path === path.id && row.candidate === control.candidate && row.stage === stage && row.metric === metric,
+          row.path === path.id &&
+          row.candidate === control.candidate &&
+          row.stage === stage &&
+          row.metric === metric,
       )
       const outcomes = [...trialOutcomes(own, measure)]
-      const passedItems = outcomes.filter(([, o]) => o.passes > 0).map(([item]) => item).sort()
+      const passedItems = outcomes
+        .filter(([, o]) => o.passes > 0)
+        .map(([item]) => item)
+        .sort()
       const name = `${stage}.${metric}`
-      if (outcomes.length === 0) unproven.push(`control '${control.candidate}' has no rows on ${name}`)
+      if (outcomes.length === 0)
+        unproven.push(`control '${control.candidate}' has no rows on ${name}`)
       else if (passedItems.length > 0) {
         refused.push(
           `control '${control.candidate}' (${control.kind}) passed ${name} on ${passedItems.length} of ${outcomes.length} items`,
@@ -163,11 +187,15 @@ export function calibrateGrader(
     (m) => m.stage === input.stage && m.measure.metric === input.metric,
   )
   if (!found) {
-    throw new ValidationError(`calibration: ${input.stage}.${input.metric} is not a measure on path '${input.path}'`)
+    throw new ValidationError(
+      `calibration: ${input.stage}.${input.metric} is not a measure on path '${input.path}'`,
+    )
   }
   const { measure } = found
   if (measure.pass === undefined) {
-    throw new ValidationError(`calibration: ${input.stage}.${input.metric} declares no pass, so it is not a check`)
+    throw new ValidationError(
+      `calibration: ${input.stage}.${input.metric} declares no pass, so it is not a check`,
+    )
   }
   if ((measure.grader === 'judge') !== (input.judge !== null)) {
     throw new ValidationError(
@@ -184,7 +212,7 @@ export function calibrateGrader(
       row.judge === input.judge &&
       row.ruler === input.ruler,
   )
-  const observations: EvaluatorAuditObservation[] = input.plants.flatMap((plant) => {
+  const observations = input.plants.flatMap((plant): EvaluatorAuditObservation[] => {
     const own = graded.filter((row) => row.item === plant.item)
     const base = {
       independentUnitId: plant.independentUnitId ?? plant.item,
@@ -192,7 +220,14 @@ export function calibrateGrader(
       exposure: plant.exposure ?? ('fresh' as const),
     }
     if (own.length === 0) {
-      return [{ ...base, id: `${plant.item}#missing`, evidenceRef: 'no-row', observed: 'unknown' as const }]
+      return [
+        {
+          ...base,
+          id: `${plant.item}#missing`,
+          evidenceRef: 'no-row',
+          observed: 'unknown' as const,
+        },
+      ]
     }
     return own.map((row) => ({
       ...base,

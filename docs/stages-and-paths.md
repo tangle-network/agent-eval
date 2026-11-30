@@ -73,4 +73,5 @@ With `calibrations`, each judge appears with its false-pass rate, false-fail rat
 4. When the target is judged, N judges (`judges.count`, default 2, at least 1) must each have scored both candidates and k of them (`judges.quorum`, default and minimum a majority of N) must see a gain. A judge counts only with an admitted calibration under the ruler (`requireCalibratedJudges`, default true).
 5. Every other measure on the path with a floor, declared or set in `settings.floors`, must hold it for the candidate. A floor can be on pass^k (`passAllK: k`). A floored measure the candidate was not measured on does not hold.
 
+The defaults and the least each setting accepts are `KEEP_RULE_JUDGES`, `KEEP_RULE_RESAMPLES` and `PASS_ALL_K`.
 The decision lists the ruler and harness, the controls, every judge's paired decision and calibration, every floor check, and every reason the candidate is not kept.

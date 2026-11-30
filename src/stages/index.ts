@@ -17,7 +17,6 @@ export {
   type PassAllK,
   type Plant,
   passAllK,
-  trialOutcomes,
 } from './checks'
 export {
   decideKeep,
@@ -36,7 +35,6 @@ export {
   readMeasurementLedger,
 } from './ledger'
 export {
-  COST_METER,
   checkMeasurementRow,
   defineStageRegistry,
   measurementRow,
@@ -44,8 +42,6 @@ export {
   passes,
   pathMeasures,
   pathOf,
-  stageOf,
-  TIME_METER,
 } from './registry'
 export {
   type CandidateReport,

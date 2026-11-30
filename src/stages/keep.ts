@@ -1,6 +1,12 @@
 import { ValidationError } from '../errors'
 import { decidePairedPromotion, type PairedPromotionDecision } from '../paired-promotion-decision'
-import { type ControlCheck, checkControls, type GraderCalibration, PASS_ALL_K, passAllK } from './checks'
+import {
+  type ControlCheck,
+  checkControls,
+  type GraderCalibration,
+  PASS_ALL_K,
+  passAllK,
+} from './checks'
 import { pathMeasures, pathOf } from './registry'
 import type { MeasureDirection, MeasurementRow, StageRegistry } from './types'
 
@@ -161,7 +167,8 @@ export function decideKeep(
 
   const floors = new Map<string, { floor: number; passAllK?: number }>()
   for (const { stage, measure } of measures) {
-    if (measure.floor !== undefined) floors.set(`${stage}.${measure.metric}`, { floor: measure.floor })
+    if (measure.floor !== undefined)
+      floors.set(`${stage}.${measure.metric}`, { floor: measure.floor })
   }
   for (const override of settings.floors ?? []) {
     const found = onPath(override.stage, override.metric)
@@ -170,9 +177,12 @@ export function decideKeep(
     if (!Number.isFinite(override.floor)) throw new ValidationError(`${where} must be finite`)
     if (override.passAllK !== undefined) {
       if (!Number.isSafeInteger(override.passAllK) || override.passAllK < PASS_ALL_K.floor) {
-        throw new ValidationError(`${where}: pass^k needs an integer k of at least ${PASS_ALL_K.floor}`)
+        throw new ValidationError(
+          `${where}: pass^k needs an integer k of at least ${PASS_ALL_K.floor}`,
+        )
       }
-      if (found.measure.pass === undefined) throw new ValidationError(`${where}: the measure declares no pass`)
+      if (found.measure.pass === undefined)
+        throw new ValidationError(`${where}: the measure declares no pass`)
     }
     floors.set(`${override.stage}.${override.metric}`, {
       floor: override.floor,
@@ -189,7 +199,12 @@ export function decideKeep(
     candidate: settings.candidate,
     ruler: null,
     harness: null,
-    target: { stage: target.stage, metric: target.measure.metric, unit: target.measure.unit, direction: target.measure.direction },
+    target: {
+      stage: target.stage,
+      metric: target.measure.metric,
+      unit: target.measure.unit,
+      direction: target.measure.direction,
+    },
     controls: null,
     judgeCount,
     quorum,
@@ -210,11 +225,18 @@ export function decideKeep(
   const scopesOf = (candidate: string) =>
     new Set(
       onSplit
-        .filter((r) => r.candidate === candidate && r.stage === target.stage && r.metric === target.measure.metric)
+        .filter(
+          (r) =>
+            r.candidate === candidate &&
+            r.stage === target.stage &&
+            r.metric === target.measure.metric,
+        )
         .map((r) => JSON.stringify([r.ruler, r.harness])),
     )
   const championScopes = scopesOf(settings.champion)
-  const shared = [...scopesOf(settings.candidate)].filter((scope) => championScopes.has(scope)).sort()
+  const shared = [...scopesOf(settings.candidate)]
+    .filter((scope) => championScopes.has(scope))
+    .sort()
   if (shared.length !== 1) {
     const reason =
       shared.length === 0
@@ -232,13 +254,19 @@ export function decideKeep(
   }
 
   // The target: one paired comparison per judge (or one, for a code check), on item means.
-  const targetRows = scoped.filter((row) => row.stage === target.stage && row.metric === target.measure.metric)
+  const targetRows = scoped.filter(
+    (row) => row.stage === target.stage && row.metric === target.measure.metric,
+  )
   const sign = target.measure.direction === 'higher' ? 1 : -1
   const requireCalibrated = settings.requireCalibratedJudges ?? true
   const verdicts: KeepJudgeVerdict[] = []
   for (const judge of [...new Set(targetRows.map((row) => row.judge))].sort(compareJudges)) {
-    const champion = itemMeans(targetRows.filter((r) => r.judge === judge && r.candidate === settings.champion))
-    const candidate = itemMeans(targetRows.filter((r) => r.judge === judge && r.candidate === settings.candidate))
+    const champion = itemMeans(
+      targetRows.filter((r) => r.judge === judge && r.candidate === settings.champion),
+    )
+    const candidate = itemMeans(
+      targetRows.filter((r) => r.judge === judge && r.candidate === settings.candidate),
+    )
     const items = [...champion.keys()].filter((item) => candidate.has(item)).sort()
     if (items.length === 0) continue
     const paired = decidePairedPromotion(
@@ -256,7 +284,11 @@ export function decideKeep(
       judge === null
         ? null
         : (settings.calibrations?.find(
-            (c) => c.stage === target.stage && c.metric === target.measure.metric && c.judge === judge && c.ruler === ruler,
+            (c) =>
+              c.stage === target.stage &&
+              c.metric === target.measure.metric &&
+              c.judge === judge &&
+              c.ruler === ruler,
           )?.audit.verdict ?? 'missing')
     const counted = judge === null || !requireCalibrated || calibration === 'admit'
     if (!counted) {
@@ -266,7 +298,14 @@ export function decideKeep(
           : `${name}: judge '${judge}' calibration is ${calibration} under ruler '${ruler}'`,
       )
     }
-    verdicts.push({ judge, calibration, counted, pairs: items.length, won: paired.promote, decision: paired })
+    verdicts.push({
+      judge,
+      calibration,
+      counted,
+      pairs: items.length,
+      won: paired.promote,
+      decision: paired,
+    })
   }
   const counted = verdicts.filter((verdict) => verdict.counted)
   const wins = counted.filter((verdict) => verdict.won).length
@@ -296,7 +335,10 @@ export function decideKeep(
     const set = floors.get(key)
     if (set === undefined || key === name) continue
     const own = scoped.filter(
-      (row) => row.candidate === settings.candidate && row.stage === stage && row.metric === measure.metric,
+      (row) =>
+        row.candidate === settings.candidate &&
+        row.stage === stage &&
+        row.metric === measure.metric,
     )
     let value: number | null
     let items: number
@@ -326,11 +368,21 @@ export function decideKeep(
     if (value === null) reasons.push(`${what} has a floor of ${set.floor} and was not measured`)
     else if (!held) {
       const unit = set.passAllK === undefined ? ` ${measure.unit}` : ''
-      reasons.push(`${what} is ${round(value)}${unit}, ${higher ? 'below' : 'above'} its floor of ${set.floor}`)
+      reasons.push(
+        `${what} is ${round(value)}${unit}, ${higher ? 'below' : 'above'} its floor of ${set.floor}`,
+      )
     }
   }
 
-  return decision({ ruler, harness, controls, wins, judges: verdicts, floors: floorChecks, reasons })
+  return decision({
+    ruler,
+    harness,
+    controls,
+    wins,
+    judges: verdicts,
+    floors: floorChecks,
+    reasons,
+  })
 }
 
 /** Each item's mean over its rows: trials and judges of an item are one unit, never several. */
