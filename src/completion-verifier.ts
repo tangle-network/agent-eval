@@ -210,14 +210,13 @@ export interface CorrectnessChecker {
    */
   maxContentChars?: number
   /**
-   * Windows judged per requirement before giving up (default 8). Content left
-   * unread past them makes the requirement unmeasured (`content-truncated`),
-   * never `correct: false`.
+   * Windows judged per requirement before giving up. Default: every window, so
+   * the whole content is read and padding cannot turn a fail into "unmeasured".
+   * A caller that caps it leaves content past the cap unread, which makes the
+   * requirement unmeasured (`content-truncated`), never `correct: false`.
    */
   maxWindows?: number
 }
-
-const DEFAULT_MAX_WINDOWS = 8
 
 /** Overlapping windows of `size` covering `length` chars; one window when it fits. */
 function contentWindows(length: number, size: number): Array<{ start: number; end: number }> {
@@ -250,7 +249,9 @@ async function judgeCorrectness(
     return checker(req, content)
   }
   const windows = contentWindows(content.length, size)
-  const judged = windows.slice(0, Math.max(1, checker.maxWindows ?? DEFAULT_MAX_WINDOWS))
+  const cap = checker.maxWindows
+  const limit = cap !== undefined && Number.isFinite(cap) && cap >= 1 ? Math.floor(cap) : Infinity
+  const judged = windows.slice(0, limit)
   let last = ''
   for (const [index, window] of judged.entries()) {
     const reading = await checker(req, content.slice(window.start, window.end))
@@ -265,7 +266,12 @@ async function judgeCorrectness(
         `(chars 0-${judged.at(-1)!.end} of ${content.length}) and none fulfilled it; the rest was not read`,
     }
   }
-  return { correct: false, reason: `no window fulfilled it (${windows.length} windows): ${last}` }
+  // Every window was read. A requirement whose evidence spans windows can still read false here;
+  // a checker that must see it whole declares a larger maxContentChars.
+  return {
+    correct: false,
+    reason: `no single window of ${windows.length} fulfilled it: ${last}`,
+  }
 }
 
 const STOPWORDS = new Set([
@@ -457,9 +463,11 @@ export async function verifyCompletion(
   }
 
   // Collect every above-threshold (requirement, produced-item) candidate, then
-  // give each requirement its best one by descending score. An item may serve
-  // several requirements (one combined report covering three sections), except
-  // that a `distinctDeliverable` requirement takes an item no other uses.
+  // give each requirement its best one by descending score. An item with
+  // content may serve several requirements (one combined report covering three
+  // sections), since the correctness check judges it against each. A content-less
+  // item (a tool call) has no such check and serves one requirement. A
+  // `distinctDeliverable` requirement chooses first and takes an item no other uses.
   const candidates: Candidate[] = []
   gold.requirements.forEach((req, i) => {
     const by = req.satisfiedBy ?? 'any'
@@ -478,13 +486,17 @@ export async function verifyCompletion(
   const assigned = new Map<number, Candidate>()
   const servedBy = new Map<string, number[]>()
   const exclusive = new Set<string>()
-  for (const c of candidates) {
-    if (assigned.has(c.reqIndex) || exclusive.has(c.itemKey)) continue
-    const distinct = gold.requirements[c.reqIndex]!.distinctDeliverable === true
-    if (distinct && servedBy.has(c.itemKey)) continue
-    assigned.set(c.reqIndex, c)
-    servedBy.set(c.itemKey, [...(servedBy.get(c.itemKey) ?? []), c.reqIndex])
-    if (distinct) exclusive.add(c.itemKey)
+  const distinct = (c: Candidate) => gold.requirements[c.reqIndex]!.distinctDeliverable === true
+  // Distinct requirements first, so a shared choice made earlier cannot take the only item one
+  // of them matches; then the rest, which may share any item still open.
+  for (const pass of [true, false]) {
+    for (const c of candidates) {
+      if (distinct(c) !== pass || assigned.has(c.reqIndex) || exclusive.has(c.itemKey)) continue
+      if ((pass || c.content === null) && servedBy.has(c.itemKey)) continue
+      assigned.set(c.reqIndex, c)
+      servedBy.set(c.itemKey, [...(servedBy.get(c.itemKey) ?? []), c.reqIndex])
+      if (pass || c.content === null) exclusive.add(c.itemKey)
+    }
   }
 
   const requirements: RequirementCheck[] = []

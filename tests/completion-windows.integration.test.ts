@@ -93,6 +93,54 @@ describe('the completion oracle on what the agent produced', () => {
     expect(verdict.completionRate).toBeCloseTo(1 / 3, 10)
   })
 
+  it('lets one tool call, which has no content to check, satisfy only one requirement', async () => {
+    const verdict = await scoreUserStory(
+      story([
+        { reqId: 'invoice', title: 'Send invoice email' },
+        { reqId: 'welcome', title: 'Send welcome email' },
+      ]),
+      { artifacts: [], proposals: [], toolCalls: ['send_email'] },
+      tokenRecallChecker(),
+    )
+    expect(verdict.requirements.filter((r) => r.satisfied)).toHaveLength(1)
+  })
+
+  it('gives a distinct requirement its only match even when a shared one scored that item higher', async () => {
+    const pad = ' with the supporting figures and the reasoning behind them.'
+    const state: ProducedState = {
+      artifacts: [
+        { kind: 'file', path: 'reports/x.md', content: `alpha beta gamma delta report${pad}` },
+        { kind: 'file', path: 'notes/y.md', content: `alpha beta notes${pad}` },
+      ],
+      proposals: [],
+      toolCalls: [],
+    }
+    const verdict = await scoreUserStory(
+      story([
+        { reqId: 'shared', title: 'Alpha Beta Gamma' },
+        { reqId: 'distinct', title: 'Gamma Delta', distinctDeliverable: true },
+      ]),
+      state,
+      async () => ({ correct: true, reason: 'fulfils it' }),
+    )
+    expect(verdict.requirements.map((r) => r.satisfied)).toEqual([true, true])
+    expect(verdict.requirements[1]!.evidence[0]).toMatch(/reports\/x\.md/)
+    expect(verdict.requirements[0]!.evidence[0]).toMatch(/notes\/y\.md/)
+  })
+
+  it('reads all of a padded artifact by default and fails it, never leaving it unmeasured', async () => {
+    const padded: ProducedState = {
+      artifacts: [{ kind: 'file', path: 'reports/capacity-plan.md', content: filler(60_000) }],
+      proposals: [],
+      toolCalls: [],
+    }
+    const verdict = await scoreUserStory(story(capacity), padded, tokenRecallChecker())
+    const [row] = verdict.requirements
+    expect(row!.unmeasured).toBeUndefined()
+    expect(row!.correct).toBe(false)
+    expect(row!.evidence.join('\n')).toMatch(/no single window of 9 fulfilled it/)
+  })
+
   it('judges a 12,000-character artifact in windows and finds the section after character 8,000', async () => {
     const content = longPlan.artifacts[0]!.content!
     expect(content.length).toBeGreaterThan(12_000)
