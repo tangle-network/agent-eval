@@ -52,6 +52,7 @@ import {
   evaluatePowerFloorGate,
   evaluateProvenanceGate,
   type Obligation,
+  oracleDeterminismProblems,
   powerFloorProblems,
   type ValidityGate,
   type ValidityGateResult,
@@ -202,6 +203,11 @@ export function defineExperiment(spec: ExperimentSpec): ExperimentSpec {
   }
 
   for (const [name, gate] of Object.entries(spec.gates ?? {})) {
+    if (gate.kind === 'oracle-determinism') {
+      problems.push(
+        ...oracleDeterminismProblems(gate).map((problem) => `gate '${name}': ${problem}`),
+      )
+    }
     if (gate.kind !== 'power-floor') continue
     problems.push(...powerFloorProblems(gate).map((problem) => `gate '${name}': ${problem}`))
     if (claim?.minimumEffect !== undefined && gate.minimumEffect !== claim.minimumEffect) {

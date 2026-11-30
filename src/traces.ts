@@ -46,6 +46,8 @@ export type {
   RunLayer,
   RunMetric,
   RunStatus,
+  RunStop,
+  RunStoppedBy,
   SafetyCategory,
   SandboxSpan,
   ShareSafetyFinding,

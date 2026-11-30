@@ -9,11 +9,15 @@
  * Per requirement, a two-stage check:
  *   1. Structural — a produced item (vault artifact / approved proposal /
  *      tool call) of the right kind is matched against the requirement and
- *      carries non-empty content. Deterministic; no LLM.
+ *      carries non-empty content. Deterministic; no LLM. Each requirement is
+ *      matched on its own, so one combined report can satisfy several (the
+ *      evidence names them); `distinctDeliverable` asks for an item of its own.
  *   2. Correctness — only if structurally present AND the matched item
  *      carries content, one targeted check decides whether that item
  *      actually fulfils the requirement. A hallucinated artifact fails here;
- *      an absent one already failed stage 1.
+ *      an absent one already failed stage 1. Content longer than the checker
+ *      reads at once is judged in windows; a requirement is never failed on
+ *      content the checker did not see — unread content leaves it unmeasured.
  *
  * `completionRate` is satisfied / MEASURABLE requirements (unmeasured rows —
  * checker failures — are excluded from the denominator, never scored as
@@ -53,6 +57,12 @@ export interface CompletionRequirement {
   category?: string
   /** What produced state satisfies this requirement. Defaults to 'any'. */
   satisfiedBy?: SatisfiedBy
+  /**
+   * Require a deliverable of its own: the matched item may satisfy no other
+   * requirement (a product that needs one file per requirement). Default
+   * false: one combined item may satisfy several, and the evidence says so.
+   */
+  distinctDeliverable?: boolean
 }
 
 export interface TaskGold {
@@ -192,6 +202,76 @@ export interface CorrectnessChecker {
     content: string,
   ): Promise<{ correct: boolean; reason: string }>
   attestation?: CorrectnessCheckerAttestation
+  /**
+   * The most content one call reads. `verifyCompletion` judges longer content
+   * in overlapping windows of this size, stops at the first window that
+   * fulfils the requirement and records it. Absent: the checker is given the
+   * whole content.
+   */
+  maxContentChars?: number
+  /**
+   * Windows judged per requirement before giving up. Default: every window, so
+   * the whole content is read and padding cannot turn a fail into "unmeasured".
+   * A caller that caps it leaves content past the cap unread, which makes the
+   * requirement unmeasured (`content-truncated`), never `correct: false`.
+   */
+  maxWindows?: number
+}
+
+/** Overlapping windows of `size` covering `length` chars; one window when it fits. */
+function contentWindows(length: number, size: number): Array<{ start: number; end: number }> {
+  if (length <= size) return [{ start: 0, end: length }]
+  const stride = size - Math.floor(size / 8)
+  const windows: Array<{ start: number; end: number }> = []
+  for (let start = 0; ; start += stride) {
+    const end = Math.min(length, start + size)
+    windows.push({ start, end })
+    if (end >= length) return windows
+  }
+}
+
+type CorrectnessReading =
+  | { correct: boolean; reason: string; window?: string }
+  | { unmeasuredReason: string }
+
+/**
+ * Judge `content` against `req`, in windows when the checker reads less than all of it. A window
+ * that fulfils the requirement decides `correct: true`; `false` needs every window judged.
+ * Checker errors propagate (the caller records the requirement unmeasured).
+ */
+async function judgeCorrectness(
+  req: CompletionRequirement,
+  content: string,
+  checker: CorrectnessChecker,
+): Promise<CorrectnessReading> {
+  const size = checker.maxContentChars
+  if (size === undefined || !(size > 0) || content.length <= size) {
+    return checker(req, content)
+  }
+  const windows = contentWindows(content.length, size)
+  const cap = checker.maxWindows
+  const limit = cap !== undefined && Number.isFinite(cap) && cap >= 1 ? Math.floor(cap) : Infinity
+  const judged = windows.slice(0, limit)
+  let last = ''
+  for (const [index, window] of judged.entries()) {
+    const reading = await checker(req, content.slice(window.start, window.end))
+    const where = `window ${index + 1} of ${windows.length} (chars ${window.start}-${window.end} of ${content.length})`
+    if (reading.correct) return { correct: true, reason: reading.reason, window: where }
+    last = reading.reason
+  }
+  if (judged.length < windows.length) {
+    return {
+      unmeasuredReason:
+        `content-truncated: ${judged.length} of ${windows.length} windows judged ` +
+        `(chars 0-${judged.at(-1)!.end} of ${content.length}) and none fulfilled it; the rest was not read`,
+    }
+  }
+  // Every window was read. A requirement whose evidence spans windows can still read false here;
+  // a checker that must see it whole declares a larger maxContentChars.
+  return {
+    correct: false,
+    reason: `no single window of ${windows.length} fulfilled it: ${last}`,
+  }
 }
 
 const STOPWORDS = new Set([
@@ -268,7 +348,7 @@ function tokenRecall(requirementText: string, candidateText: string): number {
 
 interface Candidate {
   reqIndex: number
-  /** Unique key for a produced item — each item satisfies at most one requirement. */
+  /** Unique key for a produced item; several requirements may share one unless one is distinct. */
   itemKey: string
   score: number
   evidence: string
@@ -288,11 +368,9 @@ function artifactCandidates(
     // Match against the artifact CONTENT too, not just its path + kind — a
     // generated view / note whose path is generic still satisfies a requirement
     // when its body covers it (e.g. an OpenUI comparison grounded in the on-file
-    // figures). Bounded slice keeps the recall text cheap; MATCH_THRESHOLD holds.
-    let score = tokenRecall(
-      reqText,
-      `${a.path ?? ''} ${a.kind} ${(a.content ?? '').slice(0, 4000)}`,
-    )
+    // figures). MATCH_THRESHOLD holds.
+    // The whole body: a requirement met past an early cut read as absent.
+    let score = tokenRecall(reqText, `${a.path ?? ''} ${a.kind} ${a.content ?? ''}`)
     if (req.category && a.kind && req.category.toLowerCase() === a.kind.toLowerCase()) {
       score = Math.max(score, 1)
     }
@@ -385,8 +463,11 @@ export async function verifyCompletion(
   }
 
   // Collect every above-threshold (requirement, produced-item) candidate, then
-  // assign greedily by descending score: each requirement and each produced
-  // item is used at most once. One deliverable fulfils one requirement.
+  // give each requirement its best one by descending score. An item with
+  // content may serve several requirements (one combined report covering three
+  // sections), since the correctness check judges it against each. A content-less
+  // item (a tool call) has no such check and serves one requirement. A
+  // `distinctDeliverable` requirement chooses first and takes an item no other uses.
   const candidates: Candidate[] = []
   gold.requirements.forEach((req, i) => {
     const by = req.satisfiedBy ?? 'any'
@@ -403,11 +484,19 @@ export async function verifyCompletion(
   candidates.sort((a, b) => b.score - a.score)
 
   const assigned = new Map<number, Candidate>()
-  const itemTaken = new Set<string>()
-  for (const c of candidates) {
-    if (assigned.has(c.reqIndex) || itemTaken.has(c.itemKey)) continue
-    assigned.set(c.reqIndex, c)
-    itemTaken.add(c.itemKey)
+  const servedBy = new Map<string, number[]>()
+  const exclusive = new Set<string>()
+  const distinct = (c: Candidate) => gold.requirements[c.reqIndex]!.distinctDeliverable === true
+  // Distinct requirements first, so a shared choice made earlier cannot take the only item one
+  // of them matches; then the rest, which may share any item still open.
+  for (const pass of [true, false]) {
+    for (const c of candidates) {
+      if (distinct(c) !== pass || assigned.has(c.reqIndex) || exclusive.has(c.itemKey)) continue
+      if ((pass || c.content === null) && servedBy.has(c.itemKey)) continue
+      assigned.set(c.reqIndex, c)
+      servedBy.set(c.itemKey, [...(servedBy.get(c.itemKey) ?? []), c.reqIndex])
+      if (pass || c.content === null) exclusive.add(c.itemKey)
+    }
   }
 
   const requirements: RequirementCheck[] = []
@@ -420,11 +509,24 @@ export async function verifyCompletion(
 
     if (match) {
       evidence.push(match.evidence)
+      const sharing = (servedBy.get(match.itemKey) ?? []).filter((other) => other !== i)
+      if (sharing.length > 0) {
+        evidence.push(
+          `the same item also satisfies ${sharing.map((other) => gold.requirements[other]!.reqId).join(', ')}`,
+        )
+      }
       if (match.content !== null) {
         try {
-          const r = await checkCorrectness(req, match.content)
-          correct = r.correct
-          evidence.push(`correctness: ${r.correct ? 'pass' : 'fail'} — ${r.reason}`)
+          const r = await judgeCorrectness(req, match.content, checkCorrectness)
+          if ('unmeasuredReason' in r) {
+            unmeasuredReason = r.unmeasuredReason
+            evidence.push(`correctness: UNMEASURED — ${unmeasuredReason}`)
+          } else {
+            correct = r.correct
+            evidence.push(
+              `correctness: ${r.correct ? 'pass' : 'fail'} — ${r.reason}${r.window ? ` (${r.window})` : ''}`,
+            )
+          }
         } catch (err) {
           // The CHECKER failed, not the requirement. Recording this as a
           // zero would fabricate a model failure out of an infrastructure
@@ -490,8 +592,10 @@ export interface LlmCorrectnessCheckerOpts {
   costPhase?: string
   costTags?: Record<string, string>
   signal?: AbortSignal
-  /** Max chars of artifact content sent to the checker. */
+  /** Max chars of artifact content sent per checker call (default 8000); longer content is judged in windows. */
   maxContentChars?: number
+  /** Windows judged per requirement before the rest is reported unread (default 8). */
+  maxWindows?: number
   /**
    * Checker LLM calls per requirement before giving up (parse failures and
    * call errors both consume attempts). The failure then surfaces as an
@@ -665,6 +769,9 @@ export function createLlmCorrectnessChecker(
     }
     throw lastErr instanceof Error ? lastErr : new Error(String(lastErr))
   }
+  // The verifier judges longer content in windows of this size; the slice above is a guard.
+  checker.maxContentChars = maxContentChars
+  if (opts.maxWindows !== undefined) checker.maxWindows = opts.maxWindows
   checker.attestation = {
     strategy: 'judge',
     checker: { name: 'llm-correctness-checker', version: model },
