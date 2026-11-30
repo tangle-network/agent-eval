@@ -347,6 +347,23 @@ export const FAILURE_CLASSES = [
 
 export type FailureClass = (typeof FAILURE_CLASSES)[number]
 
+/**
+ * A run's class: one of `FAILURE_CLASSES`, or `ungraded` for a run that completed with no pass
+ * verdict and no failure class. `ungraded` is neither a success nor a failure, so it sits outside
+ * `FAILURE_CLASSES` and no count of either can absorb it. It is not `unreported`, which is a
+ * failure that recorded no reason.
+ */
+export type RunClass = FailureClass | 'ungraded'
+
+/** A run that completed with no pass verdict and no failure class: nothing graded it. */
+export function isUngradedRun(run: Run): boolean {
+  return (
+    run.status === 'completed' &&
+    run.outcome?.pass === undefined &&
+    run.outcome?.failureClass === undefined
+  )
+}
+
 // ── Helpers ──────────────────────────────────────────────────────────
 
 export function isLlmSpan(s: Span): s is LlmSpan {
