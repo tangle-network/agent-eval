@@ -137,5 +137,21 @@ describe('the agent report and the self-report outcome table', () => {
     expect(table.falseSuccessShareOfFailures!.low).toBeLessThanOrEqual(0.6)
     expect(table.falseSuccessShareOfFailures!.high).toBeGreaterThanOrEqual(0.6)
     expect(table.completePrecision!.estimate).toBeCloseTo(2 / 5, 10)
+
+    // A hundred failed attempts of one task, each reporting complete, are one observation.
+    const oneTask = selfReportOutcomeTable(
+      Array.from({ length: 100 }, () => ({
+        taskId: 'only-task',
+        report: agentReportFromClaimLine(final('complete')),
+        pass: false,
+      })),
+    )
+    expect(oneTask.falseSuccessShareOfFailures).toMatchObject({
+      n: 100,
+      estimate: 1,
+      low: 0,
+      high: 1,
+      method: 'single-task',
+    })
   })
 })

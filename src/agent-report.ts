@@ -79,10 +79,14 @@ export interface ShareEstimate {
   /** Rows the share is taken over. */
   n: number
   estimate: number
-  /** Task-clustered bootstrap interval when rows share tasks across ≥ 2 tasks, else Wilson. */
+  /**
+   * Task-clustered bootstrap interval when rows repeat tasks across ≥ 2 tasks; Wilson when every
+   * row is its own task; [0, 1] (`single-task`) when all rows repeat one task, which is one
+   * independent observation however many attempts it has.
+   */
   low: number
   high: number
-  method: 'cluster-bootstrap' | 'wilson'
+  method: 'cluster-bootstrap' | 'wilson' | 'single-task'
 }
 
 export interface SelfReportOutcomeTable {
@@ -154,7 +158,12 @@ function share<T extends { taskId: string }>(
   const hits = rows.filter(hit).length
   const estimate = hits / rows.length
   const tasks = new Set(rows.map((row) => row.taskId))
-  // Repeats of one task are not independent; resample tasks when there is more than one.
+  // Repeats of one task are not independent: a hundred attempts of one task are one observation,
+  // and a Wilson interval over them would manufacture precision.
+  if (tasks.size === 1 && rows.length > 1) {
+    return { n: rows.length, estimate, low: 0, high: 1, method: 'single-task' }
+  }
+  // Resample tasks when there is more than one.
   if (tasks.size >= 2 && tasks.size < rows.length) {
     const interval: BootstrapInterval = clusterBootstrap(
       rows,
