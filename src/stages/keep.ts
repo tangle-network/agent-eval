@@ -511,7 +511,8 @@ export function decideKeep(
         )
       }
       const meets = value !== null && (higher ? value >= rule.floor : value <= rule.floor)
-      if (mine.length === 0) reasons.push(`${where} has a floor of ${rule.floor} and was not measured`)
+      if (mine.length === 0)
+        reasons.push(`${where} has a floor of ${rule.floor} and was not measured`)
       else if (value !== null && !meets) {
         const unit = rule.passAllK === undefined ? ` ${measure.unit}` : ''
         reasons.push(

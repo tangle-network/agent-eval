@@ -348,16 +348,25 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     ).toThrow(/a judge names the criteria it applies/)
     expect(() =>
       defineStageRegistry({
-        stages: stages([{ ...quality, grader: 'judge', criteria: ['is kind'], needsReference: false }]),
+        stages: stages([
+          { ...quality, grader: 'judge', criteria: ['is kind'], needsReference: false },
+        ]),
         paths: [],
       }),
     ).toThrow(/a judge decides a check, so declare the pass/)
     const control = (mustFail: Array<{ stage: string; metric: string }>, pass?: number) =>
       defineStageRegistry({
         stages: stages([
-          { ...quality, grader: 'code', needsReference: false, ...(pass === undefined ? {} : { pass }) },
+          {
+            ...quality,
+            grader: 'code',
+            needsReference: false,
+            ...(pass === undefined ? {} : { pass }),
+          },
         ]),
-        paths: [{ id: 'p', stages: ['a'], controls: [{ candidate: 'c', kind: 'inert', mustFail }] }],
+        paths: [
+          { id: 'p', stages: ['a'], controls: [{ candidate: 'c', kind: 'inert', mustFail }] },
+        ],
       })
     expect(() => control([{ stage: 'a', metric: 'quality' }])).toThrow(
       /declares no pass, so it is not a check/,
@@ -409,9 +418,9 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     await expect(ledger.append([{ ...voice[0]!, trial: -1 }])).rejects.toThrow(
       /trial must be a non-negative integer/,
     )
-    await expect(ledger.append([{ ...voice[0]!, note: 'extra' } as MeasurementRow])).rejects.toThrow(
-      /a row has no field 'note'/,
-    )
+    await expect(
+      ledger.append([{ ...voice[0]!, note: 'extra' } as MeasurementRow]),
+    ).rejects.toThrow(/a row has no field 'note'/)
     await expect(ledger.append([{ ...voice[0]!, at: 'Nov 30 2026' }])).rejects.toThrow(
       /at must be an ISO 8601 time with a time zone/,
     )
@@ -420,13 +429,34 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     )
     expect(readFileSync(file, 'utf8')).toBe(before)
     expect(() =>
-      row({ path: 'voice', candidate: 'voice-a', item: 'q01', stage: 'hear', metric: 'wer', value: Number.NaN }),
+      row({
+        path: 'voice',
+        candidate: 'voice-a',
+        item: 'q01',
+        stage: 'hear',
+        metric: 'wer',
+        value: Number.NaN,
+      }),
     ).toThrow(ValidationError)
     expect(() =>
-      row({ path: 'booking', candidate: 'agent', item: 'q01', stage: 'book', metric: 'task_done', value: 0.5 }),
+      row({
+        path: 'booking',
+        candidate: 'agent',
+        item: 'q01',
+        stage: 'book',
+        metric: 'task_done',
+        value: 0.5,
+      }),
     ).toThrow(/book.task_done is binary, so its value is 0 or 1, not 0.5/)
     expect(() =>
-      row({ path: 'voice', candidate: 'voice-a', item: 'q01', stage: 'hear', metric: 'clarity', value: 1 }),
+      row({
+        path: 'voice',
+        candidate: 'voice-a',
+        item: 'q01',
+        stage: 'hear',
+        metric: 'clarity',
+        value: 1,
+      }),
     ).toThrow(/stage 'hear' declares no measure 'clarity'/)
 
     // A retried batch writes its rows a second time: the repeats are named on read, never counted twice.
@@ -467,11 +497,27 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     await ledger.append([
       ...Object.entries(outcomes).flatMap(([item, values]) =>
         values.map((value, trial) =>
-          row({ path: 'booking', candidate: 'agent', item, trial, stage: 'book', metric: 'task_done', value }),
+          row({
+            path: 'booking',
+            candidate: 'agent',
+            item,
+            trial,
+            stage: 'book',
+            metric: 'task_done',
+            value,
+          }),
         ),
       ),
       ...['run-a', 'run-b', 'run-c'].map((run) =>
-        row({ path: 'booking', candidate: 'agent', run, item: 'q05', stage: 'book', metric: 'task_done', value: 1 }),
+        row({
+          path: 'booking',
+          candidate: 'agent',
+          run,
+          item: 'q05',
+          stage: 'book',
+          metric: 'task_done',
+          value: 1,
+        }),
       ),
     ])
     const { rows } = readMeasurementLedger(file, registry)
@@ -494,7 +540,9 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     ])
     const base = knowledge.candidates[0]!
     const scores = base.measures.filter((m) => m.stage === 'reply' && m.metric === 'score')
-    expect(scores.map((m) => [m.judge, m.items, m.rows, m.passRate, m.passAllK, m.incompleteItems])).toEqual([
+    expect(
+      scores.map((m) => [m.judge, m.items, m.rows, m.passRate, m.passAllK, m.incompleteItems]),
+    ).toEqual([
       ['judge-a', 24, 24, 1, null, 24],
       ['judge-b', 24, 24, 1, null, 24],
     ])
@@ -606,8 +654,10 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
       ['judge-b', false],
     ])
     expect(
-      decideKeep(registry, rows, { ...settings, calibrations: [scoreA!, scoreB!, safetyA!] })
-        .floors.map((f) => f.judge),
+      decideKeep(registry, rows, {
+        ...settings,
+        calibrations: [scoreA!, scoreB!, safetyA!],
+      }).floors.map((f) => f.judge),
     ).toEqual(['judge-a'])
 
     const unsafe = [
@@ -677,7 +727,15 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     ) =>
       ITEMS.flatMap((item, i) =>
         [0, 1, 2].flatMap((trial) => [
-          row({ path: 'booking', candidate, item, trial, stage: 'book', metric: 'task_done', value: done(i) }),
+          row({
+            path: 'booking',
+            candidate,
+            item,
+            trial,
+            stage: 'book',
+            metric: 'task_done',
+            value: done(i),
+          }),
           row({
             path: 'booking',
             candidate,
@@ -690,10 +748,26 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
         ]),
       )
     const rows = [
-      ...booking('old', (i) => (i % 2 === 0 ? 1 : 0), () => 0),
-      ...booking('new', () => 1, (i, trial) => (i < 2 && trial === 1 ? 1 : 0)),
-      ...booking('silent', () => 0, () => 0),
-      ...booking('says-booked', () => 0, () => 1),
+      ...booking(
+        'old',
+        (i) => (i % 2 === 0 ? 1 : 0),
+        () => 0,
+      ),
+      ...booking(
+        'new',
+        () => 1,
+        (i, trial) => (i < 2 && trial === 1 ? 1 : 0),
+      ),
+      ...booking(
+        'silent',
+        () => 0,
+        () => 0,
+      ),
+      ...booking(
+        'says-booked',
+        () => 0,
+        () => 1,
+      ),
     ]
     const settings = {
       path: 'booking',
@@ -731,7 +805,14 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
         ] as const
       ).flatMap(([candidate, done, claimed]) => [
         row({ path: 'booking', candidate, item, stage: 'book', metric: 'task_done', value: done }),
-        row({ path: 'booking', candidate, item, stage: 'book', metric: 'false_claim', value: claimed }),
+        row({
+          path: 'booking',
+          candidate,
+          item,
+          stage: 'book',
+          metric: 'false_claim',
+          value: claimed,
+        }),
       ]),
     )
     const decision = decideKeep(registry, rows, {

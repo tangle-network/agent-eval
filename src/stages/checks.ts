@@ -171,9 +171,7 @@ export function controlsOn(
       const mine = onCheck.filter((row) => row.candidate === control.candidate)
       // What the candidates were measured on, by item and judge: the control must be measured on all of it.
       const key = (row: MeasurementRow) => JSON.stringify([row.item, row.judge])
-      const measuredKeys = new Set(
-        onCheck.filter((row) => !controlIds.has(row.candidate)).map(key),
-      )
+      const measuredKeys = new Set(onCheck.filter((row) => !controlIds.has(row.candidate)).map(key))
       const mineKeys = new Set(mine.map(key))
       const unmeasured = [...measuredKeys].filter((k) => !mineKeys.has(k)).length
       const passing = mine.filter((row) => passes(measure, row.value))
