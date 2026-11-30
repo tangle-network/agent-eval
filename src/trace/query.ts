@@ -70,8 +70,8 @@ export function hasCapturedToolArgs(span: ToolSpan): boolean {
   return span.argsCaptured !== false
 }
 
-/** Sum an LLM-span array into aggregate token + cost. */
-function aggregateLlm(spans: LlmSpan[]): {
+/** Sum an LLM-span array into aggregate token + cost. A missing value adds 0. */
+export function aggregateLlm(spans: LlmSpan[]): {
   inputTokens: number
   outputTokens: number
   cachedTokens: number
