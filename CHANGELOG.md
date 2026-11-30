@@ -4,6 +4,12 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.27] — 2026-11-30
+
+- Bound concurrent SkyDiscover case scoring
+- Exercise bounded scoring through official SkyDiscover
+- benchmarks(claim-screen): window 2's sealed readout, 22 verified results
+
 ## [2.0.26] — 2026-11-30
 
 - feat(campaign): search YAML sources with fixed SkyDiscover
