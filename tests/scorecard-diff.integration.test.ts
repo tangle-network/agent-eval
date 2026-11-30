@@ -47,7 +47,8 @@ function run(scenarioId: string, commitSha: string, seed: number, score: number)
 const repeat = (value: number, count: number) => Array.from({ length: count }, () => value)
 
 // Per scenario: the baseline commit's repeat scores, then the current commit's.
-const cells: Record<string, [number[], number[]]> = {
+type Cells = Record<string, [number[], number[]]>
+const cells: Cells = {
   // Binary repeats 6/10 -> 10/10: both medians are 1, so a median verdict saw no move.
   'six-to-ten': [[...repeat(1, 6), ...repeat(0, 4)], repeat(1, 10)],
   'ten-to-six': [repeat(1, 10), [...repeat(1, 6), ...repeat(0, 4)]],
@@ -58,27 +59,37 @@ const cells: Record<string, [number[], number[]]> = {
     [...repeat(0.5, 11), ...repeat(0, 9)],
     [...repeat(0.5, 11), ...repeat(1, 9)],
   ],
+  // Constant continuous repeats: Welch has no answer, and summing value/n left 0.4999... with a
+  // nonzero standard error that welchsTTest threw on.
+  'constant-shift': [repeat(0, 10), repeat(0.5, 10)],
 }
 
-function recordCommit(log: string, commitSha: string, timestamp: string, side: 0 | 1) {
-  const runs = Object.entries(cells).flatMap(([scenarioId, sides]) =>
-    sides[side].map((score, seed) => run(scenarioId, commitSha, seed, score)),
-  )
-  recordRunsToScorecard(log, runs, { profile, commitSha, timestamp })
-}
-
-describe('diffScorecard on a recorded scorecard log', () => {
-  const log = join(root, 'scorecard.jsonl')
-  recordCommit(log, 'base', '2026-11-29T00:00:00.000Z', 0)
-  recordCommit(log, 'head', '2026-11-30T00:00:00.000Z', 1)
+let logs = 0
+/** Record the baseline and current commits of `chosen` into a fresh log, fold it and diff it. */
+function diffOf(chosen: string[]) {
+  const log = join(root, `scorecard-${(logs += 1)}.jsonl`)
+  const commits = [
+    ['base', '2026-11-29T00:00:00.000Z'],
+    ['head', '2026-11-30T00:00:00.000Z'],
+  ] as const
+  commits.forEach(([commitSha, timestamp], side) => {
+    const runs = chosen.flatMap((scenarioId) =>
+      cells[scenarioId]![side]!.map((score, seed) => run(scenarioId, commitSha, seed, score)),
+    )
+    recordRunsToScorecard(log, runs, { profile, commitSha, timestamp })
+  })
   const diff = diffScorecard(loadScorecard(log))
   const cell = (scenarioId: string) => {
     const found = diff.cells.find((c) => c.scenarioId === scenarioId)
     if (!found) throw new Error(`no diff cell for ${scenarioId}`)
     return found
   }
+  return { diff, cell }
+}
 
+describe('diffScorecard on a recorded scorecard log', () => {
   it('never calls 6/10 -> 10/10 a regression; Fisher exact decides binary repeats', () => {
+    const { cell } = diffOf(['six-to-ten', 'ten-to-six'])
     const six = cell('six-to-ten')
     expect(six.verdict).not.toBe('regressed')
     expect(six.verdict).toBe('flat')
@@ -99,7 +110,7 @@ describe('diffScorecard on a recorded scorecard log', () => {
   })
 
   it('calls 0/10 -> 10/10 an improvement', () => {
-    const zero = cell('zero-to-ten')
+    const zero = diffOf(['zero-to-ten']).cell('zero-to-ten')
     expect(zero.verdict).toBe('improved')
     expect(zero.test).toBe('fisher-exact')
     expect(zero.pValue).toBeCloseTo(2 / 184_756, 9)
@@ -109,7 +120,7 @@ describe('diffScorecard on a recorded scorecard log', () => {
   })
 
   it('takes the sign of a continuous move from the tested means, not the medians', () => {
-    const rise = cell('continuous-mean-rise')
+    const rise = diffOf(['continuous-mean-rise']).cell('continuous-mean-rise')
     expect(rise.delta).toBe(0)
     expect(rise.meanDelta).toBeCloseTo(0.45, 10)
     expect(rise.test).toBe('welch')
@@ -121,10 +132,19 @@ describe('diffScorecard on a recorded scorecard log', () => {
     expect(rise.consistencyChanged).toBeNull()
   })
 
+  it('reads constant continuous repeats as untestable instead of throwing', () => {
+    const constant = diffOf(['constant-shift']).cell('constant-shift')
+    expect(constant.test).toBe('welch')
+    expect(constant.pValue).toBeNull()
+    expect(constant.verdict).toBe('flat')
+    expect(constant.meanDelta).toBe(0.5)
+  })
+
   it('summarises and prints the means and counts that decided', () => {
-    expect(diff.summary).toEqual({ improved: 2, regressed: 0, flat: 2, new: 0 })
+    const { diff } = diffOf(Object.keys(cells))
+    expect(diff.summary).toEqual({ improved: 2, regressed: 0, flat: 3, new: 0 })
     const report = formatScorecardDiff(diff)
-    expect(report).toContain('0 regressed · 2 improved · 2 flat · 0 new')
+    expect(report).toContain('0 regressed · 2 improved · 3 flat · 0 new')
     expect(report).not.toContain('REGRESSED')
     expect(report).toMatch(
       /improved {2}zero-to-ten .* 0\/10 → 10\/10, mean 0\.000 → 1\.000 {2}\+1\.000 \(Fisher p=0\.000\) \[allFail → allPass\]/,

@@ -134,8 +134,14 @@ export function compareToBaseline(
   }
 }
 
+// A constant sample's mean is its value and its variance is 0. Summing value/n (which keeps huge
+// values finite) put ten 1s at 0.9999999999999999, and that residue read as a nonzero standard
+// error while cohensD saw no spread, so welchsTTest threw on 0/10 vs 10/10.
+const constant = (xs: number[]) => xs.every((value) => value === xs[0])
+
 function mean(xs: number[]): number {
-  return xs.length ? xs.reduce((sum, value) => sum + value / xs.length, 0) : Number.NaN
+  if (!xs.length) return Number.NaN
+  return constant(xs) ? xs[0]! : xs.reduce((sum, value) => sum + value / xs.length, 0)
 }
 
 /** Inter-quartile range; 0 when the sample has no spread. */
@@ -224,6 +230,7 @@ export function welchsTTest(a: number[], b: number[]): WelchTestResult {
 }
 
 function variance(xs: number[], m: number): number {
+  if (constant(xs)) return 0
   return xs.reduce((acc, x) => acc + (x - m) ** 2, 0) / (xs.length - 1)
 }
 
