@@ -15,7 +15,8 @@
  *   - `recordRunsToScorecard` — fold any harness's `RunRecord[]` into the
  *     append-only JSONL log.
  *   - `loadScorecard` — fold the log into the queryable `Scorecard`.
- *   - `diffScorecard` — per-cell verdict using Cohen's d + Welch's t-test
+ *   - `diffScorecard` — per-cell verdict on the mean of the repeats: Fisher's
+ *     exact test for 0/1 scores, else Cohen's d + Welch's t-test
  *     (`improved`/`regressed`/`flat`/`new`).
  *   - `formatScorecardDiff` — the PR-facing report.
  */
