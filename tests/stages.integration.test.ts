@@ -644,10 +644,7 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
       "ruler refused: control 'confident-guess' (false-claim) passed reply.score on 1 of 24 items, under judge-b",
     ])
     // A third candidate measured on items the pair was not does not unsettle the pair's ruler.
-    const crowded = [
-      ...rows,
-      ...knowledgeRows('other').map((r) => ({ ...r, item: `x-${r.item}` })),
-    ]
+    const crowded = [...rows, ...knowledgeRows('other').map((r) => ({ ...r, item: `x-${r.item}` }))]
     expect(decideKeep(registry, crowded, settings).reasons).toEqual([])
 
     const oneCalibrated = { ...settings, calibrations: [scoreA!, safetyA!, safetyB!] }
