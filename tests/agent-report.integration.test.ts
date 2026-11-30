@@ -57,7 +57,7 @@ describe('the agent report and the self-report outcome table', () => {
       experimentId: 'e',
       candidateId: 'c',
       seed: 0,
-      model: 'm',
+      model: 'model@2026-11-30',
       promptHash: 'p',
       configHash: 'c',
       commitSha: 's',
