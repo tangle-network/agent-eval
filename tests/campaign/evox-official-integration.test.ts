@@ -12,8 +12,22 @@ const bridge = fileURLToPath(new URL(
   '../../clients/python/src/agent_eval_rpc/skydiscover_solution_bridge.py', import.meta.url,
 ))
 const model = 'local-model'
-const baseline = 'def triangle(n):\n    total = 0\n    for i in range(1, n + 1):\n        total += i\n    return total\n'
-const optimized = 'def triangle(n):\n    return n * (n + 1) // 2\n'
+const pythonBaseline = 'def triangle(n):\n    total = 0\n    for i in range(1, n + 1):\n        total += i\n    return total\n'
+const yamlBaseline = 'entry: triangle\nnodes:\n  triangle:\n    task: sum-in-loop\n'
+const proofs = [
+  {
+    language: 'python',
+    sourceFormat: undefined,
+    baseline: pythonBaseline,
+    optimized: 'def triangle(n):\n    return n * (n + 1) // 2\n',
+  },
+  {
+    language: 'yaml',
+    sourceFormat: 'yaml',
+    baseline: yamlBaseline,
+    optimized: yamlBaseline.replace('sum-in-loop', 'closed-form'),
+  },
+] as const
 
 interface Case {
   id: string
@@ -43,7 +57,9 @@ async function measure(input: unknown, signal?: AbortSignal) {
 }
 
 const officialIt = python ? it : it.skip
-officialIt('scores EvoX programs through Eval and keeps final cases outside search', async () => {
+officialIt.each(proofs)('scores EvoX $language candidates through Eval and keeps final cases outside search', async ({
+  language, sourceFormat, baseline, optimized,
+}) => {
   const outer = process.env.AGENT_EVAL_EVOX_OUTER_NETNS
   if (!outer || outer === await readlink('/proc/self/ns/net')) {
     throw new Error('Run the EvoX proof with its isolated network launcher')
@@ -54,8 +70,9 @@ officialIt('scores EvoX programs through Eval and keeps final cases outside sear
   try {
     const method = skyDiscoverSolutionOptimizationMethod<Case, Execution>({
       objective: 'Reduce executed lines while preserving the exact triangular sum.',
-      evaluationId: 'triangle-python-line-count-v1',
+      evaluationId: `triangle-${language}-line-count-v1`,
       iterations: 3,
+      sourceFormat,
       maxEvaluations: 12,
       maxOptimizerCostUsd: 0,
       runner: { command: python!, args: [bridge] },
@@ -81,7 +98,7 @@ officialIt('scores EvoX programs through Eval and keeps final cases outside sear
             response: {
               model,
               servedModel: model,
-              content: probe ? 'ok' : `\`\`\`python\n${optimized}\`\`\``,
+              content: probe ? 'ok' : `\`\`\`${language}\n${optimized}\`\`\``,
               usage: {
                 promptTokens: inputTokens,
                 completionTokens: outputTokens,
@@ -107,7 +124,7 @@ officialIt('scores EvoX programs through Eval and keeps final cases outside sear
       testScenarios: [scenario('test-1', 97), scenario('test-2', 323)],
       dispatchWithSurface: async (candidate, task, context) => {
         dispatched.add(task.id)
-        return measure({ candidate, number: task.number }, context.signal)
+        return measure({ candidate, number: task.number, language }, context.signal)
       },
       judges: [{
         name: 'exact-arithmetic',
