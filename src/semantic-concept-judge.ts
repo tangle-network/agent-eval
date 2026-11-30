@@ -102,7 +102,10 @@ export interface SemanticConceptJudgeResult {
   findings: ConceptFinding[]
   /** Expected concepts the judge did not grade. Any makes the result unavailable. */
   omittedConcepts: string[]
-  /** Names the judge returned that no expected concept matches; dropped, never scored. */
+  /**
+   * Names the judge returned that were not used: matching no expected concept, repeating one
+   * already graded, or carrying a non-numeric score. Dropped, never scored.
+   */
   droppedConcepts: string[]
   summary: string
   durationMs: number
@@ -328,8 +331,33 @@ export async function runSemanticConceptJudge(
     return 1
   }
   const expectedByKey = new Map(input.expectedConcepts.map((c) => [conceptKey(c.name), c]))
+  // Two expected concepts that match one name could not be told apart in the answer: one grade
+  // would score both. Refuse before spending.
+  if (expectedByKey.size < totalCount) {
+    const seen = new Set<string>()
+    const colliding = input.expectedConcepts
+      .map((c) => c.name)
+      .filter((name) => seen.has(conceptKey(name)) || !seen.add(conceptKey(name)))
+    return {
+      kind: 'semantic-concept',
+      version: SEMANTIC_CONCEPT_JUDGE_VERSION,
+      score: 0,
+      presentCount: 0,
+      totalCount,
+      findings: [],
+      omittedConcepts: input.expectedConcepts.map((c) => c.name),
+      droppedConcepts: [],
+      summary: '',
+      durationMs: Date.now() - start,
+      costUsd: null,
+      servedModel: null,
+      available: false,
+      error: `expected concepts collide once trimmed and case-folded: ${colliding.join(', ')}`,
+    }
+  }
 
   let receipt: CostReceipt | undefined
+  let servedModel: string | null = null
   try {
     const request = {
       model: opts.model,
@@ -363,6 +391,7 @@ export async function runSemanticConceptJudge(
     receipt = paid.receipt
     if (!paid.succeeded) throw paid.error
     const { value } = paid
+    servedModel = paid.response.servedModel ?? null
 
     if (!value?.concepts || !Array.isArray(value.concepts)) {
       throw new Error('judge returned malformed response — expected array under "concepts"')
@@ -375,14 +404,16 @@ export async function runSemanticConceptJudge(
     const droppedConcepts: string[] = []
     for (const c of value.concepts) {
       const spec = expectedByKey.get(conceptKey(String(c.concept ?? '')))
-      if (!spec || graded.has(conceptKey(spec.name))) {
+      // A score that is not a number (a provider that ignored the schema) is no grade.
+      const score = typeof c.score === 'number' ? c.score : Number.NaN
+      if (!spec || graded.has(conceptKey(spec.name)) || !Number.isFinite(score)) {
         droppedConcepts.push(String(c.concept ?? ''))
         continue
       }
       graded.set(conceptKey(spec.name), {
         concept: spec.name,
         present: Boolean(c.present),
-        score: Math.max(0, Math.min(10, Number(c.score ?? 0))),
+        score: Math.max(0, Math.min(10, score)),
         evidence: String(c.evidence ?? ''),
         severity: (['critical', 'major', 'minor', 'info'] as const).includes(c.severity)
           ? c.severity
@@ -394,7 +425,6 @@ export async function runSemanticConceptJudge(
       .filter((c) => !graded.has(conceptKey(c.name)))
       .map((c) => c.name)
     const presentCount = findings.filter((f) => f.present && f.score >= 7).length
-    const servedModel = paid.response.servedModel ?? null
     const costUsd = paid.receipt.costUnknown ? null : paid.receipt.costUsd
 
     // An ungraded expected concept is unknown, not 0: the result is unavailable.
@@ -424,7 +454,11 @@ export async function runSemanticConceptJudge(
       weightSum += w
       weightedScoreSum += w * graded.get(conceptKey(c.name))!.score
     }
-    const scoreAvg = weightSum > 0 ? weightedScoreSum / weightSum : 0
+    // All weights zero: the plain mean, as before.
+    const scoreAvg =
+      weightSum > 0
+        ? weightedScoreSum / weightSum
+        : findings.reduce((a, f) => a + f.score, 0) / totalCount
 
     return {
       kind: 'semantic-concept',
@@ -454,7 +488,7 @@ export async function runSemanticConceptJudge(
       summary: '',
       durationMs: Date.now() - start,
       costUsd: receipt && !receipt.costUnknown ? receipt.costUsd : null,
-      servedModel: null,
+      servedModel,
       available: false,
       error: err instanceof Error ? err.message : String(err),
     }

@@ -123,6 +123,32 @@ describe('the semantic concept judge scores every expected concept', () => {
     expect(gradeSemanticStatus(result)).toBe('fail')
   })
 
+  it('refuses expected concepts whose names collide once case-folded, before any call', async () => {
+    const before = requests.length
+    const chat = createChatClient({
+      transport: 'openai-compatible',
+      apiKey: 'fixture-only',
+      baseUrl,
+      maximumAttempts: 1,
+      minIntervalMs: 0,
+    })
+    const result = await runSemanticConceptJudge(
+      {
+        userRequest: 'Build a wallet page.',
+        sourceFiles: [{ path: 'src/app.tsx', content: 'export function App() { return null }' }],
+        expectedConcepts: [
+          { name: 'Wallet connect' },
+          { name: 'wallet connect ' },
+          { name: 'Mint' },
+        ],
+      },
+      { chat, model: 'judge-model' },
+    )
+    expect(result.available).toBe(false)
+    expect(result.error).toMatch(/collide/)
+    expect(requests.length).toBe(before)
+  })
+
   it('names the served model and the judge version whose scores changed', async () => {
     const result = await judge({ summary, concepts: expected.map((c) => finding(c.name, 8)) })
     expect(result.servedModel).toBe('provider/judge-model')
