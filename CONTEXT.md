@@ -19,4 +19,16 @@
 
 **Record-only question:** an ancillary choice with no routing authority, calibration certificate or independent truth-label duty in decision reliability.
 
+**Stage:** one step of a product a run can pass through, with the measures it can take at its output; every stage also carries the `time` and `cost` meters. _Avoid:_ layer, lane.
+
+**Path:** an ordered set of stages, in the registry's stage order, that a run passes through; it reports every measure its stages declare.
+
+**Measurement row:** the one shape every measured value takes: run, path, candidate, item, trial, split, stage, metric, value, unit, judge, ruler, harness, time, cost. An unmeasured value has no row, and a second row with the same identity is a duplicate.
+
+**Ruler:** the version or digest of what measures a path, across every split: its items, plants and references, grader code, and judge prompts and criteria. Rows under different rulers are never compared.
+
+**Calibration plant:** an item graded through a path with a known verdict, a known-good output a check must pass or a known-bad one it must fail, from which a grader's false-pass and false-fail rates are measured. _Avoid:_ plant, which in `/meta-eval` is a planted flaw for a reviewer.
+
+**Negative control:** a candidate run through a path that must fail its checks: an `inert` one that does nothing useful, and a `false-claim` one that says it did the task without doing it. A path whose controls pass is not admitted as a ruler.
+
 **Harness expectation:** a named Boolean check with optional expected/actual/message details. It normalizes to the same assertion report as an explicit assertion object.
