@@ -1,0 +1,19 @@
+population: the 2,917 rows of window 1's readout, with window 2's records joined by rows.py
+input: 39
+stage      entering  excluded  remaining
+---------  --------  --------  ---------
+window2    39        0         39       
+read       39        0         39       
+posed      39        0         39       
+finite     39        0         39       
+reach      39        12        27       
+open       27        3         24       
+attempted  24        18        6        
+hit        6         0         6        
+verified   6         1         5        
+surviving: 5  (input 39 = surviving 5 + excluded 34)
+partition outsideWindow2: 0 rows from 'window2' — reported separately, never pooled
+partition unread: 0 rows from 'read' — reported separately, never pooled
+partition openNotAttempted: 18 rows from 'attempted' — reported separately, never pooled
+partition falsePositive: 1 rows from 'verified' — reported separately, never pooled
+partition notNew: 1 rows from 'verified' — reported separately, never pooled

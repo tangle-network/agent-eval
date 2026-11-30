@@ -1,0 +1,8 @@
+{
+ "attemptedRows": 24,
+ "note": "search core-seconds by pins.costAccounting (sum of attempt.coreSeconds, cgroup readings); verification core-seconds (sum of verify.coreSeconds) reported beside it and not part of the registered search figure",
+ "searchCoreSeconds": 34724.29,
+ "searchCoreSecondsPerVerified": 1578.4,
+ "verificationCoreSeconds": 46290.604,
+ "verifiedRows": 22
+}
