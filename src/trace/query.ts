@@ -8,9 +8,10 @@
  */
 
 import { ValidationError } from '../errors'
+import { classifyFailureReason } from '../failure-taxonomy'
 import { canonicalString } from '../ledger-core/canonical'
-import type { FailureClass, JudgeSpan, LlmSpan, Run, ToolSpan } from './schema'
-import { isJudgeSpan, isLlmSpan, isToolSpan } from './schema'
+import type { JudgeSpan, LlmSpan, Run, RunClass, ToolSpan } from './schema'
+import { isJudgeSpan, isLlmSpan, isToolSpan, isUngradedRun } from './schema'
 import type { TraceStore } from './store'
 
 export async function runsForScenario(store: TraceStore, scenarioId: string): Promise<Run[]> {
@@ -98,11 +99,18 @@ function aggregateLlm(spans: LlmSpan[]): {
   )
 }
 
-/** Pick the outcome's failure class when present, else derive 'success' from run status. */
-export function runFailureClass(run: Run): FailureClass {
+/**
+ * The run's class from the run record alone: its outcome's failure class when present;
+ * `success` for a completed run that passed; `ungraded` for a completed run with no verdict; for
+ * an aborted run, the class its recorded reason names (`classifyFailureReason` on the notes
+ * `abortRun` stores: an operator cancel reads `cancelled`, a BudgetGuard refusal
+ * `budget_exceeded`, no reason `unreported`); otherwise `unknown`.
+ */
+export function runFailureClass(run: Run): RunClass {
   if (run.outcome?.failureClass) return run.outcome.failureClass
-  if (run.status === 'completed' && run.outcome?.pass !== false) return 'success'
-  if (run.status === 'aborted') return 'budget_exceeded'
+  if (run.status === 'completed' && run.outcome?.pass === true) return 'success'
+  if (isUngradedRun(run)) return 'ungraded'
+  if (run.status === 'aborted') return classifyFailureReason(run.outcome?.notes).failureClass
   return 'unknown'
 }
 
@@ -150,6 +158,8 @@ export function runMetricExtractor(
       case 'overallScore':
         return run.outcome?.score ?? null
       case 'pass':
+        // An ungraded run has no pass value; reading it as 0 counted it as a failure.
+        if (isUngradedRun(run)) return null
         return run.outcome?.pass === true ? 1 : 0
       case 'durationMs':
         return run.endedAt && run.startedAt ? run.endedAt - run.startedAt : null
@@ -159,8 +169,11 @@ export function runMetricExtractor(
         return aggregateLlm(await llmSpans(store, run.runId)).inputTokens
       case 'outputTokens':
         return aggregateLlm(await llmSpans(store, run.runId)).outputTokens
-      case 'failureClass':
-        return runFailureClass(run) === 'success' ? 1 : 0
+      case 'failureClass': {
+        const runClass = runFailureClass(run)
+        if (runClass === 'ungraded') return null
+        return runClass === 'success' ? 1 : 0
+      }
     }
   }
 }

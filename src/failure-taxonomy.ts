@@ -21,8 +21,8 @@
  * loss.
  */
 
-import type { FailureClass, Run, Span, TraceEvent } from './trace/schema'
-import { FAILURE_CLASSES } from './trace/schema'
+import type { FailureClass, Run, RunClass, Span, TraceEvent } from './trace/schema'
+import { FAILURE_CLASSES, isUngradedRun } from './trace/schema'
 
 export { FAILURE_CLASSES, type FailureClass }
 
@@ -162,8 +162,9 @@ export const INFRA_FAILURE_BLAMES: ReadonlySet<FailureBlame> = new Set<FailureBl
 ])
 
 /** Who the named class is charged to. */
-export function failureBlame(failureClass: FailureClass): FailureBlame {
-  return FAILURE_BLAME[failureClass]
+/** Blame for a class; an ungraded run is no failure, so it is charged to no one. */
+export function failureBlame(failureClass: RunClass): FailureBlame {
+  return failureClass === 'ungraded' ? 'none' : FAILURE_BLAME[failureClass]
 }
 
 export interface FailureContext {
@@ -179,6 +180,14 @@ export interface FailureClassification {
   reason: string
   triggerSpanId?: string
   triggerEventId?: string
+}
+
+/**
+ * A whole run's classification: a `FailureClassification`, or `ungraded` for a completed run
+ * nothing graded (neither a success nor a failure; see `RunClass`).
+ */
+export type RunClassification = Omit<FailureClassification, 'failureClass'> & {
+  failureClass: RunClass
 }
 
 /** Ordered rules — first match wins. */
@@ -256,6 +265,11 @@ export const DEFAULT_FAILURE_REASON_RULES: readonly FailureReasonRule[] = [
   { failureClass: 'cancelled', pattern: /cancelled by user/i },
   { failureClass: 'terminated', pattern: /(^|: )terminated\b/i },
   { failureClass: 'budget_exceeded', pattern: /budget pool: ticket \d+ spent/i },
+  // BudgetGuard's own refusal (`BudgetBreachError`), the reason a capped run is aborted with.
+  {
+    failureClass: 'budget_exceeded',
+    pattern: /budget breach on (tokens|wallMs|calls|usd): attempted/,
+  },
   // Deliberately last and deliberately broad: by the time a reason reaches this
   // rule every transport pattern above has declined it, so what remains is the
   // agent's own clock. That boundary is the rule set's, not a fact about the
@@ -719,12 +733,20 @@ export function classifyFailure(
   ctx: FailureContext,
   rules: FailureRule[] = DEFAULT_RULES,
   reasonRules: readonly FailureReasonRule[] = DEFAULT_FAILURE_REASON_RULES,
-): FailureClassification {
-  if (ctx.run.outcome?.pass !== false && ctx.run.status === 'completed') {
+): RunClassification {
+  if (ctx.run.status === 'completed' && ctx.run.outcome?.pass === true) {
     return {
       failureClass: 'success',
       blame: FAILURE_BLAME.success,
-      reason: 'run completed with pass=true (or no explicit fail)',
+      reason: 'run completed with pass=true',
+    }
+  }
+  // A completed run with no verdict was never graded: calling it a success counted it as one.
+  if (isUngradedRun(ctx.run)) {
+    return {
+      failureClass: 'ungraded',
+      blame: 'none',
+      reason: 'run completed with no pass verdict and no failure class',
     }
   }
   for (const rule of rules) {

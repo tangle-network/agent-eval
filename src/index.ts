@@ -105,7 +105,7 @@ export {
   redactText,
   shareAllowed,
 } from './trace/redact'
-export { isJudgeSpan, isLlmSpan, isToolSpan } from './trace/schema'
+export { isJudgeSpan, isLlmSpan, isToolSpan, isUngradedRun } from './trace/schema'
 export { FileSystemTraceStore, InMemoryTraceStore } from './trace/store'
 export {
   checkTraceContracts,
