@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { afterAll, describe, expect, it } from 'vitest'
+import type { AgentProfile } from '../src/agent-profile'
 import type { BenchmarkAdapter, BenchmarkDatasetItem } from '../src/benchmarks'
 import {
   type BenchmarkDefinition,
@@ -17,6 +18,9 @@ import {
   gradeHarborTrial,
   runBenchmarkAdapter,
 } from '../src/benchmarks'
+import { campaignCellToRunRecord } from '../src/campaign/run-record'
+import { leaderboard } from '../src/leaderboard'
+import { recordRuns } from '../src/scorecard'
 import type { StrategyChecker } from '../src/verification-strategy'
 
 const execute = promisify(execFile)
@@ -227,6 +231,77 @@ describe('native benchmark through real file/process/campaign boundaries', () =>
     await expect(runBenchmarkAdapter({ ...input, dispatchRef: undefined })).rejects.toThrow(
       /dispatchRef/,
     )
+  })
+
+  it('reports an undeclared pass as unavailable, never as score > 0, beside the mean score', async () => {
+    const root = await temporary()
+    const items: Item[] = ['a', 'b', 'c'].map((id) => ({
+      id,
+      payload: { expected: [] },
+      split: 'dev',
+    }))
+    // Partial credit with no pass/fail projection: 0.9 is not a pass by any declaration.
+    const adapter: BenchmarkAdapter<Item, Payload, string> = {
+      id: 'integration/undeclared-pass',
+      family: 'custom',
+      taskKind: 'custom',
+      loadDataset: async (split) => (split === 'dev' ? items : []),
+      evaluate: async () => ({ score: 0.9, raw: {} }),
+    }
+    const run = await runBenchmarkAdapter({
+      adapter,
+      runDir: join(root, 'run'),
+      respond: ({ item }: { item: Item }) => item.id,
+    })
+    const dev = run.report.splits.dev!
+    expect(dev.n).toBe(3)
+    expect(dev.meanScore).toBeCloseTo(0.9, 10)
+    expect(dev.passRate).toBeNull()
+    expect(dev.passRateUnavailable).toBe('undeclared')
+    expect(run.report.splits.holdout).toMatchObject({
+      n: 0,
+      meanScore: null,
+      passRate: null,
+      passRateUnavailable: 'empty',
+    })
+    for (const cell of run.campaign.cells) {
+      expect(Object.values(cell.judgeScores)[0]!.dimensions).not.toHaveProperty('passed')
+    }
+
+    // The same campaign's records, through the leaderboard and the scorecard.
+    const records = run.campaign.cells.map((cell, index) =>
+      campaignCellToRunRecord(cell, {
+        runId: `undeclared-${index}`,
+        experimentId: 'undeclared-pass',
+        candidateId: 'responder',
+        model: 'fixture-model',
+        promptHash: 'prompt',
+        configHash: 'config',
+        commitSha: 'head',
+        splitTag: 'dev',
+        scenarioId: cell.scenarioId,
+      }),
+    )
+    const declaredPass = (raw: Record<string, number> | undefined) =>
+      Object.entries(raw ?? {}).some(([key, value]) => key.endsWith('.passed') && value === 1)
+    expect(records.some((record) => declaredPass(record.outcome.raw))).toBe(false)
+    const [row] = leaderboard(records, {
+      passed: (record) => declaredPass(record.outcome.raw),
+      groupBy: () => 'responder',
+    })
+    expect(row!.n).toBe(3)
+    expect(row!.passRate).toBe(0)
+    expect(row!.meanScore).toBeCloseTo(0.9, 10)
+    expect(row!.meanScoreCi95![0]).toBeCloseTo(0.9, 10)
+    expect(row!.meanScoreCi95![1]).toBeCloseTo(0.9, 10)
+    const profile: AgentProfile = {
+      name: 'responder',
+      version: 'v1',
+      model: { default: 'fixture-model' },
+    }
+    const lines = recordRuns(records, { profile, commitSha: 'head' })
+    expect(lines).toHaveLength(3)
+    for (const line of lines) expect(line.entry.composite).toBeCloseTo(0.9, 10)
   })
 
   it('freezes admitted source/splits and refuses an impostor task before checking', async () => {

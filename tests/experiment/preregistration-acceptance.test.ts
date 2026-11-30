@@ -8,9 +8,29 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { amendExperiment, openSealedExperiment, sealExperiment, verifySealedExperiment } from '../../src/experiment/index'
-import { freelunchLedgerAmendment6, freelunchLedgerAsExecuted, freelunchMeasuredPassCosts, freelunchSpec, killtestSpec } from './preregistrations'
-import { admitRecords, freelunchOutcomes, m1Outcomes, m1PolicyDigest, oracleProbe, recordedChain, recordedPowerCurve, recordedUniformN } from './recorded-fixtures'
+import {
+  amendExperiment,
+  openSealedExperiment,
+  sealExperiment,
+  verifySealedExperiment,
+} from '../../src/experiment/index'
+import {
+  freelunchLedgerAmendment6,
+  freelunchLedgerAsExecuted,
+  freelunchMeasuredPassCosts,
+  freelunchSpec,
+  killtestSpec,
+} from './preregistrations'
+import {
+  admitRecords,
+  freelunchOutcomes,
+  m1Outcomes,
+  m1PolicyDigest,
+  oracleProbe,
+  recordedChain,
+  recordedPowerCurve,
+  recordedUniformN,
+} from './recorded-fixtures'
 
 const killtestSealed = sealExperiment(killtestSpec, { sealedAt: '2026-08-10T00:00:00Z' })
 const killtestRegistered = killtestSealed.then(openSealedExperiment)
@@ -19,6 +39,76 @@ const freelunchSealed = sealExperiment(freelunchSpec(freelunchLedgerAsExecuted),
   sealedAt: '2026-08-10T08:00:00Z',
 })
 const freelunchRegistered = freelunchSealed.then(openSealedExperiment)
+
+describe('the oracle-determinism gate reads its registered replicate count', () => {
+  // The recorded probe cut to one replicate per state: one replicate cannot disagree with itself,
+  // so every state read flip rate 0 and the gate passed on no evidence of determinism.
+  const oneEach = Object.fromEntries(
+    Object.entries(oracleProbe).map(([state, reps]) => [state, reps.slice(0, 1)]),
+  )
+
+  it('fails every state below the registered 15 replicates as under-replicated', async () => {
+    const registered = await killtestRegistered
+    const gate = registered.gate('oracle-determinism', {
+      kind: 'oracle-determinism',
+      repsByState: oneEach,
+    })
+    expect(gate.passed).toBe(false)
+    const evidence = gate.evidence as Record<
+      string,
+      { replicates: number; required: number; status: string }
+    >
+    expect(Object.keys(evidence).sort()).toEqual(Object.keys(oracleProbe).sort())
+    for (const state of Object.values(evidence)) {
+      expect(state).toMatchObject({ replicates: 1, required: 15, status: 'under-replicated' })
+    }
+  })
+
+  it('fails when no state is supplied', async () => {
+    const registered = await killtestRegistered
+    const gate = registered.gate('oracle-determinism', {
+      kind: 'oracle-determinism',
+      repsByState: {},
+    })
+    expect(gate.passed).toBe(false)
+    expect(gate.evidence).toMatchObject({ status: 'no-states', states: 0, required: 15 })
+  })
+
+  it('still passes a stable state at the registered count and names it stable', async () => {
+    const registered = await killtestRegistered
+    const gate = registered.gate('oracle-determinism', {
+      kind: 'oracle-determinism',
+      repsByState: { solved: oracleProbe.solved!, unsolved: oracleProbe.unsolved! },
+    })
+    expect(gate.passed).toBe(true)
+    expect(gate.evidence).toMatchObject({
+      solved: { passes: 15, replicates: 15, required: 15, flipRate: 0, status: 'stable' },
+    })
+  })
+
+  it('refuses at seal time a per-assertion unit it would evaluate on suite booleans, and fewer than 2 replicates', async () => {
+    const gate = killtestSpec.gates!['oracle-determinism']!
+    const withGate = (changed: object) => ({
+      ...killtestSpec,
+      gates: { ...killtestSpec.gates, 'oracle-determinism': { ...gate, ...changed } },
+    })
+    await expect(
+      sealExperiment(withGate({ unit: 'assertion' }) as typeof killtestSpec, {
+        sealedAt: '2026-08-10T00:00:00Z',
+      }),
+    ).rejects.toThrow(/unit 'assertion' needs per-assertion evidence/)
+    await expect(
+      sealExperiment(withGate({ replicates: 1 }) as typeof killtestSpec, {
+        sealedAt: '2026-08-10T00:00:00Z',
+      }),
+    ).rejects.toThrow(/replicates must be an integer of at least 2/)
+    await expect(
+      sealExperiment(withGate({ maxFlipRate: Number.NaN }) as typeof killtestSpec, {
+        sealedAt: '2026-08-10T00:00:00Z',
+      }),
+    ).rejects.toThrow(/maxFlipRate must be a finite number/)
+  })
+})
 
 describe('fixture 1: killtest-20260810 — four gates fail, the halt refuses the spend', () => {
   it('seals deterministically and verifies', async () => {
@@ -230,4 +320,3 @@ describe('fixture 2: freelunch-20260810 — identity, funnel, budget, report-onl
     expect(interval.upper).toBeCloseTo(0.1309357, 6)
   })
 })
-
