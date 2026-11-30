@@ -71,7 +71,8 @@ officialIt.each(proofs)('scores EvoX $language candidates through Eval and keeps
   const modelReceipts: unknown[] = []
   const dispatched = new Set<string>()
   const searchTasks = new Set(['train', 'train-2', 'selection'])
-  const overlap = Promise.withResolvers<void>()
+  let allowScoring!: () => void
+  const overlap = new Promise<void>((resolve) => { allowScoring = resolve })
   let activeSearchEvaluations = 0
   let peakSearchEvaluations = 0
   try {
@@ -136,10 +137,10 @@ officialIt.each(proofs)('scores EvoX $language candidates through Eval and keeps
         if (!searchTasks.has(task.id)) return measure(executionInput, context.signal)
         activeSearchEvaluations += 1
         peakSearchEvaluations = Math.max(peakSearchEvaluations, activeSearchEvaluations)
-        if (activeSearchEvaluations === evaluationWorkers) overlap.resolve()
+        if (activeSearchEvaluations === evaluationWorkers) allowScoring()
         try {
           if (evaluationWorkers !== undefined) {
-            await Promise.race([overlap.promise, delay(2_000)])
+            await Promise.race([overlap, delay(2_000, undefined, { signal: context.signal, ref: false })])
           }
           return await measure(executionInput, context.signal)
         } finally {
