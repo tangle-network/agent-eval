@@ -171,7 +171,7 @@ function settle<TState, TAction, TActionResult, TEval extends ControlEvalResult>
   run: ControlRun<TState, TAction, TActionResult, TEval>,
   how: Settlement<TState, TEval>,
 ): Promise<RunResult<TState, TAction, TActionResult, TEval>> {
-  return finish(run.emitter, {
+  return finish(run.emitter, run.budget.maxSteps, {
     intent: run.config.intent,
     pass: how.pass,
     completed: how.completed,
@@ -214,12 +214,18 @@ async function startTrace<TState, TAction, TActionResult, TEval extends ControlE
 ): Promise<void> {
   const { emitter, config, budget } = run
   if (!emitter) return
+  // The wall and dollar allotments go on the Run, so a budget-use reading has the denominator.
+  const allotted = {
+    ...(budget.maxWallMs !== undefined ? { wallMs: budget.maxWallMs } : {}),
+    ...(budget.maxCostUsd !== undefined ? { usd: budget.maxCostUsd } : {}),
+  }
   await runTrace(emitter, run.runtimeErrors, 0, () =>
     emitter.startRun({
       scenarioId: config.scenarioId ?? 'agent-control-loop',
       projectId: config.projectId,
       variantId: config.variantId,
       layer: 'meta',
+      ...(Object.keys(allotted).length ? { budget: allotted } : {}),
       tags: {
         intent: config.intent.slice(0, 120),
         maxSteps: String(budget.maxSteps),
@@ -802,15 +808,19 @@ async function runTrace<T>(
 
 async function finish<TState, TAction, TActionResult, TEval extends ControlEvalResult>(
   emitter: TraceEmitter | undefined,
+  maxSteps: number,
   result: ControlRunResult<TState, TAction, TActionResult, TEval>,
 ): Promise<ControlRunResult<TState, TAction, TActionResult, TEval>> {
   await runTrace(emitter, result.runtimeErrors, result.steps.length, () =>
-    emitter?.endRun({
-      pass: result.pass,
-      score: result.score ?? averageScore(result.finalEvals),
-      failureClass: result.failureClass,
-      notes: result.reason,
-    }),
+    emitter?.endRun(
+      {
+        pass: result.pass,
+        score: result.score ?? averageScore(result.finalEvals),
+        failureClass: result.failureClass,
+        notes: result.reason,
+      },
+      { by: result.stoppedBy, steps: result.steps.length, maxSteps },
+    ),
   )
   return result
 }

@@ -186,6 +186,7 @@ export { minimumPairsForPairedDeltaTest, pairedDeltaTest } from './paired-delta-
 export { dominates, paretoFrontier } from './pareto'
 export { partitionHeldOut } from './partition-held-out'
 export { budgetBreachView } from './pipelines/budget-breach'
+export { budgetUseView } from './pipelines/budget-use'
 export { failureClusterView } from './pipelines/failure-cluster'
 export { judgeAgreementView } from './pipelines/judge-agreement'
 export { toolWasteView } from './pipelines/tool-waste'

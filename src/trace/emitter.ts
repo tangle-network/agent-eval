@@ -28,6 +28,7 @@ import type {
   RetrievalSpan,
   Run,
   RunCaptureReport,
+  RunStop,
   SandboxSpan,
   Span,
   SpanKind,
@@ -196,18 +197,26 @@ export class TraceEmitter {
 
   /**
    * End the Run. The final record carries `capture`: the store writes made
-   * before it and how many were dropped.
+   * before it and how many were dropped; and `stop`, what ended the run, when
+   * the caller knows it.
    */
-  async endRun(outcome?: TraceRunOutcome): Promise<void> {
+  async endRun(outcome?: TraceRunOutcome, stop?: RunStop): Promise<void> {
     const status: 'completed' | 'failed' = outcome?.pass === false ? 'failed' : 'completed'
     const capture = this.captureStats()
     await this.write('updateRun', () =>
-      this.store.updateRun(this._runId, { endedAt: this.now(), status, outcome, capture }),
+      this.store.updateRun(this._runId, {
+        endedAt: this.now(),
+        status,
+        outcome,
+        capture,
+        ...(stop ? { stop } : {}),
+      }),
     )
     await this.runHooks({ runId: this._runId, emitter: this, store: this.store, outcome, status })
   }
 
-  async abortRun(reason: string): Promise<void> {
+  /** Abort the Run with the reason it stopped; `stop` records what stopped it, when known. */
+  async abortRun(reason: string, stop?: RunStop): Promise<void> {
     const outcome = { pass: false, notes: reason }
     const capture = this.captureStats()
     await this.write('updateRun', () =>
@@ -216,6 +225,7 @@ export class TraceEmitter {
         status: 'aborted',
         outcome,
         capture,
+        ...(stop ? { stop } : {}),
       }),
     )
     await this.runHooks({

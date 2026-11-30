@@ -1,4 +1,5 @@
 export * from './budget-breach'
+export * from './budget-use'
 export * from './failure-cluster'
 export type {
   DiffStep,
