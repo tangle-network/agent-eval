@@ -274,7 +274,7 @@ describe('native benchmark through real file/process/campaign boundaries', () =>
         runId: `undeclared-${index}`,
         experimentId: 'undeclared-pass',
         candidateId: 'responder',
-        model: 'fixture-model',
+        model: 'fixture-model@2026-11-30',
         promptHash: 'prompt',
         configHash: 'config',
         commitSha: 'head',
@@ -297,7 +297,7 @@ describe('native benchmark through real file/process/campaign boundaries', () =>
     const profile: AgentProfile = {
       name: 'responder',
       version: 'v1',
-      model: { default: 'fixture-model' },
+      model: { default: 'fixture-model@2026-11-30' },
     }
     const lines = recordRuns(records, { profile, commitSha: 'head' })
     expect(lines).toHaveLength(3)
