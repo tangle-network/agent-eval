@@ -14,8 +14,8 @@ export const TIME_METER: MeasureSpec = {
   metric: 'time',
   unit: 'milliseconds',
   direction: 'lower',
+  grader: 'code',
   needsReference: false,
-  needsJudge: false,
   description: 'Wall time the stage took on the item.',
 }
 
@@ -24,19 +24,21 @@ export const COST_METER: MeasureSpec = {
   metric: 'cost',
   unit: 'usd',
   direction: 'lower',
+  grader: 'code',
   needsReference: false,
-  needsJudge: false,
   description: 'Spend the stage made on the item.',
 }
 
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
 const METRIC = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/
 const UNIT = /^[a-z][a-z0-9_/-]*$/
+const CONTROL_KINDS = ['inert', 'false-claim'] as const
 
 /**
  * A registry of stages in the order a run passes through them, and the paths over them. Every stage gains the `time`
  * and `cost` meters. Refuses an id, metric or unit out of form, a measure declared twice, a stage declaring `time` or
- * `cost` itself, a path naming an unknown stage, and a path that repeats or reorders stages.
+ * `cost` itself, a judge without criteria, a path naming an unknown stage, a path that repeats or reorders stages, and a
+ * negative control whose checks are not checks on its path.
  */
 export function defineStageRegistry(input: {
   stages: StageSpec[]
@@ -59,15 +61,7 @@ export function defineStageRegistry(input: {
       }
       if (metrics.has(measure.metric)) throw new ValidationError(`${where} is declared twice`)
       metrics.add(measure.metric)
-      if (!UNIT.test(measure.unit)) {
-        throw new ValidationError(`${where}: unit '${measure.unit}' is not a unit name`)
-      }
-      if (measure.direction !== 'higher' && measure.direction !== 'lower') {
-        throw new ValidationError(`${where}: direction must be 'higher' or 'lower'`)
-      }
-      if (measure.floor !== undefined && !Number.isFinite(measure.floor)) {
-        throw new ValidationError(`${where}: the floor must be a finite number`)
-      }
+      checkMeasure(where, measure)
     }
     stages.push({
       id: stage.id,
@@ -95,8 +89,70 @@ export function defineStageRegistry(input: {
       }
       previous = index
     }
+    const candidates = new Set<string>()
+    for (const control of path.controls ?? []) {
+      const where = `path '${path.id}' control '${control.candidate}'`
+      if (typeof control.candidate !== 'string' || control.candidate.length === 0) {
+        throw new ValidationError(`path '${path.id}': a control names its candidate`)
+      }
+      if (candidates.has(control.candidate)) throw new ValidationError(`${where} is declared twice`)
+      candidates.add(control.candidate)
+      if (!CONTROL_KINDS.includes(control.kind)) {
+        throw new ValidationError(`${where}: kind must be ${CONTROL_KINDS.map((kind) => `'${kind}'`).join(' or ')}`)
+      }
+      if (control.mustFail.length === 0) throw new ValidationError(`${where} names no check it must fail`)
+      for (const check of control.mustFail) {
+        const measure = path.stages.includes(check.stage)
+          ? stages.find((stage) => stage.id === check.stage)?.measures.find((m) => m.metric === check.metric)
+          : undefined
+        if (!measure) {
+          throw new ValidationError(`${where}: ${check.stage}.${check.metric} is not a measure on the path`)
+        }
+        if (measure.pass === undefined) {
+          throw new ValidationError(`${where}: ${check.stage}.${check.metric} declares no pass, so it is not a check`)
+        }
+      }
+    }
   }
-  return { stages, paths: input.paths.map((path) => ({ ...path, stages: [...path.stages] })) }
+  return {
+    stages,
+    paths: input.paths.map((path) => ({
+      ...path,
+      stages: [...path.stages],
+      ...(path.controls === undefined
+        ? {}
+        : { controls: path.controls.map((c) => ({ ...c, mustFail: c.mustFail.map((m) => ({ ...m })) })) }),
+    })),
+  }
+}
+
+function checkMeasure(where: string, measure: MeasureSpec): void {
+  if (!UNIT.test(measure.unit)) {
+    throw new ValidationError(`${where}: unit '${measure.unit}' is not a unit name`)
+  }
+  if (measure.direction !== 'higher' && measure.direction !== 'lower') {
+    throw new ValidationError(`${where}: direction must be 'higher' or 'lower'`)
+  }
+  if (measure.grader === 'judge') {
+    const criteria = measure.criteria ?? []
+    if (criteria.length === 0 || criteria.some((c) => typeof c !== 'string' || c.trim().length === 0)) {
+      throw new ValidationError(`${where}: a judge names the criteria it applies`)
+    }
+    if (new Set(criteria).size !== criteria.length) {
+      throw new ValidationError(`${where}: a criterion is named twice`)
+    }
+  } else if (measure.grader === 'code') {
+    if (measure.criteria !== undefined) {
+      throw new ValidationError(`${where}: criteria belong to a judge; a code check is its code`)
+    }
+  } else {
+    throw new ValidationError(`${where}: grader must be 'code' or 'judge'`)
+  }
+  for (const key of ['pass', 'floor'] as const) {
+    if (measure[key] !== undefined && !Number.isFinite(measure[key])) {
+      throw new ValidationError(`${where}: the ${key} must be a finite number`)
+    }
+  }
 }
 
 export function stageOf(registry: StageRegistry, stageId: string): RegisteredStage {
@@ -124,6 +180,14 @@ export function pathMeasures(registry: StageRegistry, pathId: string): PathMeasu
   )
 }
 
+/** Whether one value passes a check. */
+export function passes(measure: MeasureSpec, value: number): boolean {
+  if (measure.pass === undefined) {
+    throw new ValidationError(`measure '${measure.metric}' declares no pass, so no value passes or fails it`)
+  }
+  return measure.direction === 'higher' ? value >= measure.pass : value <= measure.pass
+}
+
 /** The declared measure a row reports, or why the row does not fit the registry. */
 export function checkMeasurementRow(
   registry: StageRegistry,
@@ -135,11 +199,14 @@ export function checkMeasurementRow(
   if (fields.schema !== MEASUREMENT_ROW_SCHEMA) {
     return fail(`schema must be '${MEASUREMENT_ROW_SCHEMA}'`)
   }
-  const names = ['run', 'path', 'candidate', 'item', 'split', 'stage', 'metric', 'unit'] as const
+  const names = ['run', 'path', 'candidate', 'item', 'split', 'stage', 'metric', 'unit', 'ruler', 'harness'] as const
   for (const key of names) {
     if (typeof fields[key] !== 'string' || (fields[key] as string).length === 0) {
       return fail(`${key} must be a non-empty string`)
     }
+  }
+  if (!Number.isSafeInteger(fields.trial) || (fields.trial as number) < 0) {
+    return fail('trial must be a non-negative integer')
   }
   const { path: pathId, stage: stageId, metric, unit } = fields as unknown as MeasurementRow
   const path = registry.paths.find((candidate) => candidate.id === pathId)
@@ -154,12 +221,12 @@ export function checkMeasurementRow(
   if (typeof fields.value !== 'number' || !Number.isFinite(fields.value)) {
     return fail('value must be a finite number; an unmeasured value has no row')
   }
-  if (measure.needsJudge) {
+  if (measure.grader === 'judge') {
     if (typeof fields.judge !== 'string' || fields.judge.length === 0) {
-      return fail(`${stageId}.${metric} needs a judge, and the row names none`)
+      return fail(`${stageId}.${metric} is graded by a judge, and the row names none`)
     }
   } else if (fields.judge !== null) {
-    return fail(`${stageId}.${metric} needs no judge, so judge must be null`)
+    return fail(`${stageId}.${metric} is graded by code, so judge must be null`)
   }
   for (const key of ['timeMs', 'costUsd'] as const) {
     const value = fields[key]
@@ -173,10 +240,14 @@ export function checkMeasurementRow(
   return { ok: true, measure }
 }
 
-/** A row ready to write: the schema tag, the declared unit and the time are filled in, and the row is checked. */
+/**
+ * A row ready to write: the schema tag, the declared unit and the time are filled in, `trial` defaults to 0, and the
+ * row is checked.
+ */
 export function measurementRow(
   registry: StageRegistry,
-  row: Omit<MeasurementRow, 'schema' | 'unit' | 'at' | 'judge' | 'timeMs' | 'costUsd'> & {
+  row: Omit<MeasurementRow, 'schema' | 'unit' | 'at' | 'judge' | 'timeMs' | 'costUsd' | 'trial'> & {
+    trial?: number
     judge?: string | null
     timeMs?: number | null
     costUsd?: number | null
@@ -191,12 +262,15 @@ export function measurementRow(
     path: row.path,
     candidate: row.candidate,
     item: row.item,
+    trial: row.trial ?? 0,
     split: row.split,
     stage: row.stage,
     metric: row.metric,
     value: row.value,
     unit: measure?.unit ?? '',
     judge: row.judge ?? null,
+    ruler: row.ruler,
+    harness: row.harness,
     timeMs: row.timeMs ?? null,
     costUsd: row.costUsd ?? null,
     at: row.at ?? new Date().toISOString(),

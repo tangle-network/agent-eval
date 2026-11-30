@@ -23,6 +23,10 @@
 
 **Path:** an ordered set of stages, in the registry's stage order, that a run passes through; it reports every measure its stages declare.
 
-**Measurement row:** the one shape every measured value takes: run, path, candidate, item, split, stage, metric, value, unit, judge, time, cost. An unmeasured value has no row.
+**Measurement row:** the one shape every measured value takes: run, path, candidate, item, trial, split, stage, metric, value, unit, judge, ruler, harness, time, cost. An unmeasured value has no row.
+
+**Ruler:** the version or digest of what measures a path: its items and references, grader code, and judge prompts and criteria. Rows under different rulers are never compared.
+
+**Negative control:** a candidate run through a path that must fail its checks: an `inert` one that does nothing useful, and a `false-claim` one that says it did the task without doing it. A path whose controls pass is not admitted as a ruler.
 
 **Harness expectation:** a named Boolean check with optional expected/actual/message details. It normalizes to the same assertion report as an explicit assertion object.

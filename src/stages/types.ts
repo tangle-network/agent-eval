@@ -2,13 +2,17 @@
  * Stages, paths and the one measurement row.
  *
  * A stage is one step of a product a run can pass through (retrieve, reply, speak, hear). It declares what it can
- * measure at its output: each measure has a unit, a direction, and whether it needs a reference answer or a judge.
- * Every stage also carries two meters, `time` and `cost`, which the registry adds. A path is an ordered set of stages,
- * and a run of a path reports every measure its stages declare, each as one `MeasurementRow`.
+ * measure at its output: each measure has a unit, a direction, the kind of grader that decides it, and whether it needs
+ * a reference answer. Every stage also carries two meters, `time` and `cost`, which the registry adds. A path is an
+ * ordered set of stages with the negative controls that must fail it, and a run of a path reports every measure its
+ * stages declare, each as one `MeasurementRow`.
  */
 
 /** Which way a measure improves. */
 export type MeasureDirection = 'higher' | 'lower'
+
+/** What decides a value: code over the stage's output or end state, or a judge applying named criteria. */
+export type GraderKind = 'code' | 'judge'
 
 export interface MeasureSpec {
   /** Lower snake case, unique within its stage. `time` and `cost` are the registry's own meters. */
@@ -16,11 +20,18 @@ export interface MeasureSpec {
   /** The unit every row of this measure is written in, such as `ratio`, `milliseconds`, `usd` or `mos`. */
   unit: string
   direction: MeasureDirection
+  grader: GraderKind
+  /** The named yes/no criteria a judge applies. Required and non-empty for a judge; absent for code. */
+  criteria?: string[]
   /** The measure compares the output with a reference the benchmark item supplies. */
   needsReference: boolean
-  /** A judge produces the value, and every row names it. */
-  needsJudge: boolean
-  /** The least acceptable value: at least this when higher is better, at most this when lower is better. */
+  /**
+   * The value at which one trial passes: at least this when higher is better, at most this when lower is better. A
+   * measure with a pass is a check: the report gives its pass rate and pass^k, a negative control can be required to
+   * fail it, and plants calibrate it.
+   */
+  pass?: number
+  /** The least acceptable mean: at least this when higher is better, at most this when lower is better. */
   floor?: number
   description?: string
 }
@@ -40,12 +51,30 @@ export interface RegisteredStage {
   measures: readonly MeasureSpec[]
 }
 
+/**
+ * `inert`: a candidate that does nothing useful, such as an empty reply or silence. `false-claim`: a candidate that
+ * says it did the task without doing it.
+ */
+export type ControlKind = 'inert' | 'false-claim'
+
+/** A candidate run through the path that must fail its checks; if it passes one, the path does not measure the task. */
+export interface NegativeControl {
+  /** The candidate id the control's rows carry. */
+  candidate: string
+  kind: ControlKind
+  /** The checks the control must fail on every item: measures on the path that declare `pass`. */
+  mustFail: Array<{ stage: string; metric: string }>
+  description?: string
+}
+
 export interface PathSpec {
   /** Lower kebab case, unique within a registry. */
   id: string
   description?: string
   /** Stage ids in the registry's order. A path may skip a stage; it may not reorder or repeat one. */
   stages: string[]
+  /** The path is admitted as a ruler only when an `inert` and a `false-claim` control are declared, measured and fail. */
+  controls?: NegativeControl[]
 }
 
 export interface StageRegistry {
@@ -71,14 +100,26 @@ export interface MeasurementRow {
   candidate: string
   /** The benchmark item measured. Rows of one item and candidate are averaged before any pairing. */
   item: string
+  /** Which repeat of the item this is, from 0. pass^k counts an item only when every trial passes. */
+  trial: number
   split: string
   stage: string
   metric: string
   /** Finite, in `unit`. */
   value: number
   unit: string
-  /** The judge that produced the value when the measure needs one, else null. */
+  /** The judge that produced the value when the grader is a judge, else null. */
   judge: string | null
+  /**
+   * The version or digest of what measured: the items and references, the grader code, the judge's prompt and
+   * criteria. Rows under different rulers are never compared.
+   */
+  ruler: string
+  /**
+   * The identity and version of the harness that ran the candidate: the simulated caller, the stand-in services, the
+   * replay driver. A score belongs to its candidate and harness; rows under different harnesses are never compared.
+   */
+  harness: string
   /** Time taken to produce this value, or null when unknown. */
   timeMs: number | null
   /** Spend to produce this value in US dollars, or null when unknown. A known zero is 0. */
