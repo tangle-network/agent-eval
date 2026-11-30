@@ -26,6 +26,7 @@ import { cohensD } from './statistics'
 import { fisherExactTwoSided } from './statistics/inference'
 import { medianInPlace } from './statistics/internal'
 import { mean } from './statistics/mean'
+import { mannWhitneyU } from './statistics/rank-tests'
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -216,7 +217,7 @@ export function loadScorecard(logPath: string): Scorecard {
 export type CellVerdict = 'improved' | 'regressed' | 'flat' | 'new'
 
 /** Which rule decided a cell's verdict. */
-export type ScorecardDiffTest = 'fisher-exact' | 'welch' | 'raw-delta'
+export type ScorecardDiffTest = 'fisher-exact' | 'welch' | 'mann-whitney' | 'raw-delta'
 
 /** How a binary entry's repeats agree: every repeat passed, none did, or some did. */
 export type ScoreConsistency = 'allPass' | 'mixed' | 'allFail'
@@ -232,13 +233,16 @@ export interface ScorecardCellDiff {
   scenarioId: string
   profileHash: string
   model: string
-  /** Decided on the means: their difference gives the sign, and `test` the significance. */
+  /**
+   * With ≥ 2 repeats a side, decided on the means: their difference gives the sign and `test`
+   * the significance. With fewer, the median difference against `minDelta` decides.
+   */
   verdict: CellVerdict
   /** Composite (median) of the latest entry. */
   current: number
   /** Composite (median) of the comparison entry — `null` when `verdict === 'new'`. */
   baseline: number | null
-  /** Median difference `current − baseline` — `null` when new. It never decides the verdict. */
+  /** Median difference `current − baseline` — `null` when new. Decides only with < 2 repeats a side. */
   delta: number | null
   /** Mean of the latest entry's scores. */
   currentMean: number
@@ -250,7 +254,7 @@ export interface ScorecardCellDiff {
   test: ScorecardDiffTest | null
   /** Cohen's d of current vs baseline samples — `null` when new or n < 2. */
   cohensD: number | null
-  /** The deciding test's p-value (Fisher's exact or Welch's) — `null` when new, n < 2 or untestable. */
+  /** The deciding test's p-value — `null` when new, n < 2 or untestable. */
   pValue: number | null
   /** The latest entry counted, when every score in it is 0 or 1. */
   currentRepeats: BinaryRepeats | null
@@ -275,19 +279,22 @@ export interface ScorecardDiff {
 export interface DiffScorecardOptions {
   /** Compare each cell against this commit instead of its immediate predecessor. */
   baselineCommit?: string
-  /** |Cohen's d| at/above which a move counts as real. Default 0.5. */
+  /** |Cohen's d| at/above which a move of continuous scores counts as real. Default 0.5. */
   minEffect?: number
   /** p-value at/below which a move is significant. Default 0.05. */
   maxP?: number
   /**
-   * |delta| at/above which a move counts when statistics are unavailable
-   * (a cell with fewer than 2 samples on either side). Default 0.05.
+   * |delta| at/above which a move counts when statistics are unavailable (a
+   * cell with fewer than 2 samples on either side), and the pass-rate
+   * difference at/above which a move of 0/1 scores counts. Default 0.05.
    */
   minDelta?: number
 }
 
 const isBinary = (scores: readonly number[]) =>
   scores.length > 0 && scores.every((score) => score === 0 || score === 1)
+
+const isConstant = (scores: readonly number[]) => scores.every((score) => score === scores[0])
 
 function binaryRepeats(scores: readonly number[]): BinaryRepeats | null {
   if (!isBinary(scores)) return null
@@ -302,9 +309,11 @@ function binaryRepeats(scores: readonly number[]): BinaryRepeats | null {
  * `baselineCommit`) and classify the move of the mean score. A move is
  * `improved`/`regressed` only when it clears both the effect-size and
  * significance gates; otherwise `flat`. With every score 0 or 1 the test is
- * Fisher's exact on the success counts (Welch's test has no answer when a side
- * has zero spread, as 0/10 → 10/10 does); otherwise Welch's t-test. With fewer
- * than 2 repeats on a side, the mean difference against `minDelta` decides.
+ * Fisher's exact on the success counts and the effect the pass-rate
+ * difference against `minDelta`; with zero spread on both sides, an exact
+ * rank test (Welch has no answer there); otherwise Welch's t-test with
+ * Cohen's d against `minEffect`. With fewer than 2 repeats on a side there is
+ * no test, and the median difference against `minDelta` decides.
  * Cells with no prior entry are `new`.
  */
 export function diffScorecard(
@@ -364,9 +373,14 @@ export function diffScorecard(
     let test: ScorecardDiffTest
     let verdict: CellVerdict
 
+    const delta = current.composite - baseline.composite
     if (canStat) {
       d = cohensD(baseline.scores, current.scores)
+      let effectClears: boolean
       if (baselineRepeats && currentRepeats) {
+        // 0/1 repeats: Fisher's exact test on the success counts, and the effect is the pass-rate
+        // difference itself. Cohen's d on 0/1 scores needs a move of about 25 points to reach 0.5,
+        // so it cancelled significant moves such as 30/50 -> 18/50.
         test = 'fisher-exact'
         p = fisherExactTwoSided(
           currentRepeats.successes,
@@ -374,22 +388,29 @@ export function diffScorecard(
           baselineRepeats.successes,
           baselineRepeats.repeats - baselineRepeats.successes,
         )
+        effectClears = Math.abs(meanDelta) >= minDelta
       } else {
-        test = 'welch'
-        const t = welchsTTest(baseline.scores, current.scores)
-        p = Number.isFinite(t.p) ? t.p : null
+        if (isConstant(baseline.scores) && isConstant(current.scores)) {
+          // Both sides have zero spread, so Welch has no answer; a rank test does. With every
+          // repeat on one side beyond every repeat on the other, its exact p is 2 / C(n1+n2, n1).
+          test = 'mann-whitney'
+          p = meanDelta === 0 ? 1 : mannWhitneyU(baseline.scores, current.scores).p
+        } else {
+          test = 'welch'
+          const t = welchsTTest(baseline.scores, current.scores)
+          p = Number.isFinite(t.p) ? t.p : null
+        }
+        // `canStat` guarantees ≥ 2 samples per side, so a null d means zero
+        // pooled spread across a real mean gap — an unbounded standardized
+        // effect, which clears any finite threshold.
+        effectClears = d === null || Math.abs(d) >= minEffect
       }
-      // `canStat` guarantees ≥ 2 samples per side, so a null d means zero
-      // pooled spread across a real mean gap — an unbounded standardized
-      // effect, which clears any finite threshold.
-      const effectClears = d === null || Math.abs(d) >= minEffect
       const significant = effectClears && p !== null && p <= maxP && meanDelta !== 0
       verdict = significant ? (meanDelta > 0 ? 'improved' : 'regressed') : 'flat'
     } else {
-      // Too few samples for a real test — fall back to a raw threshold on the means.
+      // Too few repeats for a test: the median difference against `minDelta` decides, as it did.
       test = 'raw-delta'
-      verdict =
-        Math.abs(meanDelta) >= minDelta ? (meanDelta > 0 ? 'improved' : 'regressed') : 'flat'
+      verdict = Math.abs(delta) >= minDelta ? (delta > 0 ? 'improved' : 'regressed') : 'flat'
     }
 
     const passAllK =
@@ -404,7 +425,7 @@ export function diffScorecard(
       ...base,
       verdict,
       baseline: baseline.composite,
-      delta: current.composite - baseline.composite,
+      delta,
       baselineMean,
       meanDelta,
       test,
@@ -425,6 +446,13 @@ export function diffScorecard(
   const summary = { improved: 0, regressed: 0, flat: 0, new: 0 }
   for (const cell of cells) summary[cell.verdict] += 1
   return { cells, summary }
+}
+
+const TEST_LABELS: Record<ScorecardDiffTest, string> = {
+  'fisher-exact': 'Fisher p',
+  welch: 'Welch p',
+  'mann-whitney': 'Mann-Whitney p',
+  'raw-delta': 'p',
 }
 
 /**
@@ -461,10 +489,11 @@ export function formatScorecardDiff(diff: ScorecardDiff): string {
     const means = `mean ${fmt(cell.baselineMean ?? 0)} → ${fmt(cell.currentMean)}`
     const medians =
       cell.baseline !== null &&
-      (cell.baseline !== cell.baselineMean || cell.current !== cell.currentMean)
+      (fmt(cell.baseline) !== fmt(cell.baselineMean ?? 0) ||
+        fmt(cell.current) !== fmt(cell.currentMean))
         ? ` (median ${fmt(cell.baseline)} → ${fmt(cell.current)})`
         : ''
-    const test = cell.test === 'fisher-exact' ? 'Fisher p' : cell.test === 'welch' ? 'Welch p' : 'p'
+    const test = TEST_LABELS[cell.test ?? 'raw-delta']
     const parts = [
       cell.cohensD !== null ? `d=${cell.cohensD.toFixed(2)}` : null,
       cell.pValue !== null ? `${test}=${cell.pValue.toFixed(3)}` : null,
