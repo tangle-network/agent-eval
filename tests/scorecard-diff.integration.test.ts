@@ -59,9 +59,17 @@ const cells: Cells = {
     [...repeat(0.5, 11), ...repeat(0, 9)],
     [...repeat(0.5, 11), ...repeat(1, 9)],
   ],
-  // Constant continuous repeats: Welch has no answer, and summing value/n left 0.4999... with a
-  // nonzero standard error that welchsTTest threw on.
+  // Constant continuous repeats: Welch has no answer (main threw on 0 -> 0.5 and read 0.8 -> 0.3
+  // from rounding residue); an exact rank test does.
   'constant-shift': [repeat(0, 10), repeat(0.5, 10)],
+  'deterministic-drop': [repeat(0.8, 10), repeat(0.3, 10)],
+  // One baseline repeat: no test, so the median rule decides as it did (1 -> 1, flat).
+  'one-repeat-baseline': [[1], [...repeat(1, 9), 0]],
+  // 30/50 -> 18/50: Fisher p = 0.027; Cohen's d is -0.49, which a d gate of 0.5 cancelled.
+  'binary-moderate-drop': [
+    [...repeat(1, 30), ...repeat(0, 20)],
+    [...repeat(1, 18), ...repeat(0, 32)],
+  ],
 }
 
 let logs = 0
@@ -132,20 +140,44 @@ describe('diffScorecard on a recorded scorecard log', () => {
     expect(rise.consistencyChanged).toBeNull()
   })
 
-  it('reads constant continuous repeats as untestable instead of throwing', () => {
-    const constant = diffOf(['constant-shift']).cell('constant-shift')
-    expect(constant.test).toBe('welch')
-    expect(constant.pValue).toBeNull()
-    expect(constant.verdict).toBe('flat')
-    expect(constant.meanDelta).toBe(0.5)
+  it('tests zero-spread continuous repeats with an exact rank test', () => {
+    const { cell } = diffOf(['constant-shift', 'deterministic-drop'])
+    const rise = cell('constant-shift')
+    expect(rise.test).toBe('mann-whitney')
+    expect(rise.pValue).toBeCloseTo(2 / 184_756, 9)
+    expect(rise.meanDelta).toBe(0.5)
+    expect(rise.verdict).toBe('improved')
+    const drop = cell('deterministic-drop')
+    expect(drop.test).toBe('mann-whitney')
+    expect(drop.verdict).toBe('regressed')
+  })
+
+  it('keeps the median rule when a side has one repeat', () => {
+    const one = diffOf(['one-repeat-baseline']).cell('one-repeat-baseline')
+    expect(one.test).toBe('raw-delta')
+    expect(one.delta).toBe(0)
+    expect(one.meanDelta).toBeCloseTo(-0.1, 10)
+    expect(one.verdict).toBe('flat')
+  })
+
+  it("gates 0/1 moves on the pass-rate difference, not on Cohen's d", () => {
+    const drop = diffOf(['binary-moderate-drop']).cell('binary-moderate-drop')
+    expect(drop.test).toBe('fisher-exact')
+    expect(drop.pValue).toBeCloseTo(0.0272, 3)
+    expect(drop.cohensD).toBeCloseTo(-0.49, 2)
+    expect(drop.meanDelta).toBeCloseTo(-0.24, 10)
+    expect(drop.verdict).toBe('regressed')
   })
 
   it('summarises and prints the means and counts that decided', () => {
     const { diff } = diffOf(Object.keys(cells))
-    expect(diff.summary).toEqual({ improved: 2, regressed: 0, flat: 3, new: 0 })
+    expect(diff.summary).toEqual({ improved: 3, regressed: 2, flat: 3, new: 0 })
     const report = formatScorecardDiff(diff)
-    expect(report).toContain('0 regressed · 2 improved · 3 flat · 0 new')
-    expect(report).not.toContain('REGRESSED')
+    expect(report).toContain('2 regressed · 3 improved · 3 flat · 0 new')
+    expect(report).not.toMatch(/REGRESSED {2}(six-to-ten|one-repeat-baseline)/)
+    expect(report).toMatch(
+      /REGRESSED {2}binary-moderate-drop .* 30\/50 → 18\/50, mean 0\.600 → 0\.360 {2}-0\.240 \(d=-0\.49, Fisher p=0\.027\)/,
+    )
     expect(report).toMatch(
       /improved {2}zero-to-ten .* 0\/10 → 10\/10, mean 0\.000 → 1\.000 {2}\+1\.000 \(Fisher p=0\.000\) \[allFail → allPass\]/,
     )
