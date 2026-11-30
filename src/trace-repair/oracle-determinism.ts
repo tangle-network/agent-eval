@@ -30,6 +30,7 @@
  */
 
 import { CaptureIntegrityError, ValidationError } from '../errors'
+import { MIN_ORACLE_REPLICATES, oracleFlipRate } from '../oracle-flip'
 
 /** A task graded a repair by something other than the state under test. */
 export class NondeterministicOracleError extends CaptureIntegrityError {}
@@ -137,9 +138,6 @@ export interface OracleDeterminismVerdict {
   readonly detail: string
 }
 
-/** Replicates one group needs before a flip is measurable at all. */
-const MIN_ORACLE_REPLICATES = 2
-
 /**
  * Reduce measured replicates to a verdict.
  *
@@ -229,13 +227,13 @@ function stateVerdict(
       }
     }
   } else {
-    const minority = Math.min(passes, replicates.length - passes)
-    if (minority > 0) {
+    const flipRate = oracleFlipRate(passes, replicates.length)
+    if (flipRate > 0) {
       flipped.push({
         unit: SUITE_REWARD_UNIT,
         passes,
         fails: replicates.length - passes,
-        flipRate: minority / replicates.length,
+        flipRate,
       })
     }
   }
