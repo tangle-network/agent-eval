@@ -57,7 +57,9 @@ export async function failureClusterView(
       ungradedRuns++
       continue
     }
-    if (run.status === 'completed' && run.outcome?.pass !== false) continue
+    // A completed run that passed is a success. A completed run that carries a failure class and
+    // no verdict is a failure: classifyFailure names it by that class.
+    if (run.status === 'completed' && run.outcome?.pass === true) continue
     totalFailures++
     const spans = await store.spans({ runId: run.runId })
     const events = await store.events({ runId: run.runId })

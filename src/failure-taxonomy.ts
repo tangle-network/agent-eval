@@ -162,8 +162,9 @@ export const INFRA_FAILURE_BLAMES: ReadonlySet<FailureBlame> = new Set<FailureBl
 ])
 
 /** Who the named class is charged to. */
-export function failureBlame(failureClass: FailureClass): FailureBlame {
-  return FAILURE_BLAME[failureClass]
+/** Blame for a class; an ungraded run is no failure, so it is charged to no one. */
+export function failureBlame(failureClass: RunClass): FailureBlame {
+  return failureClass === 'ungraded' ? 'none' : FAILURE_BLAME[failureClass]
 }
 
 export interface FailureContext {
@@ -173,13 +174,20 @@ export interface FailureContext {
 }
 
 export interface FailureClassification {
-  /** The run's class; `ungraded` (no failure, no success) for a completed run nothing graded. */
-  failureClass: RunClass
+  failureClass: FailureClass
   /** Who the failure is charged to. Derived from the class unless a rule overrode it. */
   blame: FailureBlame
   reason: string
   triggerSpanId?: string
   triggerEventId?: string
+}
+
+/**
+ * A whole run's classification: a `FailureClassification`, or `ungraded` for a completed run
+ * nothing graded (neither a success nor a failure; see `RunClass`).
+ */
+export type RunClassification = Omit<FailureClassification, 'failureClass'> & {
+  failureClass: RunClass
 }
 
 /** Ordered rules — first match wins. */
@@ -725,7 +733,7 @@ export function classifyFailure(
   ctx: FailureContext,
   rules: FailureRule[] = DEFAULT_RULES,
   reasonRules: readonly FailureReasonRule[] = DEFAULT_FAILURE_REASON_RULES,
-): FailureClassification {
+): RunClassification {
   if (ctx.run.status === 'completed' && ctx.run.outcome?.pass === true) {
     return {
       failureClass: 'success',

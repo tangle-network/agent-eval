@@ -32,6 +32,8 @@ async function corpus() {
   await run('scored-without-verdict', (e) => e.endRun({ score: 0.7 }))
   await run('ended-without-outcome', (e) => e.endRun())
   await run('failed', (e) => e.endRun({ pass: false, notes: 'wrong answer' }))
+  // A producer that named the failure and gave no verdict: classed by its class, not ungraded.
+  await run('classed-without-verdict', (e) => e.endRun({ failureClass: 'reasoning_error' }))
   await run('operator-cancelled', (e) => e.abortRun('cancelled by user'))
   await run('timed-out', (e) => e.abortRun('turn timed out after 600000ms'))
   await run('aborted-without-reason', (e) => e.abortRun(''))
@@ -78,6 +80,7 @@ describe('a run class from what the run recorded', () => {
     }
     expect(runFailureClass(await record('passed'))).toBe('success')
     expect(runFailureClass(await record('failed'))).toBe('unknown')
+    expect(runFailureClass(await record('classed-without-verdict'))).toBe('reasoning_error')
   })
 
   it('gives an ungraded run no pass and no success value, where it read pass 0 and success 1', async () => {
@@ -98,10 +101,11 @@ describe('a run class from what the run recorded', () => {
   it('counts ungraded runs apart from failures in the failure clusters', async () => {
     const { store } = await corpus()
     const report = await failureClusterView(store)
-    expect(report.totalRuns).toBe(8)
+    expect(report.totalRuns).toBe(9)
     expect(report.ungradedRuns).toBe(2)
-    expect(report.totalFailures).toBe(5)
-    expect(report.clusters.map((cluster) => cluster.failureClass)).not.toContain('success')
-    expect(report.clusters.reduce((sum, cluster) => sum + cluster.runCount, 0)).toBe(5)
+    // The failed, the four aborted, and the run classed without a verdict (once skipped).
+    expect(report.totalFailures).toBe(6)
+    expect(report.clusters.map((cluster) => cluster.failureClass)).toContain('reasoning_error')
+    expect(report.clusters.reduce((sum, cluster) => sum + cluster.runCount, 0)).toBe(6)
   })
 })
