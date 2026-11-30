@@ -36,6 +36,9 @@ def evaluate(program_path):
 
 
 def discover(context, context_file):
+    source_format = context.get("sourceFormat", "python")
+    if source_format not in ("python", "yaml"):
+        raise ValueError("SkyDiscover source format must be python or yaml")
     package = find_spec("skydiscover")
     if package is None or package.origin is None:
         raise RuntimeError("Install the pinned SkyDiscover source checkout")
@@ -62,7 +65,7 @@ def discover(context, context_file):
     )
     iterations = context["iterations"]
     config = Config.from_dict({
-        "language": "python",
+        "language": source_format,
         "agentic": {"enabled": False},
         "diff_based_generation": False,
         "evaluator": {"timeout": context["requestTimeout"], "max_retries": 0},
@@ -86,7 +89,8 @@ def discover(context, context_file):
     })
     # The public API decorates inline input with its own evolve-block markers.
     # Give it a file so the incumbent remains Eval's exact candidate bytes.
-    seed_path = context_file.parent / "initial.py"
+    extension = "py" if source_format == "python" else "yaml"
+    seed_path = context_file.parent / f"initial.{extension}"
     seed_path.write_text(context["baseline"])
     result = skydiscover.run_discovery(
         initial_program=seed_path,
@@ -102,6 +106,7 @@ def discover(context, context_file):
         "score": result.best_score,
         "revision": revision,
         "version": skydiscover.__version__,
+        "sourceFormat": source_format,
     }
 
 

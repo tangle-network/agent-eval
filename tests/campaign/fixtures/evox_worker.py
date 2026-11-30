@@ -6,8 +6,29 @@ import socket
 import sys
 from pathlib import Path
 
+import yaml
+
+
+def measure_graph(context):
+    document = yaml.safe_load(context["candidate"])
+    if not isinstance(document, dict) or document.get("entry") != "triangle":
+        raise ValueError("The candidate must select the triangle entry")
+    match document["nodes"]["triangle"]["task"]:
+        case "sum-in-loop":
+            total = 0
+            for value in range(1, context["number"] + 1):
+                total += value
+            return {"value": total, "steps": 2 * context["number"] + 3}
+        case "closed-form":
+            number = context["number"]
+            return {"value": number * (number + 1) // 2, "steps": 2}
+        case _:
+            raise ValueError("Unknown triangle task")
+
 
 def measure(context):
+    if context["language"] == "yaml":
+        return measure_graph(context)
     namespace = {}
     code = compile(context["candidate"], "<triangle-candidate>", "exec")
     exec(code, namespace)

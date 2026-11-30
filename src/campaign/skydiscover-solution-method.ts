@@ -44,6 +44,8 @@ export interface SkyDiscoverSolutionMethodConfig<TScenario extends Scenario, TAr
   > {
   /** Bound on official solution iterations. The strategy remains fixed. */
   iterations: number
+  /** Format of the single source document sent to the caller for evaluation. Defaults to Python. */
+  sourceFormat?: 'python' | 'yaml'
   /** Exact owner model route. Python receives only the metered loopback endpoint. */
   optimizer: OpenAICompatibleOptimizerModel
   /** Python with the Eval bridge and the pinned official SkyDiscover checkout. */
@@ -56,9 +58,11 @@ export interface SkyDiscoverSolutionMethodConfig<TScenario extends Scenario, TAr
 export function skyDiscoverSolutionOptimizationMethod<TScenario extends Scenario, TArtifact>(
   config: SkyDiscoverSolutionMethodConfig<TScenario, TArtifact>,
 ): OptimizationMethod<TScenario, TArtifact> {
-  const { iterations, timeoutMs = 90_000 } = config
+  const { iterations, sourceFormat = 'python', timeoutMs = 90_000 } = config
   if (!Number.isSafeInteger(iterations) || iterations < 1 || iterations >= Number.MAX_SAFE_INTEGER)
     throw new Error('SkyDiscover solution iterations must be a positive safe integer')
+  if (sourceFormat !== 'python' && sourceFormat !== 'yaml')
+    throw new Error('SkyDiscover source format must be python or yaml')
   assertOptimizerModel(config.optimizer, 'SkyDiscover optimizer')
   const optimizer = snapshotOptimizerModel(config.optimizer)
   const identity = externalOptimizerRunnerIdentity(config.runner, worker)
@@ -76,6 +80,7 @@ export function skyDiscoverSolutionOptimizationMethod<TScenario extends Scenario
     evaluationId: contentHash({
       evaluator: config.evaluationId,
       iterations,
+      ...(sourceFormat === 'yaml' ? { sourceFormat } : {}),
       optimizer: {
         model: optimizer.model,
         callRef: optimizer.callRef,
@@ -88,7 +93,7 @@ export function skyDiscoverSolutionOptimizationMethod<TScenario extends Scenario
     resume: 'never',
     async run(context) {
       if (typeof context.seedCandidate !== 'string')
-        throw new Error('SkyDiscover solution search requires one Python source string')
+        throw new Error('SkyDiscover solution search requires one source string')
       const examples = [...context.trainSet, ...context.selectionSet].map(({ id }) => id)
       if (!examples.length) throw new Error('SkyDiscover requires train or selection cases')
       const { storage } = context
@@ -105,7 +110,7 @@ export function skyDiscoverSolutionOptimizationMethod<TScenario extends Scenario
         token: randomBytes(24).toString('hex'),
         maxEvaluations: context.maxEvaluations,
         evaluate: async (request, signal, measured) => {
-          if (typeof request.candidate !== 'string') throw new Error('Expected Python source')
+          if (typeof request.candidate !== 'string') throw new Error('Expected one source string')
           const result = await context.evaluate(request, signal, measured)
           if (result.info.status === 'scored') {
             const cases = scored.get(request.candidate) ?? new Set<string>()
@@ -138,6 +143,7 @@ export function skyDiscoverSolutionOptimizationMethod<TScenario extends Scenario
             signal: context.signal,
             input: {
               baseline: context.seedCandidate,
+              sourceFormat,
               objective: context.objective,
               seed: context.seed,
               examples,
@@ -160,7 +166,8 @@ export function skyDiscoverSolutionOptimizationMethod<TScenario extends Scenario
             !isRecord(output) ||
             typeof output.candidate !== 'string' ||
             output.revision !== source.revision ||
-            output.version !== source.version
+            output.version !== source.version ||
+            (sourceFormat === 'yaml' && output.sourceFormat !== sourceFormat)
           ) {
             throw new Error('SkyDiscover result lacks a candidate or the pinned worker identity')
           }
