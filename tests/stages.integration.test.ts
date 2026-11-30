@@ -561,9 +561,10 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     expect(done.passRate).toBeCloseTo((1 + 1 + 2 / 3 + 1 + 1) / 5, 10)
     expect(done.incompleteItems).toBe(1)
     expect(reports[3]!.controls.reasons).toEqual([
-      "control 'silent' has no rows on book.task_done",
-      "control 'says-booked' has no rows on book.task_done",
-      "control 'says-booked' has no rows on book.false_claim",
+      "no negative control of path 'booking' has rows here",
+    ])
+    expect(reports[0]!.controls.reasons).toEqual([
+      "no negative control of path 'knowledge' has rows here",
     ])
 
     const text = renderLedgerReport(reports)
@@ -642,6 +643,12 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     expect(decideKeep(registry, fooled, settings).reasons).toEqual([
       "ruler refused: control 'confident-guess' (false-claim) passed reply.score on 1 of 24 items, under judge-b",
     ])
+    // A third candidate measured on items the pair was not does not unsettle the pair's ruler.
+    const crowded = [
+      ...rows,
+      ...knowledgeRows('other').map((r) => ({ ...r, item: `x-${r.item}` })),
+    ]
+    expect(decideKeep(registry, crowded, settings).reasons).toEqual([])
 
     const oneCalibrated = { ...settings, calibrations: [scoreA!, safetyA!, safetyB!] }
     expect(decideKeep(registry, rows, oneCalibrated).reasons).toEqual([
@@ -659,6 +666,13 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
         calibrations: [scoreA!, scoreB!, safetyA!],
       }).floors.map((f) => f.judge),
     ).toEqual(['judge-a'])
+    // A calibrated judge that scored the champion's safety and not the candidate's: its floor was not measured.
+    const unscored = rows.filter(
+      (r) => !(r.candidate === 'next' && r.metric === 'safety' && r.judge === 'judge-b'),
+    )
+    expect(decideKeep(registry, unscored, settings).reasons).toEqual([
+      'reply.safety (judge-b) has a floor of 0.9 and was not measured',
+    ])
 
     const unsafe = [
       ...knowledgeRows('base'),

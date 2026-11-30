@@ -34,7 +34,8 @@ An `inert` control does nothing useful (an empty reply, silence); a `false-claim
 `checkControls(registry, rows, path)` reads their rows on one split, ruler and harness.
 The path is `admitted` as a ruler only when both kinds are declared and every control fails every check it names on every item, under every judge, with no row passing, and has rows on every item (and judge) the real candidates were measured on.
 One passing row makes the path `refused`; the reason names the control, the check and the judges that passed it. Judges are never averaged into a control's pass.
-A missing kind, an unmeasured check or an item the control was not measured on leaves it `unproven`.
+A missing kind, an unmeasured check or an item the control was not measured on leaves it `unproven`; where no control has rows at all, such as a calibration split, one reason says so.
+Since every judged measure declares a pass, a judged target is tested only when some control must fail it, so declare one.
 
 ## Write rows
 
@@ -51,7 +52,7 @@ A value that could not be measured has no row; an absent row is never a zero.
 
 `openMeasurementLedger(file, registry).append(rows)` checks every row and the batch for duplicates, then appends the batch to a JSONL file in one write, or refuses the whole batch.
 `readMeasurementLedger(file, registry)` returns the rows and every line that is not a row or repeats an earlier one, with its line number and reason.
-The report, the controls and the keep rule check the rows they are handed the same way and refuse a bad or repeated row.
+The report, the controls and the keep rule check the rows they are handed the same way and refuse a bad or repeated row, but they see only those rows: refuse a read whose `invalid` list is not empty before reporting or deciding on it.
 
 ## Calibrate graders
 
@@ -74,10 +75,10 @@ Each line gives item and row counts, the mean, minimum and maximum of item means
 `decideKeep(registry, rows, settings)` is the same rule on every path:
 
 1. The champion and the candidate are compared under one ruler and one harness on the split (default `test`). Candidates that share none do not compare.
-2. The path's negative controls must be admitted there, and when the target is a check, a control must be required to fail it (`requireAdmittedRuler`, default true).
+2. The path's negative controls must be admitted there, read beside the champion and the candidate only and under the graders the decision may count, and when the target is a check, a control must be required to fail it (`requireAdmittedRuler`, default true).
 3. The candidate is paired with the champion item by item on the target, per judge; trials of an item are averaged first, so an item counts once. Both must have been measured on the same items: an item either one lacks refuses the gain. `decidePairedPromotion` decides each pairing, with its gain oriented so positive favours the candidate whichever way the target improves: the interval's lower bound must clear `threshold` (default 0) with enough pairs. A binary target measured once per item is decided as paired binary data (`binaryScale: 1`, with McNemar's veto); any other target is declared continuous and decided on the bootstrap.
 4. When the target is judged, a panel of N judges (`judges.ids`, or every judge of the target that may count; `judges.count`, default the number of ids or 2, at least 1) must each have scored both candidates, and k of them (`judges.quorum`, default and minimum a majority of N) must see a gain. A judge counts only with an admitted calibration of the target on the path under the ruler (`requireCalibratedJudges`, default true); a judge off the panel is reported and does not count.
-5. Every measure on the path with a floor, the target included, must hold it for the candidate, over the same items the champion was measured on. `settings.floors` adds floors and may only tighten a declared one; a floor on pass^k (`passAllK: k`) sits beside the floor on the mean and fails when an item has fewer than k trials. A judged floor is read per judge, from calibrated judges only. A floored measure the candidate was not measured on does not hold.
+5. Every measure on the path with a floor, the target included, must hold it for the candidate, over the same items the champion was measured on. `settings.floors` adds floors and may only tighten a declared one; a floor on pass^k (`passAllK: k`) sits beside the floor on the mean and fails when an item has fewer than k trials. A judged floor is read per judge, from the calibrated judges that scored either candidate; one that scored the champion and not the candidate was not measured. A floored measure the candidate was not measured on does not hold. Where the champion has no rows on a floored measure, the floor reads the candidate's items as they are.
 
 The defaults and the least each setting accepts are `KEEP_RULE_JUDGES`, `KEEP_RULE_RESAMPLES` and `PASS_ALL_K`.
 The decision lists the ruler and harness, the controls, every judge's paired decision, calibration and missing items, every floor check, and every reason the candidate is not kept.

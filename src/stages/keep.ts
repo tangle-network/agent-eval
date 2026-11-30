@@ -171,6 +171,14 @@ export function decideKeep(
   }
   const threshold = settings.threshold ?? 0
   if (!Number.isFinite(threshold)) throw new ValidationError('keep rule: threshold must be finite')
+  if (
+    settings.minPairs !== undefined &&
+    (!Number.isSafeInteger(settings.minPairs) || settings.minPairs < 1)
+  ) {
+    throw new ValidationError(
+      `keep rule: minPairs must be a positive integer, got ${settings.minPairs}`,
+    )
+  }
   const judged = target.measure.grader === 'judge'
   const panelIds = settings.judges?.ids
   let judgeCount: number | null = null
@@ -276,7 +284,20 @@ export function decideKeep(
   const mayCount = (stage: string, metric: string, judge: string | null) =>
     judge === null || !requireCalibrated || verdictOf(stage, metric, judge) === 'admit'
 
-  const controls = controlsOn(registry, scoped, path.id)
+  // The controls are read beside the two candidates only, under the graders this decision may count: a third
+  // candidate's items, or a judge that cannot count, neither proves nor refuses the ruler for this pair.
+  const controlIds = new Set((path.controls ?? []).map((control) => control.candidate))
+  const controls = controlsOn(
+    registry,
+    scoped.filter(
+      (row) =>
+        (row.candidate === settings.champion ||
+          row.candidate === settings.candidate ||
+          controlIds.has(row.candidate)) &&
+        mayCount(row.stage, row.metric, row.judge),
+    ),
+    path.id,
+  )
   if (settings.requireAdmittedRuler ?? true) {
     if (controls.status !== 'admitted') {
       reasons.push(...controls.reasons.map((reason) => `ruler ${controls.status}: ${reason}`))
@@ -446,7 +467,8 @@ export function decideKeep(
                 scoped
                   .filter(
                     (row) =>
-                      row.candidate === settings.candidate &&
+                      (row.candidate === settings.candidate ||
+                        row.candidate === settings.champion) &&
                       row.stage === stage &&
                       row.metric === measure.metric,
                   )

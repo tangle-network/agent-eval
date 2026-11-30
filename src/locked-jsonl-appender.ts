@@ -40,7 +40,10 @@ export class LockedJsonlAppender {
     })
   }
 
-  /** Appends every entry in one write, so a failed write leaves none of them half-recorded behind the others. */
+  /**
+   * Appends every entry in one write call. A write the disk cuts short can still leave part of the batch, ending in a
+   * partial line that a reader of the file sees is not JSON.
+   */
   async appendAll(entries: readonly unknown[]): Promise<void> {
     if (entries.length === 0) return
     const lines = entries.map((entry) => `${JSON.stringify(entry)}\n`).join('')

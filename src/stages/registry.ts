@@ -217,7 +217,9 @@ function deepFreeze<T>(value: T): T {
 /** Refuses a registry that `defineStageRegistry` did not build, since nothing else validated it. */
 export function assertRegistry(registry: StageRegistry): void {
   if (!DEFINED.has(registry)) {
-    throw new ValidationError('the stage registry must come from defineStageRegistry')
+    throw new ValidationError(
+      'the stage registry must come from defineStageRegistry, of the same installed copy of @tangle-network/agent-eval as the function reading it',
+    )
   }
 }
 

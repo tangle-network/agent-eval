@@ -159,6 +159,26 @@ export function controlsOn(
       unproven.push(`path '${path.id}' declares no ${kind} control`)
     }
   }
+  if (controls.length > 0 && !rows.some((row) => controlIds.has(row.candidate))) {
+    // No control was run here (a calibration split, say): one reason, not one per check.
+    unproven.push(`no negative control of path '${path.id}' has rows here`)
+    return {
+      status: 'unproven',
+      controls: controls.map((control) => ({
+        candidate: control.candidate,
+        kind: control.kind,
+        checks: control.mustFail.map(({ stage, metric }) => ({
+          stage,
+          metric,
+          items: 0,
+          passedItems: [],
+          passedJudges: [],
+          unmeasured: 0,
+        })),
+      })),
+      reasons: unproven,
+    }
+  }
   const results = controls.map((control) => ({
     candidate: control.candidate,
     kind: control.kind,
