@@ -58,7 +58,6 @@ export type {
   HeadroomInput,
   TaskHeadroom,
 } from '../capability-headroom'
-export type { CostEntry, CostSummary, ScenarioCost } from '../cost-tracker'
 export type {
   DetectorEvent,
   DetectorSignal,

@@ -157,7 +157,6 @@ export { AnalystRegistry } from './analyst/registry'
 export { computeFindingId, makeFinding, makeProposalFinding } from './analyst/types'
 export { iqr, welchsTTest } from './baseline'
 export { assertCapabilityHeadroom, capabilityHeadroom } from './capability-headroom'
-export { CostTracker } from './cost-tracker'
 export { errorStreakDetector, observeAll, repeatedActionDetector } from './detectors'
 export { ERROR_COUNT_PATTERNS, extractErrorCount } from './error-count-extractor'
 export {
