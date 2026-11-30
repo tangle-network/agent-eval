@@ -47,6 +47,11 @@ export interface BudgetUseRun {
   variantId?: string
   /** `Run.stop.by`, or `unrecorded` when the producer recorded no stop. */
   stoppedBy: RunStoppedBy | 'unrecorded'
+  /**
+   * The producer reported dropped store writes (`Run.capture.dropped > 0`): spans or ledger
+   * entries may be missing, so tokens, dollars and calls read unknown rather than understated.
+   */
+  captureIncomplete: boolean
   outcome: BudgetUseOutcome
   readings: BudgetUseReading[]
 }
@@ -98,6 +103,7 @@ export async function budgetUseView(
       scenarioId: run.scenarioId,
       ...(run.variantId === undefined ? {} : { variantId: run.variantId }),
       stoppedBy: run.stop?.by ?? 'unrecorded',
+      captureIncomplete: (run.capture?.dropped ?? 0) > 0,
       outcome: outcomeOf(run),
       readings,
     })
@@ -125,12 +131,17 @@ async function readUse(store: TraceStore, run: Run): Promise<BudgetUseReading[]>
   }
   const spans = await llmSpans(store, run.runId)
   const totals = aggregateLlm(spans)
+  // A run whose producer dropped store writes may be missing spans and ledger entries: what
+  // survived would read as a total, an overrun as under-use. Its consumption is unknown.
+  const captureIncomplete = (run.capture?.dropped ?? 0) > 0
   // The spans speak for tokens and dollars only when there are spans and each carries the value;
   // a run with none (the control runtime charges dollars to the ledger alone) reads the ledger.
   const tokensFromSpans =
+    !captureIncomplete &&
     spans.length > 0 &&
     spans.every((span) => span.inputTokens !== undefined && span.outputTokens !== undefined)
-  const dollarsFromSpans = spans.length > 0 && spans.every((span) => span.costUsd !== undefined)
+  const dollarsFromSpans =
+    !captureIncomplete && spans.length > 0 && spans.every((span) => span.costUsd !== undefined)
 
   const readings: BudgetUseReading[] = []
   const read = (
@@ -152,7 +163,7 @@ async function readUse(store: TraceStore, run: Run): Promise<BudgetUseReading[]>
   }
   const fromLedger = (dimension: keyof BudgetSpec) => {
     const used = ledger.get(dimension)
-    return used === undefined ? null : { used, source: 'ledger' as const }
+    return used === undefined || captureIncomplete ? null : { used, source: 'ledger' as const }
   }
   read('wallMs', budget.wallMs, { used: run.endedAt! - run.startedAt, source: 'timestamps' })
   read(

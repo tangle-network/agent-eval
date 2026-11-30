@@ -75,6 +75,23 @@ async function corpus() {
     clock.t += 500
     await e.endRun({ pass: true })
   })
+  // A model call whose span the store refused (its payload cannot serialize): the emitter counts
+  // the dropped write, and the surviving span is not the run's whole consumption.
+  await run('lost-span', { tokens: 1_000, usd: 1 }, async (e, clock) => {
+    await call(e, { inputTokens: 100, outputTokens: 50, costUsd: 0.1 })
+    await e.llm({
+      name: 'turn',
+      model: 'model-under-test',
+      messages: [],
+      inputTokens: 900,
+      outputTokens: 400,
+      costUsd: 0.9,
+      attributes: { size: 1n },
+    })
+    expect(e.captureStats().dropped).toBeGreaterThan(0)
+    clock.t += 1_000
+    await e.endRun({ pass: true }, { by: 'policy' })
+  })
   // No model call and nothing in the ledger: its dollar use is unrecorded, not 0.
   await run('no-calls', { usd: 1 }, async (e, clock) => {
     clock.t += 500
@@ -187,7 +204,12 @@ describe('budgetUseView', () => {
 
     expect(report.noAllotment.runs).toBe(1)
     expect(report.unfinished.runs).toBe(1)
-    expect(report.totalRuns).toBe(11)
+    // Dropped writes: tokens and dollars read unknown, never the surviving span's 150 and $0.10.
+    expect(byScenario['lost-span']!.captureIncomplete).toBe(true)
+    expect(reading('lost-span', 'tokens')).toMatchObject({ used: null, fraction: null })
+    expect(reading('lost-span', 'usd')).toMatchObject({ used: null, fraction: null })
+    expect(byScenario['agent-ended']!.captureIncomplete).toBe(false)
+    expect(report.totalRuns).toBe(12)
   })
 
   it('reads the control runtime dollar spend from the ledger when it made no model call', async () => {
