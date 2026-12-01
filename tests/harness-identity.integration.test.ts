@@ -155,7 +155,9 @@ describe('a lift across harness builds', () => {
 
   it('reads records without a harness as unreported, never as a conflict', async () => {
     const strip = (runs: RunRecord[]) =>
-      runs.map(({ agentProfile: _, ...run }) => run as RunRecord)
+      runs.map(
+        ({ agentProfile: _, resolvedHarness: __, ...run }) => run as RunRecord,
+      )
     const report = await analyzeRuns({
       runs: [...strip(baseline), ...strip(cohort('candidate', '0.172.0', () => 0.8))],
       baselineCandidateId: 'baseline',
