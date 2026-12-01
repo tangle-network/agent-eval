@@ -188,6 +188,21 @@ export function llmJudge<TArtifact = unknown, TScenario extends Scenario = Scena
     dimensions,
     judgeVersion,
     appliesTo: opts.appliesTo,
+    observeServedModel: async (signal) => {
+      // One short completion, not a score. Resume compares this echoed id with the
+      // ids the cached cells' judge receipts recorded, so an alias that moved
+      // cannot keep a score from the build it left.
+      const response = await opts.chat.chat(
+        {
+          model,
+          messages: [{ role: 'user', content: 'Reply with ok.' }],
+          maxTokens: 8,
+          temperature: 0,
+        },
+        { signal },
+      )
+      return response.servedModel
+    },
     async score({
       artifact,
       scenario,

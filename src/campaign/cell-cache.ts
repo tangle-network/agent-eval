@@ -20,6 +20,8 @@ export function assertScheduleCachesReusable<TScenario extends Scenario>(args: {
   costLedger: CostLedgerHandle
   costTags?: Readonly<Record<string, string>>
   rerunInvalidCachedCells: boolean
+  /** Served judge models a live call just observed, by judge name. */
+  liveJudgeServedModels?: Readonly<Record<string, string>>
 }): void {
   const blocked: InvalidCachedCell[] = []
   for (const slot of args.schedule) {
@@ -40,6 +42,14 @@ export function assertScheduleCachesReusable<TScenario extends Scenario>(args: {
           cellId: slot.cellId,
           reason: 'invalid-cost-receipts',
           detail: receiptProblem,
+        })
+      }
+      const snapshotProblem = judgeSnapshotMismatch(cached.cell, args.liveJudgeServedModels)
+      if (snapshotProblem !== undefined && !args.rerunInvalidCachedCells) {
+        blocked.push({
+          cellId: slot.cellId,
+          reason: 'judge-snapshot-mismatch',
+          detail: snapshotProblem,
         })
       }
     } else if (cacheIssueRequiresExplicitRerun(cached.reason) && !args.rerunInvalidCachedCells) {
@@ -160,6 +170,7 @@ export type CacheIssueReason =
   | 'missing-cost-provenance'
   | 'invalid-cost-provenance'
   | 'invalid-cost-receipts'
+  | 'judge-snapshot-mismatch'
   | 'corrupt'
 
 export type CacheRead<TArtifact> =
@@ -212,8 +223,47 @@ export function cacheIssueRequiresExplicitRerun(reason: CacheIssueReason): boole
     reason === 'missing-cost-provenance' ||
     reason === 'invalid-cost-provenance' ||
     reason === 'invalid-cost-receipts' ||
+    reason === 'judge-snapshot-mismatch' ||
     reason === 'corrupt'
   )
+}
+
+/** Successful judge-channel receipts, grouped by judge name. A failed call names the
+ * requested id or `unknown`, so it is not evidence of the build that scored the cell. */
+export function judgeServedModelsFromReceipts(
+  receipts: ReadonlyArray<Pick<CostReceipt, 'channel' | 'actor' | 'model' | 'error'>>,
+): Record<string, string[]> | undefined {
+  const byJudge = new Map<string, string[]>()
+  for (const receipt of receipts) {
+    if (receipt.channel !== 'judge' || receipt.error !== undefined) continue
+    const model = receipt.model.trim()
+    if (!model) continue
+    const list = byJudge.get(receipt.actor) ?? []
+    if (!list.includes(model)) list.push(model)
+    byJudge.set(receipt.actor, list)
+  }
+  return byJudge.size === 0 ? undefined : Object.fromEntries(byJudge)
+}
+
+/**
+ * Why a cached cell's judge builds are not the ones a live call just observed.
+ * A judge the live run did not observe is left alone. No live observation, and
+ * a cell written before judge builds were recorded, are not a mismatch.
+ */
+export function judgeSnapshotMismatch(
+  cached: Pick<CampaignCellResult<unknown>, 'judgeServedModels'>,
+  live: Readonly<Record<string, string>> | undefined,
+): string | undefined {
+  if (live === undefined || cached.judgeServedModels === undefined) return undefined
+  const problems: string[] = []
+  for (const [judge, served] of Object.entries(cached.judgeServedModels)) {
+    const observed = live[judge]
+    if (observed === undefined) continue
+    if (served.length !== 1 || served[0] !== observed) {
+      problems.push(`${judge}: cached ${served.join(', ') || 'none'}, live ${observed}`)
+    }
+  }
+  return problems.length === 0 ? undefined : problems.join('; ')
 }
 
 interface InvalidCachedCell {

@@ -23,6 +23,8 @@ import {
   cacheIssueRequiresExplicitRerun,
   cellAgentReceipts,
   invalidCachedCellsError,
+  judgeServedModelsFromReceipts,
+  judgeSnapshotMismatch,
   readCachedCell,
   withCurrentAgentEvidence,
 } from './cell-cache'
@@ -63,6 +65,8 @@ interface ExecuteCellArgs<TScenario extends Scenario, TArtifact> {
   /** 1-based attempt number for this slot under `cellRetry`. */
   attempt: number
   cellRetry?: CampaignCellRetryPolicy<TArtifact>
+  /** Served judge models observed before this run reused any cache. */
+  liveJudgeServedModels?: Readonly<Record<string, string>>
   /** Fires when the cell's failure is final — never for an attempt that
    *  `cellRetry` will dispatch again. */
   onFailure?: (failure: CellFailure) => void
@@ -107,6 +111,19 @@ function reuseCachedCell<TScenario extends Scenario, TArtifact>(
   if (cached.status === 'hit' && (!cached.cell.error || args.opts.reuseFailedCells)) {
     const receiptProblem = cachedCellReceiptProblem(cached.cell, args.costLedger, stableCostTags)
     if (receiptProblem === undefined) {
+      const snapshotProblem = judgeSnapshotMismatch(cached.cell, args.liveJudgeServedModels)
+      if (snapshotProblem !== undefined) {
+        if (!args.opts.rerunInvalidCachedCells) {
+          throw invalidCachedCellsError([
+            {
+              cellId: args.slot.cellId,
+              reason: 'judge-snapshot-mismatch',
+              detail: snapshotProblem,
+            },
+          ])
+        }
+        return undefined
+      }
       const cell = withCurrentAgentEvidence(cached.cell, args.costLedger, stableCostTags)
       enforceDispatchUsage(
         cell,
@@ -414,6 +431,13 @@ async function judgeArtifact<TScenario extends Scenario, TArtifact>(
   return { judgeScores, errorMessage, failure, fatalCellError }
 }
 
+function judgeServedEvidence(
+  receipts: ReadonlyArray<CostReceipt>,
+): { judgeServedModels?: Record<string, string[]> } {
+  const judgeServedModels = judgeServedModelsFromReceipts(receipts)
+  return judgeServedModels === undefined ? {} : { judgeServedModels }
+}
+
 /** Write the failure receipt and decide whether `cellRetry` dispatches this slot again. */
 function recordCellFailure<TScenario extends Scenario, TArtifact>(
   args: CellArgs<TScenario, TArtifact>,
@@ -537,6 +561,7 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
       cached: false,
       ...harnessEvidence(run.observedHarnesses),
       traceRef,
+      ...judgeServedEvidence(args.costLedger.list({ channel: 'judge', tags: attemptCostTags })),
       ...(args.attempt > 1 ? { retryAttempts: args.attempt - 1 } : {}),
       ...(failure ? { errorStage: failure.stage } : {}),
       ...(failure?.judge ? { errorJudge: failure.judge } : {}),

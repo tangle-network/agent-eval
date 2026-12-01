@@ -14,8 +14,8 @@ import type { CostLedgerHandle, CostLedgerSummary } from '../cost-ledger'
 import { compareCodeUnits } from '../ledger-core/canonical'
 import { computeManifestHash, dispatchRefFor } from './campaign-manifest'
 import { computeAggregates } from './cell-aggregates'
-import { assertScheduleCachesReusable } from './cell-cache'
-import { buildCellSchedule } from './cell-schedule'
+import { assertScheduleCachesReusable, readCachedCell } from './cell-cache'
+import { buildCellSchedule, cellCachePath } from './cell-schedule'
 import { assertCampaignDesign, campaignScenarioIdentity, campaignSplitDigest } from './coverage'
 import {
   type CellFailure,
@@ -253,6 +253,36 @@ export interface CampaignCellRetryPolicy<TArtifact = unknown> {
   retryResult?: (artifact: TArtifact) => boolean
 }
 
+/** The served ids a fresh call to each observable judge reports, when a cached cell recorded some. */
+async function liveJudgeServedModelsForResume<TArtifact, TScenario extends Scenario>(args: {
+  judges: JudgeConfig<TArtifact, TScenario>[]
+  schedule: ReadonlyArray<{ cellId: string }>
+  runDir: string
+  manifestHash: string
+  storage: CampaignStorage
+  signal?: AbortSignal
+}): Promise<Record<string, string> | undefined> {
+  const recorded = args.schedule.some((slot) => {
+    const cached = readCachedCell({
+      storage: args.storage,
+      cachePath: cellCachePath(args.runDir, slot.cellId),
+      cellId: slot.cellId,
+      manifestHash: args.manifestHash,
+    })
+    return cached.status === 'hit' && cached.cell.judgeServedModels !== undefined
+  })
+  if (!recorded) return undefined
+  const live: Record<string, string> = {}
+  let observed = false
+  for (const judge of args.judges) {
+    if (judge.observeServedModel === undefined) continue
+    observed = true
+    const served = await judge.observeServedModel(args.signal ?? new AbortController().signal)
+    if (typeof served === 'string' && served.trim()) live[judge.name] = served.trim()
+  }
+  return observed ? live : undefined
+}
+
 /**
  * Core campaign orchestrator: fan scenarios through dispatch, score with judges, aggregate bootstrap CIs, and persist reproducible `CampaignResult` records.
  */
@@ -336,6 +366,17 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
     opts.cellFilter ? opts.cellFilter({ scenario: slot.scenario, rep: slot.rep }) : true,
   )
 
+  const liveJudgeServedModels = resumable
+    ? await liveJudgeServedModelsForResume({
+        judges,
+        schedule,
+        runDir: opts.runDir,
+        manifestHash,
+        storage,
+        signal: opts.signal,
+      })
+    : undefined
+
   if (resumable) {
     // Execution reads each cache again so another process cannot replace a
     // checked file between this whole-schedule refusal and per-cell reuse.
@@ -347,6 +388,7 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
       costLedger,
       costTags: opts.costTags,
       rerunInvalidCachedCells: opts.rerunInvalidCachedCells ?? false,
+      liveJudgeServedModels,
     })
   }
 
@@ -383,6 +425,7 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
               costPhase,
               runAttemptId,
               attempt,
+              liveJudgeServedModels,
               cellRetry,
               onFailure: opts.abortOnCellError
                 ? (failure) => {

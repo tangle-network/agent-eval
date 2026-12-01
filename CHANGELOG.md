@@ -8,6 +8,8 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ### Changed meanings
 
+- A campaign cell records `judgeServedModels`, the served model ids of its successful judge calls. Resuming a campaign whose cached cells recorded a build asks each such judge for the id it is served now. A difference refuses the resume unless `rerunInvalidCachedCells` is set, in which case only those cells are judged again. A cell written before this field, and a judge that cannot observe a served id, stay reusable.
+
 - Code-agent session intake stamps `agentProfile` on each run: profile `<source>-session`, harness `{id: <source>, version}`. Codex's version is the first `session_meta.payload.cli_version`: a forked rollout copies its parent's header after its own, and the child ran its own build. Claude Code's version is the per-line `version`; a session that ran under several builds names each, comma-joined. The cell leaves out the model, which stays the record's own field.
 - `mintRolloutRows` copies `agentProfile.harness` into `policy.harness` and `policy.harness_version`, which it always wrote as null. `licenseClassOf` therefore reads a Codex session on GLM as `restricted`, where it read `open-weight-api`.
 - `analyzeRuns` lift carries `harnessComparison` from the new `compareHarnessIdentities`. Paired runs whose profile cells name different harnesses, or different versions of one, make `decisionEligible` false and add a hold, unless `harnessTreatment` declares the change. A run with no harness, or a pair where some record names no version, is unreported, not a conflict. The release scorecard adds a `harness-identity` axis.
