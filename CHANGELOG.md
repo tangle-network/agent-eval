@@ -18,6 +18,22 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 - `BenchmarkReport` adds `servedModels` and `harnesses`, the models and harness builds its cells reported.
 - The product-benchmark export writes `unknown` where it wrote the invented `<projectId>-canonical-eval` harness. `agentProfile.resolved.harness` comes only from `resolvedHarness`, an observation, so a declared harness no longer reads as the one that ran. The manifest's `policyAxes.harness` follows `resolved`.
 
+## [2.0.31] — 2026-12-01
+
+- Choose parallel methods without a custom selector
+- Use portable method IDs and owner formatting
+- Run selected proposal methods together within a shared expansion
+- Prove concurrent proposal methods retain exact settlements
+- Record the Harbor suite API in the export inventory
+- Seal Harbor patch tasks for protected candidate assessment
+- fix: unit-clustered pass^k interval resamples unit means; refuse a non-integer passAllKRepeats
+- fix(campaign): the multi-turn test reads each scenario consistency; first-attempt pass^k is a lower bound
+- test(campaign): the hung repeat honours cancellation, as runCampaign requires of a dispatch
+- test(campaign): the hung repeat honours cancellation, as runCampaign requires of a dispatch
+- feat: pass^k where decisions are made: leaderboard, benchmark reports, release confidence
+- feat(campaign): pass^k lower bound, errored-cell blame and retried repeats in repeatReliability
+- test(campaign): pass^k over a campaign where one repeat hangs and one is retried
+
 ## [2.0.30] — 2026-12-01
 
 - feat: let proposal methods stop independently

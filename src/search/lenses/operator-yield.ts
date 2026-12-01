@@ -266,9 +266,14 @@ function screenCostUsd(
   if (edge.proposer !== null) {
     const { operationId } = edge.proposer
     if (operationId === null) return null
-    const operation = state.operation(operationId)
-    if (!operation?.recorded || !operation.costKnown) return null
-    usd += operation.spentUsd / childEdges.get(operationId)!
+    if (trainOnly && edge.methodCostUsd !== undefined) {
+      if (edge.methodCostUsd === null) return null
+      usd += edge.methodCostUsd
+    } else {
+      const operation = state.operation(operationId)
+      if (!operation?.recorded || !operation.costKnown) return null
+      usd += operation.spentUsd / childEdges.get(operationId)!
+    }
   }
   const screenEnd = trainOnly ? undefined : node.decisions[0]?.sequence
   for (const cell of state.cells({ nodeId: node.nodeId })) {

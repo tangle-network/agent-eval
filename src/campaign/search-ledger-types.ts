@@ -178,7 +178,7 @@ export type SearchCostAccounting =
        * `usd` is 0 only so sums stay valid, and readers that report dollars read
        * the source first.
        */
-      source: 'provider' | 'pricing-table' | 'free' | 'subscription'
+      source: 'provider' | 'pricing-table' | 'free' | 'subscription' | 'combined'
     }
   | {
       status: 'unknown'
@@ -423,7 +423,7 @@ export interface SearchOperationRecordedEvent extends SearchLedgerEventBase {
         source: SearchSourceRef
       }
     | {
-        kind: 'deterministic'
+        kind: 'deterministic' | 'compound'
         source: SearchSourceRef
       }
   outcome:
@@ -460,6 +460,8 @@ export interface SearchEdgeRecordedEvent extends SearchLedgerEventBase {
   attribution: SearchEdgeAttribution
   /** Null only on a `seed` edge: the search's starting artifact was not proposed. */
   proposer: SearchProposer | null
+  /** The child share of a compound method's cost, or null when its cost is unknown. */
+  methodCostUsd?: number | null
   /** Why the policy chose these parents. */
   selection: { rule: string; evidence: Record<string, number> } | null
   /** The proposer's redacted rationale. */

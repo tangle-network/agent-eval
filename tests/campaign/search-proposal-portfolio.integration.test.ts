@@ -109,6 +109,175 @@ function port(
   }
 }
 
+it('runs selected methods together and reopens their exact accounting, children and identities', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'proposal-portfolio-parallel-'))
+  try {
+    const path = join(dir, 'ledger.jsonl')
+    const portfolio = source('parallel-repair-and-merge')
+    const recorder = await open(path, portfolio)
+    const started: string[] = []
+    const ready = Promise.withResolvers<void>()
+    const repair = port('repair', ['0.4', '0.5'], 0.4, () => undefined)
+    const merge = port('merge', ['0.8'], 0.8, () => undefined)
+    const modelAccounting = {
+      ...accounting(0.4),
+      cost: { status: 'known', source: 'provider', usd: 0.4 },
+    } as const
+    const modelExecution = { kind: 'model', model: identity.model, source: merge.source } as const
+    const proposer = searchProposalPortfolio({
+      source: portfolio,
+      methods: [
+        {
+          ...repair,
+          async propose(request) {
+            started.push(request.operationId)
+            await ready.promise
+            return repair.propose(request)
+          },
+        },
+        {
+          ...merge,
+          execution: modelExecution,
+          async propose(request) {
+            started.push(request.operationId)
+            ready.resolve()
+            return { ...(await merge.propose(request)), accounting: modelAccounting }
+          },
+        },
+      ],
+      parallel: { maxMethods: 2 },
+    })
+    expect(proposer.childrenPerProposal).toBe(3)
+    const options = {
+      root: '0.1',
+      codec,
+      policy: incumbent(),
+      allocation: uniform(),
+      proposer,
+      executor,
+      maxExpansions: 1,
+    }
+    const result = await runSearch({ recorder, ...options })
+    const reopened = await open(path, portfolio)
+    await runSearch({ recorder: reopened, ...options })
+    expect(started).toEqual(['expand-0--method-0', 'expand-0--method-1'])
+    const operation = result.state.operation('expand-0')!
+    expect(operation).toMatchObject({
+      reservation: { usd: 1.2 },
+      execution: { kind: 'compound', source: portfolio },
+      outcome: 'completed',
+      spentUsd: 0.6,
+    })
+    const proposal = reopened.readBlob(
+      operation.artifacts.find(({ role }) => role === 'proposal')!,
+    ) as SearchProposalBlob
+    expect(proposal.dispatch).toMatchObject([
+      {
+        method: { name: 'repair' },
+        settlement: {
+          operationId: started[0],
+          execution: repair.execution,
+          accounting: accounting(0.2),
+        },
+      },
+      {
+        method: { name: 'merge' },
+        settlement: {
+          operationId: started[1],
+          execution: modelExecution,
+          accounting: modelAccounting,
+        },
+      },
+    ])
+    expect(proposal.children.map(({ method }) => method?.name)).toEqual([
+      'repair',
+      'repair',
+      'merge',
+    ])
+    expect(
+      result.state
+        .edges()
+        .filter(({ proposer }) => proposer)
+        .map(({ methodCostUsd }) => methodCostUsd),
+    ).toEqual([0.1, 0.1, 0.4])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+it('joins cancelled methods and resumes the successful part without retrying it', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'proposal-portfolio-parallel-abort-'))
+  try {
+    const path = join(dir, 'ledger.jsonl')
+    const portfolio = source('parallel-with-cancellation')
+    const controller = new AbortController()
+    const waiting = Promise.withResolvers<void>()
+    const interruption = new Error('pause while one method is running')
+    const ran: string[] = []
+    const proposer = searchProposalPortfolio({
+      source: portfolio,
+      methods: [
+        port('ready', ['0.9'], 0.4, () => ran.push('ready')),
+        {
+          ...port('waiting', [], 0.6, () => undefined),
+          async propose({ signal }) {
+            ran.push('waiting')
+            const cancelled = new Promise<void>((resolve) => {
+              signal.addEventListener('abort', () => resolve(), { once: true })
+            })
+            waiting.resolve()
+            await cancelled
+            ran.push('joined')
+            signal.throwIfAborted()
+            throw new Error('expected cancellation')
+          },
+        },
+      ],
+      parallel: { maxMethods: 2, selectMethods: () => ['ready', 'waiting'] },
+    })
+    const options = {
+      root: '0.1',
+      codec,
+      policy: incumbent(),
+      allocation: uniform(),
+      proposer,
+      executor,
+      maxExpansions: 1,
+    }
+    const interrupted = runSearch({
+      ...options,
+      recorder: await open(path, portfolio),
+      signal: controller.signal,
+    })
+    const rejected = expect(interrupted).rejects.toThrow(interruption.message)
+    await waiting.promise
+    controller.abort(interruption)
+    await rejected
+    expect(ran).toEqual(['ready', 'waiting', 'joined'])
+
+    const recorder = await open(path, portfolio)
+    const resumed = await runSearch({ ...options, recorder })
+    expect(ran).toEqual(['ready', 'waiting', 'joined'])
+    const operation = resumed.state.operation('expand-0')!
+    expect(operation).toMatchObject({ outcome: 'partial', spentUsd: 0.2, costKnown: false })
+    const proposal = recorder.readBlob(
+      operation.artifacts.find(({ role }) => role === 'proposal')!,
+    ) as SearchProposalBlob
+    expect(proposal.dispatch?.map(({ settlement }) => settlement?.outcome.status)).toEqual([
+      'completed',
+      'failed',
+    ])
+    expect(proposal.dispatch?.[1]?.settlement?.outcome).toMatchObject({
+      failure: { code: 'proposal-method-cancelled' },
+    })
+    expect(
+      resumed.state.edges().find(({ proposer }) => proposer?.name === 'ready')?.methodCostUsd,
+    ).toBe(0.2)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 it('resumes the interrupted turn and exposes all three configured methods with child evidence', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'proposal-portfolio-'))
   try {
