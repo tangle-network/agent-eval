@@ -25,6 +25,7 @@ import { openSearchLedger } from './search-ledger'
 import { SearchRecorder, surfaceNode } from './search-ledger-recording'
 import type { SearchOpenedEvent } from './search-ledger-types'
 import { incumbent } from './search-policy'
+import { searchProposerView } from './search-summary'
 import { inMemoryCampaignStorage } from './storage'
 
 const SOURCE = { uri: 'test:search-claim', revision: hashCanonical('search-claim-test') }
@@ -46,6 +47,7 @@ async function searchOptions(
     outerJudge?: SearchOpenedEvent['objective']['judge']
     containment?: NestedSearchContainment
     tokenUsageUnknown?: boolean
+    maxNodes?: number
   },
 ): Promise<RunSearchOptions<string>> {
   const storage = inMemoryCampaignStorage()
@@ -87,7 +89,7 @@ async function searchOptions(
       budget: {
         maxUsd: null,
         maxCells: null,
-        maxNodes: 2,
+        maxNodes: outerOrInner?.maxNodes ?? 2,
         deadline: null,
         maxConcurrency: null,
         reservedClaimUsd: 0,
@@ -161,6 +163,67 @@ async function searchOptions(
 
 const closedSearch = async (direction: 'maximize' | 'minimize') =>
   runSearch(await searchOptions(direction))
+
+it('retains each proposal method and reports only train yield to future proposals', async () => {
+  const options = await searchOptions('maximize', 'x', {
+    searchId: 'method-portfolio',
+    maxNodes: 3,
+  })
+  const method = { kind: 'optimizer', name: 'gepa', source: SOURCE } as const
+  const { proposer, executor } = options
+  const run = () =>
+    runSearch({
+      ...options,
+      proposer: {
+        ...proposer,
+        childrenPerProposal: 2,
+        async propose(request) {
+          const ordinary = await proposer.propose(request)
+          return {
+            children: [
+              { ...ordinary.children[0]!, method },
+              { artifact: options.root, label: 'already measured', rationale: 'proposed again' },
+            ],
+            accounting: {
+              ...ordinary.accounting,
+              cost: { status: 'known', usd: 2, source: 'pricing-table' },
+            },
+          }
+        },
+      },
+      executor: {
+        ...executor,
+        lanes: () => [{ name: 'test', capacity: 4, costCap: 'hard', cellUsd: 8 }],
+        async run(work) {
+          const observed = await executor.run(work)
+          return {
+            ...observed,
+            accounting: {
+              ...observed.accounting,
+              cost: {
+                status: 'known',
+                usd: work.split === 'train' ? 0.5 : 8,
+                source: 'pricing-table',
+              },
+            },
+          }
+        },
+      },
+    })
+  const result = await run()
+  expect(result.claim?.decision).toBe('ship')
+  expect(result.state.edges().find(({ label }) => label === 'better')?.proposer).toEqual({
+    ...method,
+    operationId: 'expand-0',
+  })
+  expect(searchProposerView(result.state).methodYield()).toMatchObject([
+    { method: 'gepa', proposals: 1, reproposals: 0, yield: { n: 1, mean: 0.25 }, weight: null },
+    { method: 'one-child', proposals: 1, reproposals: 1, yield: { n: 0 }, weight: null },
+  ])
+  expect(searchProposerView((await run()).state).methodYield()).toEqual(
+    searchProposerView(result.state).methodYield(),
+  )
+})
 
 describe('nested search resource budgets on zero-dollar models', () => {
   const allowed = { maxCellAttempts: 100, maxOperations: 4, maxTokens: 1000 }
