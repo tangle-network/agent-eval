@@ -29,6 +29,11 @@ export interface ReceiptRun {
 export interface Receipt {
   snapshotCommit: string
   appliedCommit: string | null
+  /**
+   * Present when `appliedCommit`'s own diff was applied onto this commit
+   * instead of `appliedCommit` being checked out whole.
+   */
+  appliedOnto?: string
   graderSha256: LedgerHash
   /** The first failing run's verdict, or the first run's when every run passed. */
   exitCode: number
@@ -48,6 +53,8 @@ export interface TakenReceipt {
   receipt: Receipt
   /** The environment failed to install on some run, so the receipt holds no verdict. */
   environmentError: boolean
+  /** Tests or test files any run failed on a load or binding error rather than an assertion. */
+  loadOrBindingErrors: string[]
 }
 
 /** Where receipts run: the configured host kind, and its id or this machine's hostname. */
@@ -69,6 +76,8 @@ export async function takeReceipt(
     repo: RealWorkRepo
     snapshot: string
     applied: string | null
+    /** Grade `result`, the commit holding `applied`'s own diff applied onto `base`. */
+    appliedOnto?: { base: string; result: string }
     grader: Grader
     machine: Omit<ReceiptHost, 'runId'>
   },
@@ -77,8 +86,9 @@ export async function takeReceipt(
     ensureRunClone(cache, workdir)
     const details: GraderRun[] = []
     const logs: string[] = []
+    const graded = { ...run, applied: run.appliedOnto?.result ?? run.applied }
     for (let index = 0; index < RECEIPT_RUNS; index++) {
-      const result = await gradedRun(workdir, run)
+      const result = await gradedRun(workdir, graded)
       details.push(result)
       logs.push(`--- run ${index + 1} ---\n${result.log}`)
       if (result.environmentError) break
@@ -88,6 +98,7 @@ export async function takeReceipt(
     const unsigned = {
       snapshotCommit: run.snapshot,
       appliedCommit: run.applied,
+      ...(run.appliedOnto === undefined ? {} : { appliedOnto: run.appliedOnto.base }),
       graderSha256: run.grader.sha256,
       exitCode: verdict.exitCode,
       passed: verdict.passed,
@@ -106,6 +117,7 @@ export async function takeReceipt(
     return {
       receipt: { ...unsigned, receiptDigest: receiptDigestOf(unsigned) },
       environmentError: details.some((result) => result.environmentError),
+      loadOrBindingErrors: [...new Set(details.flatMap((result) => result.loadOrBindingErrors))],
     }
   } finally {
     removeDirectory(workdir)

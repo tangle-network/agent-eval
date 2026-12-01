@@ -109,12 +109,7 @@ export type {
 } from '../paired-arms'
 export type { PairedDeltaTestOptions, PairedDeltaTestResult } from '../paired-delta-test'
 export type { Objective, ParetoResult } from '../pareto'
-export type {
-  HeldOutPartition,
-  PartitionHeldOutOptions,
-  TrainSelectionTestOptions,
-  TrainSelectionTestPartition,
-} from '../partition-held-out'
+export type { HeldOutPartition, PartitionHeldOutOptions } from '../partition-held-out'
 export type {
   ProductBenchmarkExportOptions,
   ProductBenchmarkExportResult,

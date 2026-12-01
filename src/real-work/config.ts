@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { BENCHMARK_SPLIT_SEED } from '../benchmarks/types'
 import { ConfigError } from '../errors'
 
 const nonEmpty = z.string().min(1)
@@ -32,6 +33,12 @@ const repoSchema = z.strictObject({
       mode: z.enum(['argv', 'env', 'none']).default('argv'),
       lockfile: nonEmpty.default('package-lock.json'),
       timeout: timeoutMs.default(120_000),
+      /**
+       * Paths (exact, or a prefix) of the gate's own configuration, such as
+       * runner configs and setup files. A solver's edits to them are left out
+       * of the change it is graded on, like edits to the grader and lockfile.
+       */
+      configPaths: z.array(nonEmpty).default([]),
     })
     .optional(),
   /** Installs the frozen environment; run after every clean checkout. */
@@ -78,7 +85,10 @@ const configSchema = z.strictObject({
   maxAddedLines: z.number().int().positive().default(400),
   /** A change touching more files than this is `too-large`. */
   maxFiles: z.number().int().positive().default(60),
-  /** Paths (exact, or a prefix) whose change alone is `generated-only`. */
+  /**
+   * Paths (exact, or a prefix) whose change alone is `generated-only`. They
+   * are never source paths when a later fix's overlap is counted.
+   */
   generatedOnly: z
     .array(nonEmpty)
     .default(['package-lock.json', 'pnpm-lock.yaml', 'dist/', 'generated/']),
@@ -97,11 +107,27 @@ const configSchema = z.strictObject({
     .refine((value) => Number.isFinite(Date.parse(value)), 'builtAt must be an ISO time')
     .optional(),
   visibility: nonEmpty.default('private'),
-  /** Invoked as `<command> <workdir> <gate> <prompt>`. */
+  /**
+   * Invoked as `<command> <workdir> <gate> <prompt>`. `name` is the protocol's
+   * id; the protocol, model, harness and driver are its measurement identity.
+   */
   middleModel: z.strictObject({
     name: nonEmpty,
     command: nonEmpty,
-    timeout: timeoutMs.default(600_000),
+    /** Kills the command after this many ms. Defaults to the protocol's wall and may not be shorter. */
+    timeout: timeoutMs.optional(),
+    protocol: z.strictObject({
+      turns: z.number().int().positive(),
+      completionTokens: z.number().int().positive(),
+      wallS: z.number().positive(),
+      /** What the solver is shown between turns, for example `gate` or `none`. */
+      feedback: nonEmpty,
+    }),
+    /** The pinned model the command calls. */
+    model: nonEmpty,
+    harness: z.strictObject({ id: nonEmpty, version: nonEmpty }),
+    /** The file whose bytes are the driver; its sha256 is recorded as `driverSha256`. */
+    driver: nonEmpty,
   }),
   /** Invoked as `<command> <workdir> <prompt> <storesRoot>`, the tools in `REAL_WORK_RETRIEVAL_TOOLS`. */
   retrieval: z.strictObject({
@@ -116,13 +142,24 @@ const configSchema = z.strictObject({
       count: z.number().int().positive().nullable().default(null),
     })
     .default({ agent: 'outside-auditor', count: null }),
+  /**
+   * Each task's split is `deterministicSplit('real-work::<id>', seed, cuts)`.
+   * `priorRelease` is the directory of the previous release's pages, whose
+   * test tasks stay in test and whose train and selection tasks may not move
+   * there.
+   */
   seal: z
     .strictObject({
-      minTest: z.number().int().positive().default(40),
-      maxTestShare: z.number().positive().max(1).default(0.4),
+      seed: nonEmpty.default(BENCHMARK_SPLIT_SEED),
+      cuts: z
+        .tuple([z.number(), z.number()])
+        .refine(([a, b]) => a > 0 && a < b && b < 1, 'seal.cuts must satisfy 0 < a < b < 1')
+        .default([0.6, 0.8]),
+      /** A repository with at least this many tasks and none in test has one new task promoted. */
       minPerRepo: z.number().int().positive().default(5),
+      priorRelease: nonEmpty.optional(),
     })
-    .default({ minTest: 40, maxTestShare: 0.4, minPerRepo: 5 }),
+    .default({ seed: BENCHMARK_SPLIT_SEED, cuts: [0.6, 0.8], minPerRepo: 5 }),
   /** Where receipts ran, for example a gate or a sandbox. The id defaults to this machine's hostname. */
   host: z
     .strictObject({ kind: nonEmpty.default('local'), id: nonEmpty.optional() })
@@ -135,8 +172,11 @@ const configSchema = z.strictObject({
 
 export type RealWorkRepo = z.output<typeof repoSchema>
 export type ChangeKindRule = z.output<typeof kindRuleSchema>
-export type RealWorkConfig = Omit<z.output<typeof configSchema>, 'stores'> & {
+type ParsedConfig = z.output<typeof configSchema>
+export type MiddleModelConfig = Omit<ParsedConfig['middleModel'], 'timeout'> & { timeout: number }
+export type RealWorkConfig = Omit<ParsedConfig, 'stores' | 'middleModel'> & {
   stores: { root: string }
+  middleModel: MiddleModelConfig
 }
 
 export function parseRealWorkConfig(value: unknown): RealWorkConfig {
@@ -159,10 +199,23 @@ export function parseRealWorkConfig(value: unknown): RealWorkConfig {
       }
     }
   }
+  const wallMs = config.middleModel.protocol.wallS * 1000
+  const timeout = config.middleModel.timeout ?? Math.ceil(wallMs)
+  if (timeout < wallMs) {
+    throw new ConfigError(
+      `middleModel.timeout ${timeout} ms is shorter than the protocol's wall of ${wallMs} ms`,
+    )
+  }
   return {
     ...config,
+    middleModel: { ...config.middleModel, timeout },
     stores: config.stores ?? { root: join(config.outDir, '.work', 'stores') },
   }
+}
+
+/** The path is one of `patterns` or sits under one: how `generatedOnly` and `gate.configPaths` match. */
+export function matchesDeclaredPath(path: string, patterns: readonly string[]): boolean {
+  return patterns.some((pattern) => path === pattern || path.startsWith(pattern))
 }
 
 export function loadRealWorkConfig(path: string): RealWorkConfig {
