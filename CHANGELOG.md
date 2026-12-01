@@ -4,7 +4,43 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
-## Unreleased
+## [2.0.29] — 2026-12-01
+
+- test(report): give the fixture run record a snapshot-versioned model, as run records require
+- test(benchmarks): give the fixture records a snapshot-versioned model, as run records require
+- test(pipelines): the breach view sees both capped runs, the token cap and the dollar cap
+- docs(changelog): name every changed meaning of the Tier 1 fixes
+- fix(report): repeats of one task get no interval, not a Wilson interval
+- fix(pipelines): budget use reads unknown, not understated, when the producer dropped writes
+- test(pipelines): the budget and abort groups hold the control loops the runtime gives a default wall
+- fix(cost): keep CostTracker, deprecated, with its cost per completed task fixed in place
+- feat(report): record the agent report and cross it with the graded outcome
+- test(report): what the agent said beside what the grader found
+- fix(judges): refuse colliding concept names; keep the served model and the zero-weight mean
+- fix(cost)!: retire CostTracker; CostLedger owns cost per completed task, null when unpriced
+- test(cost): cost per completed task through CostLedger, priced, unpriced and failed calls
+- fix(experiment): refuse a NaN or negative maxFlipRate at seal
+- fix(completion): content-less items serve one requirement; distinct ones choose first; read every window
+- fix(benchmarks): read the declared pass from the retained evaluation; leaderboard reads loosely
+- fix(trace): read ledger-only spend, keep zero allotments, tell a wall stop from a cancel
+- fix(trace): keep classifyFailureReason a FailureClass; count classed runs with no verdict
+- fix(judges): the semantic concept judge scores every expected concept and only those
+- test(judges): the semantic concept judge against a provider that omits and invents concepts
+- fix(scorecard): no Cohen d from summation residue on zero-spread cells
+- fix(completion): match each requirement on its own; never fail a requirement on unread content
+- test(completion): the oracle on a combined report and on content past the checker window
+- fix(benchmarks): no pass invented from a score; mean score beside pass rate
+- test(benchmarks): an undeclared pass stays undeclared through the report, leaderboard and scorecard
+- fix(experiment): the oracle-determinism gate requires its registered replicates
+- test(experiment): the oracle-determinism gate on the recorded probe cut to one replicate
+- feat(trace): record what ended a run and read how much of its budget it used
+- test(pipelines): budget use read from real producers, stopped early or capped
+- fix(scorecard): test zero-spread cells by rank, gate 0/1 moves on the rate, keep the median rule below 2 repeats
+- fix(trace): class an aborted run by its reason and a run nothing graded as ungraded
+- test(trace): a run class reads what the run recorded
+- fix(baseline): welchsTTest reads a constant sample as zero variance instead of throwing
+- fix(scorecard): decide a cell on its tested means; Fisher exact for 0/1 repeats
+- test(scorecard): a diff of repeat scores decides on the means it tests
 
 ### Changed meanings
 
