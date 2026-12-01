@@ -137,7 +137,7 @@ gepa-source = [
 prism-source = [{ name = "agent-harness-optimizer", marker = "python_full_version >= '3.12'", git = "https://github.com/airbnb/agent-harness-optimizer.git?rev=0d7652b42296c8df07532fa3787fc956250741e7" }]
 skillopt-source = [
     { name = "cryptography", specifier = ">=50.0.1" },
-    { name = "skillopt", git = "https://github.com/microsoft/SkillOpt.git?rev=bd8a3bb7591afa6c1e923bc263417c33a5a09909" },
+    { name = "skillopt", git = "https://github.com/microsoft/SkillOpt.git?rev=9a4b84873939f1ccbbc90471b37b53861077d81f" },
 ]
 
 [[package]]
@@ -3600,7 +3600,7 @@ wheels = [
 [[package]]
 name = "skillopt"
 version = "0.2.0"
-source = { git = "https://github.com/microsoft/SkillOpt.git?rev=bd8a3bb7591afa6c1e923bc263417c33a5a09909#bd8a3bb7591afa6c1e923bc263417c33a5a09909" }
+source = { git = "https://github.com/microsoft/SkillOpt.git?rev=9a4b84873939f1ccbbc90471b37b53861077d81f#9a4b84873939f1ccbbc90471b37b53861077d81f" }
 dependencies = [
     { name = "azure-core" },
     { name = "azure-identity" },
