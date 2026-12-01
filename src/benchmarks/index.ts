@@ -46,8 +46,8 @@ export {
 } from './harbor'
 export {
   type HarborPatchCandidateCase,
-  sealHarborPatchBenchmarkSuite,
   type SealHarborPatchBenchmarkSuiteOptions,
+  sealHarborPatchBenchmarkSuite,
 } from './harbor-candidate'
 export {
   type CaseEnvironmentOptions,

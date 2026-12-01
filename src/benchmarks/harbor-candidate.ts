@@ -42,7 +42,9 @@ export async function sealHarborPatchBenchmarkSuite<TArtifact>({
 }> {
   const revision = adapter.source?.revision
   if (!adapter.id || !revision?.trim()) {
-    throw new Error('Harbor candidate benchmark requires a benchmark id and an exact source revision')
+    throw new Error(
+      'Harbor candidate benchmark requires a benchmark id and an exact source revision',
+    )
   }
   const source = {
     id: adapter.id,
