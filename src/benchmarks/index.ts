@@ -45,6 +45,11 @@ export {
   type HarborTaskPayload,
 } from './harbor'
 export {
+  type HarborPatchCandidateCase,
+  sealHarborPatchBenchmarkSuite,
+  type SealHarborPatchBenchmarkSuiteOptions,
+} from './harbor-candidate'
+export {
   type CaseEnvironmentOptions,
   dockerHostEnv,
   prepareCaseEnvironment,
