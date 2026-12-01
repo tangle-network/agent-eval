@@ -119,6 +119,7 @@ it('runs selected methods together and reopens their exact accounting, children 
     const ready = Promise.withResolvers<void>()
     const repair = port('repair', ['0.4', '0.5'], 0.4, () => undefined)
     const merge = port('merge', ['0.8'], 0.8, () => undefined)
+    const modelAccounting = { ...accounting(0.4), cost: { status: 'known', source: 'provider', usd: 0.4 } } as const
     const modelExecution = { kind: 'model', model: identity.model, source: merge.source } as const
     const proposer = searchProposalPortfolio({
       source: portfolio,
@@ -137,7 +138,7 @@ it('runs selected methods together and reopens their exact accounting, children 
           async propose(request) {
             started.push(request.operationId)
             ready.resolve()
-            return merge.propose(request)
+            return { ...(await merge.propose(request)), accounting: modelAccounting }
           },
         },
       ],
@@ -174,10 +175,64 @@ it('runs selected methods together and reopens their exact accounting, children 
       },
       {
         method: { name: 'merge' },
-        settlement: { operationId: started[1], execution: modelExecution, accounting: accounting(0.4) },
+        settlement: { operationId: started[1], execution: modelExecution, accounting: modelAccounting },
       },
     ])
     expect(proposal.children.map(({ method }) => method?.name)).toEqual(['repair', 'repair', 'merge'])
+    expect(result.state.edges().filter(({ proposer }) => proposer).map(({ methodCostUsd }) => methodCostUsd))
+      .toEqual([0.1, 0.1, 0.4])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+it('joins cancelled methods and resumes the successful part without retrying it', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'proposal-portfolio-parallel-abort-'))
+  try {
+    const path = join(dir, 'ledger.jsonl')
+    const portfolio = source('parallel-with-cancellation')
+    const controller = new AbortController()
+    const waiting = Promise.withResolvers<void>()
+    const interruption = new Error('pause while one method is running')
+    const ran: string[] = []
+    const proposer = searchProposalPortfolio({
+      source: portfolio,
+      methods: [
+        port('ready', ['0.9'], 0.4, () => ran.push('ready')),
+        {
+          ...port('waiting', [], 0.6, () => undefined),
+          async propose({ signal }) {
+            ran.push('waiting')
+            const cancelled = new Promise<void>((resolve) => {
+              signal.addEventListener('abort', () => resolve(), { once: true })
+            })
+            waiting.resolve()
+            await cancelled
+            ran.push('joined')
+            signal.throwIfAborted()
+            throw new Error('expected cancellation')
+          },
+        },
+      ],
+      parallel: { maxMethods: 2, selectMethods: () => ['ready', 'waiting'] },
+    })
+    const options = { root: '0.1', codec, policy: incumbent(), allocation: uniform(), proposer, executor, maxExpansions: 1 }
+    const interrupted = runSearch({ ...options, recorder: await open(path, portfolio), signal: controller.signal })
+    const rejected = expect(interrupted).rejects.toThrow(interruption.message)
+    await waiting.promise
+    controller.abort(interruption)
+    await rejected
+    expect(ran).toEqual(['ready', 'waiting', 'joined'])
+
+    const recorder = await open(path, portfolio)
+    const resumed = await runSearch({ ...options, recorder })
+    expect(ran).toEqual(['ready', 'waiting', 'joined'])
+    const operation = resumed.state.operation('expand-0')!
+    expect(operation).toMatchObject({ outcome: 'partial', spentUsd: 0.2, costKnown: false })
+    const proposal = recorder.readBlob(operation.artifacts.find(({ role }) => role === 'proposal')!) as SearchProposalBlob
+    expect(proposal.dispatch?.map(({ settlement }) => settlement?.outcome.status)).toEqual(['completed', 'failed'])
+    expect(proposal.dispatch?.[1]?.settlement?.outcome).toMatchObject({ failure: { code: 'proposal-method-cancelled' } })
+    expect(resumed.state.edges().find(({ proposer }) => proposer?.name === 'ready')?.methodCostUsd).toBe(0.2)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

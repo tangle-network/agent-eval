@@ -86,6 +86,7 @@ export class SearchKernel<TArtifact> {
       state: () => this.state,
       now: options.now ?? Date.now,
       operationPriorUsd: () => options.proposer.reservationUsd ?? 0,
+      operationFloorUsd: () => options.proposer.reservationFloorUsd ?? 0,
     })
     this.artifacts = new SearchArtifactCache((nodeId) =>
       options.codec.load(options.recorder, this.state.node(nodeId)!),
@@ -206,7 +207,7 @@ export class SearchKernel<TArtifact> {
       if (operation.recorded) {
         this.lanes.recordOperationCost(operation.spentUsd)
         recorded.push(expansion)
-        if (operation.outcome === 'completed') this.proposals.completed.push(expansion)
+        if (operation.outcome !== 'failed') this.proposals.completed.push(expansion)
         continue
       }
       await this.recorder.recordOperation({
@@ -666,6 +667,7 @@ export class SearchKernel<TArtifact> {
     }
     const { maxNodes } = this.state.header!.budget
     const room = maxNodes === null ? Number.POSITIVE_INFINITY : maxNodes - this.state.audit.nodes
+    const outcome = result.outcome ?? ({ status: 'completed' } as const)
     const parents = completion.request.parents as ReadonlyArray<{
       nodeId: string
       artifact: TArtifact
@@ -687,7 +689,7 @@ export class SearchKernel<TArtifact> {
           }
         : {}),
       ...(result.stop === undefined ? {} : { stop: redactText(result.stop, { profile: 'share' }) }),
-      children: result.children.slice(0, Math.max(0, room)).map((child) => ({
+      children: (outcome.status === 'failed' ? [] : result.children.slice(0, Math.max(0, room))).map((child) => ({
         node: codec.node(this.recorder, child.artifact),
         diffs: parents.map((parent) => codec.diff(this.recorder, parent.artifact, child.artifact)),
         label: redactText(child.label, { profile: 'share' }),
@@ -695,6 +697,7 @@ export class SearchKernel<TArtifact> {
         method: SearchProposalMethodSchema.parse(
           child.method ?? { kind: proposer.kind, name: proposer.name, source: proposer.source },
         ),
+        ...(child.methodOperationId === undefined ? {} : { methodOperationId: child.methodOperationId }),
         attribution: child.attribution ?? null,
         invalid: admit?.(child.artifact) ?? null,
       })),
@@ -703,12 +706,16 @@ export class SearchKernel<TArtifact> {
       operationId,
       operationKind: 'candidate-generation',
       execution: result.execution ?? proposer.execution,
-      outcome: { status: 'completed' },
+      outcome,
       accounting: result.accounting,
       artifacts: [this.recorder.blob('proposal', blob)],
     })
     await this.refresh()
     this.lanes.recordOperationCost(this.state.operation(operationId)!.spentUsd)
+    if (outcome.status === 'failed') {
+      this.failure ??= { error: new Error(outcome.failure.message) }
+      return
+    }
     this.proposals.completed.push(expansion)
     for (const [index, child] of blob.children.entries()) {
       this.artifacts.propose(child.node.artifactDigest, result.children[index]!.artifact)
@@ -721,7 +728,7 @@ export class SearchKernel<TArtifact> {
     const operationId = `expand-${expansion}`
     const operation = this.state.operation(operationId)
     const ref = operation?.artifacts.find((artifact) => artifact.role === 'proposal')
-    if (!operation?.recorded || operation.outcome !== 'completed' || !ref) return
+    if (!operation?.recorded || operation.outcome === 'failed' || !ref) return
     const blob = this.recorder.readBlob(ref) as SearchProposalBlob
     if (searchProposalStopped(blob)) this.stopReason ??= 'converged'
     if (blob.dispatch) {
@@ -731,7 +738,17 @@ export class SearchKernel<TArtifact> {
     }
     const { proposer } = this.options
     const defaultMethod = { kind: proposer.kind, name: proposer.name, source: proposer.source }
+    const methodCosts = new Map(blob.dispatch?.flatMap(({ settlement }) =>
+      settlement ? [[settlement.operationId, settlement.accounting.cost] as const] : [],
+    ))
+    const methodChildren = new Map<string, number>()
+    for (const { methodOperationId } of blob.children) {
+      if (methodOperationId !== undefined)
+        methodChildren.set(methodOperationId, (methodChildren.get(methodOperationId) ?? 0) + 1)
+    }
     for (const [index, child] of blob.children.entries()) {
+      const methodOperationId = child.methodOperationId
+      const methodCost = methodOperationId === undefined ? undefined : methodCosts.get(methodOperationId)
       const { nodeId } = await this.recorder.registerNode(child.node)
       this.artifacts.register(nodeId, child.node.artifactDigest)
       const edgeId = await this.recorder.recordEdge({
@@ -740,6 +757,11 @@ export class SearchKernel<TArtifact> {
         operator: blob.operator,
         attribution: 'explicit',
         proposer: { ...(child.method ?? defaultMethod), operationId },
+        ...(methodOperationId === undefined ? {} : {
+          methodCostUsd: methodCost?.status === 'known' && methodCost.source !== 'subscription'
+            ? methodCost.usd / methodChildren.get(methodOperationId)!
+            : null,
+        }),
         proposalKey: `${operationId}:${index}`,
         selection: blob.selection,
         rationale: child.rationale,

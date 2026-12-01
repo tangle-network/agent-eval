@@ -41,6 +41,8 @@ const KERNEL_DEFINITION = {
     'when no cell waits, fewer than twice the lanes capacity run, the cap admits one proposal and its expected screens, and overspend has not taken the search past its cap',
   parents: 'a policy names at least one parent, and every parent finished its screen',
   attribution: 'a child may name its own proposal method; it keeps the kernel operation identity',
+  compoundProposal:
+    'an optional proposal reservation floor survives estimated holds; partial output retains and resumes its recorded children, and a failed proposal pauses the search',
   reservation: {
     hard: 'the lane per-cell maximum',
     estimate: '1.5 times the p99 of the lane settled cells once 20 settled, else the lane prior',
@@ -172,6 +174,8 @@ export interface SearchProposedChild<TArtifact> {
   rationale: string
   /** The method that produced this child. Defaults to the proposal port's identity. */
   method?: Omit<SearchProposer, 'operationId'>
+  /** The corresponding method settlement in a compound proposal. */
+  methodOperationId?: string
   /** Typed JSON the proposer attaches to the child, stored with the proposal
    * and never interpreted by the kernel. */
   attribution?: Readonly<Record<string, unknown>>
@@ -183,6 +187,8 @@ export interface SearchProposalDispatch {
   method: Omit<SearchProposer, 'operationId'>
   /** The selected method has stopped. Omit a top-level stop to keep the portfolio running. */
   methodStop?: string
+  /** Work settled within a compound expansion. The kernel books the parent total once. */
+  settlement?: Pick<SearchOperationRecordedEvent, 'operationId' | 'execution' | 'outcome' | 'accounting'>
 }
 
 export interface SearchProposalResult<TArtifact> {
@@ -191,6 +197,8 @@ export interface SearchProposalResult<TArtifact> {
   stop?: string
   /** What generated the children; default the port's `execution`. */
   execution?: SearchOperationRecordedEvent['execution']
+  /** Completed by default. Partial results retain their children; failure pauses the search. */
+  outcome?: SearchOperationRecordedEvent['outcome']
   /** Method selections, outer portfolio first when portfolios are nested. */
   dispatch?: readonly SearchProposalDispatch[]
   accounting: SearchAttemptAccounting
@@ -204,6 +212,8 @@ export interface SearchProposerPort<TArtifact> {
   readonly execution: SearchOperationRecordedEvent['execution']
   /** Prior hold for one proposal until 20 proposals have settled. Default 0. */
   readonly reservationUsd?: number
+  /** Minimum hold when a batch declares a quote larger than historical spend. */
+  readonly reservationFloorUsd?: number
   /** Children one proposal usually returns, to price an expansion's screens
    * before it runs. Default 1. */
   readonly childrenPerProposal?: number
@@ -275,6 +285,7 @@ export interface SearchProposalBlob {
     label: string
     rationale: string
     method?: SearchProposedChild<unknown>['method']
+    methodOperationId?: string
     attribution: Readonly<Record<string, unknown>> | null
     invalid: string | null
   }>

@@ -136,6 +136,7 @@ export interface RecordSearchEdgeInput {
   operator: SearchEdgeOperator
   attribution: SearchEdgeAttribution
   proposer: SearchProposer | null
+  methodCostUsd?: number | null
   /** Stable id of this proposal within the search, so a resumed search
    * recognizes the edge; for example `gen-3:candidate-1`. */
   proposalKey: string
@@ -356,6 +357,7 @@ export class SearchRecorder {
       operator: input.operator,
       attribution: input.attribution,
       proposer: input.proposer,
+      ...(input.methodCostUsd === undefined ? {} : { methodCostUsd: input.methodCostUsd }),
       selection: input.selection ?? null,
       rationale,
       diffs: input.diffs,
