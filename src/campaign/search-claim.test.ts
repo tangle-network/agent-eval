@@ -18,6 +18,7 @@ import {
   type RunSearchOptions,
   runSearch,
   type SearchArtifactCodec,
+  type SearchCellWork,
   type SearchExecutor,
   type SearchProposerPort,
 } from './search-kernel'
@@ -163,6 +164,76 @@ async function searchOptions(
 
 const closedSearch = async (direction: 'maximize' | 'minimize') =>
   runSearch(await searchOptions(direction))
+
+it('keeps the proposal snapshot readable after a concurrent train cell settles', async () => {
+  const options = await searchOptions('maximize', 'x', { searchId: 'train-snapshot', maxNodes: 3 })
+  const { allocation, policy, proposer, executor, recorder } = options
+  let pending: SearchCellWork<string> | undefined
+  let finishCell!: () => void
+  const cellMayFinish = new Promise<void>((resolve) => {
+    finishCell = resolve
+  })
+  let markSettled!: () => void
+  const settled = new Promise<void>((resolve) => {
+    markSettled = resolve
+  })
+  let checkedSnapshot = false
+  await runSearch({
+    ...options,
+    maxExpansions: 2,
+    policy: {
+      ...policy,
+      expand(view) {
+        if (view.expansions === 0) return policy.expand(view)
+        if (!pending) return null
+        return {
+          parents: [view.rootNodeId],
+          operator: 'improve',
+          selection: { rule: 'draft while another train measurement runs', evidence: {} },
+        }
+      },
+    },
+    allocation: {
+      ...allocation,
+      advance(view) {
+        if (pending && view.state.cell(pending.cellId)?.final) markSettled()
+        return allocation.advance(view)
+      },
+    },
+    proposer: {
+      ...proposer,
+      async propose(request) {
+        if (request.expansion === 0) return proposer.propose(request)
+        const { nodeId, cellId } = pending!
+        const view = searchProposerView(await recorder.state())
+        const scoresBefore = view.scoredCells(nodeId)
+        const unitsBefore = view.unitScores(nodeId)
+        const methodsBefore = view.methodYield()
+        finishCell()
+        await settled
+        expect(scoresBefore.map((cell) => cell.cellId)).not.toContain(cellId)
+        expect(view.scoredCells(nodeId)).toEqual(scoresBefore)
+        expect(view.unitScores(nodeId)).toEqual(unitsBefore)
+        expect(view.methodYield()).toEqual(methodsBefore)
+        expect((await recorder.state()).cell(cellId)?.final).toBe(true)
+        checkedSnapshot = true
+        const ordinary = await proposer.propose(request)
+        return { ...ordinary, children: [], stop: 'snapshot observed' }
+      },
+    },
+    executor: {
+      ...executor,
+      async run(work) {
+        if (work.artifact === 'better' && work.split === 'train' && work.taskId === 't1') {
+          pending = work
+          await cellMayFinish
+        }
+        return executor.run(work)
+      },
+    },
+  })
+  expect(checkedSnapshot).toBe(true)
+})
 
 it.each([true, false])(
   'retains proposal methods and isolates train evidence (priced: %s)',
