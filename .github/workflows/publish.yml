@@ -87,7 +87,9 @@ jobs:
         run: pnpm build
 
       - name: Test JS
-        env: {GH_TOKEN: '${{ github.token }}'}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ADOPT_STACK_ACTIONS_READ_TOKEN: ${{ github.token }}
         run: pnpm test
 
       - name: Verify packed package exports

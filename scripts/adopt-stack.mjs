@@ -147,12 +147,24 @@ export function raiseFloor(range, version) {
 
 // ---- registry and release evidence ----
 
-/** A public Actions read. No host credential. A non-OK response refuses; it does not call gh. */
+/** Public Actions evidence works anonymously or with a release job's scoped token. */
 async function publicActions(repo, path) {
   const url = `https://api.github.com/repos/${repo}/actions/${path}`
-  const response = await fetch(url, {
-    headers: { accept: 'application/vnd.github+json', 'user-agent': 'agent-eval-adopt-stack' },
+  const token = process.env.ADOPT_STACK_ACTIONS_READ_TOKEN?.trim()
+  const read = (credential) => fetch(url, {
+    redirect: 'error',
+    headers: {
+      accept: 'application/vnd.github+json',
+      'user-agent': 'agent-eval-adopt-stack',
+      ...(credential && { authorization: `Bearer ${credential}` }),
+    },
   })
+  let response = await read(token)
+  // A token scoped to a different repository may have fewer public reads than anonymous access.
+  if (token && [401, 403, 404].includes(response.status)) {
+    await response.body?.cancel()
+    response = await read()
+  }
   if (response.ok) return response.json()
   let detail = ''
   try {
@@ -169,7 +181,7 @@ async function publicActions(repo, path) {
  * The newest Publish run of tag v`version` (its push, or a retry titled `Publish v<version>`) that ran
  * `evidence` jobs; every one must have succeeded. A tag published before that job existed needs its
  * own upstream-evidence.yml push run to have succeeded. Refused when absent (never started or deleted),
- * unfinished or unsuccessful; null when the producer runs none. The read is public and uses no host credential.
+ * unfinished or unsuccessful; null when the producer runs none. Public reads require no host credential.
  */
 export async function releaseEvidence(name, version) {
   const source = RELEASE_EVIDENCE.get(name)
