@@ -4,6 +4,12 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## Unreleased
+
+### Changed meanings
+
+- A campaign cell records `judgeServedModels`, the served model ids of its successful judge calls. Resuming a campaign whose cached cells recorded a build asks each such judge for the id it is served now. A difference refuses the resume unless `rerunInvalidCachedCells` is set, in which case only those cells are judged again. A cell written before this field, and a judge that cannot observe a served id, stay reusable.
+
 ## [2.0.32] — 2026-12-01
 
 - Lock the qualified SkillOpt revision
@@ -19,8 +25,6 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 - test(identity): the harness a session ran, through intake, the mint and a lift across builds
 
 ### Changed meanings
-
-- A campaign cell records `judgeServedModels`, the served model ids of its successful judge calls. Resuming a campaign whose cached cells recorded a build asks each such judge for the id it is served now. A difference refuses the resume unless `rerunInvalidCachedCells` is set, in which case only those cells are judged again. A cell written before this field, and a judge that cannot observe a served id, stay reusable.
 
 - Code-agent session intake stamps `agentProfile` on each run: profile `<source>-session`, harness `{id: <source>, version}`. Codex's version is the first `session_meta.payload.cli_version`: a forked rollout copies its parent's header after its own, and the child ran its own build. Claude Code's version is the per-line `version`; a session that ran under several builds names each, comma-joined. The cell leaves out the model, which stays the record's own field.
 - `mintRolloutRows` copies `agentProfile.harness` into `policy.harness` and `policy.harness_version`, which it always wrote as null. `licenseClassOf` therefore reads a Codex session on GLM as `restricted`, where it read `open-weight-api`.
