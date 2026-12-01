@@ -364,7 +364,11 @@ export const SearchProposalMethodSchema = z
   .strict()
 
 export const SearchProposalDispatchSchema = z
-  .object({ portfolio: SourceRefSchema, method: SearchProposalMethodSchema })
+  .object({
+    portfolio: SourceRefSchema,
+    method: SearchProposalMethodSchema,
+    methodStop: z.string().optional(),
+  })
   .strict()
 
 const EdgeRecordedSchema = z

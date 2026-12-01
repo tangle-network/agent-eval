@@ -18,6 +18,7 @@ import {
   DEFAULT_MAX_ATTEMPTS,
   STAGE_PRIORITY,
   searchExpansionIndex,
+  searchProposalStopped,
   USD_TOLERANCE,
 } from './search-kernel-contract'
 import { type SearchLaneState, SearchLanes } from './search-kernel-lanes'
@@ -606,6 +607,9 @@ export class SearchKernel<TArtifact> {
       operationId,
       completedExpansions: this.proposals.completed.length,
       methodYield: async () => searchProposerView(await this.recorder.state()).methodYield(),
+      ...(this.proposals.methodStops.length > 0
+        ? { methodStops: structuredClone(this.proposals.methodStops) }
+        : {}),
       operator: expansion.operator,
       parents: expansion.parents.map((nodeId) => ({
         nodeId,
@@ -672,7 +676,15 @@ export class SearchKernel<TArtifact> {
       parents: parents.map((parent) => parent.nodeId),
       selection: completion.selection,
       ...(result.dispatch
-        ? { dispatch: SearchProposalDispatchSchema.array().parse(result.dispatch) }
+        ? {
+            dispatch: SearchProposalDispatchSchema.array()
+              .parse(result.dispatch)
+              .map((entry) =>
+                entry.methodStop === undefined
+                  ? entry
+                  : { ...entry, methodStop: redactText(entry.methodStop, { profile: 'share' }) },
+              ),
+          }
         : {}),
       ...(result.stop === undefined ? {} : { stop: redactText(result.stop, { profile: 'share' }) }),
       children: result.children.slice(0, Math.max(0, room)).map((child) => ({
@@ -711,7 +723,12 @@ export class SearchKernel<TArtifact> {
     const ref = operation?.artifacts.find((artifact) => artifact.role === 'proposal')
     if (!operation?.recorded || operation.outcome !== 'completed' || !ref) return
     const blob = this.recorder.readBlob(ref) as SearchProposalBlob
-    if (blob.stop !== undefined || blob.children.length === 0) this.stopReason ??= 'converged'
+    if (searchProposalStopped(blob)) this.stopReason ??= 'converged'
+    if (blob.dispatch) {
+      this.proposals.methodStops.push(
+        ...blob.dispatch.filter(({ methodStop }) => methodStop !== undefined),
+      )
+    }
     const { proposer } = this.options
     const defaultMethod = { kind: proposer.kind, name: proposer.name, source: proposer.source }
     for (const [index, child] of blob.children.entries()) {

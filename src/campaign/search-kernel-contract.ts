@@ -154,6 +154,8 @@ export interface SearchProposalRequest<TArtifact> {
   completedExpansions?: number
   /** The methods' evidence on train. The kernel supplies it on demand. */
   methodYield?: () => Promise<ReturnType<SearchProposerView['methodYield']>>
+  /** Method-local stops from recorded proposals in this search. */
+  methodStops?: readonly SearchProposalDispatch[]
   operator: Exclude<SearchEdgeOperator, 'seed' | 'derive'>
   /** The parents the policy chose, primary first. */
   parents: ReadonlyArray<{ nodeId: string; artifact: TArtifact }>
@@ -179,6 +181,8 @@ export interface SearchProposedChild<TArtifact> {
 export interface SearchProposalDispatch {
   portfolio: SearchSourceRef
   method: Omit<SearchProposer, 'operationId'>
+  /** The selected method has stopped. Omit a top-level stop to keep the portfolio running. */
+  methodStop?: string
 }
 
 export interface SearchProposalResult<TArtifact> {
@@ -274,6 +278,19 @@ export interface SearchProposalBlob {
     attribution: Readonly<Record<string, unknown>> | null
     invalid: string | null
   }>
+}
+
+/** Empty results converge unless they only retire a method within a portfolio. */
+export function searchProposalStopped(proposal: {
+  children: readonly unknown[]
+  stop?: string
+  dispatch?: readonly SearchProposalDispatch[]
+}): boolean {
+  return (
+    proposal.stop !== undefined ||
+    (proposal.children.length === 0 &&
+      !proposal.dispatch?.some(({ methodStop }) => methodStop !== undefined))
+  )
 }
 
 /** The expansion index a kernel operation id encodes, or null. */

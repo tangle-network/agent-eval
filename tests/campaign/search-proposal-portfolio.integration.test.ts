@@ -261,3 +261,79 @@ it('lets a caller select on train evidence and honors the selected method stop o
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+it('resumes after an empty method result and keeps other methods until the last one stops', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'proposal-portfolio-method-stop-'))
+  try {
+    const path = join(dir, 'ledger.jsonl')
+    const portfolio = source('method-stop-policy')
+    const controller = new AbortController()
+    const interruption = new Error('pause before the second method returns')
+    const called: string[] = []
+    const retire = (name: string, candidates: string[], reason: string, before: () => void) => {
+      const method = port(name, candidates, 0.4, before)
+      return {
+        ...method,
+        async propose(request: Parameters<typeof method.propose>[0]) {
+          return { ...(await method.propose(request)), stop: reason }
+        },
+      }
+    }
+    const run = async (pause: boolean) =>
+      runSearch({
+        recorder: await open(path, portfolio),
+        root: '0.1',
+        codec,
+        policy: incumbent(),
+        allocation: uniform(),
+        maxExpansions: 8,
+        proposer: searchProposalPortfolio({
+          source: portfolio,
+          stopScope: 'method',
+          methods: [
+            port('empty', [], 0.4, () => called.push('empty')),
+            retire('second', ['0.5'], 'second finished', () => {
+              called.push('second')
+              if (pause) {
+                controller.abort(interruption)
+                throw interruption
+              }
+            }),
+            retire('third', ['0.8', '0.9'], 'third finished', () => called.push('third')),
+          ],
+        }),
+        executor,
+        ...(pause ? { signal: controller.signal } : {}),
+      })
+    await expect(run(true)).rejects.toThrow(interruption.message)
+    const resumed = await run(false)
+    expect(called).toEqual(['empty', 'second', 'second', 'third'])
+    expect(resumed.reason).toBe('converged')
+    expect(resumed.state.operation('expand-4')).toBeUndefined()
+    expect(resumed.state.operation('expand-0')).toMatchObject({ costKnown: true, spentUsd: 0.2 })
+
+    const recorder = await open(path, portfolio)
+    const readProposal = (index: number) => {
+      const ref = resumed.state
+        .operation(`expand-${index}`)!
+        .artifacts.find(({ role }) => role === 'proposal')!
+      return recorder.readBlob(ref) as SearchProposalBlob
+    }
+    expect(readProposal(0)).toMatchObject({
+      children: [],
+      dispatch: [{ portfolio, methodStop: 'no candidates returned' }],
+    })
+    expect(readProposal(0).stop).toBeUndefined()
+    expect(readProposal(2).dispatch).toMatchObject([
+      { portfolio, method: { name: 'second' }, methodStop: 'second finished' },
+    ])
+    expect(readProposal(2).stop).toBeUndefined()
+    expect(readProposal(3)).toMatchObject({
+      stop: 'third finished',
+      dispatch: [{ portfolio, method: { name: 'third' }, methodStop: 'third finished' }],
+    })
+    expect(readProposal(3).children).toHaveLength(2)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

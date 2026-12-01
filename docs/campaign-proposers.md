@@ -689,6 +689,8 @@ The default cycles through the methods in order. A failed or interrupted operati
 
 The kernel runs one proposal method per expansion. That method can return several candidates, and the existing executor lanes can measure their cells concurrently. Admission uses the largest declared child count and the largest proposal prior in the portfolio. The same reservation estimator and accounting apply. A stop or an empty result ends expansion even when more methods are configured. A recorded stop survives a restart.
 
+Set `stopScope: 'method'` to retire only the method that stopped or returned no candidates. Its operation and reason stay in the ledger. The selector receives the remaining methods, including after a restart. The search converges when its last method retires, or when an existing search limit or policy stops expansion first.
+
 To run and compare full optimizers such as official GEPA and SkillOpt, call `compareOptimizationMethods()`.
 
 ## Data And Cost Rules

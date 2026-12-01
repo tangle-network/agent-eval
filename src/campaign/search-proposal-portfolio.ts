@@ -1,4 +1,8 @@
-import type { SearchProposalRequest, SearchProposerPort } from './search-kernel-contract'
+import {
+  type SearchProposalRequest,
+  type SearchProposerPort,
+  searchProposalStopped,
+} from './search-kernel-contract'
 import { SearchProposalMethodSchema } from './search-ledger'
 import type { SearchProposer, SearchSourceRef } from './search-ledger-types'
 import type { SearchProposerView } from './search-summary'
@@ -17,6 +21,8 @@ export interface SearchProposalPortfolioOptions<TArtifact> {
   methods: readonly SearchProposerPort<TArtifact>[]
   /** Return a configured method name. The default cycles through the configured order. */
   selectMethod?: (input: SearchProposalSelection<TArtifact>) => string
+  /** Retire only the selected method when it stops or returns nothing. Default 'search'. */
+  stopScope?: 'search' | 'method'
 }
 
 /** Compose proposal ports for one search. Every expansion runs exactly one method. */
@@ -51,6 +57,7 @@ export function searchProposalPortfolio<TArtifact>(
   if (methods.length === 0)
     throw new TypeError('searchProposalPortfolio: supply at least one method')
   const select = options.selectMethod
+  const retireMethods = options.stopScope === 'method'
   return {
     ...portfolio,
     execution: { kind: 'deterministic', source: portfolio.source },
@@ -58,20 +65,51 @@ export function searchProposalPortfolio<TArtifact>(
     childrenPerProposal,
     async propose(request) {
       request.signal.throwIfAborted()
+      const retired = new Set(
+        (request.methodStops ?? [])
+          .filter(
+            ({ portfolio: source }) =>
+              source.uri === portfolio.source.uri && source.revision === portfolio.source.revision,
+          )
+          .map(({ method }) => method.name),
+      )
+      const active = methods.filter(({ name }) => !retired.has(name))
+      if (active.length === 0) throw new Error('searchProposalPortfolio: no active methods')
       // Failed or interrupted operations get a new id but keep their turn.
-      const turn = request.completedExpansions ?? request.expansion
+      const turn = (request.completedExpansions ?? request.expansion) % methods.length
       const name = select
-        ? select({ request, methods, methodYield: (await request.methodYield?.()) ?? [] })
-        : methods[turn % methods.length]!.name
+        ? select({
+            request,
+            methods: Object.freeze(active),
+            methodYield: (await request.methodYield?.()) ?? [],
+          })
+        : (methods.slice(turn).find(({ name }) => !retired.has(name)) ?? active[0]!).name
       const selected = registry.get(name)
       if (!selected) throw new Error(`searchProposalPortfolio: selected unknown method ${name}`)
+      if (retired.has(name))
+        throw new Error(`searchProposalPortfolio: selected stopped method ${name}`)
       request.signal.throwIfAborted()
       const { identity: method, port } = selected
       const result = await port.propose(request)
+      const { stop, ...proposal } = result
+      const methodStop =
+        retireMethods && searchProposalStopped(result)
+          ? (stop ?? 'no candidates returned')
+          : undefined
+      const searchStop =
+        methodStop === undefined ? stop : active.length === 1 ? methodStop : undefined
       return {
-        ...result,
+        ...proposal,
+        ...(searchStop === undefined ? {} : { stop: searchStop }),
         execution: result.execution ?? port.execution,
-        dispatch: [{ portfolio: portfolio.source, method }, ...(result.dispatch ?? [])],
+        dispatch: [
+          {
+            portfolio: portfolio.source,
+            method,
+            ...(methodStop === undefined ? {} : { methodStop }),
+          },
+          ...(result.dispatch ?? []),
+        ],
         children: result.children.map((child) => ({ ...child, method: child.method ?? method })),
       }
     },
