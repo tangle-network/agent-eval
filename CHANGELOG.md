@@ -4,6 +4,19 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## Unreleased
+
+### Real-work builder: configs must change
+
+- `middleModel` requires `protocol` (`turns`, `completionTokens`, `wallS`, `feedback`), `model`, `harness` (`id`, `version`) and `driver`, the file whose sha256 `spread.middle.driverSha256` records. `timeout` defaults to the protocol's wall and may not be shorter.
+- `seal` takes `seed`, `cuts`, `minPerRepo` and `priorRelease`; `minTest` and `maxTestShare` are refused. Each task's split is `deterministicSplit('real-work::<id>', seed, cuts)`, a prior release's test tasks stay in test, and a seal that moves a prior train or selection task into test is refused.
+- `gate.configPaths` lists runner configs and setup files a solver's change may not carry into its grade.
+
+### Changed meanings
+
+- Real-work solver cells are graded on a second clean clone holding the solver's committed change, and pass only when every test failing on the snapshot passed and every grader test ran. A later fix counts only shared source paths, needs the snapshot to fail its tests, is graded as its own diff on the shipped change, and is refused when the shipped change fails on a load or binding error. A middle cell with no `TOKENS` line records `tokensSource: "unreported"` and null tokens.
+- Removed the `TrainSelectionTestOptions` and `TrainSelectionTestPartition` types from the root export. No implementation used them, and no repository imports them.
+
 ## [2.0.29] — 2026-12-01
 
 - test(report): give the fixture run record a snapshot-versioned model, as run records require
@@ -42,16 +55,7 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 - fix(scorecard): decide a cell on its tested means; Fisher exact for 0/1 repeats
 - test(scorecard): a diff of repeat scores decides on the means it tests
 
-### Real-work builder: configs must change
-
-- `middleModel` requires `protocol` (`turns`, `completionTokens`, `wallS`, `feedback`), `model`, `harness` (`id`, `version`) and `driver`, the file whose sha256 `spread.middle.driverSha256` records. `timeout` defaults to the protocol's wall and may not be shorter.
-- `seal` takes `seed`, `cuts`, `minPerRepo` and `priorRelease`; `minTest` and `maxTestShare` are refused. Each task's split is `deterministicSplit('real-work::<id>', seed, cuts)`, a prior release's test tasks stay in test, and a seal that moves a prior train or selection task into test is refused.
-- `gate.configPaths` lists runner configs and setup files a solver's change may not carry into its grade.
-
 ### Changed meanings
-
-- Real-work solver cells are graded on a second clean clone holding the solver's committed change, and pass only when every test failing on the snapshot passed and every grader test ran. A later fix counts only shared source paths, needs the snapshot to fail its tests, is graded as its own diff on the shipped change, and is refused when the shipped change fails on a load or binding error. A middle cell with no `TOKENS` line records `tokensSource: "unreported"` and null tokens.
-- Removed the `TrainSelectionTestOptions` and `TrainSelectionTestPartition` types from the root export. No implementation used them, and no repository imports them.
 
 - `diffScorecard` (`@stable`) decides a cell with at least 2 repeats a side on the mean of its repeats, not the median: the verdict's sign is `meanDelta`'s. When every score on both sides is 0 or 1, Fisher's exact test on the success counts gives the p-value and the pass-rate difference must reach `minDelta` (Cohen's d no longer gates 0/1 cells); when both sides have zero spread, an exact Mann-Whitney test; otherwise Welch's with Cohen's d against `minEffect`. Binary repeats 6/10 → 10/10 now read `flat` (p ≈ 0.087) where they read `regressed`; 0/10 → 10/10 reads `improved` where it threw; 30/50 → 18/50 reads `regressed` where it read `flat`. A cell with fewer than 2 repeats on a side keeps the median rule. `delta` stays the median difference. New fields on each cell: `currentMean`, `baselineMean`, `meanDelta`, `test`, `currentRepeats`, `baselineRepeats` (success counts of 0/1 entries), `passAllK` (pass^k on both sides at equal k) and `consistencyChanged` (allPass / mixed / allFail). `formatScorecardDiff` prints the counts and means that decided, and the medians when they differ.
 - `runFailureClass` and `classifyFailure` (#1421) read what the run recorded.
