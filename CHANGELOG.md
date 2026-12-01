@@ -4,7 +4,16 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
-## Unreleased
+## [2.0.36] — 2026-12-01
+
+- fix(identity): keep every harness a run was observed to run
+- test(identity): several observed harnesses stay on the run
+- fix(audit): accept recorded checks on a benchmark outcome
+- docs(changelog): keep the consensus audit note unreleased
+- style(audit): sort the consensus exports and fit the signature
+- fix(audit): leave checks off outcomes that recorded none
+- feat(audit): rank the checks every panel profile fails
+- test(audit): the checks every panel profile fails, and a failed test phase
 
 ### Changed meanings
 
