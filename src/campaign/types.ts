@@ -140,6 +140,12 @@ export interface JudgeConfig<TArtifact, TScenario extends Scenario = Scenario> {
    * Built-in judges derive this from their prompt, model, and rubric. Custom
    * judges should set it when closure state can change without changing code. */
   judgeVersion?: string
+  /**
+   * The model id a fresh call to this judge is served, when the judge can ask.
+   * Resume uses it to see whether a cached score was produced by another build
+   * of the same requested id. Absent for a judge with no model call.
+   */
+  observeServedModel?(signal: AbortSignal): Promise<string | null>
   /** Score one artifact. Throw on failure — a thrown judge is recorded as a
    *  failed cell, never silently folded into a zero. */
   score(input: {
@@ -682,6 +688,12 @@ export interface CampaignCellResult<TArtifact> {
   resolvedHarnesses?: AgentProfileHarness[]
   /** The harness build when the attempt reported exactly one. */
   resolvedHarness?: AgentProfileHarness
+  /**
+   * Served model ids of this cell's successful judge calls, by judge name.
+   * Failed calls are omitted. Absent on cells written before judge builds were
+   * recorded, and on cells whose judges made no successful model call.
+   */
+  judgeServedModels?: Record<string, string[]>
   /** Wall clock of the whole cell: dispatch, judging, cost settlement and trace flush. */
   durationMs: number
   /** Wall clock of the dispatch alone, the agent's latency. Absent on cells cached before it was recorded. */

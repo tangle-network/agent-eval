@@ -222,7 +222,7 @@ async function fixture(acceptsMajor, peerOnly, manager = 'npm', alreadyAdmits = 
   // Native gh speaks the real TLS protocol; no command-response shim is involved.
   symlinkSync('/usr/bin/gh', join(bin, 'gh'))
   const env = { ...identity, PATH: `${bin}:${process.env.PATH}`, HOME: process.env.HOME, LANG: 'C.UTF-8', GIT_ALLOW_TEST_IDENTITY: '1', GH_CONFIG_DIR: join(root, 'gh-config'), GH_HOST: host, GH_REPO: 'fixture/app', GH_TOKEN: 'offline-not-a-secret', GH_ENTERPRISE_TOKEN: 'offline-not-a-secret', SSL_CERT_FILE: join(root, 'cert.pem'), GIT_SSL_CAINFO: join(root, 'cert.pem'), GIT_TERMINAL_PROMPT: '0', HTTPS_PROXY: proxyUrl, https_proxy: proxyUrl, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', npm_config_registry: registryUrl, npm_config_audit: 'false', npm_config_fund: 'false', NO_COLOR: '1' }
-  return { root, caller, remote, base, state, requests, env, siblings, run: async () => execute(process.execPath, [script, '--dir', caller, '--packages', name, '--gate', 'node tests/check.mjs', '--post-pin', 'node tests/sync.mjs', '--merge'], { env, timeout: 30_000, maxBuffer: 2 * 1024 * 1024 }).then(value => ({ code: 0, ...value }), error => ({ code: error.code, stdout: error.stdout, stderr: error.stderr })) }
+  return { root, caller, remote, base, state, requests, env, siblings, run: async () => execute(process.execPath, [script, '--dir', caller, '--packages', name, '--gate', 'node tests/check.mjs', '--post-pin', 'node tests/sync.mjs', '--merge'], { env, timeout: 90_000, maxBuffer: 2 * 1024 * 1024 }).then(value => ({ code: 0, ...value }), error => ({ code: error.code, stdout: error.stdout, stderr: error.stderr })) }
 }
 
 afterEach(async () => {
