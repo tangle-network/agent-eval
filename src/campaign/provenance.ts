@@ -397,7 +397,9 @@ function buildLoopProvenanceRecord<TArtifact, TScenario extends Scenario>(
 
   const holdoutDeferred = args.holdout === 'deferred'
   if (args.modelIdentity && (!holdoutDeferred || args.gate.decision !== 'hold')) {
-    throw new Error('buildLoopProvenanceRecord: provisional model identity requires a deferred hold')
+    throw new Error(
+      'buildLoopProvenanceRecord: provisional model identity requires a deferred hold',
+    )
   }
   const claim = args.claim ? defineEvaluationClaim(args.claim) : undefined
   if (claim && !holdoutDeferred && args.independentUnitByScenarioId === undefined) {
