@@ -23,7 +23,7 @@ import {
 } from './search-kernel'
 import { openSearchLedger } from './search-ledger'
 import { SearchRecorder, surfaceNode } from './search-ledger-recording'
-import type { SearchOpenedEvent } from './search-ledger-types'
+import type { SearchCostAccounting, SearchOpenedEvent } from './search-ledger-types'
 import { incumbent } from './search-policy'
 import { searchProposerView } from './search-summary'
 import { inMemoryCampaignStorage } from './storage'
@@ -164,74 +164,84 @@ async function searchOptions(
 const closedSearch = async (direction: 'maximize' | 'minimize') =>
   runSearch(await searchOptions(direction))
 
-it('retains each proposal method and reports only train yield to future proposals', async () => {
-  const options = await searchOptions('maximize', 'x', {
-    searchId: 'method-portfolio',
-    maxNodes: 8,
-  })
-  const method = { kind: 'optimizer', name: 'gepa', source: SOURCE } as const
-  const { proposer, executor } = options
-  const run = () =>
-    runSearch({
-      ...options,
-      proposer: {
-        ...proposer,
-        childrenPerProposal: 7,
-        async propose(request) {
-          const ordinary = await proposer.propose(request)
-          return {
-            children: [
-              { ...ordinary.children[0]!, method },
-              ...Array.from({ length: 5 }, (_, index) => ({
-                artifact: `variant-${index}`,
-                label: `variant-${index}`,
-                rationale: 'retains the better behavior',
-                method,
-              })),
-              { artifact: options.root, label: 'already measured', rationale: 'proposed again' },
-            ],
-            accounting: {
-              ...ordinary.accounting,
-              cost: { status: 'known', usd: 7, source: 'pricing-table' },
-            },
-          }
-        },
-      },
-      executor: {
-        ...executor,
-        lanes: () => [{ name: 'test', capacity: 4, costCap: 'hard', cellUsd: 8 }],
-        async run(work) {
-          const observed = await executor.run(
-            work.artifact.startsWith('variant-') ? { ...work, artifact: 'better' } : work,
-          )
-          return {
-            ...observed,
-            accounting: {
-              ...observed.accounting,
-              cost: {
-                status: 'known',
-                usd: work.split === 'train' ? 0.5 : 8,
-                source: 'pricing-table',
-              },
-            },
-          }
-        },
-      },
+it.each([true, false])(
+  'retains proposal methods and isolates train evidence (priced: %s)',
+  async (priced) => {
+    const options = await searchOptions('maximize', 'x', {
+      searchId: 'method-portfolio',
+      maxNodes: 8,
     })
-  const result = await run()
-  expect(result.claim?.decision).toBe('ship')
-  expect(result.state.edges().find(({ label }) => label === 'better')?.proposer).toEqual({
-    ...method,
-    operationId: 'expand-0',
-  })
-  expect(searchProposerView(result.state).methodYield()).toMatchObject([
-    { method: 'gepa', proposals: 6, reproposals: 0, yield: { n: 6, mean: 0.25 }, weight: 0.25 },
-    { method: 'one-child', proposals: 1, reproposals: 1, yield: { n: 0 }, weight: null },
-  ])
-  expect(searchProposerView((await run()).state).methodYield()).toEqual(
-    searchProposerView(result.state).methodYield(),
-  )
-})
+    const method = { kind: 'optimizer', name: 'gepa', source: SOURCE } as const
+    const cost = (usd: number): SearchCostAccounting =>
+      priced
+        ? { status: 'known', usd, source: 'pricing-table' }
+        : { status: 'known', usd: 0, source: 'free' }
+    const { proposer, executor } = options
+    const run = () =>
+      runSearch({
+        ...options,
+        proposer: {
+          ...proposer,
+          childrenPerProposal: 7,
+          async propose(request) {
+            const ordinary = await proposer.propose(request)
+            return {
+              children: [
+                { ...ordinary.children[0]!, method },
+                ...Array.from({ length: 5 }, (_, index) => ({
+                  artifact: `variant-${index}`,
+                  label: `variant-${index}`,
+                  rationale: 'retains the better behavior',
+                  method,
+                })),
+                { artifact: options.root, label: 'already measured', rationale: 'proposed again' },
+              ],
+              accounting: {
+                ...ordinary.accounting,
+                cost: cost(7),
+              },
+            }
+          },
+        },
+        executor: {
+          ...executor,
+          lanes: () => [{ name: 'test', capacity: 4, costCap: 'hard', cellUsd: 8 }],
+          async run(work) {
+            const observed = await executor.run(
+              work.artifact.startsWith('variant-') ? { ...work, artifact: 'better' } : work,
+            )
+            return {
+              ...observed,
+              accounting: {
+                ...observed.accounting,
+                cost: cost(work.split === 'train' ? 0.5 : 8),
+              },
+            }
+          },
+        },
+      })
+    const result = await run()
+    expect(result.claim?.decision).toBe('ship')
+    expect(result.state.edges().find(({ label }) => label === 'better')?.proposer).toEqual({
+      ...method,
+      operationId: 'expand-0',
+    })
+    expect(searchProposerView(result.state).methodYield()).toMatchObject([
+      {
+        method: 'gepa',
+        proposals: 6,
+        reproposals: 0,
+        gain: { n: 6, mean: 0.5 },
+        yield: priced ? { n: 6, mean: 0.25 } : { n: 0, mean: null },
+        weight: priced ? 0.25 : null,
+      },
+      { method: 'one-child', proposals: 1, reproposals: 1, yield: { n: 0 }, weight: null },
+    ])
+    expect(searchProposerView((await run()).state).methodYield()).toEqual(
+      searchProposerView(result.state).methodYield(),
+    )
+  },
+)
 
 describe('nested search resource budgets on zero-dollar models', () => {
   const allowed = { maxCellAttempts: 100, maxOperations: 4, maxTokens: 1000 }

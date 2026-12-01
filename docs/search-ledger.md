@@ -137,7 +137,7 @@ renderSearchSummary(state, { split: 'train' })
 ```
 
 `ProposeContext.train` (a `SearchProposerView`) and `ProposeContext.summary` (this text, always rendered on `split: 'train'`) are how `runOptimization`'s proposal step hands a proposer the search so far.
-`SearchProposerView.methodYield()` reports each named method's train improvement per known dollar, including its share of the proposal cost and its train measurement cost. A re-proposal of an existing artifact counts as a proposal without adding another measurement. A method receives a weight only after the operator lens's minimum sample count; private selection and test measurements and their decisions never enter this view.
+`SearchProposerView.methodYield()` reports each named method's paired train improvement and its improvement per known dollar. The latter includes its share of the proposal cost and its train measurement cost. Free, subscription, and unpriced runs still supply quality evidence when their paired scores support it. A re-proposal of an existing artifact counts as a proposal without adding another measurement. A method receives a dollar-normalized weight only after the operator lens's minimum sample count; private selection and test measurements and their decisions never enter this view.
 `searchProposerView(state)` has no parameter that can select another split: its `scoredCells`/`unitScores` always read `'train'`, so a proposer built on it cannot reach the sealed selection or test split even by mistake.
 `ProposeContext.parents` carries every parent the policy chose, primary first, with its artifact — `currentSurface` is `parents[0].artifact`; a `merge` proposal needs every parent, and the built-in `incumbent`/`crowdedFrontierParent` policies always choose one.
 

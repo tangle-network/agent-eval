@@ -106,6 +106,8 @@ export interface ProposalMethodYieldRow {
   proposals: number
   reproposals: number
   excluded: number
+  /** Paired gain over the root, also available when dollars are unknown or zero. */
+  gain: LensSampleSummary
   yield: LensSampleSummary
   /** Gain per known dollar once the method has enough measured outcomes. */
   weight: number | null
@@ -114,11 +116,12 @@ export interface ProposalMethodYieldRow {
 /** The method is credited for new artifacts, using only train scores and costs. */
 export function trainProposalMethodYield(state: SearchStateView): ProposalMethodYieldRow[] {
   return yieldBy(state, 'train', (edge) => edge.proposer?.name, true).map(
-    ({ key, proposals, reproposals, excluded, yield: summary }) => ({
+    ({ key, proposals, reproposals, excluded, gains, yield: summary }) => ({
       method: key,
       proposals,
       reproposals,
       excluded,
+      gain: summarizeSamples(gains),
       yield: summary,
       weight: yieldWeight(summary),
     }),
@@ -130,10 +133,9 @@ export function operatorYield(
   options: OperatorYieldOptions = {},
 ): { data: OperatorYieldData; signal: { name: string; value: OperatorYieldSignal } } {
   const split = options.split ?? rankingSplit(state)
-  const rows = yieldBy(state, split, (edge) => edge.operator).map(({ key, ...row }) => ({
-    ...row,
-    operator: key,
-  }))
+  const rows = yieldBy(state, split, (edge) => edge.operator).map(
+    ({ key, gains: _gains, ...row }) => ({ ...row, operator: key }),
+  )
   const signalValue = {} as OperatorYieldSignal
   for (const operator of EXPANSION_OPERATORS) {
     signalValue[operator] = yieldWeight(rows.find((row) => row.operator === operator)?.yield)
@@ -169,6 +171,7 @@ function yieldBy<Key extends string>(
       reproposals: number
       outcomes: OperatorOutcomeCounts
       excluded: number
+      gains: number[]
       samples: number[]
     }
   >()
@@ -188,6 +191,7 @@ function yieldBy<Key extends string>(
           undecided: 0,
         },
         excluded: 0,
+        gains: [],
         samples: [],
       }
       grouped.set(key, existing)
@@ -217,15 +221,18 @@ function yieldBy<Key extends string>(
     if (!trainOnly) bucket.outcomes[statusKey(child.status)] += 1
 
     const posterior = posteriorByNode.get(child.nodeId)
-    const costUsd = screenCostUsd(state, child, edge, childEdges, trainOnly)
     if (
       (!trainOnly && child.status === 'invalid') ||
       !posterior ||
       posterior.mean === null ||
-      posterior.pairs < 2 ||
-      costUsd === null ||
-      costUsd <= 0
+      posterior.pairs < 2
     ) {
+      bucket.excluded += 1
+      continue
+    }
+    if (trainOnly) bucket.gains.push(posterior.mean)
+    const costUsd = screenCostUsd(state, child, edge, childEdges, trainOnly)
+    if (costUsd === null || costUsd <= 0) {
       bucket.excluded += 1
       continue
     }
@@ -240,6 +247,7 @@ function yieldBy<Key extends string>(
       reproposals: bucket.reproposals,
       outcomes: bucket.outcomes,
       excluded: bucket.excluded,
+      gains: bucket.gains,
       yield: summarizeSamples(bucket.samples),
     }))
 }
