@@ -244,7 +244,8 @@ Missing provider usage fails the run instead of assuming zero cost.
 
 ### DSPy
 
-Install DSPy 3.4.0 and the Agent Eval adapters with:
+Install the Agent Eval adapters and the DSPy version selected by the
+`dspy` extra in [pyproject.toml](pyproject.toml).
 
 ```sh
 python -m pip install "agent-eval-rpc[dspy]"
