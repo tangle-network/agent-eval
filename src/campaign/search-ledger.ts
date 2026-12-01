@@ -316,7 +316,9 @@ const OperationStartedSchema = z
   .strict()
 
 const OperationExecutionSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('model'), model: ModelIdentitySchema, source: SourceRefSchema }).strict(),
+  z
+    .object({ kind: z.literal('model'), model: ModelIdentitySchema, source: SourceRefSchema })
+    .strict(),
   z.object({ kind: z.enum(['deterministic', 'compound']), source: SourceRefSchema }).strict(),
 ])
 

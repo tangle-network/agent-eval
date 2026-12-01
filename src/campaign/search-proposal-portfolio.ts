@@ -60,7 +60,9 @@ export function searchProposalPortfolio<TArtifact>(
   })
   const { parallel } = options
   if (parallel && (!Number.isSafeInteger(parallel.maxMethods) || parallel.maxMethods < 2))
-    throw new TypeError('searchProposalPortfolio: parallel maxMethods must be an integer of at least 2')
+    throw new TypeError(
+      'searchProposalPortfolio: parallel maxMethods must be an integer of at least 2',
+    )
   if (parallel && options.selectMethod)
     throw new TypeError('searchProposalPortfolio: choose either selectMethod or parallel selection')
   const registry = new Map<string, MethodEntry<TArtifact>>()
@@ -74,7 +76,8 @@ export function searchProposalPortfolio<TArtifact>(
     const children = port.childrenPerProposal ?? 1
     if (
       ![prior, floor].every((usd) => Number.isFinite(usd) && usd >= 0) ||
-      !Number.isSafeInteger(children) || children < 0
+      !Number.isSafeInteger(children) ||
+      children < 0
     ) {
       throw new TypeError(
         `searchProposalPortfolio: invalid reservation or child count for ${identity.name}`,
@@ -90,10 +93,17 @@ export function searchProposalPortfolio<TArtifact>(
   const entries = [...registry.values()]
   const maxMethods = parallel?.maxMethods ?? 1
   const bound = (value: (entry: MethodEntry<TArtifact>) => number) =>
-    entries.map(value).sort((a, b) => b - a).slice(0, maxMethods).reduce((sum, n) => sum + n, 0)
-  const reservationUsd = roundDecimal(bound(({ prior }) => prior), 9)
+    entries
+      .map(value)
+      .sort((a, b) => b - a)
+      .slice(0, maxMethods)
+      .reduce((sum, n) => sum + n, 0)
+  const reservationUsd = roundDecimal(
+    bound(({ prior }) => prior),
+    9,
+  )
   const reservationFloorUsd = roundDecimal(
-    bound(({ floor, prior }) => parallel ? Math.max(floor, prior) : floor),
+    bound(({ floor, prior }) => (parallel ? Math.max(floor, prior) : floor)),
     9,
   )
   const childrenPerProposal = bound(({ children }) => children)
@@ -129,15 +139,24 @@ export function searchProposalPortfolio<TArtifact>(
       const selected = (name: string) => {
         const entry = registry.get(name)
         if (!entry) throw new Error(`searchProposalPortfolio: selected unknown method ${name}`)
-        if (retired.has(name)) throw new Error(`searchProposalPortfolio: selected stopped method ${name}`)
+        if (retired.has(name))
+          throw new Error(`searchProposalPortfolio: selected stopped method ${name}`)
         return entry
       }
       if (parallel) {
         const names = parallel.selectMethods(await selection())
         if (!names.length || names.length > maxMethods || names.length !== new Set(names).size)
-          throw new Error('searchProposalPortfolio: select distinct methods within parallel maxMethods')
+          throw new Error(
+            'searchProposalPortfolio: select distinct methods within parallel maxMethods',
+          )
         request.signal.throwIfAborted()
-        return proposeTogether({ request, methods: names.map(selected), execution, retireMethods, active: active.length })
+        return proposeTogether({
+          request,
+          methods: names.map(selected),
+          execution,
+          retireMethods,
+          active: active.length,
+        })
       }
       // Failed or interrupted operations get a new id but keep their turn.
       const turn = (request.completedExpansions ?? request.expansion) % methods.length
@@ -187,7 +206,7 @@ async function proposeTogether<TArtifact>({
 }): Promise<SearchProposalResult<TArtifact>> {
   const calls = methods.map((entry) => ({
     ...entry,
-    operationId: `${request.operationId}/method-${entry.index}`,
+    operationId: `${request.operationId}--method-${entry.index}`,
   }))
   const results = await Promise.allSettled(
     calls.map(async ({ port, operationId }) => port.propose({ ...request, operationId })),
@@ -200,20 +219,37 @@ async function proposeTogether<TArtifact>({
   for (const [index, result] of results.entries()) {
     const { identity: method, port, operationId, children: limit } = calls[index]!
     const proposal = result.status === 'fulfilled' ? result.value : undefined
-    const reason = result.status === 'rejected'
-      ? redactText(result.reason instanceof Error ? result.reason.message : String(result.reason), { profile: 'share' })
-      : proposal!.children.length > limit ? 'The method exceeded its declared child count.' : undefined
-    const cancelled = result.status === 'rejected' && request.signal.aborted &&
-      (result.reason === request.signal.reason || (result.reason instanceof Error && result.reason.name === 'AbortError'))
-    const outcome = reason !== undefined
-      ? { status: 'failed' as const, failure: {
-        code: cancelled ? 'proposal-method-cancelled' : 'proposal-method-failed',
-        message: reason || 'The method failed.',
-      } }
-      : (proposal?.outcome ?? { status: 'completed' as const })
+    const reason =
+      result.status === 'rejected'
+        ? redactText(
+            result.reason instanceof Error ? result.reason.message : String(result.reason),
+            { profile: 'share' },
+          )
+        : proposal!.children.length > limit
+          ? 'The method exceeded its declared child count.'
+          : undefined
+    const cancelled =
+      result.status === 'rejected' &&
+      request.signal.aborted &&
+      (result.reason === request.signal.reason ||
+        (result.reason instanceof Error && result.reason.name === 'AbortError'))
+    const outcome =
+      reason !== undefined
+        ? {
+            status: 'failed' as const,
+            failure: {
+              code: cancelled ? 'proposal-method-cancelled' : 'proposal-method-failed',
+              message: reason || 'The method failed.',
+            },
+          }
+        : (proposal?.outcome ?? { status: 'completed' as const })
     const accounting = proposal?.accounting ?? {
       tokens: { status: 'unknown' as const, reason: 'The method did not return usage.' },
-      cost: { status: 'unknown' as const, knownLowerBoundUsd: 0, reason: 'The method did not return spend.' },
+      cost: {
+        status: 'unknown' as const,
+        knownLowerBoundUsd: 0,
+        reason: 'The method did not return spend.',
+      },
     }
     const methodStop =
       outcome.status === 'completed' && proposal && searchProposalStopped(proposal)
@@ -222,26 +258,47 @@ async function proposeTogether<TArtifact>({
     if (outcome.status !== 'completed') failed++
     if (methodStop !== undefined) stops.push(methodStop)
     usage.push(accounting)
-    dispatch.push({
-      portfolio: execution.source,
-      method,
-      ...(retireMethods && methodStop !== undefined && { methodStop }),
-      settlement: { operationId, execution: proposal?.execution ?? port.execution, outcome, accounting },
-    }, ...(proposal?.dispatch ?? []))
+    dispatch.push(
+      {
+        portfolio: execution.source,
+        method,
+        ...(retireMethods && methodStop !== undefined && { methodStop }),
+        settlement: {
+          operationId,
+          execution: proposal?.execution ?? port.execution,
+          outcome,
+          accounting,
+        },
+      },
+      ...(proposal?.dispatch ?? []),
+    )
     if (outcome.status !== 'failed' && proposal) {
-      children.push(...proposal.children.map((child) => ({
-        ...child,
-        method: child.method ?? method,
-        methodOperationId: child.methodOperationId ?? operationId,
-      })))
+      children.push(
+        ...proposal.children.map((child) => ({
+          ...child,
+          method: child.method ?? method,
+          methodOperationId: child.methodOperationId ?? operationId,
+        })),
+      )
     }
   }
   const allFailed = failed > 0 && children.length === 0
-  const outcome = failed === 0 ? undefined : {
-    status: allFailed ? 'failed' as const : 'partial' as const,
-    failure: { code: 'proposal-method-failed', message: allFailed ? 'The methods could not return a usable proposal.' : 'A selected proposal method failed.' },
-  }
-  const stop = failed === 0 && stops.length && (!retireMethods || stops.length === active) ? stops[0] : undefined
+  const outcome =
+    failed === 0
+      ? undefined
+      : {
+          status: allFailed ? ('failed' as const) : ('partial' as const),
+          failure: {
+            code: 'proposal-method-failed',
+            message: allFailed
+              ? 'The methods could not return a usable proposal.'
+              : 'A selected proposal method failed.',
+          },
+        }
+  const stop =
+    failed === 0 && stops.length && (!retireMethods || stops.length === active)
+      ? stops[0]
+      : undefined
   return {
     children,
     execution,
@@ -279,17 +336,29 @@ function combinedAccounting(parts: readonly SearchAttemptAccounting[]): SearchAt
   usd = roundDecimal(usd, 9)
   const hasSubscription = costSources.has('subscription')
   return {
-    tokens: partialTokens ? {
-      status: 'unknown', reason: 'A method did not report complete tokens.',
-      ...(someTokens && { cause: 'partial' as const, lowerBound: totals }),
-    } : { status: 'known', ...totals },
-    cost: partialCost || (usd > 0 && hasSubscription) ? {
-      status: 'unknown', knownLowerBoundUsd: usd,
-      reason: 'A method has no complete dollar amount.',
-    } : {
-      status: 'known', usd,
-      source: hasSubscription ? 'subscription' : costSources.size === 1 ? [...costSources][0]! : 'combined',
-    },
+    tokens: partialTokens
+      ? {
+          status: 'unknown',
+          reason: 'A method did not report complete tokens.',
+          ...(someTokens && { cause: 'partial' as const, lowerBound: totals }),
+        }
+      : { status: 'known', ...totals },
+    cost:
+      partialCost || (usd > 0 && hasSubscription)
+        ? {
+            status: 'unknown',
+            knownLowerBoundUsd: usd,
+            reason: 'A method has no complete dollar amount.',
+          }
+        : {
+            status: 'known',
+            usd,
+            source: hasSubscription
+              ? 'subscription'
+              : costSources.size === 1
+                ? [...costSources][0]!
+                : 'combined',
+          },
   }
 }
 

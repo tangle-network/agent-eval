@@ -188,7 +188,10 @@ export interface SearchProposalDispatch {
   /** The selected method has stopped. Omit a top-level stop to keep the portfolio running. */
   methodStop?: string
   /** Work settled within a compound expansion. The kernel books the parent total once. */
-  settlement?: Pick<SearchOperationRecordedEvent, 'operationId' | 'execution' | 'outcome' | 'accounting'>
+  settlement?: Pick<
+    SearchOperationRecordedEvent,
+    'operationId' | 'execution' | 'outcome' | 'accounting'
+  >
 }
 
 export interface SearchProposalResult<TArtifact> {

@@ -119,7 +119,10 @@ it('runs selected methods together and reopens their exact accounting, children 
     const ready = Promise.withResolvers<void>()
     const repair = port('repair', ['0.4', '0.5'], 0.4, () => undefined)
     const merge = port('merge', ['0.8'], 0.8, () => undefined)
-    const modelAccounting = { ...accounting(0.4), cost: { status: 'known', source: 'provider', usd: 0.4 } } as const
+    const modelAccounting = {
+      ...accounting(0.4),
+      cost: { status: 'known', source: 'provider', usd: 0.4 },
+    } as const
     const modelExecution = { kind: 'model', model: identity.model, source: merge.source } as const
     const proposer = searchProposalPortfolio({
       source: portfolio,
@@ -157,7 +160,7 @@ it('runs selected methods together and reopens their exact accounting, children 
     const result = await runSearch({ recorder, ...options })
     const reopened = await open(path, portfolio)
     await runSearch({ recorder: reopened, ...options })
-    expect(started).toEqual(['expand-0/method-0', 'expand-0/method-1'])
+    expect(started).toEqual(['expand-0--method-0', 'expand-0--method-1'])
     const operation = result.state.operation('expand-0')!
     expect(operation).toMatchObject({
       reservation: { usd: 1.2 },
@@ -171,16 +174,32 @@ it('runs selected methods together and reopens their exact accounting, children 
     expect(proposal.dispatch).toMatchObject([
       {
         method: { name: 'repair' },
-        settlement: { operationId: started[0], execution: repair.execution, accounting: accounting(0.2) },
+        settlement: {
+          operationId: started[0],
+          execution: repair.execution,
+          accounting: accounting(0.2),
+        },
       },
       {
         method: { name: 'merge' },
-        settlement: { operationId: started[1], execution: modelExecution, accounting: modelAccounting },
+        settlement: {
+          operationId: started[1],
+          execution: modelExecution,
+          accounting: modelAccounting,
+        },
       },
     ])
-    expect(proposal.children.map(({ method }) => method?.name)).toEqual(['repair', 'repair', 'merge'])
-    expect(result.state.edges().filter(({ proposer }) => proposer).map(({ methodCostUsd }) => methodCostUsd))
-      .toEqual([0.1, 0.1, 0.4])
+    expect(proposal.children.map(({ method }) => method?.name)).toEqual([
+      'repair',
+      'repair',
+      'merge',
+    ])
+    expect(
+      result.state
+        .edges()
+        .filter(({ proposer }) => proposer)
+        .map(({ methodCostUsd }) => methodCostUsd),
+    ).toEqual([0.1, 0.1, 0.4])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -216,8 +235,20 @@ it('joins cancelled methods and resumes the successful part without retrying it'
       ],
       parallel: { maxMethods: 2, selectMethods: () => ['ready', 'waiting'] },
     })
-    const options = { root: '0.1', codec, policy: incumbent(), allocation: uniform(), proposer, executor, maxExpansions: 1 }
-    const interrupted = runSearch({ ...options, recorder: await open(path, portfolio), signal: controller.signal })
+    const options = {
+      root: '0.1',
+      codec,
+      policy: incumbent(),
+      allocation: uniform(),
+      proposer,
+      executor,
+      maxExpansions: 1,
+    }
+    const interrupted = runSearch({
+      ...options,
+      recorder: await open(path, portfolio),
+      signal: controller.signal,
+    })
     const rejected = expect(interrupted).rejects.toThrow(interruption.message)
     await waiting.promise
     controller.abort(interruption)
@@ -229,10 +260,19 @@ it('joins cancelled methods and resumes the successful part without retrying it'
     expect(ran).toEqual(['ready', 'waiting', 'joined'])
     const operation = resumed.state.operation('expand-0')!
     expect(operation).toMatchObject({ outcome: 'partial', spentUsd: 0.2, costKnown: false })
-    const proposal = recorder.readBlob(operation.artifacts.find(({ role }) => role === 'proposal')!) as SearchProposalBlob
-    expect(proposal.dispatch?.map(({ settlement }) => settlement?.outcome.status)).toEqual(['completed', 'failed'])
-    expect(proposal.dispatch?.[1]?.settlement?.outcome).toMatchObject({ failure: { code: 'proposal-method-cancelled' } })
-    expect(resumed.state.edges().find(({ proposer }) => proposer?.name === 'ready')?.methodCostUsd).toBe(0.2)
+    const proposal = recorder.readBlob(
+      operation.artifacts.find(({ role }) => role === 'proposal')!,
+    ) as SearchProposalBlob
+    expect(proposal.dispatch?.map(({ settlement }) => settlement?.outcome.status)).toEqual([
+      'completed',
+      'failed',
+    ])
+    expect(proposal.dispatch?.[1]?.settlement?.outcome).toMatchObject({
+      failure: { code: 'proposal-method-cancelled' },
+    })
+    expect(
+      resumed.state.edges().find(({ proposer }) => proposer?.name === 'ready')?.methodCostUsd,
+    ).toBe(0.2)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
