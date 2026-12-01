@@ -18,13 +18,15 @@ import {
   type RunSearchOptions,
   runSearch,
   type SearchArtifactCodec,
+  type SearchCellWork,
   type SearchExecutor,
   type SearchProposerPort,
 } from './search-kernel'
 import { openSearchLedger } from './search-ledger'
 import { SearchRecorder, surfaceNode } from './search-ledger-recording'
-import type { SearchOpenedEvent } from './search-ledger-types'
+import type { SearchCostAccounting, SearchOpenedEvent } from './search-ledger-types'
 import { incumbent } from './search-policy'
+import { searchProposerView } from './search-summary'
 import { inMemoryCampaignStorage } from './storage'
 
 const SOURCE = { uri: 'test:search-claim', revision: hashCanonical('search-claim-test') }
@@ -46,6 +48,7 @@ async function searchOptions(
     outerJudge?: SearchOpenedEvent['objective']['judge']
     containment?: NestedSearchContainment
     tokenUsageUnknown?: boolean
+    maxNodes?: number
   },
 ): Promise<RunSearchOptions<string>> {
   const storage = inMemoryCampaignStorage()
@@ -87,7 +90,7 @@ async function searchOptions(
       budget: {
         maxUsd: null,
         maxCells: null,
-        maxNodes: 2,
+        maxNodes: outerOrInner?.maxNodes ?? 2,
         deadline: null,
         maxConcurrency: null,
         reservedClaimUsd: 0,
@@ -161,6 +164,155 @@ async function searchOptions(
 
 const closedSearch = async (direction: 'maximize' | 'minimize') =>
   runSearch(await searchOptions(direction))
+
+it('keeps the proposal snapshot readable after a concurrent train cell settles', async () => {
+  const options = await searchOptions('maximize', 'x', { searchId: 'train-snapshot', maxNodes: 3 })
+  const { allocation, policy, proposer, executor, recorder } = options
+  let pending: SearchCellWork<string> | undefined
+  let finishCell!: () => void
+  const cellMayFinish = new Promise<void>((resolve) => {
+    finishCell = resolve
+  })
+  let markSettled!: () => void
+  const settled = new Promise<void>((resolve) => {
+    markSettled = resolve
+  })
+  let checkedSnapshot = false
+  await runSearch({
+    ...options,
+    maxExpansions: 2,
+    policy: {
+      ...policy,
+      expand(view) {
+        if (view.expansions === 0) return policy.expand(view)
+        if (!pending) return null
+        return {
+          parents: [view.rootNodeId],
+          operator: 'improve',
+          selection: { rule: 'draft while another train measurement runs', evidence: {} },
+        }
+      },
+    },
+    allocation: {
+      ...allocation,
+      advance(view) {
+        if (pending && view.state.cell(pending.cellId)?.final) markSettled()
+        return allocation.advance(view)
+      },
+    },
+    proposer: {
+      ...proposer,
+      async propose(request) {
+        if (request.expansion === 0) return proposer.propose(request)
+        const { nodeId, cellId } = pending!
+        const view = searchProposerView(await recorder.state())
+        const scoresBefore = view.scoredCells(nodeId)
+        const unitsBefore = view.unitScores(nodeId)
+        const methodsBefore = view.methodYield()
+        finishCell()
+        await settled
+        expect(scoresBefore.map((cell) => cell.cellId)).not.toContain(cellId)
+        expect(view.scoredCells(nodeId)).toEqual(scoresBefore)
+        expect(view.unitScores(nodeId)).toEqual(unitsBefore)
+        expect(view.methodYield()).toEqual(methodsBefore)
+        expect((await recorder.state()).cell(cellId)?.final).toBe(true)
+        checkedSnapshot = true
+        const ordinary = await proposer.propose(request)
+        return { ...ordinary, children: [], stop: 'snapshot observed' }
+      },
+    },
+    executor: {
+      ...executor,
+      async run(work) {
+        if (work.artifact === 'better' && work.split === 'train' && work.taskId === 't1') {
+          pending = work
+          await cellMayFinish
+        }
+        return executor.run(work)
+      },
+    },
+  })
+  expect(checkedSnapshot).toBe(true)
+})
+
+it.each([true, false])(
+  'retains proposal methods and isolates train evidence (priced: %s)',
+  async (priced) => {
+    const options = await searchOptions('maximize', 'x', {
+      searchId: 'method-portfolio',
+      maxNodes: 8,
+    })
+    const method = { kind: 'optimizer', name: 'gepa', source: SOURCE } as const
+    const cost = (usd: number): SearchCostAccounting =>
+      priced
+        ? { status: 'known', usd, source: 'pricing-table' }
+        : { status: 'known', usd: 0, source: 'free' }
+    const { proposer, executor } = options
+    const run = () =>
+      runSearch({
+        ...options,
+        proposer: {
+          ...proposer,
+          childrenPerProposal: 7,
+          async propose(request) {
+            const ordinary = await proposer.propose(request)
+            return {
+              children: [
+                { ...ordinary.children[0]!, method },
+                ...Array.from({ length: 5 }, (_, index) => ({
+                  artifact: `variant-${index}`,
+                  label: `variant-${index}`,
+                  rationale: 'retains the better behavior',
+                  method,
+                })),
+                { artifact: options.root, label: 'already measured', rationale: 'proposed again' },
+              ],
+              accounting: {
+                ...ordinary.accounting,
+                cost: cost(7),
+              },
+            }
+          },
+        },
+        executor: {
+          ...executor,
+          lanes: () => [{ name: 'test', capacity: 4, costCap: 'hard', cellUsd: 8 }],
+          async run(work) {
+            const observed = await executor.run(
+              work.artifact.startsWith('variant-') ? { ...work, artifact: 'better' } : work,
+            )
+            return {
+              ...observed,
+              accounting: {
+                ...observed.accounting,
+                cost: cost(work.split === 'train' ? 0.5 : 8),
+              },
+            }
+          },
+        },
+      })
+    const result = await run()
+    expect(result.claim?.decision).toBe('ship')
+    expect(result.state.edges().find(({ label }) => label === 'better')?.proposer).toEqual({
+      ...method,
+      operationId: 'expand-0',
+    })
+    expect(searchProposerView(result.state).methodYield()).toMatchObject([
+      {
+        method: 'gepa',
+        proposals: 6,
+        reproposals: 0,
+        gain: { n: 6, mean: 0.5 },
+        yield: priced ? { n: 6, mean: 0.25 } : { n: 0, mean: null },
+        weight: priced ? 0.25 : null,
+      },
+      { method: 'one-child', proposals: 1, reproposals: 1, yield: { n: 0 }, weight: null },
+    ])
+    expect(searchProposerView((await run()).state).methodYield()).toEqual(
+      searchProposerView(result.state).methodYield(),
+    )
+  },
+)
 
 describe('nested search resource budgets on zero-dollar models', () => {
   const allowed = { maxCellAttempts: 100, maxOperations: 4, maxTokens: 1000 }

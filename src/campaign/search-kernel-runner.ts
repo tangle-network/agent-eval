@@ -24,7 +24,7 @@ import { type SearchLaneState, SearchLanes } from './search-kernel-lanes'
 import { searchDivergence, searchPolicyView } from './search-kernel-policy-view'
 import { SearchNodeProgress } from './search-kernel-progress'
 import { SearchProposalSlot } from './search-kernel-proposals'
-import { FileSearchLedger } from './search-ledger'
+import { FileSearchLedger, SearchProposalMethodSchema } from './search-ledger'
 import type { SearchRecorder } from './search-ledger-recording'
 import type { SearchAttemptAccounting, SearchCloseReason } from './search-ledger-types'
 import type { SearchPolicyView } from './search-policy'
@@ -669,6 +669,9 @@ export class SearchKernel<TArtifact> {
         diffs: parents.map((parent) => codec.diff(this.recorder, parent.artifact, child.artifact)),
         label: redactText(child.label, { profile: 'share' }),
         rationale: redactText(child.rationale, { profile: 'share' }),
+        method: SearchProposalMethodSchema.parse(
+          child.method ?? { kind: proposer.kind, name: proposer.name, source: proposer.source },
+        ),
         attribution: child.attribution ?? null,
         invalid: admit?.(child.artifact) ?? null,
       })),
@@ -699,6 +702,7 @@ export class SearchKernel<TArtifact> {
     if (!operation?.recorded || operation.outcome !== 'completed' || !ref) return
     const blob = this.recorder.readBlob(ref) as SearchProposalBlob
     const { proposer } = this.options
+    const defaultMethod = { kind: proposer.kind, name: proposer.name, source: proposer.source }
     for (const [index, child] of blob.children.entries()) {
       const { nodeId } = await this.recorder.registerNode(child.node)
       this.artifacts.register(nodeId, child.node.artifactDigest)
@@ -707,12 +711,7 @@ export class SearchKernel<TArtifact> {
         parents: blob.parents,
         operator: blob.operator,
         attribution: 'explicit',
-        proposer: {
-          kind: proposer.kind,
-          name: proposer.name,
-          operationId,
-          source: proposer.source,
-        },
+        proposer: { ...(child.method ?? defaultMethod), operationId },
         proposalKey: `${operationId}:${index}`,
         selection: blob.selection,
         rationale: child.rationale,
