@@ -55,6 +55,16 @@ describe('the harness a session ran', () => {
     })
     expect(line!.policy.agent_profile_cell_id).toBe(run!.agentProfile!.cellId)
     expect(licenseClassOf(line!)).toBe('restricted')
+
+    // A forked rollout carries its parent's header after its own; the child ran its own build.
+    const forked = fromCodexSession({
+      entries: [
+        ...codexSession('codex-child', '0.172.0', 'glm-4.6'),
+        ...codexSession('codex-parent', '0.170.0', 'glm-4.6'),
+      ],
+    })
+    expect(forked.runs[0]!.agentProfile?.harness).toEqual({ id: 'codex', version: '0.172.0' })
+    expect(forked.runs[0]!.resolvedHarness).toEqual({ id: 'codex', version: '0.172.0' })
   })
 
   it('reads the Claude Code build from its lines, and names every build a resumed session ran', () => {

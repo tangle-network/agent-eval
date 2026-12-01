@@ -386,7 +386,12 @@ export interface ReleaseSummary {
    *  warns, else pass. */
   status: 'pass' | 'warn' | 'fail'
   axes: Array<{
-    name: 'quality-lift' | 'contamination' | 'composite-distribution' | 'served-model-identity'
+    name:
+      | 'quality-lift'
+      | 'contamination'
+      | 'composite-distribution'
+      | 'served-model-identity'
+      | 'harness-identity'
     status: 'pass' | 'warn' | 'fail' | 'not_evaluated'
     detail: string
   }>
