@@ -205,6 +205,14 @@ export function evaluateReleaseConfidence(
   input: ReleaseConfidenceInput,
 ): ReleaseConfidenceScorecard {
   const thresholds = { ...DEFAULT_THRESHOLDS, ...input.thresholds }
+  if (
+    thresholds.passAllKRepeats !== 0 &&
+    !(Number.isSafeInteger(thresholds.passAllKRepeats) && thresholds.passAllKRepeats >= 1)
+  ) {
+    throw new ValidationError(
+      `releaseConfidence: passAllKRepeats must be a positive integer, got ${thresholds.passAllKRepeats}`,
+    )
+  }
   if (Number.isFinite(thresholds.minPassAllK) && !(thresholds.passAllKRepeats >= 1)) {
     throw new ValidationError(
       'releaseConfidence: minPassAllK needs passAllKRepeats, the k repeats every success must hold over',

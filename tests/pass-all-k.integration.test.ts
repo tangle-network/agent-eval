@@ -120,6 +120,9 @@ describe('pass^k where decisions are made', () => {
       evaluateReleaseConfidence({ target: 'agent', runs: records, thresholds }).issues.map(
         (i) => i.code,
       )
+    const aCard = evaluateReleaseConfidence({ target: 'agent', runs: a.records, thresholds })
+    expect(aCard.metrics.repeatPassAllK).toBe(0.7)
+    expect(aCard.metrics.repeatPassAllKScenarios).toBe(10)
     expect(codes(a.records)).not.toContain('repeat_pass_all_k_below_threshold')
     expect(codes(b.records)).toContain('repeat_pass_all_k_below_threshold')
     // Fails closed when no scenario has k runs.
@@ -143,7 +146,17 @@ describe('pass^k where decisions are made', () => {
       },
     })
     expect(row!.reliability!.passAllKInterval).toMatchObject({ units: 5, descriptive: true })
-    expect(row!.reliability!.passAllKInterval!.low).toBeLessThanOrEqual(0.7)
-    expect(row!.reliability!.passAllKInterval!.high).toBeGreaterThanOrEqual(0.7)
+    // Unit means 1, 1, 0.5, 0.5, 0.5: resampling units with replacement reaches 0.9 at the top
+    // (four draws of 1 and one of 0.5 fall inside the 95% band), not the 0.833 of a resample that
+    // counted a unit drawn twice once.
+    expect(row!.reliability!.passAllKInterval!.low).toBeLessThanOrEqual(0.6)
+    expect(row!.reliability!.passAllKInterval!.high).toBeGreaterThanOrEqual(0.9)
+    expect(() =>
+      evaluateReleaseConfidence({
+        target: 'agent',
+        runs: a.records,
+        thresholds: { passAllKRepeats: 2.5 },
+      }),
+    ).toThrow(/passAllKRepeats must be a positive integer/)
   })
 })

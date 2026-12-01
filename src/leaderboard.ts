@@ -177,14 +177,20 @@ function reliabilityOf(
   const complete = counts.tasks.filter((task) => task.passAllK !== null)
   let passAllKInterval: LeaderboardReliability['passAllKInterval'] = null
   if (opts.unitOf && complete.length > 0) {
-    const unitWeighted = (sample: typeof complete) => {
-      const units = new Map<string, number[]>()
-      for (const task of sample)
-        units.set(task.unit, [...(units.get(task.unit) ?? []), task.passAllK!])
-      const means = [...units.values()].map((list) => list.reduce((a, b) => a + b, 0) / list.length)
-      return means.reduce((a, b) => a + b, 0) / means.length
+    // One item per unit, its mean task pass^k, so a unit drawn twice counts twice in the resample.
+    const byUnit = new Map<string, number[]>()
+    for (const task of complete) {
+      byUnit.set(task.unit, [...(byUnit.get(task.unit) ?? []), task.passAllK!])
     }
-    const interval = clusterBootstrap(complete, (task) => task.unit, unitWeighted)
+    const unitMeans = [...byUnit].map(([unit, values]) => ({
+      unit,
+      mean: values.reduce((a, b) => a + b, 0) / values.length,
+    }))
+    const interval = clusterBootstrap(
+      unitMeans,
+      (row) => row.unit,
+      (sample) => sample.reduce((a, row) => a + row.mean, 0) / sample.length,
+    )
     passAllKInterval = {
       low: interval.low,
       high: interval.high,
