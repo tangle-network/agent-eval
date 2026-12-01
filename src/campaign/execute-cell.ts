@@ -431,9 +431,9 @@ async function judgeArtifact<TScenario extends Scenario, TArtifact>(
   return { judgeScores, errorMessage, failure, fatalCellError }
 }
 
-function judgeServedEvidence(
-  receipts: ReadonlyArray<CostReceipt>,
-): { judgeServedModels?: Record<string, string[]> } {
+function judgeServedEvidence(receipts: ReadonlyArray<CostReceipt>): {
+  judgeServedModels?: Record<string, string[]>
+} {
   const judgeServedModels = judgeServedModelsFromReceipts(receipts)
   return judgeServedModels === undefined ? {} : { judgeServedModels }
 }
