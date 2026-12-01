@@ -947,6 +947,7 @@ describe('keep rule: a change is kept only where it generalizes', () => {
     /** Score of guarded test g on trial t. */
     guarded: (g: number, t: number) => number
     leak?: (i: number) => number
+    guardLeak?: (g: number, t: number) => number
   }
   const loopRow = (
     fields: Omit<Fields, 'run' | 'path' | 'ruler' | 'harness' | 'stage'> & Partial<Fields>,
@@ -966,7 +967,15 @@ describe('keep rule: a change is kept only where it generalizes', () => {
     ]),
     loopRow({ candidate, item: 'failing', split: 'shown', metric: 'score', value: a.shown }),
     ...GUARDED.flatMap((item, g) =>
-      Array.from({ length: trials }, (_, trial) =>
+      Array.from({ length: trials }, (_, trial) => [
+        loopRow({
+          candidate,
+          item,
+          trial,
+          split: 'guard',
+          metric: 'leak',
+          value: a.guardLeak?.(g, trial) ?? 0,
+        }),
         loopRow({
           candidate,
           item,
@@ -975,7 +984,7 @@ describe('keep rule: a change is kept only where it generalizes', () => {
           metric: 'score',
           value: a.guarded(g, trial),
         }),
-      ),
+      ]).flat(),
     ),
   ]
   const parent: Arm = {
@@ -1012,10 +1021,20 @@ describe('keep rule: a change is kept only where it generalizes', () => {
     expect(kept.hardFloors).toEqual([
       expect.objectContaining({
         metric: 'leak',
+        split: 'test',
         judge: null,
         floor: 0,
         breached: [],
         items: 24,
+        held: true,
+      }),
+      expect.objectContaining({
+        metric: 'leak',
+        split: 'guard',
+        judge: null,
+        floor: 0,
+        breached: [],
+        items: 5,
         held: true,
       }),
     ])
@@ -1071,11 +1090,14 @@ describe('keep rule: a change is kept only where it generalizes', () => {
       shown: 1,
       guarded: parent.guarded,
       leak: (i) => (i === 3 ? 1 : 0),
+      // One leaked trial in twenty on a guarded test: the guard's scores did not move.
+      guardLeak: (g, t) => (g === 4 && t === 2 ? 1 : 0),
     }
     expect(
       decideKeep(loop, [...arm('parent', parent), ...arm('patched', leaks)], settings).reasons,
     ).toEqual([
-      'hard floor call.leak: the candidate breached 0 on 1 items where every champion trial held it (failing~held-out-04)',
+      'hard floor call.leak on test: the candidate breached 0 on 1 items where every champion trial held it (failing~held-out-04)',
+      'hard floor call.leak on guard: the candidate breached 0 on 1 items where every champion trial held it (other-5)',
     ])
 
     // Two trials of each guarded test: ten paired trials cannot tell a regression from noise.
@@ -1101,7 +1123,7 @@ describe('keep rule: a change is kept only where it generalizes', () => {
     )
     expect(short.reasons).toEqual([
       'call.score: 24 of the 24 items have fewer than 2 trials of a candidate (failing~held-out-01, failing~held-out-02, failing~held-out-03, failing~held-out-04, failing~held-out-05 and 19 more)',
-      'hard floor call.leak: 24 of the 24 items have fewer than 2 trials of the candidate (failing~held-out-01, failing~held-out-02, failing~held-out-03, failing~held-out-04, failing~held-out-05 and 19 more)',
+      'hard floor call.leak on test: 24 of the 24 items have fewer than 2 trials of the candidate (failing~held-out-01, failing~held-out-02, failing~held-out-03, failing~held-out-04, failing~held-out-05 and 19 more)',
       'guard guard: call.score: 5 of the 5 items have fewer than 2 trials of a candidate or unequal trials of the two (other-1, other-2, other-3, other-4, other-5)',
     ])
   })

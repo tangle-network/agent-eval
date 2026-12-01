@@ -90,9 +90,10 @@ export interface KeepRuleSettings {
    */
   guard?: KeepGuardSettings
   /**
-   * Checks refused on one trial, item by item, on the target split: an item where every champion trial held the floor
-   * (or the champion was not measured) and a candidate trial breached it. Each names a measure on the path, with its
-   * declared floor or one given here. Leak and safety checks belong here: a mean cannot outvote them.
+   * Checks refused on one trial, item by item, on the target split and the guard's: an item where every champion trial
+   * held the floor (or the champion was not measured) and a candidate trial breached it. Each names a measure on the
+   * path, with its declared floor or one given here, and must be measured on each split read. Leak and safety checks
+   * belong here: a mean cannot outvote them.
    */
   hardFloors?: Array<{ stage: string; metric: string; floor?: number }>
 }
@@ -193,10 +194,12 @@ export interface KeepGuardCheck {
   held: boolean
 }
 
-/** One hard floor as one grader read it, item by item. */
+/** One hard floor as one grader read it on one split, item by item. */
 export interface KeepHardFloorCheck {
   stage: string
   metric: string
+  /** The target's split or the guard's. */
+  split: string
   direction: MeasureDirection
   judge: string | null
   floor: number
@@ -690,86 +693,84 @@ export function decideKeep(
     }
   }
 
-  // Hard floors, item by item on the split: one breached trial refuses, where the champion held the floor.
+  // Hard floors, item by item on every split the rule reads: one breached trial refuses, where the champion held it.
   const hardFloorChecks: KeepHardFloorCheck[] = []
+  const readSplits = guardRule === null ? [split] : [split, guardRule.split]
   for (const { entry, floor } of hardFloors) {
     const { stage, measure } = entry
-    const what = `${stage}.${measure.metric}`
     const holds = (value: number) =>
       measure.direction === 'higher' ? value >= floor : value <= floor
-    const own = (candidate: string, judge: string | null) =>
-      scoped.filter(
+    for (const where of readSplits) {
+      const what = `hard floor ${stage}.${measure.metric} on ${where}`
+      const mine = rows.filter(
         (row) =>
-          row.candidate === candidate &&
+          row.path === path.id &&
+          row.split === where &&
+          row.ruler === ruler &&
+          row.harness === harness &&
           row.stage === stage &&
           row.metric === measure.metric &&
-          row.judge === judge,
+          (row.candidate === settings.candidate || row.candidate === settings.champion),
       )
-    const graders: Array<string | null> =
-      measure.grader === 'code'
-        ? [null]
-        : [
-            ...new Set(
-              scoped
-                .filter(
-                  (row) =>
-                    (row.candidate === settings.candidate || row.candidate === settings.champion) &&
-                    row.stage === stage &&
-                    row.metric === measure.metric,
-                )
-                .map((row) => row.judge),
-            ),
-          ]
-            .filter((judge) => mayCount(stage, measure.metric, judge))
-            .sort(compareJudges)
-    if (graders.length === 0) {
-      reasons.push(`hard floor ${what} (${floor}) was not measured`)
-      hardFloorChecks.push({
-        stage,
-        metric: measure.metric,
-        direction: measure.direction,
-        judge: null,
-        floor,
-        breached: [],
-        items: 0,
-        held: false,
-      })
-      continue
-    }
-    for (const judge of graders) {
-      const where = `hard floor ${what}${judge === null ? '' : ` (${judge})`}`
-      const champion = trialsByItem(own(settings.champion, judge))
-      const candidate = trialsByItem(own(settings.candidate, judge))
-      const breached: string[] = []
-      const short: string[] = []
-      for (const [item, values] of candidate) {
-        if (values.length < minTrials) short.push(item)
-        const held = champion.get(item)?.every(holds) ?? true
-        if (held && !values.every(holds)) breached.push(item)
+      const graders: Array<string | null> =
+        measure.grader === 'code'
+          ? [null]
+          : [...new Set(mine.map((row) => row.judge))]
+              .filter((judge) => mayCount(stage, measure.metric, judge))
+              .sort(compareJudges)
+      if (graders.length === 0) {
+        reasons.push(`${what} (${floor}) was not measured`)
+        hardFloorChecks.push({
+          stage,
+          metric: measure.metric,
+          split: where,
+          direction: measure.direction,
+          judge: null,
+          floor,
+          breached: [],
+          items: 0,
+          held: false,
+        })
+        continue
       }
-      breached.sort(compareCodeUnits)
-      short.sort(compareCodeUnits)
-      if (candidate.size === 0) reasons.push(`${where} (${floor}) was not measured`)
-      if (short.length > 0) {
-        reasons.push(
-          `${where}: ${short.length} of the ${candidate.size} items have fewer than ${minTrials} trials of the candidate (${listed(short)})`,
-        )
+      for (const judge of graders) {
+        const named = `${what}${judge === null ? '' : ` (${judge})`}`
+        const own = (candidate: string) =>
+          trialsByItem(mine.filter((row) => row.candidate === candidate && row.judge === judge))
+        const champion = own(settings.champion)
+        const candidate = own(settings.candidate)
+        const breached: string[] = []
+        const short: string[] = []
+        for (const [item, values] of candidate) {
+          if (values.length < minTrials) short.push(item)
+          const held = champion.get(item)?.every(holds) ?? true
+          if (held && !values.every(holds)) breached.push(item)
+        }
+        breached.sort(compareCodeUnits)
+        short.sort(compareCodeUnits)
+        if (candidate.size === 0) reasons.push(`${named} (${floor}) was not measured`)
+        if (short.length > 0) {
+          reasons.push(
+            `${named}: ${short.length} of the ${candidate.size} items have fewer than ${minTrials} trials of the candidate (${listed(short)})`,
+          )
+        }
+        if (breached.length > 0) {
+          reasons.push(
+            `${named}: the candidate breached ${floor} on ${breached.length} items where every champion trial held it (${listed(breached)})`,
+          )
+        }
+        hardFloorChecks.push({
+          stage,
+          metric: measure.metric,
+          split: where,
+          direction: measure.direction,
+          judge,
+          floor,
+          breached,
+          items: candidate.size,
+          held: candidate.size > 0 && short.length === 0 && breached.length === 0,
+        })
       }
-      if (breached.length > 0) {
-        reasons.push(
-          `${where}: the candidate breached ${floor} on ${breached.length} items where every champion trial held it (${listed(breached)})`,
-        )
-      }
-      hardFloorChecks.push({
-        stage,
-        metric: measure.metric,
-        direction: measure.direction,
-        judge,
-        floor,
-        breached,
-        items: candidate.size,
-        held: candidate.size > 0 && short.length === 0 && breached.length === 0,
-      })
     }
   }
 
