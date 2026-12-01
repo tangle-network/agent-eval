@@ -1,10 +1,80 @@
 import { join } from 'node:path'
-import { combineComparisonCosts } from './optimization-cost'
+import { hashCanonical } from '../ledger-core/canonical'
+import {
+  combineComparisonCosts,
+  costFromLedgerSummary,
+  createMethodCostScope,
+} from './optimization-cost'
 import type { OptimizationMethod, OptimizationMethodComposition } from './optimization-method'
 import { executeOptimizationMethod } from './optimization-method'
+import { type RunOptimizationOptions, runOptimization } from './presets/run-optimization'
 import { fsCampaignStorage } from './storage'
 import { surfaceContentHash } from './surface-identity'
 import type { MutableSurface, Scenario } from './types'
+
+/** Run a bounded native search as a complete method. The proposer receives only train cases. */
+export function proposalOptimizationMethod<S extends Scenario, A>(
+  options: Pick<
+    RunOptimizationOptions<S, A>,
+    | 'proposer'
+    | 'populationSize'
+    | 'maxGenerations'
+    | 'maxConcurrency'
+    | 'candidateConcurrency'
+    | 'maxImprovementShots'
+    | 'policy'
+    | 'findings'
+    | 'analyzeGeneration'
+    | 'describeArtifact'
+  > & {
+    name: string
+    /** Exact caller-owned revision of the proposer and its settings. */
+    executionRef: string
+  },
+): OptimizationMethod<S, A> {
+  const { name, executionRef, describeArtifact, ...search } = options
+  if (!name.trim() || name.trim() !== name || !executionRef.trim())
+    throw new Error('proposal optimization requires a name and execution identity')
+  return {
+    name,
+    ...(describeArtifact ? { ownsArtifactDescription: true } : {}),
+    async optimize(input) {
+      const started = Date.now()
+      const dispatchRef = JSON.stringify([input.runOptions.dispatchRef ?? null, name, executionRef])
+      const attemptIdentity = hashCanonical({
+        dispatchRef,
+        runDir: input.runDir,
+        seed: input.seed,
+        baseline: surfaceContentHash(input.baselineSurface),
+      })
+      const scope = createMethodCostScope(input.costLedger, name, attemptIdentity)
+      const describe = describeArtifact ?? input.describeArtifact
+      const result = await runOptimization({
+        ...input.runOptions,
+        ...search,
+        dispatchRef,
+        resumeCompletedSearch: true,
+        baselineSurface: input.baselineSurface,
+        scenarios: [...input.trainScenarios],
+        judges: [...input.judges],
+        runDir: input.runDir,
+        seed: input.seed,
+        ...(input.costLedger.costCeilingUsd === undefined
+          ? {}
+          : { costCeiling: input.costLedger.costCeilingUsd }),
+        costLedger: { ...scope.ledger, summary: scope.summary, list: scope.list },
+        dispatchWithSurface: input.dispatchWithSurface,
+        ...(describe && { describeArtifact: describe }),
+      })
+      return {
+        winnerSurface: result.winnerSurface,
+        cost: costFromLedgerSummary(result.cost),
+        durationMs: Date.now() - started,
+        searchHistory: result.searchHistory,
+      }
+    },
+  }
+}
 
 /** A composition owns artifact description when a method it composes does, so the
  *  entry points refuse a caller's `describeArtifact` before the first stage spends. */

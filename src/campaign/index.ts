@@ -270,6 +270,7 @@ export type {
   OptimizationPackageSource,
 } from './optimization-method'
 export {
+  proposalOptimizationMethod,
   scopedOptimizationMethod,
   sequentialOptimizationMethod,
 } from './optimization-method-composition'
