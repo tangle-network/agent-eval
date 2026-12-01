@@ -109,6 +109,80 @@ function port(
   }
 }
 
+it('runs selected methods together and reopens their exact accounting, children and identities', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'proposal-portfolio-parallel-'))
+  try {
+    const path = join(dir, 'ledger.jsonl')
+    const portfolio = source('parallel-repair-and-merge')
+    const recorder = await open(path, portfolio)
+    const started: string[] = []
+    const ready = Promise.withResolvers<void>()
+    const repair = port('repair', ['0.4', '0.5'], 0.4, () => undefined)
+    const merge = port('merge', ['0.8'], 0.8, () => undefined)
+    const modelExecution = { kind: 'model', model: identity.model, source: merge.source } as const
+    const proposer = searchProposalPortfolio({
+      source: portfolio,
+      methods: [
+        {
+          ...repair,
+          async propose(request) {
+            started.push(request.operationId)
+            await ready.promise
+            return repair.propose(request)
+          },
+        },
+        {
+          ...merge,
+          execution: modelExecution,
+          async propose(request) {
+            started.push(request.operationId)
+            ready.resolve()
+            return merge.propose(request)
+          },
+        },
+      ],
+      parallel: { maxMethods: 2, selectMethods: () => ['repair', 'merge'] },
+    })
+    expect(proposer.childrenPerProposal).toBe(3)
+    const options = {
+      root: '0.1',
+      codec,
+      policy: incumbent(),
+      allocation: uniform(),
+      proposer,
+      executor,
+      maxExpansions: 1,
+    }
+    const result = await runSearch({ recorder, ...options })
+    const reopened = await open(path, portfolio)
+    await runSearch({ recorder: reopened, ...options })
+    expect(started).toEqual(['expand-0/method-0', 'expand-0/method-1'])
+    const operation = result.state.operation('expand-0')!
+    expect(operation).toMatchObject({
+      reservation: { usd: 1.2 },
+      execution: { kind: 'compound', source: portfolio },
+      outcome: 'completed',
+      spentUsd: 0.6,
+    })
+    const proposal = reopened.readBlob(
+      operation.artifacts.find(({ role }) => role === 'proposal')!,
+    ) as SearchProposalBlob
+    expect(proposal.dispatch).toMatchObject([
+      {
+        method: { name: 'repair' },
+        settlement: { operationId: started[0], execution: repair.execution, accounting: accounting(0.2) },
+      },
+      {
+        method: { name: 'merge' },
+        settlement: { operationId: started[1], execution: modelExecution, accounting: accounting(0.4) },
+      },
+    ])
+    expect(proposal.children.map(({ method }) => method?.name)).toEqual(['repair', 'repair', 'merge'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 it('resumes the interrupted turn and exposes all three configured methods with child evidence', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'proposal-portfolio-'))
   try {
