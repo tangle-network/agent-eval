@@ -285,6 +285,12 @@ export interface RunRecord {
    * this field is only ever an observation. Absent when nothing observed the harness.
    */
   resolvedHarness?: AgentProfileHarness
+  /**
+   * Every harness build the run was observed to run. One build is also
+   * `resolvedHarness`. Several builds stay here and are not collapsed onto the
+   * profile's declared harness.
+   */
+  resolvedHarnesses?: AgentProfileHarness[]
   /** The search cell this run settled. When present, `runId` is
    *  `searchCellRunId(search)`. */
   search?: RunSearchCoordinates
@@ -557,13 +563,17 @@ export function validateRunRecord(input: unknown): RunRecord {
 
   expectString(obj.scenarioId, 'scenarioId')
 
-  if (obj.resolvedHarness !== undefined) {
-    const harness = obj.resolvedHarness as Record<string, unknown> | null
-    if (harness === null || typeof harness !== 'object' || Array.isArray(harness))
-      throw new RunRecordValidationError('expected object', 'resolvedHarness')
-    expectString(harness.id, 'resolvedHarness.id')
-    if (harness.version !== undefined) expectString(harness.version, 'resolvedHarness.version')
-    if (harness.hash !== undefined) expectString(harness.hash, 'resolvedHarness.hash')
+  if (obj.resolvedHarness !== undefined) validateHarness(obj.resolvedHarness, 'resolvedHarness')
+  if (obj.resolvedHarnesses !== undefined) {
+    if (!Array.isArray(obj.resolvedHarnesses) || obj.resolvedHarnesses.length === 0) {
+      throw new RunRecordValidationError(
+        'resolvedHarnesses must be a non-empty array',
+        'resolvedHarnesses',
+      )
+    }
+    for (const [index, harness] of obj.resolvedHarnesses.entries()) {
+      validateHarness(harness, `resolvedHarnesses.${index}`)
+    }
   }
 
   if (obj.search !== undefined) validateSearchCoordinates(obj.search, obj.runId as string)
@@ -714,6 +724,16 @@ export function parseRunRecordSafe(
 }
 
 // ── Internals ────────────────────────────────────────────────────────
+
+function validateHarness(value: unknown, path: string): void {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new RunRecordValidationError('expected object', path)
+  }
+  const harness = value as Record<string, unknown>
+  expectString(harness.id, `${path}.id`)
+  if (harness.version !== undefined) expectString(harness.version, `${path}.version`)
+  if (harness.hash !== undefined) expectString(harness.hash, `${path}.hash`)
+}
 
 function expectString(value: unknown, path: string): void {
   if (typeof value !== 'string' || value.length === 0) {
