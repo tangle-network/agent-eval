@@ -10,9 +10,24 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 - feat: compose proposal methods in one search
 - Capture train evidence before proposal work can await
 - Reproduce train snapshot invalidation during a proposal
+- docs(changelog): keep the real-work entries under Unreleased, after the 2.0.29 release
 - Report proposal quality from free and unpriced runs
 - Keep per-method proposal yield in the train view
 - Exercise proposal method evidence through the ledger
+- style(real-work): biome format
+- feat(real-work): later fixes on shared source, the middle identity, continuous splits and fresh-clone grading
+- test(real-work): the contract's fixtures for later fixes, the middle identity, split continuity and fresh-clone grading
+
+### Real-work builder: configs must change
+
+- `middleModel` requires `protocol` (`turns`, `completionTokens`, `wallS`, `feedback`), `model`, `harness` (`id`, `version`) and `driver`, the file whose sha256 `spread.middle.driverSha256` records. `timeout` defaults to the protocol's wall and may not be shorter.
+- `seal` takes `seed`, `cuts`, `minPerRepo` and `priorRelease`; `minTest` and `maxTestShare` are refused. Each task's split is `deterministicSplit('real-work::<id>', seed, cuts)`, a prior release's test tasks stay in test, and a seal that moves a prior train or selection task into test is refused.
+- `gate.configPaths` lists runner configs and setup files a solver's change may not carry into its grade.
+
+### Changed meanings
+
+- Real-work solver cells are graded on a second clean clone holding the solver's committed change, and pass only when every test failing on the snapshot passed and every grader test ran. A later fix counts only shared source paths, needs the snapshot to fail its tests, is graded as its own diff on the shipped change, and is refused when the shipped change fails on a load or binding error. A middle cell with no `TOKENS` line records `tokensSource: "unreported"` and null tokens.
+- Removed the `TrainSelectionTestOptions` and `TrainSelectionTestPartition` types from the root export. No implementation used them, and no repository imports them.
 
 ## [2.0.29] — 2026-12-01
 

@@ -14,8 +14,8 @@ import type { ChangedFile } from './git-history'
 import type { Grader } from './grader'
 import type { LaterFix } from './later-fix'
 import type { Receipt } from './receipts'
-import type { Split } from './seal'
-import type { SpreadCell } from './solvers'
+import type { PriorSeal, SealMethod, Split } from './seal'
+import type { MiddleIdentity, SpreadCell } from './solvers'
 import type { ProbedCanary } from './time-cut'
 
 export const CANDIDATE_REASONS = [
@@ -81,6 +81,13 @@ export interface TaskRecord {
   /** The fix's tests, which grade solvers on a later-fix task. */
   hiddenGrader: Grader | null
   solverWrites: string[]
+  /**
+   * `fresh-clone` once the solve stage graded every cell on a second clean
+   * clone holding the solver's committed change; null before.
+   */
+  gradedIn: 'fresh-clone' | null
+  /** Each solver's applied change digest, by solver name. */
+  appliedChangeSha256: Record<string, LedgerHash>
   solvers: string[]
   timeCut: {
     baseTime: string
@@ -115,7 +122,16 @@ export interface RealWorkState {
   spreadCells: SpreadCell[]
   retrievalCells: RetrievalCell[]
   auditReruns: AuditRerun[]
-  seal: { testSetSha256: LedgerHash; testIds: string[]; sealedAt: string } | null
+  /** The middle model's measurement identity, recorded when its cells were run. */
+  middle: MiddleIdentity | null
+  seal: {
+    testSetSha256: LedgerHash
+    testIds: string[]
+    sealedAt: string
+    method: SealMethod
+    prior: PriorSeal | null
+    promoted: string[]
+  } | null
 }
 
 export interface BuildContext {
@@ -135,6 +151,7 @@ const emptyState = (): RealWorkState => ({
   spreadCells: [],
   retrievalCells: [],
   auditReruns: [],
+  middle: null,
   seal: null,
 })
 

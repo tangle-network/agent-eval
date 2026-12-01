@@ -2,16 +2,25 @@
  * The controls that show a task separates setups. The oracle applies the real
  * change, the null solver does nothing, and the middle model is the caller's
  * command. The retrieval control is a caller's command with search over the
- * stores alone. Every verdict comes from a real grader run.
+ * stores alone. Every verdict comes from a real grader run on a fresh clone
+ * holding the solver's change.
  */
 
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { RealWorkConfig, RealWorkRepo } from './config'
-import type { Grader } from './grader'
-import { type Solver, type SolverReport, solverRun } from './harness'
-import { runCommand, tokenizeCommand } from './process'
+import { hashCanonical, type LedgerHash } from '../ledger-core/canonical'
+import type { MiddleModelConfig, RealWorkConfig, RealWorkRepo } from './config'
+import { sha256Of } from './files'
+import type { Grader, GraderRun } from './grader'
+import {
+  type Solver,
+  type SolverChange,
+  type SolverCommandRun,
+  type SolverReport,
+  solverRun,
+} from './harness'
+import { type CommandOutcome, runCommand, tokenizeCommand } from './process'
 
 export interface ChangeFileContent {
   path: string
@@ -19,25 +28,92 @@ export interface ChangeFileContent {
   content: string | null
 }
 
-export interface SpreadCell {
+interface SpreadCellBase {
   task: string
-  solver: 'oracle' | 'null' | 'middle'
   pass: boolean
   runId: string
-  tokens: number
-  /** `reported` by the solver, or `estimated` at four bytes a token from the prompt and the applied change. */
-  tokensSource: 'reported' | 'estimated'
+  /** Null exactly when `tokensSource` is `unreported`. */
+  tokens: number | null
+  /**
+   * `reported` by the solver on a last `TOKENS <n>` line; `estimated` for the
+   * oracle and null controls, at four bytes a token over the prompt and the
+   * applied change; `unreported` for a command that reported none, which is
+   * never estimated.
+   */
+  tokensSource: 'reported' | 'estimated' | 'unreported'
+}
+
+export interface ControlCell extends SpreadCellBase {
+  solver: 'oracle' | 'null'
+}
+
+export interface MiddleCell extends SpreadCellBase, SolverCommandRun {
+  solver: 'middle'
+  protocolSha256: LedgerHash
+}
+
+export type SpreadCell = ControlCell | MiddleCell
+
+/** What the middle model's cells were measured under, as `spread.json` records it. */
+export interface MiddleIdentity {
+  /** Canonical digest of `protocol`. */
+  protocolSha256: LedgerHash
+  protocol: {
+    id: string
+    turns: number
+    completionTokens: number
+    wallS: number
+    feedback: string
+  }
+  model: string
+  harness: { id: string; version: string }
+  /** sha256 of the driver file's bytes. */
+  driverSha256: LedgerHash
+}
+
+export function middleIdentity(model: MiddleModelConfig): MiddleIdentity {
+  const protocol = { id: model.name, ...model.protocol }
+  let driver: Buffer
+  try {
+    driver = readFileSync(model.driver)
+  } catch (error) {
+    throw new Error(`cannot read the middle model's driver ${model.driver}`, { cause: error })
+  }
+  return {
+    protocolSha256: hashCanonical(protocol),
+    protocol,
+    model: model.model,
+    harness: { ...model.harness },
+    driverSha256: sha256Of(driver),
+  }
 }
 
 const BYTES_PER_TOKEN = 4
 
-/** The last `TOKENS <n>` line a solver printed, which is how it reports its usage. */
+/** The value of the last `<KEY> <value>` line a command printed, which is how it reports. */
+function reportedLine(output: string, key: string, value: RegExp): string | null {
+  const pattern = new RegExp(`^${key}\\s+(${value.source})$`)
+  for (const line of output.split('\n').reverse()) {
+    const match = line.trim().match(pattern)
+    if (match?.[1] !== undefined) return match[1]
+  }
+  return null
+}
+
 function reportedTokens(output: string): number | null {
-  const line = output
-    .split('\n')
-    .reverse()
-    .find((candidate) => /^TOKENS\s+\d+$/.test(candidate.trim()))
-  return line === undefined ? null : Number(line.trim().split(/\s+/)[1])
+  const value = reportedLine(output, 'TOKENS', /\d+/)
+  return value === null ? null : Number(value)
+}
+
+/** How a command ended: the builder's kill, else the reason it reported, else `unreported`. */
+function commandRun(res: CommandOutcome): SolverCommandRun {
+  const output = `${res.stdout}\n${res.stderr}`
+  return {
+    exitCode: res.timedOut ? null : res.exitCode,
+    timedOut: res.timedOut,
+    wallMs: res.wallMs,
+    stopReason: res.timedOut ? 'timeout' : (reportedLine(output, 'STOP', /\S.*/) ?? 'unreported'),
+  }
 }
 
 function applyChange(workdir: string, files: readonly ChangeFileContent[]): number {
@@ -73,9 +149,11 @@ export function oracleSolver(
 export const nullSolver: Solver = async () => ({ kind: 'no-op', tokens: null, appliedBytes: 0 })
 
 /**
- * The caller's model, invoked as `<command> <workdir> <gate> <prompt>`. A
- * model that exits nonzero has still attempted the task and is graded; a
- * command that cannot start is a measurement failure and stops the build.
+ * The caller's model, invoked as `<command> <workdir> <gate> <prompt>` and
+ * killed at `model.timeout`. A model that exits nonzero or is killed has still
+ * attempted the task and is graded; a command that cannot start is a
+ * measurement failure and stops the build. It reports its tokens on a last
+ * `TOKENS <n>` line and why it stopped on a last `STOP <reason>` line.
  */
 export function middleSolver(model: RealWorkConfig['middleModel']): Solver {
   return async ({ workdir, repo, prompt }) => {
@@ -86,6 +164,7 @@ export function middleSolver(model: RealWorkConfig['middleModel']): Solver {
       kind: 'model',
       tokens: reportedTokens(`${res.stdout}\n${res.stderr}`),
       appliedBytes: 0,
+      run: commandRun(res),
     }
   }
 }
@@ -111,40 +190,101 @@ export function retrievalSolver(
       tokens: reportedTokens(`${res.stdout}\n${res.stderr}`),
       appliedBytes: 0,
       tools: [...retrieval.tools],
+      run: commandRun(res),
     }
   }
 }
 
-export async function runSolverCell(
-  workdir: string,
-  task: { id: string; prompt: string; solverSnapshot: string },
-  run: { repo: RealWorkRepo; grader: Grader; solver: Solver; name: SpreadCell['solver'] },
-): Promise<{ cell: SpreadCell; wrote: string[]; report: SolverReport }> {
-  const {
-    run: graded,
-    wrote,
-    report,
-  } = await solverRun(workdir, {
+/** What a graded cell must show beyond a clean exit: the tests that define the task. */
+export interface CellExpectation {
+  /** The tests that fail on the snapshot; each must pass. */
+  redFailing: readonly string[]
+  /** The grader's tests; each must run. */
+  testIds: readonly string[]
+}
+
+/**
+ * A cell passes when the gate exits 0 with no failure and at least one pass,
+ * every test failing on the snapshot passed, and every grader test ran. A
+ * skipped or uncollected test is not a pass.
+ */
+export function cellPasses(graded: GraderRun, expect: CellExpectation): boolean {
+  const passed = new Set(graded.passedTests)
+  const executed = new Set([...graded.passedTests, ...graded.failedTests])
+  return (
+    graded.exitCode === 0 &&
+    graded.failed === 0 &&
+    graded.passed >= 1 &&
+    expect.redFailing.every((name) => passed.has(name)) &&
+    expect.testIds.every((name) => executed.has(name))
+  )
+}
+
+export interface SolverCellRun {
+  repo: RealWorkRepo
+  grader: Grader
+  expect: CellExpectation
+  solver: Solver
+  guarded: (path: string) => boolean
+}
+
+/** One solver on one task, graded on a fresh clone holding its change. */
+export async function gradeSolver(
+  dirs: { workdir: string; gradeDir: string },
+  task: { prompt: string; solverSnapshot: string },
+  run: SolverCellRun,
+): Promise<{ pass: boolean; wrote: string[]; report: SolverReport; change: SolverChange }> {
+  const graded = await solverRun(dirs, {
     repo: run.repo,
     snapshot: task.solverSnapshot,
     grader: run.grader,
     solver: run.solver,
     prompt: task.prompt,
+    guarded: run.guarded,
   })
+  return {
+    pass: cellPasses(graded.run, run.expect),
+    wrote: graded.wrote,
+    report: graded.report,
+    change: graded.change,
+  }
+}
+
+export async function runSolverCell(
+  dirs: { workdir: string; gradeDir: string },
+  task: { id: string; prompt: string; solverSnapshot: string },
+  run: SolverCellRun &
+    ({ name: 'oracle' | 'null' } | { name: 'middle'; protocolSha256: LedgerHash }),
+): Promise<{ cell: SpreadCell; wrote: string[]; change: SolverChange }> {
+  const { pass, wrote, report, change } = await gradeSolver(dirs, task, run)
+  const base = { task: task.id, pass, runId: randomUUID() }
+  if (run.name === 'middle') {
+    if (report.run === undefined) throw new Error('the middle solver reported no command run')
+    return {
+      cell: {
+        ...base,
+        solver: 'middle',
+        tokens: report.tokens,
+        tokensSource: report.tokens === null ? 'unreported' : 'reported',
+        protocolSha256: run.protocolSha256,
+        ...report.run,
+      },
+      wrote,
+      change,
+    }
+  }
   const estimated = Math.max(
     1,
     Math.ceil((Buffer.byteLength(task.prompt) + report.appliedBytes) / BYTES_PER_TOKEN),
   )
   return {
     cell: {
-      task: task.id,
+      ...base,
       solver: run.name,
-      pass: graded.exitCode === 0 && graded.failed === 0 && graded.passed >= 1,
-      runId: randomUUID(),
       tokens: report.tokens ?? estimated,
       tokensSource: report.tokens === null ? 'estimated' : 'reported',
     },
     wrote,
-    report,
+    change,
   }
 }

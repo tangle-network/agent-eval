@@ -4,10 +4,10 @@
  * checkout after any solver has finished.
  */
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { hashCanonical, type LedgerHash } from '../ledger-core/canonical'
-import type { ChangeKindRule, RealWorkRepo } from './config'
+import { type ChangeKindRule, matchesDeclaredPath, type RealWorkRepo } from './config'
 import { isFile, sha256Of, writeReadOnly } from './files'
 import { blobContent } from './git-history'
 import { runCommand, tokenizeCommand } from './process'
@@ -19,6 +19,28 @@ const TEST_PATH =
 
 export function isTestFile(path: string): boolean {
   return TEST_PATH.test(path)
+}
+
+/**
+ * Paths that are never source: docs (`docs/`, `doc/`, `README*`, `*.md`,
+ * `*.mdx`, `*.rst`, `*.txt`), changelogs (`CHANGELOG*`, `.changeset/`),
+ * manifests and lockfiles, generated docs indexes (`codemap.json`,
+ * `llms*.txt`) and `.github/`. A directory matches at any depth and a file
+ * name, case-sensitively, by its last path segment. A reader that checks
+ * `laterFix.sharedSourcePaths` from the pages carries a copy of this list;
+ * this constant owns it.
+ */
+export const NON_SOURCE_PATH =
+  /(^|\/)(docs?|\.changeset|\.github)\/|\.(md|mdx|rst|txt)$|(^|\/)(CHANGELOG[^/]*|README[^/]*|package\.json|pnpm-lock\.yaml|package-lock\.json|yarn\.lock|Cargo\.toml|Cargo\.lock|go\.mod|go\.sum|pyproject\.toml|uv\.lock|codemap\.json|llms[^/]*\.txt)$/
+
+/**
+ * A source path is neither a test path nor a non-source path, and is not
+ * under one of the caller's `generatedOnly` paths.
+ */
+export function isSourcePath(path: string, generatedOnly: readonly string[]): boolean {
+  return (
+    !isTestFile(path) && !NON_SOURCE_PATH.test(path) && !matchesDeclaredPath(path, generatedOnly)
+  )
 }
 
 export interface GraderFile {
@@ -76,7 +98,9 @@ export function mountGrader(workdir: string, grader: Grader): void {
 /**
  * Run the grader in a checkout and read its per-test results. vitest writes
  * its JSON report to `--outputFile`, so for that runner the flags are added
- * when the gate does not name a report, and the report is read back.
+ * when the gate does not name a report, and the report is read back. The
+ * report path is deleted first, so a report the gate did not write this run,
+ * such as one a solver planted, is never read.
  */
 export async function runGrader(
   workdir: string,
@@ -97,6 +121,7 @@ export async function runGrader(
       argv = [...argv, '--reporter=json', `--outputFile=${reportPath}`]
     }
   }
+  if (reportPath !== null) rmSync(reportPath, { force: true })
   const res = await runCommand(argv, {
     cwd: workdir,
     env: grader.env,

@@ -67,7 +67,12 @@ function taskPage(
       sha256: task.grader.sha256,
       author: task.graderAuthor,
     },
-    graderIntegrity: { mountedReadOnly: true, solverWrites: task.solverWrites },
+    graderIntegrity: {
+      mountedReadOnly: true,
+      solverWrites: task.solverWrites,
+      gradedIn: task.gradedIn,
+      appliedChangeSha256: task.appliedChangeSha256,
+    },
     environment: {
       image: repo.image,
       gateCommand: repo.gate.command,
@@ -104,6 +109,9 @@ export function writeReport(
 ): void {
   const { outDir } = config
   if (state.seal === null) throw new Error('the report needs a sealed build')
+  if (state.middle === null) {
+    throw new Error('the report needs the middle identity the solve stage records')
+  }
   const candidates = state.candidates.map((candidate) => ({
     id: candidate.id,
     repo: candidate.repo,
@@ -152,12 +160,19 @@ export function writeReport(
     agents: [...new Set([config.builderAgent, config.middleModel.name])],
     repoGates,
     census: state.census,
-    seal: { testSetSha256: state.seal.testSetSha256, sealedAt: state.seal.sealedAt },
+    seal: {
+      testSetSha256: state.seal.testSetSha256,
+      sealedAt: state.seal.sealedAt,
+      method: state.seal.method,
+      ...(state.seal.prior === null ? {} : { prior: state.seal.prior }),
+      promoted: state.seal.promoted,
+    },
     tasks: state.tasks.map((task) => task.id),
     audit: { reruns: state.auditReruns },
   })
   writeJsonAtomic(join(outDir, 'spread.json'), {
-    middleModel: config.middleModel.name,
+    middleModel: state.middle.protocol.id,
+    middle: state.middle,
     cells: state.spreadCells.filter((cell) => taskIds.has(cell.task)),
   })
   const notesAnswered = new Set(

@@ -20,6 +20,18 @@ export interface CommandOutcome {
   /** False when the program could not be started at all. */
   spawned: boolean
   timedOut: boolean
+  /** Wall-clock time from start to exit, measured by the builder. */
+  wallMs: number
+}
+
+/** The identity and date of every commit the builder writes, so equal trees give equal commits. */
+export const BUILDER_COMMIT_ENV: Readonly<Record<string, string>> = {
+  GIT_AUTHOR_NAME: 'Real-work builder',
+  GIT_AUTHOR_EMAIL: 'real-work-builder@localhost',
+  GIT_COMMITTER_NAME: 'Real-work builder',
+  GIT_COMMITTER_EMAIL: 'real-work-builder@localhost',
+  GIT_AUTHOR_DATE: '1970-01-01T00:00:00Z',
+  GIT_COMMITTER_DATE: '1970-01-01T00:00:00Z',
 }
 
 const GIT_MAX_BUFFER = 256 * 1024 * 1024
@@ -55,15 +67,21 @@ export function tokenizeCommand(command: string): string[] {
   return argv
 }
 
-export function git(
-  args: readonly string[],
-  options: { cwd?: string; env?: Record<string, string> } = {},
-): CommandOutcome {
+export interface GitOptions {
+  cwd?: string
+  env?: Readonly<Record<string, string>>
+  /** Written to git's standard input. */
+  input?: string
+}
+
+export function git(args: readonly string[], options: GitOptions = {}): CommandOutcome {
+  const start = Date.now()
   const result = spawnSync('git', args, {
     cwd: options.cwd,
     encoding: 'utf8',
     maxBuffer: GIT_MAX_BUFFER,
     env: { ...process.env, ...options.env },
+    input: options.input,
   })
   const spawned = result.error === undefined
   return {
@@ -73,14 +91,12 @@ export function git(
     stderr: spawned ? (result.stderr ?? '') : String(result.error?.message),
     spawned,
     timedOut: false,
+    wallMs: Date.now() - start,
   }
 }
 
 /** Run git and return its stdout, or throw with its stderr. */
-export function gitOrThrow(
-  args: readonly string[],
-  options: { cwd?: string; env?: Record<string, string> } = {},
-): string {
+export function gitOrThrow(args: readonly string[], options: GitOptions = {}): string {
   const result = git(args, options)
   if (!result.ok) throw new Error(`git ${args.join(' ')} failed: ${result.stderr.trim()}`)
   return result.stdout
@@ -110,5 +126,6 @@ export async function runCommand(
       result.runnerError === undefined ? result.stderr : `${result.stderr}\n${result.runnerError}`,
     spawned: result.spawned,
     timedOut: result.killedByTimeout,
+    wallMs: result.wallMs,
   }
 }

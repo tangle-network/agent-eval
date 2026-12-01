@@ -4,10 +4,11 @@
  * Every value comes from a git object; nothing here is inferred.
  */
 
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { existsSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import type { RealWorkRepo } from './config'
-import { git, gitOrThrow } from './process'
+import { BUILDER_COMMIT_ENV, git, gitOrThrow } from './process'
 
 export interface MergedChange {
   mergedCommit: string
@@ -133,6 +134,37 @@ export function addedLines(cache: string, from: string, to: string, path: string
     if (line.startsWith('+')) lines.push(line.slice(1))
   }
   return lines
+}
+
+/**
+ * A commit holding `onto` with the diff from `change.from` to `change.to`
+ * applied, or null when that diff does not apply cleanly. It is written into
+ * `cache`, so a clone of the cache holds it.
+ */
+export function applyChangeOnto(
+  cache: string,
+  change: { from: string; to: string },
+  onto: string,
+): string | null {
+  const index = resolve(cache, `real-work-apply-${randomUUID()}.index`)
+  const env = { GIT_INDEX_FILE: index }
+  try {
+    gitOrThrow(['read-tree', onto], { cwd: cache, env })
+    const patch = gitOrThrow(
+      ['diff', '--binary', '--full-index', '--no-renames', '--no-ext-diff', change.from, change.to],
+      { cwd: cache },
+    )
+    if (patch !== '' && !git(['apply', '--cached'], { cwd: cache, env, input: patch }).ok) {
+      return null
+    }
+    const tree = gitOrThrow(['write-tree'], { cwd: cache, env }).trim()
+    return gitOrThrow(
+      ['commit-tree', '--no-gpg-sign', tree, '-p', onto, '-m', `Apply ${change.to} onto ${onto}`],
+      { cwd: cache, env: BUILDER_COMMIT_ENV },
+    ).trim()
+  } finally {
+    rmSync(index, { force: true })
+  }
 }
 
 /** A file's content at a commit, or null when the file does not exist there. */
