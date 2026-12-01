@@ -21,10 +21,16 @@ export {
 export {
   decideKeep,
   KEEP_RULE_JUDGES,
+  KEEP_RULE_MIN_TRIALS,
   KEEP_RULE_RESAMPLES,
   type KeepDecision,
   type KeepFloorCheck,
+  type KeepGuardCheck,
+  type KeepGuardSettings,
+  type KeepGuardVerdict,
+  type KeepHardFloorCheck,
   type KeepJudgeVerdict,
+  type KeepPairing,
   type KeepRuleSettings,
 } from './keep'
 export {
