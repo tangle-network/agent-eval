@@ -681,6 +681,16 @@ const result = await runOptimization({
 `runOptimization` always writes its search ledger, at `<runDir>/search/ledger.jsonl` unless `searchLedger` puts it elsewhere, and returns the receipt on `searchHistory`.
 Running it again on the same run directory continues an interrupted search and reruns nothing that settled; after a finished search it starts the next one beside it.
 
+### Use Several Proposal Methods In One Search
+
+Pass `searchProposalPortfolio({ source, methods, selectMethod })` as `runSearch`'s proposer. Supply any number of `SearchProposerPort` instances with distinct names. Use a pinned `source` for the ordered method list, its settings, and selector. Include that pin in the search's opening identity to reject a configuration change when reopening it.
+
+The default cycles through the methods in order. A failed or interrupted operation leaves its turn available on resume. `selectMethod` can choose any configured name from the request and train-only `methodYield`, including quality evidence for free runs. The configured methods and selections are recorded in the proposal artifact through the portfolio source and the chosen method. A child keeps its own method identity when it provides one.
+
+The kernel runs one proposal method per expansion. That method can return several candidates, and the existing executor lanes can measure their cells concurrently. Admission uses the largest declared child count and the largest proposal prior in the portfolio. The same reservation estimator and accounting apply. A stop or an empty result ends expansion even when more methods are configured. A recorded stop survives a restart.
+
+To run and compare full optimizers such as official GEPA and SkillOpt, call `compareOptimizationMethods()`.
+
 ## Data And Cost Rules
 
 - Train and selection cases are visible to complete optimization methods.

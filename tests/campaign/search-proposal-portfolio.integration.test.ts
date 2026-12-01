@@ -1,0 +1,263 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import {
+  incumbent,
+  openSearchLedger,
+  runSearch,
+  type SearchArtifactCodec,
+  type SearchAttemptAccounting,
+  type SearchExecutor,
+  type SearchProposalBlob,
+  type SearchProposerPort,
+  SearchRecorder,
+  searchProposalPortfolio,
+  searchProposerView,
+  surfaceNode,
+  uniform,
+} from '../../src/campaign'
+import { developmentClaim } from '../../src/campaign/search-ledger-recording'
+import { hashCanonical } from '../../src/ledger-core/canonical'
+
+const source = (name: string) => ({ uri: `fixture:${name}`, revision: hashCanonical(name) })
+const identity = {
+  model: { provider: 'fixture', alias: 'no-model', unknown: 'deterministic scoring' },
+  agent: source('agent'),
+  benchmark: source('benchmark'),
+}
+const accounting = (usd: number): SearchAttemptAccounting => ({
+  cost: { status: 'known', usd, source: 'pricing-table' },
+  tokens: { status: 'known', inputTokens: 0, outputTokens: 0, cachedTokens: 0 },
+})
+const codec: SearchArtifactCodec<string> = {
+  node: (recorder, artifact) => surfaceNode(recorder, artifact),
+  diff: () => ({ unknown: 'the candidates are scores' }),
+  load: (recorder, node) => (recorder.readBlob(node.artifact) as { surface: string }).surface,
+}
+const executor: SearchExecutor<string> = {
+  lanes: () => [{ name: 'in-process', capacity: 2, costCap: 'hard', cellUsd: 0.2 }],
+  place: () => 'in-process',
+  adopt: async () => null,
+  async run(work) {
+    work.signal.throwIfAborted()
+    const score = Number(work.artifact)
+    return {
+      outcome: { status: 'passed', score, metrics: { score } },
+      accounting: accounting(0.2),
+      identity,
+      placement: { lane: work.lane, boxId: null },
+    }
+  },
+}
+
+async function open(path: string, portfolio: ReturnType<typeof source>) {
+  return SearchRecorder.open(
+    { ledger: openSearchLedger({ path, searchId: 'portfolio' }) },
+    {
+      subject: 'portfolio',
+      process: { name: 'portfolio experiment', executionRef: portfolio },
+      artifactKind: 'prompt',
+      objective: {
+        metric: 'score',
+        direction: 'maximize',
+        judge: source('judge'),
+        claim: developmentClaim('portfolio'),
+      },
+      splits: {
+        train: ['t1', 't2'].map((id) => ({ taskId: id, unitId: id, source: source(id) })),
+        selection: [],
+        test: [],
+        heldOutUnits: true,
+      },
+      policy: { expansion: 'incumbent', allocation: 'uniform', seed: 1 },
+      budget: {
+        maxNodes: 10,
+        maxCells: 20,
+        maxUsd: 10,
+        deadline: null,
+        maxConcurrency: 2,
+        reservedClaimUsd: 0,
+      },
+      containment: null,
+      derivedFrom: null,
+      identity,
+    },
+  )
+}
+
+function port(
+  name: string,
+  candidates: readonly string[],
+  prior: number,
+  onCall: () => void,
+): SearchProposerPort<string> {
+  return {
+    name,
+    kind: 'optimizer',
+    source: source(name),
+    execution: { kind: 'deterministic', source: source(name) },
+    childrenPerProposal: candidates.length,
+    reservationUsd: prior,
+    async propose() {
+      onCall()
+      return {
+        children: candidates.map((artifact) => ({ artifact, label: artifact, rationale: name })),
+        accounting: accounting(prior / 2),
+      }
+    },
+  }
+}
+
+it('resumes the interrupted turn and exposes all three configured methods with child evidence', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'proposal-portfolio-'))
+  try {
+    const path = join(dir, 'ledger.jsonl')
+    const portfolio = source('repair-rewrite-merge')
+    const interruption = new Error('pause during rewrite')
+    const controller = new AbortController()
+    const called: string[] = []
+    const run = async (pause: boolean) => {
+      const recorder = await open(path, portfolio)
+      const proposer = searchProposalPortfolio({
+        source: portfolio,
+        methods: [
+          port('repair', ['0.4', '0.5'], 0.4, () => called.push('repair')),
+          port('rewrite', ['0.6'], 0.6, () => {
+            called.push('rewrite')
+            if (pause) {
+              controller.abort(interruption)
+              throw interruption
+            }
+          }),
+          port('merge', ['0.8'], 0.8, () => called.push('merge')),
+        ],
+      })
+      return runSearch({
+        recorder,
+        root: '0.1',
+        codec,
+        policy: incumbent(),
+        allocation: uniform(),
+        proposer,
+        executor,
+        maxExpansions: 3,
+        ...(pause ? { signal: controller.signal } : {}),
+      })
+    }
+    await expect(run(true)).rejects.toThrow(interruption.message)
+    const resumed = await run(false)
+    expect(called).toEqual(['repair', 'rewrite', 'rewrite', 'merge'])
+    expect(resumed.state.edges().flatMap(({ proposer }) => (proposer ? [proposer] : []))).toEqual([
+      { kind: 'optimizer', source: source('repair'), name: 'repair', operationId: 'expand-0' },
+      { kind: 'optimizer', source: source('repair'), name: 'repair', operationId: 'expand-0' },
+      { kind: 'optimizer', source: source('rewrite'), name: 'rewrite', operationId: 'expand-2' },
+      { kind: 'optimizer', source: source('merge'), name: 'merge', operationId: 'expand-3' },
+    ])
+    expect(searchProposerView(resumed.state).methodYield()).toMatchObject([
+      { method: 'merge', proposals: 1, gain: { n: 1 } },
+      { method: 'repair', proposals: 2, gain: { n: 2 } },
+      { method: 'rewrite', proposals: 1, gain: { n: 1 } },
+    ])
+    const candidateOperations = [0, 1, 2, 3].map((index) =>
+      resumed.state.operation(`expand-${index}`),
+    )
+    expect(candidateOperations).toMatchObject([
+      {
+        reservation: { usd: 0.8 },
+        execution: { source: source('repair') },
+        spentUsd: 0.2,
+      },
+      { reservation: { usd: 0.8 }, outcome: 'failed', costKnown: false },
+      {
+        reservation: { usd: 0.8 },
+        execution: { source: source('rewrite') },
+        spentUsd: 0.3,
+      },
+      {
+        reservation: { usd: 0.8 },
+        execution: { source: source('merge') },
+        spentUsd: 0.4,
+      },
+    ])
+    const reread = await open(path, portfolio)
+    const ref = resumed.state
+      .operation('expand-0')!
+      .artifacts.find(({ role }) => role === 'proposal')!
+    expect((reread.readBlob(ref) as SearchProposalBlob).dispatch).toEqual([
+      { portfolio, method: { kind: 'optimizer', name: 'repair', source: source('repair') } },
+    ])
+    await run(false)
+    expect(called).toEqual(['repair', 'rewrite', 'rewrite', 'merge'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+it('lets a caller select on train evidence and honors the selected method stop on resume', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'proposal-portfolio-stop-'))
+  try {
+    const path = join(dir, 'ledger.jsonl')
+    const portfolio = source('train-selector')
+    const controller = new AbortController()
+    const interruption = new Error('pause after stop was recorded')
+    const called: string[] = []
+    const stop = port('stop', ['0.9'], 0.4, () => called.push('stop'))
+    const childMethod = {
+      kind: 'compound',
+      name: 'combined-edit',
+      source: source('combined-edit'),
+    } as const
+    const run = async (pause: boolean) =>
+      runSearch({
+        recorder: await open(path, portfolio),
+        root: '0.1',
+        codec,
+        policy: incumbent(),
+        allocation: uniform(),
+        maxExpansions: 4,
+        proposer: searchProposalPortfolio({
+          source: portfolio,
+          methods: [
+            {
+              ...stop,
+              async propose(request) {
+                const result = await stop.propose(request)
+                return {
+                  ...result,
+                  children: result.children.map((child) => ({ ...child, method: childMethod })),
+                  stop: 'enough evidence',
+                }
+              },
+            },
+            port('measure', ['0.4', '0.5'], 0.4, () => called.push('measure')),
+          ],
+          selectMethod: ({ methods, methodYield }) => {
+            expect(methods.map(({ name }) => name)).toEqual(['stop', 'measure'])
+            return methodYield.some((row) => row.method === 'measure' && (row.gain.mean ?? 0) > 0)
+              ? 'stop'
+              : 'measure'
+          },
+        }),
+        executor: {
+          ...executor,
+          async run(work) {
+            if (pause && work.artifact === '0.9') controller.abort(interruption)
+            return executor.run(work)
+          },
+        },
+        ...(pause ? { signal: controller.signal } : {}),
+      })
+    await expect(run(true)).rejects.toThrow(interruption.message)
+    const resumed = await run(false)
+    expect(resumed.reason).toBe('converged')
+    expect(called).toEqual(['measure', 'stop'])
+    expect(resumed.state.operation('expand-2')).toBeUndefined()
+    expect(resumed.state.edges().find(({ label }) => label === '0.9')?.proposer).toEqual({
+      ...childMethod,
+      operationId: 'expand-1',
+    })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

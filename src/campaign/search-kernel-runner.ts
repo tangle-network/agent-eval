@@ -24,11 +24,16 @@ import { type SearchLaneState, SearchLanes } from './search-kernel-lanes'
 import { searchDivergence, searchPolicyView } from './search-kernel-policy-view'
 import { SearchNodeProgress } from './search-kernel-progress'
 import { SearchProposalSlot } from './search-kernel-proposals'
-import { FileSearchLedger, SearchProposalMethodSchema } from './search-ledger'
+import {
+  FileSearchLedger,
+  SearchProposalDispatchSchema,
+  SearchProposalMethodSchema,
+} from './search-ledger'
 import type { SearchRecorder } from './search-ledger-recording'
 import type { SearchAttemptAccounting, SearchCloseReason } from './search-ledger-types'
 import type { SearchPolicyView } from './search-policy'
 import { type SearchCell, type SearchStateView, searchCellId } from './search-state'
+import { searchProposerView } from './search-summary'
 import { acquireSingleRunLock } from './single-run-lock'
 
 type Completion =
@@ -599,6 +604,8 @@ export class SearchKernel<TArtifact> {
     const request: SearchProposalRequest<TArtifact> = {
       expansion: index,
       operationId,
+      completedExpansions: this.proposals.completed.length,
+      methodYield: async () => searchProposerView(await this.recorder.state()).methodYield(),
       operator: expansion.operator,
       parents: expansion.parents.map((nodeId) => ({
         nodeId,
@@ -664,6 +671,10 @@ export class SearchKernel<TArtifact> {
       operator: completion.request.operator,
       parents: parents.map((parent) => parent.nodeId),
       selection: completion.selection,
+      ...(result.dispatch
+        ? { dispatch: SearchProposalDispatchSchema.array().parse(result.dispatch) }
+        : {}),
+      ...(result.stop === undefined ? {} : { stop: redactText(result.stop, { profile: 'share' }) }),
       children: result.children.slice(0, Math.max(0, room)).map((child) => ({
         node: codec.node(this.recorder, child.artifact),
         diffs: parents.map((parent) => codec.diff(this.recorder, parent.artifact, child.artifact)),
@@ -690,7 +701,6 @@ export class SearchKernel<TArtifact> {
     for (const [index, child] of blob.children.entries()) {
       this.artifacts.propose(child.node.artifactDigest, result.children[index]!.artifact)
     }
-    if (result.stop !== undefined || blob.children.length === 0) this.stopReason ??= 'converged'
     await this.finishProposal(expansion)
   }
 
@@ -701,6 +711,7 @@ export class SearchKernel<TArtifact> {
     const ref = operation?.artifacts.find((artifact) => artifact.role === 'proposal')
     if (!operation?.recorded || operation.outcome !== 'completed' || !ref) return
     const blob = this.recorder.readBlob(ref) as SearchProposalBlob
+    if (blob.stop !== undefined || blob.children.length === 0) this.stopReason ??= 'converged'
     const { proposer } = this.options
     const defaultMethod = { kind: proposer.kind, name: proposer.name, source: proposer.source }
     for (const [index, child] of blob.children.entries()) {

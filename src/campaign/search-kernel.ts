@@ -40,6 +40,7 @@ export type {
   SearchExecutor,
   SearchLane,
   SearchProposalBlob,
+  SearchProposalDispatch,
   SearchProposalRequest,
   SearchProposalResult,
   SearchProposedChild,
