@@ -33,9 +33,7 @@ export interface ConsensusFailure {
   otherChecksPassRate: number
 }
 
-export function consensusFailureAudit(
-  cells: readonly ConsensusPanelCell[],
-): ConsensusFailure[] {
+export function consensusFailureAudit(cells: readonly ConsensusPanelCell[]): ConsensusFailure[] {
   const panel = cells.filter((cell) => cell.role === undefined || cell.role === 'panel')
   const models = new Set(
     panel.map((cell) => cell.servedModel.trim()).filter((model) => model.length > 0),
