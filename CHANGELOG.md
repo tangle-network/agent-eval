@@ -18,6 +18,38 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 - Removed the `TrainSelectionTestOptions` and `TrainSelectionTestPartition` types from the root export. No implementation used them, and no repository imports them.
 
 - `diffScorecard` (`@stable`) decides a cell with at least 2 repeats a side on the mean of its repeats, not the median: the verdict's sign is `meanDelta`'s. When every score on both sides is 0 or 1, Fisher's exact test on the success counts gives the p-value and the pass-rate difference must reach `minDelta` (Cohen's d no longer gates 0/1 cells); when both sides have zero spread, an exact Mann-Whitney test; otherwise Welch's with Cohen's d against `minEffect`. Binary repeats 6/10 → 10/10 now read `flat` (p ≈ 0.087) where they read `regressed`; 0/10 → 10/10 reads `improved` where it threw; 30/50 → 18/50 reads `regressed` where it read `flat`. A cell with fewer than 2 repeats on a side keeps the median rule. `delta` stays the median difference. New fields on each cell: `currentMean`, `baselineMean`, `meanDelta`, `test`, `currentRepeats`, `baselineRepeats` (success counts of 0/1 entries), `passAllK` (pass^k on both sides at equal k) and `consistencyChanged` (allPass / mixed / allFail). `formatScorecardDiff` prints the counts and means that decided, and the medians when they differ.
+- `runFailureClass` and `classifyFailure` (#1421) read what the run recorded.
+  - An aborted run is classed by its recorded reason (`cancelled`, `timeout`, `budget_exceeded` through BudgetGuard's own message, `unreported` with no reason), no longer always `budget_exceeded`.
+  - A completed run with no `pass` and no `failureClass` is `ungraded`, no longer `success`. `ungraded` is a `RunClass` (`FailureClass | 'ungraded'`) outside `FAILURE_CLASSES`. `runMetricExtractor` returns `null` for its `pass` and `failureClass`.
+  - `failureClusterView` adds `ungradedRuns` and now counts a completed run that carries a failure class and no verdict.
+  - Types: `runFailureClass` returns `RunClass`, `classifyFailure` returns `RunClassification`, and `failureBlame` accepts `RunClass`.
+- The control runtime (#1423) records what ended a run.
+  - Its wall timeout is `stop: budget`, class `timeout`.
+  - A caller's abort is `stop: abort`, class `cancelled` (it was `timeout`).
+  - Runs carry `Run.stop` (`by`, `steps`, `maxSteps`) and the runtime's wall and dollar allotment in `Run.budget`.
+  - New `budgetUseView`. A run whose producer dropped writes reads its tokens, dollars and calls as unknown (`captureIncomplete`).
+- The oracle-determinism gate (#1425) requires its registered replicates, never fewer than 2.
+  - A state with fewer fails as `under-replicated`, and evidence with no state fails.
+  - Unit `assertion`, replicates below 2, and a NaN or negative `maxFlipRate` are refused at seal and at open.
+- The benchmark runner (#1426) no longer turns `score > 0` into a pass.
+  - A slice's `passRate` is `null` with `passRateUnavailable: 'undeclared'` unless every cell declared a pass.
+  - An empty slice reads `null` (`'empty'`) for `meanScore` and `passRate`; `BenchmarkSliceSummary.meanScore` and `passRate` are nullable.
+  - Leaderboard rows add `meanScore` and `meanScoreCi95`.
+- `verifyCompletion` (#1424) matches each requirement on its own.
+  - An item with content may satisfy several requirements (the evidence names them); a content-less item serves one; `distinctDeliverable` asks for an item of its own.
+  - Structural recall reads the whole item.
+  - A checker that declares `maxContentChars` has longer content judged in windows, every window by default. Content left unread past a caller's `maxWindows` makes the requirement unmeasured (`content-truncated`), never `correct: false`.
+- `runSemanticConceptJudge` (#1427) scores every expected concept and only those (`semantic-concept-judge-v2-2026-11-30`).
+  - Unexpected names are dropped (`droppedConcepts`).
+  - An ungraded expected concept makes the result unavailable (`omittedConcepts`; `gradeSemanticStatus` returns `error`).
+  - Colliding expected names are refused.
+  - Results carry `servedModel`.
+- `CostTracker` (#1428), now deprecated in favour of `CostLedger`, divides all spend, failures included, by completed scenarios.
+  - An unpriced call or a verdict with no usage makes the figure `null` with `costPerCompletedTaskUnavailable`, never 0 and never dropped (a no-usage verdict now counts its scenario); `costComplete` reports whether the totals are whole.
+  - `CostLedger.costPerCompletedTask` is `null` while any call's cost is not captured.
+  - The `fix(cost)!` commit subject in this range describes a removal that a later commit reverted; nothing was removed.
+- `RunRecord` and `TraceRunOutcome` (#1429) carry an optional `agentReport` (`status`, `source`, `evidenceRef`).
+  - New: `agentReportFromClaimLine`, `agentReportFromContinuation` and `selfReportOutcomeTable`. A share over repeats of a single task carries `[0, 1]` (`single-task`).
 
 ## [2.0.28] — 2026-11-30
 

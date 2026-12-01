@@ -1,3 +1,10 @@
+export type {
+  AgentReport,
+  AgentReportStatus,
+  SelfReportOutcomeTable,
+  SelfReportRow,
+  ShareEstimate,
+} from '../agent-report'
 export type { ChatTraceEngineOptions } from '../analyst/chat-trace-engine'
 export type { DefaultAnalystRegistryOptions } from '../analyst/default-registry'
 export type { DspyRlmTraceEngineOptions } from '../analyst/dspy-rlm-engine'

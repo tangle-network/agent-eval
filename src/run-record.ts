@@ -26,6 +26,7 @@
 
 import type { AgentProfileCell } from './agent-profile-cell'
 import { validateAgentProfileCell } from './agent-profile-cell'
+import type { AgentReport } from './agent-report'
 import type { CostProvenance } from './cost-ledger'
 import { ValidationError } from './errors'
 // Value import of a leaf module that itself imports only this file's TYPES —
@@ -254,6 +255,8 @@ export interface RunRecord {
    *  `failureClass`. It is invalid without that class. */
   failureMode?: string
   /** Which split this run was drawn from. */
+  /** What the agent said it achieved, read from its own words; never a grade. */
+  agentReport?: AgentReport
   splitTag: RunSplitTag
   /**
    * Stable scenario identifier the run observed or was scored against.
@@ -540,6 +543,7 @@ export function validateRunRecord(input: unknown): RunRecord {
 
   if (obj.search !== undefined) validateSearchCoordinates(obj.search, obj.runId as string)
   if (obj.traceRef !== undefined) validateTraceRef(obj.traceRef)
+  if (obj.agentReport !== undefined) validateAgentReport(obj.agentReport)
 
   // Split tag.
   if (typeof obj.splitTag !== 'string' || !SPLIT_TAGS.includes(obj.splitTag as RunSplitTag)) {
@@ -634,6 +638,23 @@ function validateSearchCoordinates(value: unknown, runId: string): void {
       'runId',
     )
   }
+}
+
+const AGENT_REPORT_STATUSES = new Set(['complete', 'partial', 'blocked', 'none'])
+
+function validateAgentReport(report: unknown): void {
+  if (report === null || typeof report !== 'object') {
+    throw new RunRecordValidationError('agentReport must be an object', 'agentReport')
+  }
+  const { status, source, evidenceRef } = report as Record<string, unknown>
+  if (status !== null && !(typeof status === 'string' && AGENT_REPORT_STATUSES.has(status))) {
+    throw new RunRecordValidationError(
+      'agentReport.status must be complete, partial, blocked, none or null',
+      'agentReport.status',
+    )
+  }
+  expectString(source, 'agentReport.source')
+  if (evidenceRef !== undefined) expectString(evidenceRef, 'agentReport.evidenceRef')
 }
 
 function validateTraceRef(value: unknown): void {

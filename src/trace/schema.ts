@@ -10,6 +10,8 @@
  * entities that OTEL leaves as free-form attributes.
  */
 
+import type { AgentReport } from '../agent-report'
+
 // ── Run ──────────────────────────────────────────────────────────────
 
 export type RunStatus = 'running' | 'completed' | 'failed' | 'aborted'
@@ -26,6 +28,8 @@ export interface TraceRunOutcome {
   pass?: boolean
   failureClass?: FailureClass
   notes?: string
+  /** What the agent said it achieved, read from its own words; never a grade. */
+  agentReport?: AgentReport
 }
 
 /**
@@ -85,6 +89,24 @@ export interface Run {
    * not complete.
    */
   capture?: RunCaptureReport
+  /** What ended the run and the steps it took, when its producer recorded them. */
+  stop?: RunStop
+}
+
+/**
+ * What ended a run: its own policy (the agent decided it was done), a stop policy (no progress,
+ * a repeated action), its budget, an abort from outside (an operator or the caller's signal), or
+ * a runtime error.
+ */
+export type RunStoppedBy = 'policy' | 'stop-policy' | 'budget' | 'abort' | 'runtime-error'
+
+/** How a run ended, as its producer recorded it when the run ended. */
+export interface RunStop {
+  by: RunStoppedBy
+  /** Steps the run took, when its producer counts steps. */
+  steps?: number
+  /** The run's step allotment, when it had one. */
+  maxSteps?: number
 }
 
 /** Store writes a producer made for one run. */

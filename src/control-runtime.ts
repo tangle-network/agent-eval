@@ -34,6 +34,9 @@ import { canonicalString } from './ledger-core/canonical'
 import { type SpanHandle, TraceEmitter } from './trace/emitter'
 
 /** What every step of one loop shares. `state` and `evals` are the latest observation. */
+/** The abort reason the run's own wall clock gives; any other abort is a cancel from outside. */
+const WALL_TIMEOUT = 'control runtime wall timeout'
+
 interface ControlRun<TState, TAction, TActionResult, TEval extends ControlEvalResult> {
   config: ControlRuntimeConfig<TState, TAction, TActionResult, TEval>
   budget: ControlBudget
@@ -94,10 +97,7 @@ export async function runAgentControlLoop<
 
   const started = Date.now()
   const wallTimer = budget.maxWallMs
-    ? setTimeout(
-        () => controller.abort(new Error('control runtime wall timeout')),
-        budget.maxWallMs,
-      )
+    ? setTimeout(() => controller.abort(new Error(WALL_TIMEOUT)), budget.maxWallMs)
     : undefined
   const run: ControlRun<TState, TAction, TActionResult, TEval> = {
     config,
@@ -171,7 +171,7 @@ function settle<TState, TAction, TActionResult, TEval extends ControlEvalResult>
   run: ControlRun<TState, TAction, TActionResult, TEval>,
   how: Settlement<TState, TEval>,
 ): Promise<RunResult<TState, TAction, TActionResult, TEval>> {
-  return finish(run.emitter, {
+  return finish(run.emitter, run.budget.maxSteps, {
     intent: run.config.intent,
     pass: how.pass,
     completed: how.completed,
@@ -214,12 +214,18 @@ async function startTrace<TState, TAction, TActionResult, TEval extends ControlE
 ): Promise<void> {
   const { emitter, config, budget } = run
   if (!emitter) return
+  // The wall and dollar allotments go on the Run, so a budget-use reading has the denominator.
+  const allotted = {
+    ...(budget.maxWallMs !== undefined ? { wallMs: budget.maxWallMs } : {}),
+    ...(budget.maxCostUsd !== undefined ? { usd: budget.maxCostUsd } : {}),
+  }
   await runTrace(emitter, run.runtimeErrors, 0, () =>
     emitter.startRun({
       scenarioId: config.scenarioId ?? 'agent-control-loop',
       projectId: config.projectId,
       variantId: config.variantId,
       layer: 'meta',
+      ...(Object.keys(allotted).length ? { budget: allotted } : {}),
       tags: {
         intent: config.intent.slice(0, 120),
         maxSteps: String(budget.maxSteps),
@@ -300,13 +306,16 @@ async function checkAbortAndBudget<TState, TAction, TActionResult, TEval extends
   run: ControlRun<TState, TAction, TActionResult, TEval>,
 ): Promise<RunResult<TState, TAction, TActionResult, TEval> | undefined> {
   if (run.signal.aborted) {
+    // The run's own wall clock is its budget; any other abort came from outside, a cancel. Both
+    // were recorded as an outside abort classed timeout, which put wall-capped runs beside cancels.
+    const wall = run.signal.reason instanceof Error && run.signal.reason.message === WALL_TIMEOUT
     return settle(run, {
       pass: false,
       completed: false,
       reason: abortReason(run.signal),
       score: undefined,
-      failureClass: 'timeout',
-      stoppedBy: 'abort',
+      failureClass: wall ? 'timeout' : 'cancelled',
+      stoppedBy: wall ? 'budget' : 'abort',
     })
   }
   const budgetStop = budgetStopDecision(run.budget, run.spentCostUsd)
@@ -802,15 +811,19 @@ async function runTrace<T>(
 
 async function finish<TState, TAction, TActionResult, TEval extends ControlEvalResult>(
   emitter: TraceEmitter | undefined,
+  maxSteps: number,
   result: ControlRunResult<TState, TAction, TActionResult, TEval>,
 ): Promise<ControlRunResult<TState, TAction, TActionResult, TEval>> {
   await runTrace(emitter, result.runtimeErrors, result.steps.length, () =>
-    emitter?.endRun({
-      pass: result.pass,
-      score: result.score ?? averageScore(result.finalEvals),
-      failureClass: result.failureClass,
-      notes: result.reason,
-    }),
+    emitter?.endRun(
+      {
+        pass: result.pass,
+        score: result.score ?? averageScore(result.finalEvals),
+        failureClass: result.failureClass,
+        notes: result.reason,
+      },
+      { by: result.stoppedBy, steps: result.steps.length, maxSteps },
+    ),
   )
   return result
 }

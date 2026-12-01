@@ -336,8 +336,15 @@ export class CostLedger {
     this.completedTasks += count
   }
 
+  /**
+   * Total spend, failures included, divided by completed tasks: what one completed task really
+   * cost. `null` when nothing completed, or when any call's cost is not captured (an unpriced
+   * model or a pending call), since an unpriced call would otherwise count as $0.
+   */
   costPerCompletedTask(): number | null {
-    return this.completedTasks === 0 ? null : this.summary().totalCostUsd / this.completedTasks
+    if (this.completedTasks === 0) return null
+    const summary = this.summary()
+    return summary.costProvenance.usd === null ? null : summary.totalCostUsd / this.completedTasks
   }
 
   private async execute<T>(

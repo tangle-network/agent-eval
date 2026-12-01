@@ -1,5 +1,5 @@
 import type { TraceEmitter } from '../trace/emitter'
-import type { FailureClass } from '../trace/schema'
+import type { FailureClass, RunStoppedBy } from '../trace/schema'
 import type { TraceStore } from '../trace/store'
 
 export type ControlSeverity = 'info' | 'warning' | 'error' | 'critical'
@@ -143,7 +143,8 @@ export interface ControlRunResult<
   runId: string | null
   failureClass?: FailureClass
   runtimeErrors: ControlRuntimeError[]
-  stoppedBy: 'policy' | 'stop-policy' | 'budget' | 'abort' | 'runtime-error'
+  /** What ended the run; the trace Run records it as `stop.by` with the steps taken. */
+  stoppedBy: RunStoppedBy
 }
 
 export interface ControlRuntimeConfig<
