@@ -4,6 +4,11 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.33] — 2026-12-01
+
+- Verify benchmark source with packed dependencies
+- Read the DSPy version from its Python extra
+
 ## [2.0.32] — 2026-12-01
 
 - Lock the qualified SkillOpt revision
