@@ -37,7 +37,12 @@ describe('repeatReliability over a campaign with a hung and a retried repeat', (
         retryable: (failure) => /HTTP 503/.test(failure.error.message),
       },
       dispatch: async (scenario, ctx) => {
-        if (scenario.id === 'hangs-once' && ctx.rep === 1) return new Promise<Artifact>(() => {})
+        // A repeat that hangs until the deadline aborts it (a dispatch must honour cancellation).
+        if (scenario.id === 'hangs-once' && ctx.rep === 1) {
+          return new Promise<Artifact>((_, reject) => {
+            ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason), { once: true })
+          })
+        }
         if (scenario.id === 'retried-once' && ctx.rep === 2 && !failedOnce.has(ctx.cellId)) {
           failedOnce.add(ctx.cellId)
           throw new Error('HTTP 503 Service Unavailable')
