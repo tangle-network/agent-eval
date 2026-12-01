@@ -8,8 +8,6 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 - fix(adopt): read public release evidence without a host token
 
-- fix(adopt): read public release evidence without a host token
-
 ## [2.0.37] — 2026-12-01
 
 - fix(stages): a hard floor the candidate was not measured on, or breached more often than the champion, refuses
