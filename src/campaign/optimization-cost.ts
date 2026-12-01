@@ -1,4 +1,5 @@
 import type {
+  CostLedgerFilter,
   CostLedgerHandle,
   CostLedgerSummary,
   CostProvenance,
@@ -16,8 +17,16 @@ export interface ComparisonCost {
 }
 
 /** Attribute method calls while retaining the shared account's admission and read behavior. */
-export function createMethodCostScope(account: CostLedgerHandle, methodName: string) {
-  const tags = { [`optimizationAttempt:${crypto.randomUUID()}`]: methodName }
+export function createMethodCostScope(
+  account: CostLedgerHandle,
+  methodName: string,
+  attemptIdentity: string = crypto.randomUUID(),
+) {
+  const tags = { [`optimizationAttempt:${attemptIdentity}`]: methodName }
+  const attributed = (filter?: CostLedgerFilter) => ({
+    ...filter,
+    tags: { ...filter?.tags, ...tags },
+  })
   const ledger: CostLedgerHandle = Object.freeze({
     costCeilingUsd: account.costCeilingUsd,
     runPaidCall: (input) => account.runPaidCall({ ...input, tags: { ...input.tags, ...tags } }),
@@ -31,6 +40,8 @@ export function createMethodCostScope(account: CostLedgerHandle, methodName: str
   })
   return {
     ledger,
+    summary: (filter?: CostLedgerFilter) => account.summary(attributed(filter)),
+    list: (filter?: CostLedgerFilter) => account.list(attributed(filter)),
     reconcile(reported: ComparisonCost): ComparisonCost {
       const summary = account.summary({ tags })
       if (summary.pendingCalls > 0) {

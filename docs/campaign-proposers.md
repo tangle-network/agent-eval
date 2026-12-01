@@ -48,6 +48,11 @@ It does not require an intermediate candidate to beat the original baseline.
 Each child can use GEPA, SkillOpt, or an arbitrary `OptimizationMethod` callback.
 Use the existing GEPA recipe when only the optimizer engines change over one shared surface.
 
+Use `proposalOptimizationMethod({ name, executionRef, proposer, maxGenerations, populationSize })` from `/campaign` to include an existing `SurfaceProposer` as a complete stage.
+It runs Eval's native search on train cases and returns its selected surface, search history and stage costs using the shared spend account.
+Pass the result to `scopedOptimizationMethod()` or compare it directly with complete external optimizers.
+Pin `executionRef` to the proposer implementation and settings that affect its decisions.
+
 ```ts
 const learnerThenSpecialist = sequentialOptimizationMethod({
   name: 'learner-then-specialist',

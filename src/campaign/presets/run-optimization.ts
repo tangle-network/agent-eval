@@ -540,9 +540,8 @@ async function defaultBinding<TScenario extends Scenario, TArtifact>(
       unknown: 'runOptimization was not told which model the agent runs',
     },
   }
-  // A closed search is final. The run directory's first search that is still
-  // open, or not started, is this call's: an interrupted run continues, and a
-  // run after a finished one starts the next search beside it.
+  // A composed method can bind its directory to one search. Standalone calls
+  // can keep opening new searches after the earlier ones close.
   for (let slot = 1; ; slot++) {
     const dir = slot === 1 ? `${runDir}/search` : `${runDir}/search-${slot}`
     const path = `${dir}/ledger.jsonl`
@@ -553,7 +552,7 @@ async function defaultBinding<TScenario extends Scenario, TArtifact>(
       storage.kind === 'filesystem'
         ? openSearchLedger({ path, searchId })
         : openSearchLedger({ path, searchId, store: storage })
-    if (!(await ledger.state()).closed) return { ledger, identity }
+    if (opts.resumeCompletedSearch || !(await ledger.state()).closed) return { ledger, identity }
   }
 }
 
@@ -593,6 +592,9 @@ export interface RunOptimizationOptions<TScenario extends Scenario, TArtifact>
   /** Scales the run's cell lanes: at most `candidateConcurrency *
    * maxConcurrency` cells run at once. Default 1. */
   candidateConcurrency?: number
+  /** Reopen the same default ledger after it closes. Use one run directory per
+   * method stage so a resumed composition does not regenerate its winner. */
+  resumeCompletedSearch?: boolean
   /** DEPTH knob forwarded to the proposer's `propose()`: max iterations the
    *  agentic generator may take per candidate. */
   maxImprovementShots?: number
