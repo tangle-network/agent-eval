@@ -643,6 +643,7 @@ export type {
   ComponentSurface,
   DispatchContext,
   DispatchFn,
+  ObservedHarnessReceipt,
   Gate,
   GateCheckStatus,
   GateContext,

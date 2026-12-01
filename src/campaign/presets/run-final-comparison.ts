@@ -1,5 +1,10 @@
 import { defineEvaluationClaim, type EvaluationClaim } from '../../experiment/claim'
 import {
+  captureHarnessTreatment,
+  compareHarnessIdentities,
+  type HarnessTreatment,
+} from '../../integrity/harness-comparison'
+import {
   captureModelTreatment,
   compareModelIdentities,
   type ModelTreatment,
@@ -32,6 +37,8 @@ interface FinalComparisonOptions<TScenario extends Scenario, TArtifact>
   model?: string
   modelTreatment?: ModelTreatment
   requireReportedModel?: boolean
+  /** A predeclared harness change between the arms, read from `ctx.observeHarness` receipts. */
+  harnessTreatment?: HarnessTreatment
   holdout?: 'measured' | 'deferred'
   label?: string
   neutralize?: (winner: MutableSurface, baseline: MutableSurface) => MutableSurface
@@ -62,6 +69,7 @@ export async function runFinalComparison<TScenario extends Scenario, TArtifact>(
     ...opts,
     judges: opts.judges?.map(captureJudge),
     modelTreatment: captureModelTreatment(opts.modelTreatment),
+    harnessTreatment: captureHarnessTreatment(opts.harnessTreatment),
     claim: opts.claim && defineEvaluationClaim(opts.claim),
     finalEvidence: opts.finalEvidence && captureFinalEvidencePolicy(opts.finalEvidence),
   }
@@ -203,6 +211,20 @@ export async function runFinalComparison<TScenario extends Scenario, TArtifact>(
     opts.modelTreatment,
     opts.requireReportedModel,
   )
+  // The harness each paired cell's runtime reported; a cell that reported none is unreported.
+  const harnessPairs = (campaign: typeof winnerOnHoldout, arm: string) =>
+    campaign.cells.map((cell) => ({
+      id: `${arm}:${cell.cellId}`,
+      baseline: baselineCells.get(cell.cellId)!.resolvedHarnesses ?? [],
+      candidate: cell.resolvedHarnesses ?? [],
+    }))
+  const harnessComparison = compareHarnessIdentities(
+    [
+      ...harnessPairs(winnerOnHoldout, 'winner'),
+      ...(neutralizedOnHoldout ? harnessPairs(neutralizedOnHoldout, 'neutralized') : []),
+    ],
+    opts.harnessTreatment,
+  )
 
   // Deferred measurement has no observed delta. An unchanged selection has zero change.
   const decision = holdoutDeferred
@@ -234,15 +256,23 @@ export async function runFinalComparison<TScenario extends Scenario, TArtifact>(
             reasons: ['served model identity does not support the declared comparison'],
             contributingGates: [],
           }
-        : await opts.gate.decide({
-            ...gateArms(baselineOnHoldout, winnerOnHoldout),
-            neutralizedArtifacts: neutralized?.candidateArtifacts,
-            neutralizedJudgeScores: neutralized?.judgeScores,
-            scenarios: structuredClone(finalScenarios),
-            costLedger,
-            costPhase: costPhase('promotion.gate'),
-            signal: opts.signal ?? new AbortController().signal,
-          })
+        : !harnessComparison.eligible
+          ? {
+              decision: 'hold' as const,
+              reasons: [
+                'the arms ran different harness builds without a declared harness treatment',
+              ],
+              contributingGates: [],
+            }
+          : await opts.gate.decide({
+              ...gateArms(baselineOnHoldout, winnerOnHoldout),
+              neutralizedArtifacts: neutralized?.candidateArtifacts,
+              neutralizedJudgeScores: neutralized?.judgeScores,
+              scenarios: structuredClone(finalScenarios),
+              costLedger,
+              costPhase: costPhase('promotion.gate'),
+              signal: opts.signal ?? new AbortController().signal,
+            })
   const gateResult = {
     ...decision,
     contributingGates: [
@@ -256,6 +286,16 @@ export async function runFinalComparison<TScenario extends Scenario, TArtifact>(
               ? ('pass' as const)
               : ('fail' as const),
         detail: modelComparison,
+      },
+      {
+        name: 'harness-identity',
+        status:
+          harnessComparison.checkedPairs === 0
+            ? ('not_evaluated' as const)
+            : harnessComparison.eligible
+              ? ('pass' as const)
+              : ('fail' as const),
+        detail: harnessComparison,
       },
     ],
   }
@@ -276,6 +316,7 @@ export async function runFinalComparison<TScenario extends Scenario, TArtifact>(
     ...(holdoutDeferred ? { holdout: 'deferred' as const } : {}),
     gateResult,
     modelComparison,
+    harnessComparison,
     promotedDiff,
   }
 }

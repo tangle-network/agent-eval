@@ -206,9 +206,12 @@ export function computeLift(
     ...compareModelIdentities(comparedPairs, modelTreatment),
     unreportedPairs: pairing.pairs.length - comparedPairs.length,
   }
-  // The harness each run's profile cell names; a run without one is unreported.
-  const harnessOf = (run: RunRecord) =>
-    run.agentProfile?.harness ? [run.agentProfile.harness] : []
+  // The harness each run was observed to run, else the one its profile cell names; a run with
+  // neither is unreported.
+  const harnessOf = (run: RunRecord) => {
+    const harness = run.resolvedHarness ?? run.agentProfile?.harness
+    return harness ? [harness] : []
+  }
   const harnessComparison = compareHarnessIdentities(
     pairing.pairs.map(({ pairKey, baseline, treatment }) => ({
       id: pairKey,

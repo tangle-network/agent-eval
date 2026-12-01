@@ -181,10 +181,11 @@ function fromCodeAgentSession(
   // The harness that ran, with the build its transcript recorded. The cell names the harness
   // alone: the model is the record's own field, and callers may restate it after intake.
   const harnessVersion = harnessVersionFromEntries(source, entries)
+  const resolvedHarness = { id: source, ...(harnessVersion ? { version: harnessVersion } : {}) }
   const agentProfile = agentProfileCellOf({
     profileId: `${source}-session`,
     sourceProfile: { kind: 'code-agent-session', profile: { source } },
-    harness: { id: source, ...(harnessVersion ? { version: harnessVersion } : {}) },
+    harness: resolvedHarness,
   })
   const run: RunRecord = {
     runId: `${source}:${sessionId}`,
@@ -270,6 +271,7 @@ function fromCodeAgentSession(
     splitTag,
     scenarioId: options.scenarioId ?? sessionId,
     agentProfile,
+    resolvedHarness,
   }
 
   return {

@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import type { AgentProfileHarness } from '../agent-profile-cell'
 import {
   type CampaignResult,
   type DispatchFn,
@@ -7,6 +8,7 @@ import {
   runCampaign,
   type Scenario,
 } from '../campaign'
+import { cellReceiptModels } from '../campaign/cell-cache'
 import { type CampaignStorage, fsCampaignStorage } from '../campaign/storage'
 import type { RunSplitTag } from '../run-record'
 import { type PassRateUnavailable, summarizeNumberSeries, summarizeScoreForms } from '../statistics'
@@ -60,6 +62,11 @@ export interface BenchmarkReport {
   cellsFailed: number
   cellsCached: number
   totalCostUsd: number
+  /** Every distinct model the cells' agent receipts reported, sorted; empty when none did. */
+  servedModels: string[]
+  /** Every distinct harness build the cells' runtimes reported through `ctx.observeHarness`;
+   *  empty when none did. */
+  harnesses: AgentProfileHarness[]
   splits: Record<string, BenchmarkSliceSummary>
   tags: Record<string, BenchmarkSliceSummary>
   dimensions: Record<string, BenchmarkDistribution>
@@ -294,6 +301,14 @@ function summarizeBenchmarkCampaign<TPayload, TArtifact>(input: {
     cellsFailed: input.campaign.aggregates.cellsFailed,
     cellsCached: input.campaign.aggregates.cellsCached,
     totalCostUsd: input.campaign.aggregates.cost.totalCostUsd,
+    servedModels: [...new Set(input.campaign.cells.flatMap(cellReceiptModels))].sort(),
+    harnesses: [
+      ...new Map(
+        input.campaign.cells
+          .flatMap((cell) => cell.resolvedHarnesses ?? [])
+          .map((h) => [JSON.stringify([h.id, h.version ?? null]), h] as const),
+      ).values(),
+    ],
     splits: summarizeSlices(successful, (row) => row.scenario?.splitTag ?? 'unknown', [
       'search',
       'dev',

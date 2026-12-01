@@ -7,11 +7,13 @@
 
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { toW3CTraceId } from '@tangle-network/agent-trace-contract'
+import type { AgentProfileHarness } from '../agent-profile-cell'
 import {
   CostAccountingIncompleteError,
   type CostLedgerHandle,
   type CostReceipt,
 } from '../cost-ledger'
+import { ValidationError } from '../errors'
 import {
   BackendIntegrityError,
   summarizeAgentReceiptIntegrity,
@@ -218,6 +220,8 @@ function openAttempt<TScenario extends Scenario, TArtifact>(
   if (args.signal.aborted) cellAbort.abort((args.signal as { reason?: unknown }).reason)
   else args.signal.addEventListener('abort', onCampaignAbort, { once: true })
 
+  // The harness builds this attempt's runtime reported; the cell keeps the distinct ones.
+  const observedHarnesses: AgentProfileHarness[] = []
   const ctx: DispatchContext = {
     cellId: args.slot.cellId,
     runAttemptId: args.runAttemptId,
@@ -228,8 +232,16 @@ function openAttempt<TScenario extends Scenario, TArtifact>(
     artifacts,
     cost,
     placement,
+    observeHarness(receipt) {
+      const id = typeof receipt?.harness === 'string' ? receipt.harness.trim() : ''
+      if (!id) throw new ValidationError('observeHarness: the receipt names no harness')
+      const version =
+        typeof receipt.harnessVersion === 'string' ? receipt.harnessVersion.trim() : ''
+      observedHarnesses.push({ id, ...(version ? { version } : {}) })
+    },
   }
   return {
+    observedHarnesses,
     attempt,
     attemptDir,
     attemptPrefix,
@@ -523,6 +535,7 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
       dispatchMs,
       seed: args.slot.cellSeed,
       cached: false,
+      ...harnessEvidence(run.observedHarnesses),
       traceRef,
       ...(args.attempt > 1 ? { retryAttempts: args.attempt - 1 } : {}),
       ...(failure ? { errorStage: failure.stage } : {}),
@@ -555,6 +568,19 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
 
   if (fatalCellError !== undefined) throw fatalCellError
   return { cell, artifactsByPath, ...(failure ? { failure } : {}), ...(retry ? { retry } : {}) }
+}
+
+/** The distinct harness builds an attempt reported, and the single one when they agree. */
+function harnessEvidence(
+  observed: readonly AgentProfileHarness[],
+): Pick<CampaignCellResult<unknown>, 'resolvedHarnesses' | 'resolvedHarness'> {
+  const byKey = new Map(observed.map((h) => [JSON.stringify([h.id, h.version ?? null]), h]))
+  const harnesses = [...byKey.values()]
+  if (harnesses.length === 0) return {}
+  return {
+    resolvedHarnesses: harnesses,
+    ...(harnesses.length === 1 ? { resolvedHarness: harnesses[0] } : {}),
+  }
 }
 
 async function waitForFailedCellCostSettlement(input: {

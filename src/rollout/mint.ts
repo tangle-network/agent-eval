@@ -433,6 +433,9 @@ function mintLine(
     terminalOutcome === 'incomplete'
       ? (record.terminalFailureReason ?? `run ended ${terminalOutcome}`)
       : null
+  // The harness the run was observed to run, else the one its profile cell names, so the
+  // license class reads the harness too.
+  const harness = record.resolvedHarness ?? record.agentProfile?.harness
   // `assertMinted` rather than a cast: mint is the producer the whole gate
   // rests on, so it proves the line it just built is valid instead of asserting
   // it by fiat. The brand is unforgeable precisely because nobody casts to it.
@@ -455,9 +458,8 @@ function mintLine(
         rep: lineage?.rep ?? 0,
       },
       policy: {
-        // The harness the record's profile cell names, so the license class reads it too.
-        harness: record.agentProfile?.harness?.id ?? null,
-        harness_version: record.agentProfile?.harness?.version ?? null,
+        harness: harness?.id ?? null,
+        harness_version: harness?.version ?? null,
         model: record.model,
         provider: null,
         profile_commit: record.commitSha,

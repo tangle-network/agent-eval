@@ -43,7 +43,11 @@ import {
   HARNESS_NATIVE_MODEL,
   harnessAxisOf,
 } from '../../agent-profile'
-import { type AgentProfileCell, buildAgentProfileCell } from '../../agent-profile-cell'
+import {
+  type AgentProfileCell,
+  type AgentProfileHarness,
+  buildAgentProfileCell,
+} from '../../agent-profile-cell'
 import { mapConcurrent } from '../../concurrency'
 import type { CostProvenance } from '../../cost-ledger'
 import { AgentEvalError } from '../../errors'
@@ -527,20 +531,25 @@ export async function runProfileMatrix<TScenario extends Scenario, TArtifact>(
 
       // The canonical (profile, harness, model) identity for every record in this
       // column, so results group by `groupRunsByAgentProfileCell` (harness/model
-      // aware). Harness comes from the axis stamp `expandProfileAxes` left on the
-      // profile; a profile that wasn't axis-expanded simply has no harness in its
-      // cell (unchanged grouping). A moving model alias means the cell identity
-      // must carry the resolved snapshot per cell (surfaced via
+      // aware). The harness is the build the cell's runtime reported through
+      // `ctx.observeHarness`, else the axis stamp `expandProfileAxes` left on the
+      // profile, else the profile's own `harness`. A moving model alias means the cell
+      // identity must carry the resolved snapshot per cell (surfaced via
       // `cell.resolvedModels`), so the pivot groups by the model that actually ran and
       // the cell identity matches the RunRecord's pinned model.
-      const axis = harnessAxisOf(profile)
-      const buildCellIdentity = (cellModel?: string): Promise<AgentProfileCell> =>
-        buildAgentProfileCell({
+      const declaredHarness = harnessAxisOf(profile)?.harness ?? profile.harness
+      const buildCellIdentity = (
+        cellModel?: string,
+        observedHarness?: AgentProfileHarness,
+      ): Promise<AgentProfileCell> => {
+        const harness = observedHarness ?? (declaredHarness ? { id: declaredHarness } : undefined)
+        return buildAgentProfileCell({
           profileId,
           sourceProfile: { kind: 'agent-interface-profile', hash: profileHash },
           ...(cellModel && cellModel !== UNKNOWN_MODEL ? { model: cellModel } : {}),
-          ...(axis ? { harness: { id: axis.harness } } : {}),
+          ...(harness ? { harness } : {}),
         })
+      }
       // A profile with a pinned declared model builds its cell identity once and
       // shares it; a moving alias builds one per cell after resolution.
       const sharedCellIdentity = modelHasSnapshot(declaredModel)
@@ -550,8 +559,9 @@ export async function runProfileMatrix<TScenario extends Scenario, TArtifact>(
       const profileRecords: RunRecord[] = []
       for (const cell of campaign.cells) {
         const cellModel = recordModel(cell, profileId, declaredModel)
-        const agentProfileCell =
-          cellModel === UNKNOWN_MODEL
+        const agentProfileCell = cell.resolvedHarness
+          ? await buildCellIdentity(cellModel, cell.resolvedHarness)
+          : cellModel === UNKNOWN_MODEL
             ? await buildCellIdentity()
             : (sharedCellIdentity ?? (await buildCellIdentity(cellModel)))
         const record = buildRunRecord({

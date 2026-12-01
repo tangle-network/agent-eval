@@ -16,6 +16,7 @@
  * can build dashboards / CI gates / regression diffs against a stable schema.
  */
 
+import type { AgentProfileHarness } from '../agent-profile-cell'
 import type { ProposalFinding } from '../analyst/types'
 import type {
   CostBreakdown,
@@ -77,6 +78,20 @@ export interface DispatchContext {
    * when no placement strategy is configured.
    */
   placement?: string
+  /**
+   * Record the harness build this dispatch ran, from the runtime's own receipt. An
+   * agent-interface `AgentExecutionPreparationReceipt` fits as is. The cell keeps every
+   * build reported as `resolvedHarnesses`; profile matrices and final comparisons read it.
+   * Absent on contexts a caller builds by hand.
+   */
+  observeHarness?: (receipt: ObservedHarnessReceipt) => void
+}
+
+/** The harness a runtime reports it ran: `{harness, harnessVersion}`, as agent-interface's
+ *  preparation and materialization receipts carry them. */
+export interface ObservedHarnessReceipt {
+  harness: string
+  harnessVersion?: string
 }
 
 /** One function: scenario + ctx → artifact. Dispatcher chooses
@@ -662,6 +677,11 @@ export interface CampaignCellResult<TArtifact> {
   /** Concrete model when every committed agent receipt agrees. Omitted when
    *  the cell used multiple models. */
   resolvedModel?: string
+  /** Every distinct harness build the producing attempt reported through
+   *  `ctx.observeHarness`, in first-seen order. Absent when none was reported. */
+  resolvedHarnesses?: AgentProfileHarness[]
+  /** The harness build when the attempt reported exactly one. */
+  resolvedHarness?: AgentProfileHarness
   /** Wall clock of the whole cell: dispatch, judging, cost settlement and trace flush. */
   durationMs: number
   /** Wall clock of the dispatch alone, the agent's latency. Absent on cells cached before it was recorded. */
