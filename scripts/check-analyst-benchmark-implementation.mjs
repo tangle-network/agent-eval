@@ -44,6 +44,20 @@ try {
       ),
       implementation.ANALYST_BENCHMARK_IMPLEMENTATION_FILES)
   const actual = await computeDigest(options.sourceRoot, manifest, DIGEST_DOMAIN)
+  if (!options.printOnly && !options.write) {
+    const expected = implementation.ANALYST_BENCHMARK_IMPLEMENTATION_SHA256
+    if (actual !== expected) {
+      throw new Error(
+        `public analyst benchmark implementation digest mismatch: expected ${expected}, computed ${actual}`,
+      )
+    }
+    // A packed-cohort build can deliberately install local archives. Source-only
+    // verifies the implementation without reading a rewritten dependency lock.
+    if (options.sourceOnly) {
+      console.log(`public analyst benchmark source digest valid: implementation ${actual} (${manifest.length} files)`)
+      process.exit(0)
+    }
+  }
   const actualDependencyLock = await computeDependencyClosureDigest(
     options.sourceRoot,
     discoveredFiles.externalPackages,
@@ -60,19 +74,8 @@ try {
     )
     process.exit(0)
   }
-  const expected = implementation.ANALYST_BENCHMARK_IMPLEMENTATION_SHA256
-  if (actual !== expected) {
-    throw new Error(
-      `public analyst benchmark implementation digest mismatch: expected ${expected}, computed ${actual}`,
-    )
-  }
   const expectedDependencyLock = implementation.ANALYST_BENCHMARK_DEPENDENCY_LOCK_SHA256
-  // --source-only verifies source identity alone: a consumer rebuilding this
-  // package with deliberately rewritten dependency manifests (runtime's
-  // packed-cohort verifier, a vendored fork) still proves the benchmark
-  // implementation is untouched, while the release path (verify:package and
-  // the test suite) keeps enforcing the dependency-lock pin.
-  if (!options.sourceOnly && actualDependencyLock !== expectedDependencyLock) {
+  if (actualDependencyLock !== expectedDependencyLock) {
     throw new Error(
       `public analyst benchmark dependency lock digest mismatch: expected ${expectedDependencyLock}, computed ${actualDependencyLock}`,
     )

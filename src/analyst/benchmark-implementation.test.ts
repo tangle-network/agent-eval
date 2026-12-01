@@ -65,10 +65,35 @@ describe('public analyst benchmark implementation digest', () => {
     try {
       await appendFile(join(sourceRoot, firstBoundSource), '\n// digest mutation proof\n')
 
-      const result = runChecker(sourceRoot)
+      const result = runChecker(sourceRoot, '--source-only')
 
       expect(result.status).toBe(1)
       expect(result.stderr).toContain('implementation digest mismatch')
+    } finally {
+      await rm(sourceRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('checks source-only with a packed dependency while the full checker rejects it', {
+    timeout: CHECKER_TIMEOUT_MS,
+  }, async () => {
+    const sourceRoot = await copyImplementationSources()
+    try {
+      const lockPath = join(sourceRoot, 'pnpm-lock.yaml')
+      const lock = await readFile(lockPath, 'utf8')
+      const packed = lock.replace(
+        /(\n {6}'@tangle-network\/agent-interface':\n {8}specifier: [^\n]+\n {8}version: )[^\n]+/,
+        '$1file:../artifacts/tangle-network-agent-interface.tgz',
+      )
+      expect(packed).not.toBe(lock)
+      await writeFile(lockPath, packed)
+
+      const source = runChecker(sourceRoot, '--source-only')
+      expect(source.status, source.stderr).toBe(0)
+      expect(source.stdout).toContain(ANALYST_BENCHMARK_IMPLEMENTATION_SHA256)
+      const full = runChecker(sourceRoot)
+      expect(full.status).toBe(1)
+      expect(full.stderr).toContain('unsupported benchmark dependency resolution')
     } finally {
       await rm(sourceRoot, { recursive: true, force: true })
     }
@@ -158,6 +183,8 @@ async function copyImplementationSources() {
   return sourceRoot
 }
 
-function runChecker(sourceRoot: string) {
-  return spawnSync(process.execPath, [CHECKER, '--source-root', sourceRoot], { encoding: 'utf8' })
+function runChecker(sourceRoot: string, ...flags: string[]) {
+  return spawnSync(process.execPath, [CHECKER, '--source-root', sourceRoot, ...flags], {
+    encoding: 'utf8',
+  })
 }
