@@ -1,4 +1,5 @@
 /** The one proposal in flight and the proposals that have completed. */
+import type { SearchProposalDispatch } from './search-kernel-contract'
 
 export class SearchProposalSlot {
   /** The running proposal, or null when none runs. */
@@ -10,6 +11,8 @@ export class SearchProposalSlot {
    * process lost counts toward none of the stop rules, so a resumed search
    * makes the proposals the uninterrupted one would have made. */
   readonly completed: number[] = []
+  /** Method-local stops in the recorded proposals the kernel has finished. */
+  readonly methodStops: SearchProposalDispatch[] = []
 
   begin(running: Promise<void>, controller: AbortController): void {
     this.running = running
