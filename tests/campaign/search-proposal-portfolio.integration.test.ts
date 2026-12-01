@@ -145,7 +145,7 @@ it('runs selected methods together and reopens their exact accounting, children 
           },
         },
       ],
-      parallel: { maxMethods: 2, selectMethods: () => ['repair', 'merge'] },
+      parallel: { maxMethods: 2 },
     })
     expect(proposer.childrenPerProposal).toBe(3)
     const options = {

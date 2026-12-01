@@ -43,7 +43,8 @@ export interface SearchProposalPortfolioOptions<TArtifact> {
   /** Run these named methods concurrently in one expansion, up to the declared bound. */
   parallel?: {
     maxMethods: number
-    selectMethods(input: SearchProposalSelection<TArtifact>): readonly string[]
+    /** Default to the next active methods in the configured order. */
+    selectMethods?(input: SearchProposalSelection<TArtifact>): readonly string[]
   }
   /** Retire only the selected method when it stops or returns nothing. Default 'search'. */
   stopScope?: 'search' | 'method'
@@ -89,6 +90,7 @@ export function searchProposalPortfolio<TArtifact>(
   if (methods.length === 0)
     throw new TypeError('searchProposalPortfolio: supply at least one method')
   const select = options.selectMethod
+  const selectParallel = parallel?.selectMethods
   const retireMethods = options.stopScope === 'method'
   const entries = [...registry.values()]
   const maxMethods = parallel?.maxMethods ?? 1
@@ -143,8 +145,15 @@ export function searchProposalPortfolio<TArtifact>(
           throw new Error(`searchProposalPortfolio: selected stopped method ${name}`)
         return entry
       }
+      // Failed or interrupted operations get a new id but keep their turn.
+      const completed = request.completedExpansions ?? request.expansion
       if (parallel) {
-        const names = parallel.selectMethods(await selection())
+        const count = Math.min(maxMethods, active.length)
+        const start = ((completed % active.length) * count) % active.length
+        const ordered = [...active.slice(start), ...active.slice(0, start)]
+        const names = selectParallel
+          ? selectParallel(await selection())
+          : ordered.slice(0, count).map(({ name }) => name)
         if (!names.length || names.length > maxMethods || names.length !== new Set(names).size)
           throw new Error(
             'searchProposalPortfolio: select distinct methods within parallel maxMethods',
@@ -158,8 +167,7 @@ export function searchProposalPortfolio<TArtifact>(
           active: active.length,
         })
       }
-      // Failed or interrupted operations get a new id but keep their turn.
-      const turn = (request.completedExpansions ?? request.expansion) % methods.length
+      const turn = completed % methods.length
       const name = select
         ? select(await selection())
         : (methods.slice(turn).find(({ name }) => !retired.has(name)) ?? active[0]!).name
