@@ -157,6 +157,7 @@ export function campaignCellToRunRecord<TArtifact>(
     splitTag: options.splitTag,
     scenarioId: options.scenarioId ?? cell.scenarioId,
     ...(options.agentProfile ? { agentProfile: options.agentProfile } : {}),
+    ...(cell.resolvedHarness ? { resolvedHarness: { ...cell.resolvedHarness } } : {}),
     ...(options.search ? { search: options.search } : {}),
     ...(traceRef ? { traceRef } : {}),
   })

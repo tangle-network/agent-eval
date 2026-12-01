@@ -2,6 +2,7 @@
 
 import { welchsTTest } from '../baseline'
 import { aggregatePairedHoldout } from '../campaign/gates/statistical-heldout'
+import { compareHarnessIdentities, type HarnessTreatment } from '../integrity/harness-comparison'
 import { compareModelIdentities, type ModelTreatment } from '../integrity/model-comparison'
 import { normalizeModelId } from '../integrity/served-model'
 import { pairRunRecords } from '../paired-arms'
@@ -155,6 +156,7 @@ export function computeLift(
   split: 'search' | 'holdout',
   independentUnitByScenarioId?: ReadonlyMap<string, string>,
   modelTreatment?: ModelTreatment,
+  harnessTreatment?: HarnessTreatment,
 ): LiftInsight | undefined {
   let bId = baselineId
   let cId = candidateId
@@ -204,6 +206,20 @@ export function computeLift(
     ...compareModelIdentities(comparedPairs, modelTreatment),
     unreportedPairs: pairing.pairs.length - comparedPairs.length,
   }
+  // The harness each run was observed to run, else the one its profile cell names; a run with
+  // neither is unreported.
+  const harnessOf = (run: RunRecord) => {
+    const harness = run.resolvedHarness ?? run.agentProfile?.harness
+    return harness ? [harness] : []
+  }
+  const harnessComparison = compareHarnessIdentities(
+    pairing.pairs.map(({ pairKey, baseline, treatment }) => ({
+      id: pairKey,
+      baseline: harnessOf(baseline),
+      candidate: harnessOf(treatment),
+    })),
+    harnessTreatment,
+  )
   // Lift over intake-tagged runs is descriptive unless some pair's served models were checked.
   const identityChecked =
     modelComparison.checkedPairs > 0 ||
@@ -268,8 +284,13 @@ export function computeLift(
     n: pairedBaseline.length,
     ...(grouped ? { pairedRunN: pairing.pairs.length, independentUnitIds: grouped.unitIds } : {}),
     minimumRequired: BOOTSTRAP_GATE_MIN_N,
-    decisionEligible: bootstrap.gateEligible && modelComparison.eligible && identityChecked,
+    decisionEligible:
+      bootstrap.gateEligible &&
+      modelComparison.eligible &&
+      harnessComparison.eligible &&
+      identityChecked,
     modelComparison,
+    harnessComparison,
     unpairedBaseline: (reverseInferredArms ? pairing.unpairedTreatment : pairing.unpairedBaseline)
       .length,
     unpairedCandidate: (reverseInferredArms ? pairing.unpairedBaseline : pairing.unpairedTreatment)

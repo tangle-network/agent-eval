@@ -312,6 +312,9 @@ export interface LiftInsight {
   decisionEligible: boolean
   /** Served snapshots remain attached even when confounding makes lift descriptive only. */
   modelComparison?: import('../integrity/model-comparison').ModelComparison
+  /** The harness each paired run's profile cell names; a different harness or build without a
+   *  declared treatment makes lift descriptive only. */
+  harnessComparison?: import('../integrity/harness-comparison').HarnessComparison
   /** Scored baseline observations without a candidate match. */
   unpairedBaseline: number
   /** Scored candidate observations without a baseline match. */
@@ -383,7 +386,12 @@ export interface ReleaseSummary {
    *  warns, else pass. */
   status: 'pass' | 'warn' | 'fail'
   axes: Array<{
-    name: 'quality-lift' | 'contamination' | 'composite-distribution' | 'served-model-identity'
+    name:
+      | 'quality-lift'
+      | 'contamination'
+      | 'composite-distribution'
+      | 'served-model-identity'
+      | 'harness-identity'
     status: 'pass' | 'warn' | 'fail' | 'not_evaluated'
     detail: string
   }>

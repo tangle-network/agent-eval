@@ -1,4 +1,5 @@
 import { defineEvaluationClaim, type EvaluationClaim } from '../../experiment/claim'
+import type { HarnessComparison, HarnessTreatment } from '../../integrity/harness-comparison'
 import {
   captureModelTreatment,
   type ModelComparison,
@@ -49,6 +50,9 @@ export type RunImprovementLoopOptions<
   /** Require one reported model id per arm (two spellings of one snapshot count as two), even
    *  when neither arm reports a model call. Enabled by selfImprove. */
   requireReportedModel?: boolean
+  /** Declare a harness change as part of the treatment, checked against the builds each
+   *  arm's runtime reported through `ctx.observeHarness`. */
+  harnessTreatment?: HarnessTreatment
   /** Holdout policy. Default `'measured'`: baseline + winner are re-scored on
    *  `holdoutScenarios` and the gate decides on that held-out comparison.
    *  `'deferred'`: the improvement-set (search) campaigns run exactly as usual,
@@ -90,6 +94,8 @@ export interface RunImprovementLoopResult<TArtifact, TScenario extends Scenario>
   claim?: EvaluationClaim
   finalEvidence?: FinalEvidenceUse
   modelComparison: ModelComparison
+  /** The harness builds the paired holdout cells reported; a different build holds promotion. */
+  harnessComparison: HarnessComparison
   /** Present iff the loop ran with `holdout: 'deferred'`. When set,
    *  `baselineOnHoldout`/`winnerOnHoldout` are the shared EMPTY campaign (zero
    *  cells dispatched) and the gate verdict is the forced `'hold'`. */

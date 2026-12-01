@@ -662,6 +662,7 @@ export type {
   LabeledScenarioWrite,
   LabelTrust,
   MutableSurface,
+  ObservedHarnessReceipt,
   OptimizerConfig,
   ParetoParent,
   ProposalTrackContext,

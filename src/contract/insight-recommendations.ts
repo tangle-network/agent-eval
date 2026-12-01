@@ -55,11 +55,21 @@ export function buildReleaseScorecard(
           : lift.delta > 0
             ? ('warn' as const)
             : ('fail' as const)
+  const descriptiveOnly =
+    lift === undefined || lift.decisionEligible
+      ? ''
+      : lift.modelComparison?.eligible === false
+        ? ' (descriptive only; served model identity conflict)'
+        : lift.harnessComparison?.eligible === false
+          ? ' (descriptive only; harness identity conflict)'
+          : lift.n < lift.minimumRequired
+            ? ` (descriptive only; ${lift.minimumRequired} required)`
+            : ' (descriptive only; no served snapshot recorded)'
   axes.push({
     name: 'quality-lift',
     status: liftPass,
     detail: lift
-      ? `delta=${lift.delta.toFixed(3)}, CI95=[${lift.ci95[0].toFixed(3)}, ${lift.ci95[1].toFixed(3)}], n=${lift.n}${lift.decisionEligible ? '' : lift.modelComparison?.eligible === false ? ' (descriptive only; served model identity conflict)' : lift.n < lift.minimumRequired ? ` (descriptive only; ${lift.minimumRequired} required)` : ' (descriptive only; no served snapshot recorded)'}`
+      ? `delta=${lift.delta.toFixed(3)}, CI95=[${lift.ci95[0].toFixed(3)}, ${lift.ci95[1].toFixed(3)}], n=${lift.n}${descriptiveOnly}`
       : 'no baseline/candidate pair available',
   })
   if (lift?.modelComparison)
@@ -72,6 +82,21 @@ export function buildReleaseScorecard(
             ? 'pass'
             : 'fail',
       detail: `${lift.modelComparison.checkedPairs} checked pairs; ${lift.modelComparison.issues.length} conflicts; policy=${lift.modelComparison.policy}`,
+    })
+  if (lift?.harnessComparison)
+    axes.push({
+      name: 'harness-identity',
+      status:
+        lift.harnessComparison.checkedPairs === 0
+          ? 'not_evaluated'
+          : lift.harnessComparison.eligible
+            ? 'pass'
+            : 'fail',
+      detail:
+        `${lift.harnessComparison.checkedPairs} checked pairs; ` +
+        `${lift.harnessComparison.unreportedPairs} unreported; ` +
+        `${lift.harnessComparison.issues.length} conflicts; ` +
+        `policy=${lift.harnessComparison.policy}`,
     })
   const contamPass =
     contamination === undefined
@@ -245,6 +270,19 @@ export function buildRecommendations(ctx: RecommendationContext): Recommendation
         title: 'Hold — served model identities confound the comparison',
         detail: `${ctx.lift.modelComparison.issues.length} paired observations violate the model policy. Rerun with matched snapshots, or predeclare pinned models for an intentional model treatment. The observed lift is retained as descriptive evidence.`,
         evidencePath: 'lift.modelComparison',
+      })
+    } else if (ctx.lift.harnessComparison?.eligible === false) {
+      const [first] = ctx.lift.harnessComparison.issues
+      out.push({
+        priority: 'critical',
+        kind: 'hold',
+        title: 'Hold — the arms ran different harnesses',
+        detail:
+          `${ctx.lift.harnessComparison.issues.length} paired observations violate the harness policy` +
+          `${first ? ` (${first.reason})` : ''}. Rerun both arms on one harness build, or predeclare ` +
+          'a harness treatment for an intentional harness change. The observed lift is retained ' +
+          'as descriptive evidence.',
+        evidencePath: 'lift.harnessComparison',
       })
     } else if (!ctx.lift.decisionEligible && ctx.lift.n >= ctx.lift.minimumRequired) {
       out.push({

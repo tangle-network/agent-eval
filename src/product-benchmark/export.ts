@@ -340,11 +340,12 @@ function modelProvider(record: RunRecord): string {
   return backend === 'unknown' ? 'router' : backend
 }
 
-function runtimeResolution(record: RunRecord, opts: ResolvedExportOptions): RuntimeResolution {
+/** The runtime the profile declared. A harness nobody named is `unknown`, never a label. */
+function runtimeResolution(record: RunRecord): RuntimeResolution {
   const reasoningEffort = record.agentProfile?.dimensions?.reasoningLevel
   return {
     model: record.agentProfile?.model ?? record.model,
-    harness: record.agentProfile?.harness?.id ?? `${opts.projectId}-canonical-eval`,
+    harness: record.agentProfile?.harness?.id ?? 'unknown',
     backend: backendOf(record),
     ...(typeof reasoningEffort === 'string' && reasoningEffort.length > 0
       ? { reasoningEffort }
@@ -463,7 +464,7 @@ function runRecordToProductBenchmarkRecord(
   options: ProductBenchmarkExportOptions | ProductBenchmarkSingleRunExportOptions,
 ): ProductBenchmarkRecord {
   const opts = resolveOptions(options)
-  const runtime = runtimeResolution(record, opts)
+  const runtime = runtimeResolution(record)
   const score = scoreOf(record)
   const failure = failureOf(record, score, opts.passThreshold)
   const armId = armIdOf(record)
@@ -492,7 +493,8 @@ function runRecordToProductBenchmarkRecord(
       hash: materializedProfileHash(record, runtime),
       path: opts.agentProfilePath,
       declared: runtime,
-      resolved: runtime,
+      // What ran: the harness only an observation names (`record.resolvedHarness`).
+      resolved: { ...runtime, harness: record.resolvedHarness?.id ?? 'unknown' },
     },
     model: { provider: modelProvider(record), id: record.model },
     backend: { kind: backendOf(record), version: opts.backendVersion },

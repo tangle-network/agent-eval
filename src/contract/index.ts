@@ -275,6 +275,12 @@ export type {
 // output straight into `analyzeRuns({ runs })`.
 
 export type { CostLedgerHandle } from '../cost-ledger'
+export {
+  compareHarnessIdentities,
+  type HarnessComparison,
+  type HarnessComparisonPair,
+  type HarnessTreatment,
+} from '../integrity/harness-comparison'
 export type { ModelComparison, ModelTreatment } from '../integrity/model-comparison'
 export {
   type AgentTraceContributor,

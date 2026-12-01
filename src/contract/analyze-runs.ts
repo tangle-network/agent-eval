@@ -22,6 +22,7 @@
 
 import type { AnalystRegistry } from '../analyst/registry'
 import type { DatasetScenario } from '../dataset'
+import { captureHarnessTreatment, type HarnessTreatment } from '../integrity/harness-comparison'
 import { captureModelTreatment, type ModelTreatment } from '../integrity/model-comparison'
 import { type RunRecord, validateRunRecord } from '../run-record'
 import { paretoChart } from '../summary-report'
@@ -63,6 +64,9 @@ export interface AnalyzeRunsOptions {
   candidateCandidateId?: string
   /** A predeclared model change; requires explicit baseline and candidate ids. */
   modelTreatment?: ModelTreatment
+  /** A predeclared harness change, read from each run's `agentProfile.harness`; requires
+   *  explicit baseline and candidate ids. */
+  harnessTreatment?: HarnessTreatment
   /** Average matched run scores within these units before estimating lift.
    *  Raw run distributions and unmatched-run counts remain unchanged. */
   independentUnitByScenarioId?: ReadonlyMap<string, string>
@@ -107,6 +111,10 @@ export async function analyzeRuns(opts: AnalyzeRunsOptions): Promise<InsightRepo
   const modelTreatment = captureModelTreatment(opts.modelTreatment)
   if (modelTreatment && (!opts.baselineCandidateId || !opts.candidateCandidateId)) {
     throw new Error('analyzeRuns: model treatment requires explicit baseline and candidate ids')
+  }
+  const harnessTreatment = captureHarnessTreatment(opts.harnessTreatment)
+  if (harnessTreatment && (!opts.baselineCandidateId || !opts.candidateCandidateId)) {
+    throw new Error('analyzeRuns: harness treatment requires explicit baseline and candidate ids')
   }
   const runs = opts.runs.map(validateRunRecord)
   const bins = opts.histogramBins ?? 12
@@ -164,6 +172,7 @@ export async function analyzeRuns(opts: AnalyzeRunsOptions): Promise<InsightRepo
     split,
     opts.independentUnitByScenarioId,
     modelTreatment,
+    harnessTreatment,
   )
 
   const failureClusters = opts.analyst

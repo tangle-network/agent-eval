@@ -24,7 +24,7 @@
  * dependency.
  */
 
-import type { AgentProfileCell } from './agent-profile-cell'
+import type { AgentProfileCell, AgentProfileHarness } from './agent-profile-cell'
 import { validateAgentProfileCell } from './agent-profile-cell'
 import type { AgentReport } from './agent-report'
 import type { CostProvenance } from './cost-ledger'
@@ -271,6 +271,12 @@ export interface RunRecord {
    * candidate label or opaque config hash.
    */
   agentProfile?: AgentProfileCell
+  /**
+   * The harness build the run was observed to run: read from its transcript, or reported by
+   * its runtime through `ctx.observeHarness`. `agentProfile.harness` may be a declaration;
+   * this field is only ever an observation. Absent when nothing observed the harness.
+   */
+  resolvedHarness?: AgentProfileHarness
   /** The search cell this run settled. When present, `runId` is
    *  `searchCellRunId(search)`. */
   search?: RunSearchCoordinates
@@ -540,6 +546,15 @@ export function validateRunRecord(input: unknown): RunRecord {
   }
 
   expectString(obj.scenarioId, 'scenarioId')
+
+  if (obj.resolvedHarness !== undefined) {
+    const harness = obj.resolvedHarness as Record<string, unknown> | null
+    if (harness === null || typeof harness !== 'object' || Array.isArray(harness))
+      throw new RunRecordValidationError('expected object', 'resolvedHarness')
+    expectString(harness.id, 'resolvedHarness.id')
+    if (harness.version !== undefined) expectString(harness.version, 'resolvedHarness.version')
+    if (harness.hash !== undefined) expectString(harness.hash, 'resolvedHarness.hash')
+  }
 
   if (obj.search !== undefined) validateSearchCoordinates(obj.search, obj.runId as string)
   if (obj.traceRef !== undefined) validateTraceRef(obj.traceRef)
