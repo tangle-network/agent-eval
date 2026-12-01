@@ -158,9 +158,9 @@ describe('measureValidityStudy: false discoveries across many measures', () => {
     const naiveMean = naiveCounts.reduce((sum, count) => sum + count, 0) / naiveCounts.length
     expect(naiveMean).toBeGreaterThanOrEqual(5)
     expect(naiveMean).toBeLessThanOrEqual(15)
-    // Measurement ceiling. The merged limit replaces this with three times
-    // the slowest of three loaded beelink2 runs, and the comment names them.
-  }, 600_000)
+    // Three loaded beelink2 runs, at load 86.46, 81.23 and 82.07, took
+    // 58907ms, 54332ms and 77534ms. The limit is three times the slowest.
+  }, 232_602)
 })
 
 describe('measureValidityStudy: traps a full-sample correlation falls into', () => {
