@@ -4,7 +4,19 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
-## Unreleased
+## [2.0.32] — 2026-12-01
+
+- Lock the qualified SkillOpt revision
+- Qualify upstream SkillOpt trajectory and edit fixes
+- test(identity): a record with no observed harness is unreported
+- fix(benchmark): drop pre-registration from the analyst implementation pin
+- style(identity): sort ObservedHarnessReceipt with the campaign type exports
+- docs(changelog): keep the harness identity notes under Unreleased
+- fix(identity): name the harness-identity release axis, and keep a Codex fork's own build
+- feat(identity): campaign cells record the harness their runtime reported
+- test(identity): the harness a campaign cell ran, through the matrix, a final comparison, a benchmark and the export
+- feat(identity): record the harness a session ran and hold a lift across harness builds
+- test(identity): the harness a session ran, through intake, the mint and a lift across builds
 
 ### Changed meanings
 
