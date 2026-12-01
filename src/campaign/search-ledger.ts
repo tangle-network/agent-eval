@@ -166,7 +166,7 @@ const KnownCostSchema = z
   .object({
     status: z.literal('known'),
     usd: USD,
-    source: z.enum(['provider', 'pricing-table', 'free', 'subscription']),
+    source: z.enum(['provider', 'pricing-table', 'free', 'subscription', 'combined']),
   })
   .strict()
   .superRefine((cost, ctx) => {
@@ -315,23 +315,27 @@ const OperationStartedSchema = z
   })
   .strict()
 
+const OperationExecutionSchema = z.discriminatedUnion('kind', [
+  z
+    .object({ kind: z.literal('model'), model: ModelIdentitySchema, source: SourceRefSchema })
+    .strict(),
+  z.object({ kind: z.enum(['deterministic', 'compound']), source: SourceRefSchema }).strict(),
+])
+
+const OperationOutcomeSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('completed') }).strict(),
+  z.object({ status: z.literal('partial'), failure: FailureReasonSchema }).strict(),
+  z.object({ status: z.literal('failed'), failure: FailureReasonSchema }).strict(),
+])
+
 const OperationRecordedSchema = z
   .object({
     ...EventBaseShape,
     kind: z.literal('operation-recorded'),
     operationId: NON_EMPTY,
     operationKind: OperationKindSchema,
-    execution: z.discriminatedUnion('kind', [
-      z
-        .object({ kind: z.literal('model'), model: ModelIdentitySchema, source: SourceRefSchema })
-        .strict(),
-      z.object({ kind: z.literal('deterministic'), source: SourceRefSchema }).strict(),
-    ]),
-    outcome: z.discriminatedUnion('status', [
-      z.object({ status: z.literal('completed') }).strict(),
-      z.object({ status: z.literal('partial'), failure: FailureReasonSchema }).strict(),
-      z.object({ status: z.literal('failed'), failure: FailureReasonSchema }).strict(),
-    ]),
+    execution: OperationExecutionSchema,
+    outcome: OperationOutcomeSchema,
     accounting: AccountingSchema,
   })
   .strict()
@@ -368,6 +372,15 @@ export const SearchProposalDispatchSchema = z
     portfolio: SourceRefSchema,
     method: SearchProposalMethodSchema,
     methodStop: z.string().optional(),
+    settlement: z
+      .object({
+        operationId: NON_EMPTY,
+        execution: OperationExecutionSchema,
+        outcome: OperationOutcomeSchema,
+        accounting: AccountingSchema,
+      })
+      .strict()
+      .optional(),
   })
   .strict()
 
@@ -381,6 +394,7 @@ const EdgeRecordedSchema = z
     operator: z.enum(['seed', 'draft', 'improve', 'debug', 'merge', 'derive']),
     attribution: z.enum(['explicit', 'correlated', 'unknown']),
     proposer: SearchProposalMethodSchema.extend({ operationId: NON_EMPTY.nullable() }).nullable(),
+    methodCostUsd: USD.nullable().optional(),
     selection: z
       .object({ rule: NON_EMPTY, evidence: z.record(NON_EMPTY, FINITE_NUMBER) })
       .strict()

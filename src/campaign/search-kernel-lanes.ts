@@ -21,6 +21,7 @@ interface SearchLanesHost {
   now(): number
   /** The reservation a proposal holds before enough have settled to estimate one. */
   operationPriorUsd(): number
+  operationFloorUsd(): number
 }
 
 export class SearchLanes {
@@ -88,7 +89,10 @@ export class SearchLanes {
   operationReservation(): SearchReservation {
     return {
       kind: 'estimate',
-      usd: estimate(this.operationCosts, this.host.operationPriorUsd()),
+      usd: Math.max(
+        this.host.operationFloorUsd(),
+        estimate(this.operationCosts, this.host.operationPriorUsd()),
+      ),
     }
   }
 
