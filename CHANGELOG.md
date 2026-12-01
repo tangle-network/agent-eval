@@ -4,6 +4,14 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.37] — 2026-12-01
+
+- fix(stages): a hard floor the candidate was not measured on, or breached more often than the champion, refuses
+- feat(stages): hard floors are read on the guard's split too
+- feat(stages): keep rule decides on held-out items, guards other items and refuses hard-floor breaches
+- test(calibration): size the limits from three loaded runs
+- test(calibration): give the loaded-host measurement a ceiling
+
 ## [2.0.36] — 2026-12-01
 
 - fix(identity): keep every harness a run was observed to run
