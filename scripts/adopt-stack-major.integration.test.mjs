@@ -19,6 +19,11 @@ const name = '@tangle-network/adopt-major-integration'
 const target = '3.2.1'
 const unselected = ['entities', 'is-unsafe', 'jose', 'minimatch', 'parse5', 'viem', 'worker-f']
 const active = []
+const packedRegistries = new Map()
+const adoptionTimeoutMs = 90_000
+const fixtureTimeoutMs = 60_000
+// Allow both setup commands and the adoption to finish before closing their fixture.
+const caseTimeoutMs = 2 * fixtureTimeoutMs + adoptionTimeoutMs + 30_000
 const identity = { GIT_ALLOW_TEST_IDENTITY: '1', GIT_AUTHOR_NAME: 'adopt-test', GIT_AUTHOR_EMAIL: 'adopt-test@example.invalid', GIT_COMMITTER_NAME: 'adopt-test', GIT_COMMITTER_EMAIL: 'adopt-test@example.invalid' }
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, env: { ...process.env, ...identity }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const save = (root, file, value) => { const path = join(root, file); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, typeof value === 'string' ? value : JSON.stringify(value, null, 2) + '\n') }
@@ -78,12 +83,11 @@ function selectedReply(query, data) {
   return { data: project(fields, data) }
 }
 
-async function fixture(acceptsMajor, peerOnly, manager = 'npm', alreadyAdmits = false) {
-  const root = mkdtempSync(join(tmpdir(), 'adopt-major-cli-'))
-  const author = join(root, 'author'), caller = join(root, 'caller'), remote = join(root, 'remote.git')
-  mkdirSync(author)
-  const cleanup = { root, servers: [], sockets: [] }; active.push(cleanup)
-  const requests = [], tarballs = new Map()
+// Each case gets a fresh registry and lock, using the same immutable package bytes.
+function registryPackages(root, manager) {
+  const existing = packedRegistries.get(manager)
+  if (existing) return existing
+  const tarballs = new Map()
   const siblings = manager === 'pnpm' ? unselected : []
   for (const pkg of [name, ...siblings]) for (const version of ['1.0.0', pkg === name ? target : '1.0.1']) {
     const source = join(root, pkg.replaceAll('/', '-'), version)
@@ -93,6 +97,18 @@ async function fixture(acceptsMajor, peerOnly, manager = 'npm', alreadyAdmits = 
     const packed = JSON.parse(execFileSync('npm', ['pack', '--json'], { cwd: source, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))[0]
     tarballs.set(`${pkg}@${version}`, readFileSync(join(source, packed.filename)))
   }
+  const packages = { tarballs, siblings }
+  packedRegistries.set(manager, packages)
+  return packages
+}
+
+async function fixture(acceptsMajor, peerOnly, manager = 'npm', alreadyAdmits = false) {
+  const root = mkdtempSync(join(tmpdir(), 'adopt-major-cli-'))
+  const author = join(root, 'author'), caller = join(root, 'caller'), remote = join(root, 'remote.git')
+  mkdirSync(author)
+  const cleanup = { root, servers: [], sockets: [] }; active.push(cleanup)
+  const requests = []
+  const { tarballs, siblings } = registryPackages(root, manager)
   let registryUrl, published = false
   const registry = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, 'http://fixture').pathname)
@@ -123,8 +139,8 @@ async function fixture(acceptsMajor, peerOnly, manager = 'npm', alreadyAdmits = 
   if (alreadyAdmits === 'catalog') save(author, 'pnpm-workspace.yaml', `packages: []\ncatalog:\n  '${name}': 1.0.0\n`)
   save(author, 'tests/check.mjs', `import { ${peerOnly ? 'stableApi' : acceptsMajor ? 'candidateApi' : 'oldApi'} as api } from '${name}'; import { writeFileSync } from 'node:fs'; import { execFileSync } from 'node:child_process'; import assert from 'node:assert/strict'; execFileSync('git', ['diff', '--quiet', 'HEAD', '--']); const actual=api(); assert.equal(actual, '${peerOnly ? 'compatible' : target}'); writeFileSync('gate-receipt.json', JSON.stringify({ actual }));\n`)
   save(author, 'tests/sync.mjs', "import {readFileSync,writeFileSync}from'node:fs';writeFileSync('synced.json',JSON.stringify((p=>({...p.peerDependencies,...p.devDependencies}))(JSON.parse(readFileSync('package.json','utf8')))));\n")
-  if (manager === 'pnpm') expect((await execute(manager, ['--version'], { cwd: author })).stdout.trim()).toBe(packageManager.slice('pnpm@'.length).split('+')[0])
-  await execute(manager, ['install', manager === 'npm' ? '--package-lock-only' : '--lockfile-only'], { cwd: author, env: { ...process.env, npm_config_registry: registryUrl, npm_config_audit: 'false', npm_config_fund: 'false' } })
+  if (manager === 'pnpm') expect((await execute(manager, ['--version'], { cwd: author, timeout: fixtureTimeoutMs })).stdout.trim()).toBe(packageManager.slice('pnpm@'.length).split('+')[0])
+  await execute(manager, ['install', manager === 'npm' ? '--package-lock-only' : '--lockfile-only'], { cwd: author, timeout: fixtureTimeoutMs, env: { ...process.env, npm_config_registry: registryUrl, npm_config_audit: 'false', npm_config_fund: 'false' } })
   published = true
   git(author, 'add', '.')
   git(author, 'commit', '-qm', 'test: seed captured caller')
@@ -222,7 +238,7 @@ async function fixture(acceptsMajor, peerOnly, manager = 'npm', alreadyAdmits = 
   // Native gh speaks the real TLS protocol; no command-response shim is involved.
   symlinkSync('/usr/bin/gh', join(bin, 'gh'))
   const env = { ...identity, PATH: `${bin}:${process.env.PATH}`, HOME: process.env.HOME, LANG: 'C.UTF-8', GIT_ALLOW_TEST_IDENTITY: '1', GH_CONFIG_DIR: join(root, 'gh-config'), GH_HOST: host, GH_REPO: 'fixture/app', GH_TOKEN: 'offline-not-a-secret', GH_ENTERPRISE_TOKEN: 'offline-not-a-secret', SSL_CERT_FILE: join(root, 'cert.pem'), GIT_SSL_CAINFO: join(root, 'cert.pem'), GIT_TERMINAL_PROMPT: '0', HTTPS_PROXY: proxyUrl, https_proxy: proxyUrl, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', npm_config_registry: registryUrl, npm_config_audit: 'false', npm_config_fund: 'false', NO_COLOR: '1' }
-  return { root, caller, remote, base, state, requests, env, siblings, run: async () => execute(process.execPath, [script, '--dir', caller, '--packages', name, '--gate', 'node tests/check.mjs', '--post-pin', 'node tests/sync.mjs', '--merge'], { env, timeout: 90_000, maxBuffer: 2 * 1024 * 1024 }).then(value => ({ code: 0, ...value }), error => ({ code: error.code, stdout: error.stdout, stderr: error.stderr })) }
+  return { root, caller, remote, base, state, requests, env, siblings, run: async () => execute(process.execPath, [script, '--dir', caller, '--packages', name, '--gate', 'node tests/check.mjs', '--post-pin', 'node tests/sync.mjs', '--merge'], { env, timeout: adoptionTimeoutMs, maxBuffer: 2 * 1024 * 1024 }).then(value => ({ code: 0, ...value }), error => ({ code: error.code, stdout: error.stdout, stderr: error.stderr })) }
 }
 
 afterEach(async () => {
@@ -273,4 +289,4 @@ test.each([[true, false, 'npm', false], [false, false, 'npm', false], [true, tru
       expect(git(f.remote, 'rev-parse', 'refs/heads/main')).toBe(f.base)
       expect(existsSync(join(f.caller, 'gate-receipt.json'))).toBe(false)
     }
-}, 60_000)
+}, caseTimeoutMs)
