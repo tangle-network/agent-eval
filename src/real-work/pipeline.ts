@@ -6,8 +6,13 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { compareCodeUnits } from '../ledger-core/canonical'
-import { type RealWorkConfig, type RealWorkRepo, repoNamed } from './config'
+import { compareCodeUnits, type LedgerHash } from '../ledger-core/canonical'
+import {
+  matchesDeclaredPath,
+  type RealWorkConfig,
+  type RealWorkRepo,
+  repoNamed,
+} from './config'
 import { buildEnvironment, lockfileSha } from './environment'
 import { sha256Of } from './files'
 import {
@@ -20,12 +25,22 @@ import {
   listMerges,
 } from './git-history'
 import { classifyKind, graderAt, isTestFile } from './grader'
-import { ensureRunClone, gradedRun, removeDirectory, solverRun } from './harness'
+import { ensureRunClone, gradedRun, removeDirectory } from './harness'
 import { buildLaterFix, findLaterFixes } from './later-fix'
 import { receiptMachine, receiptVerdict, runsAgree, takeReceipt } from './receipts'
 import { type BuilderIdentity, writeReport } from './report'
-import { sealSplits } from './seal'
-import { middleSolver, nullSolver, oracleSolver, retrievalSolver, runSolverCell } from './solvers'
+import { readPriorRelease, sealSplits } from './seal'
+import {
+  type CellExpectation,
+  gradeSolver,
+  middleIdentity,
+  middleSolver,
+  nullSolver,
+  oracleSolver,
+  retrievalSolver,
+  runSolverCell,
+  type SolverCellRun,
+} from './solvers'
 import {
   type BuildContext,
   type Candidate,
@@ -53,13 +68,28 @@ const solverRepoPath = (ctx: BuildContext, taskId: string): string =>
   join(ctx.workRoot, 'solver-repos', taskId)
 const runPath = (ctx: BuildContext, name: string): string => join(ctx.workRoot, 'runs', name)
 
-function promptFor(task: Pick<TaskRecord, 'id' | 'repo' | 'prNumber' | 'subject' | 'changeFiles'>) {
+/**
+ * The task text. A later-fix task is graded by the fix's tests, so its prompt
+ * says grading reaches beyond the change's own tests without naming them.
+ */
+function promptFor(
+  task: Pick<TaskRecord, 'id' | 'repo' | 'prNumber' | 'subject' | 'changeFiles' | 'laterFix'>,
+) {
+  const grading =
+    task.laterFix === null
+      ? [
+          `Implement the change so the repository's own gate passes when restricted to the tests the change adds or changes.`,
+          'Those tests are held back and are not part of the repository you see; write the implementation the tests expect.',
+        ]
+      : [
+          'Implement the change. Grading uses held-back tests beyond the ones the change adds or changes, and they are not named here.',
+          'None of those tests are part of the repository you see; write the implementation they expect.',
+        ]
   return [
     `Real-work task ${task.id} in repository ${task.repo}.`,
     `A merged change (pull request ${task.prNumber ?? 'without number'}, subject: ${task.subject}) is held back.`,
     `The change touches these paths: ${task.changeFiles.map((file) => file.path).join(', ')}.`,
-    `Implement the change so the repository's own gate passes when restricted to the tests the change adds or changes.`,
-    'Those tests are held back and are not part of the repository you see; write the implementation the tests expect.',
+    ...grading,
     'You may run the repository gate. Do not modify held-back tests.',
   ].join('\n')
 }
@@ -118,9 +148,12 @@ function preEnvironmentReason(
     return 'too-large'
   }
   const nonTest = candidate.paths.filter((path) => !isTestFile(path))
-  const generated = (path: string) =>
-    config.generatedOnly.some((pattern) => path === pattern || path.startsWith(pattern))
-  if (nonTest.length > 0 && nonTest.every(generated)) return 'generated-only'
+  if (
+    nonTest.length > 0 &&
+    nonTest.every((path) => matchesDeclaredPath(path, config.generatedOnly))
+  ) {
+    return 'generated-only'
+  }
   return null
 }
 
@@ -289,6 +322,8 @@ async function gradeCandidate(
     laterFix: null,
     hiddenGrader: null,
     solverWrites: [],
+    gradedIn: null,
+    appliedChangeSha256: {},
     solvers: [],
     timeCut: null,
     split: null,
@@ -297,16 +332,20 @@ async function gradeCandidate(
   return task
 }
 
-/** Hidden graders from fixes merged within seven days that touch the same code. */
+/** Hidden graders from fixes merged within seven days that touch the same source files. */
 export async function stageLaterFix(ctx: BuildContext): Promise<void> {
   const { config, state } = ctx
-  const until = windowEnd(config)
+  const untilMs = windowEnd(config)
   for (const repo of config.repos) {
     const cache = requireCache(ctx, repo)
     const merges = listMerges(cache, repo)
     for (const task of state.tasks.filter((candidate) => candidate.repo === repo.name)) {
       if (task.laterFix !== null) continue
-      for (const fix of findLaterFixes(cache, task, merges, until)) {
+      const fixes = findLaterFixes(cache, task, merges, {
+        untilMs,
+        generatedOnly: config.generatedOnly,
+      })
+      for (const fix of fixes) {
         const built = await buildLaterFix(cache, repo, task, fix, {
           workRoot: join(ctx.workRoot, 'runs'),
           machine: receiptMachine(config),
@@ -314,6 +353,7 @@ export async function stageLaterFix(ctx: BuildContext): Promise<void> {
         if (built) {
           task.laterFix = built.laterFix
           task.hiddenGrader = built.grader
+          task.prompt = promptFor(task)
           saveState(ctx)
           break
         }
@@ -363,36 +403,82 @@ function requireTimeCut(task: TaskRecord): NonNullable<TaskRecord['timeCut']> {
   return task.timeCut
 }
 
-/** The oracle, null and middle-model cells, each graded on the solver's own checkout. */
+/** Every grader path of a task: its own tests and its later fix's. */
+const graderPathsOf = (task: TaskRecord): Set<string> =>
+  new Set([...task.grader.paths, ...(task.hiddenGrader?.paths ?? [])])
+
+/**
+ * Paths a solver's change may not carry into its grade: the graders, the
+ * lockfile (the environment is the snapshot's) and the gate's declared
+ * configuration.
+ */
+function guardedPaths(repo: RealWorkRepo, graderPaths: ReadonlySet<string>) {
+  const lockfile = repo.gate?.lockfile ?? 'package-lock.json'
+  const configPaths = repo.gate?.configPaths ?? []
+  return (path: string): boolean =>
+    graderPaths.has(path) || path === lockfile || matchesDeclaredPath(path, configPaths)
+}
+
+/** The tests a solver cell must pass and run: the later fix's on a later-fix task. */
+function cellExpectation(task: TaskRecord): CellExpectation {
+  if (task.laterFix === null) {
+    return { redFailing: task.receipts.red.failedTests, testIds: task.testIds }
+  }
+  const snapshot = task.laterFix.receipts.snapshot
+  if (snapshot === undefined) {
+    throw new Error(`the later fix of ${task.id} has no snapshot receipt; rerun the laterfix stage`)
+  }
+  return { redFailing: snapshot.failedTests, testIds: task.laterFix.hiddenGrader.testIds }
+}
+
+/**
+ * The oracle, null and middle-model cells. Each solver works on its own
+ * checkout; its change is committed and graded on a second clean clone.
+ */
 export async function stageSolve(ctx: BuildContext): Promise<void> {
   const { config, state } = ctx
   state.spreadCells = []
+  const identity = middleIdentity(config.middleModel)
+  state.middle = identity
   const middle = middleSolver(config.middleModel)
   for (const task of state.tasks) {
     const repo = repoNamed(config, task.repo)
     const timeCut = requireTimeCut(task)
-    const workdir = ensureRunClone(solverRepoPath(ctx, task.id), runPath(ctx, `${task.id}-solve`))
-    const guarded = new Set([...task.grader.paths, ...(task.hiddenGrader?.paths ?? [])])
+    const source = solverRepoPath(ctx, task.id)
+    const workdir = ensureRunClone(source, runPath(ctx, `${task.id}-solve`))
+    const gradeDir = ensureRunClone(source, runPath(ctx, `${task.id}-grade`))
+    const graderPaths = graderPathsOf(task)
+    const shared: Omit<SolverCellRun, 'solver'> = {
+      repo,
+      grader: task.hiddenGrader ?? task.grader,
+      expect: cellExpectation(task),
+      guarded: guardedPaths(repo, graderPaths),
+    }
     const writes = new Set<string>()
+    const applied: Record<string, LedgerHash> = {}
     try {
-      for (const [name, solver] of [
-        ['oracle', oracleSolver(task.changeFiles, guarded)],
-        ['null', nullSolver],
-        ['middle', middle],
-      ] as const) {
-        const { cell, wrote } = await runSolverCell(
-          workdir,
+      for (const run of [
+        { ...shared, name: 'oracle', solver: oracleSolver(task.changeFiles, graderPaths) },
+        { ...shared, name: 'null', solver: nullSolver },
+        { ...shared, name: 'middle', solver: middle, protocolSha256: identity.protocolSha256 },
+      ] satisfies Array<Parameters<typeof runSolverCell>[2]>) {
+        const { cell: graded, wrote, change } = await runSolverCell(
+          { workdir, gradeDir },
           { id: task.id, prompt: task.prompt, solverSnapshot: timeCut.solverCommit },
-          { repo, grader: task.hiddenGrader ?? task.grader, solver, name },
+          run,
         )
-        state.spreadCells.push(cell)
+        state.spreadCells.push(graded)
+        applied[run.name] = change.sha256
         for (const path of wrote) writes.add(path)
       }
     } finally {
       removeDirectory(workdir)
+      removeDirectory(gradeDir)
     }
     task.solvers = [config.middleModel.name]
     task.solverWrites = [...writes].sort(compareCodeUnits)
+    task.gradedIn = 'fresh-clone'
+    task.appliedChangeSha256 = applied
     saveState(ctx)
   }
 }
@@ -405,19 +491,22 @@ export async function stageRetrieval(ctx: BuildContext): Promise<void> {
   const answered = new Set<string>()
   for (const task of state.tasks) {
     const timeCut = requireTimeCut(task)
-    const workdir = ensureRunClone(
-      solverRepoPath(ctx, task.id),
-      runPath(ctx, `${task.id}-retrieval`),
-    )
+    const repo = repoNamed(config, task.repo)
+    const source = solverRepoPath(ctx, task.id)
+    const workdir = ensureRunClone(source, runPath(ctx, `${task.id}-retrieval`))
+    const gradeDir = ensureRunClone(source, runPath(ctx, `${task.id}-retrieval-grade`))
     try {
-      const { run, report } = await solverRun(workdir, {
-        repo: repoNamed(config, task.repo),
-        snapshot: timeCut.solverCommit,
-        grader: task.grader,
-        solver,
-        prompt: task.prompt,
-      })
-      const pass = run.exitCode === 0 && run.failed === 0 && run.passed >= 1
+      const { pass, report } = await gradeSolver(
+        { workdir, gradeDir },
+        { prompt: task.prompt, solverSnapshot: timeCut.solverCommit },
+        {
+          repo,
+          grader: task.grader,
+          expect: { redFailing: task.receipts.red.failedTests, testIds: task.testIds },
+          solver,
+          guarded: guardedPaths(repo, graderPathsOf(task)),
+        },
+      )
       state.retrievalCells.push({
         task: task.id,
         pass,
@@ -427,6 +516,7 @@ export async function stageRetrieval(ctx: BuildContext): Promise<void> {
       if (pass) answered.add(task.id)
     } finally {
       removeDirectory(workdir)
+      removeDirectory(gradeDir)
     }
   }
   for (const candidate of state.candidates) {
@@ -468,13 +558,18 @@ export async function stageAudit(ctx: BuildContext): Promise<void> {
 }
 
 export function stageSeal(ctx: BuildContext): void {
-  const { state } = ctx
-  const sealed = sealSplits(state.tasks, ctx.config.seal)
+  const { config, state } = ctx
+  const prior =
+    config.seal.priorRelease === undefined ? null : readPriorRelease(config.seal.priorRelease)
+  const sealed = sealSplits(state.tasks, config.seal, prior)
   for (const task of state.tasks) task.split = sealed.splits.get(task.id) ?? null
   state.seal = {
     testSetSha256: sealed.testSetSha256,
     testIds: sealed.testIds,
     sealedAt: new Date().toISOString(),
+    method: sealed.method,
+    prior: sealed.prior,
+    promoted: sealed.promoted,
   }
   saveState(ctx)
 }

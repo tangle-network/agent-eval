@@ -132,34 +132,3 @@ function assertFraction(f: number): void {
     throw new ValidationError(`partitionHeldOut: holdoutFraction must be in (0, 1), got ${f}`)
   }
 }
-
-export interface TrainSelectionTestOptions<T> {
-  /** Partition seed. Bumping it reshuffles every unit. Default 'train-selection-test-v1'. */
-  seed?: string
-  /** Share of units routed to selection, in (0, 1). Default 0.25. */
-  selectionFraction?: number
-  /** Share of units routed to test, in (0, 1). Default 0.25. */
-  testFraction?: number
-  /**
-   * The independent unit an item samples, such as the task a fresh run repeats.
-   * Every item of one unit lands in the same partition, so a final test never
-   * scores a unit the optimizer read. Default: the item id.
-   */
-  unitOf?: (item: T) => string
-  /** Minimum items per partition. Defaults 1, 1 and 1. */
-  minTrain?: number
-  minSelection?: number
-  minTest?: number
-}
-
-export interface TrainSelectionTestPartition<T> {
-  /** Items an optimizer may learn from. */
-  train: T[]
-  /** Items an optimizer may use to accept candidates and stop. */
-  selection: T[]
-  /** Items reserved for the final comparison. */
-  test: T[]
-  seed: string
-  selectionFraction: number
-  testFraction: number
-}
