@@ -4,6 +4,20 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## Unreleased
+
+### Changed meanings
+
+- Code-agent session intake stamps `agentProfile` on each run: profile `<source>-session`, harness `{id: <source>, version}`. Codex's version is the first `session_meta.payload.cli_version`: a forked rollout copies its parent's header after its own, and the child ran its own build. Claude Code's version is the per-line `version`; a session that ran under several builds names each, comma-joined. The cell leaves out the model, which stays the record's own field.
+- `mintRolloutRows` copies `agentProfile.harness` into `policy.harness` and `policy.harness_version`, which it always wrote as null. `licenseClassOf` therefore reads a Codex session on GLM as `restricted`, where it read `open-weight-api`.
+- `analyzeRuns` lift carries `harnessComparison` from the new `compareHarnessIdentities`. Paired runs whose profile cells name different harnesses, or different versions of one, make `decisionEligible` false and add a hold, unless `harnessTreatment` declares the change. A run with no harness, or a pair where some record names no version, is unreported, not a conflict. The release scorecard adds a `harness-identity` axis.
+- `agentProfileCellOf` builds a profile cell synchronously; `buildAgentProfileCell` returns the same cell.
+- A campaign dispatch can report the harness it ran with `ctx.observeHarness({harness, harnessVersion})`; an agent-interface preparation receipt fits as is. The cell keeps `resolvedHarnesses` and `resolvedHarness`, and its run record keeps `resolvedHarness`, which is only ever an observation. Intake records the transcript's harness there too, and the mint and the lift comparison read it before `agentProfile.harness`.
+- `runProfileMatrix` cell identities name the observed harness, else the axis stamp, else the profile's own `harness`. A profile with a top-level `harness` and no axis stamp now gets a different `cellId`, and so does a cell whose runtime reported its build. Old records keep the cells they were written with; compare them by `cellId` only to records of the same agent-eval version.
+- `runFinalComparison` and `runImprovementLoop` hold before the gate when paired holdout cells reported different harness builds, unless `harnessTreatment` declares the change. They return `harnessComparison`, and the gate result lists a `harness-identity` row. Cells that reported no harness are unreported.
+- `BenchmarkReport` adds `servedModels` and `harnesses`, the models and harness builds its cells reported.
+- The product-benchmark export writes `unknown` where it wrote the invented `<projectId>-canonical-eval` harness. `agentProfile.resolved.harness` comes only from `resolvedHarness`, an observation, so a declared harness no longer reads as the one that ran. The manifest's `policyAxes.harness` follows `resolved`.
+
 ## [2.0.30] — 2026-12-01
 
 - feat: let proposal methods stop independently
@@ -28,15 +42,6 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 - Real-work solver cells are graded on a second clean clone holding the solver's committed change, and pass only when every test failing on the snapshot passed and every grader test ran. A later fix counts only shared source paths, needs the snapshot to fail its tests, is graded as its own diff on the shipped change, and is refused when the shipped change fails on a load or binding error. A middle cell with no `TOKENS` line records `tokensSource: "unreported"` and null tokens.
 - Removed the `TrainSelectionTestOptions` and `TrainSelectionTestPartition` types from the root export. No implementation used them, and no repository imports them.
-- Code-agent session intake stamps `agentProfile` on each run: profile `<source>-session`, harness `{id: <source>, version}`. Codex's version is the first `session_meta.payload.cli_version`: a forked rollout copies its parent's header after its own, and the child ran its own build. Claude Code's version is the per-line `version`; a session that ran under several builds names each, comma-joined. The cell leaves out the model, which stays the record's own field.
-- `mintRolloutRows` copies `agentProfile.harness` into `policy.harness` and `policy.harness_version`, which it always wrote as null. `licenseClassOf` therefore reads a Codex session on GLM as `restricted`, where it read `open-weight-api`.
-- `analyzeRuns` lift carries `harnessComparison` from the new `compareHarnessIdentities`. Paired runs whose profile cells name different harnesses, or different versions of one, make `decisionEligible` false and add a hold, unless `harnessTreatment` declares the change. A run with no harness, or a pair where some record names no version, is unreported, not a conflict. The release scorecard adds a `harness-identity` axis.
-- `agentProfileCellOf` builds a profile cell synchronously; `buildAgentProfileCell` returns the same cell.
-- A campaign dispatch can report the harness it ran with `ctx.observeHarness({harness, harnessVersion})`; an agent-interface preparation receipt fits as is. The cell keeps `resolvedHarnesses` and `resolvedHarness`, and its run record keeps `resolvedHarness`, which is only ever an observation. Intake records the transcript's harness there too, and the mint and the lift comparison read it before `agentProfile.harness`.
-- `runProfileMatrix` cell identities name the observed harness, else the axis stamp, else the profile's own `harness`. A profile with a top-level `harness` and no axis stamp now gets a different `cellId`, and so does a cell whose runtime reported its build. Old records keep the cells they were written with; compare them by `cellId` only to records of the same agent-eval version.
-- `runFinalComparison` and `runImprovementLoop` hold before the gate when paired holdout cells reported different harness builds, unless `harnessTreatment` declares the change. They return `harnessComparison`, and the gate result lists a `harness-identity` row. Cells that reported no harness are unreported.
-- `BenchmarkReport` adds `servedModels` and `harnesses`, the models and harness builds its cells reported.
-- The product-benchmark export writes `unknown` where it wrote the invented `<projectId>-canonical-eval` harness. `agentProfile.resolved.harness` comes only from `resolvedHarness`, an observation, so a declared harness no longer reads as the one that ran. The manifest's `policyAxes.harness` follows `resolved`.
 
 ## [2.0.29] — 2026-12-01
 
