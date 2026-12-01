@@ -4,6 +4,16 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.30] — 2026-12-01
+
+- feat: let proposal methods stop independently
+- feat: compose proposal methods in one search
+- Capture train evidence before proposal work can await
+- Reproduce train snapshot invalidation during a proposal
+- Report proposal quality from free and unpriced runs
+- Keep per-method proposal yield in the train view
+- Exercise proposal method evidence through the ledger
+
 ## [2.0.29] — 2026-12-01
 
 - test(report): give the fixture run record a snapshot-versioned model, as run records require
