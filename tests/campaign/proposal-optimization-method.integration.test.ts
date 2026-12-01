@@ -53,7 +53,7 @@ it('composes native proposals over the complete program before opening final cas
         maxGenerations: 1,
         populationSize: 1,
         proposer: {
-          kind: `propose-${name}`,
+          kind: 'native-program-argument',
           async propose({ parentOutcome }) {
             const scored = parentOutcome?.scenarios ?? []
             expect(scored.map(({ scenarioId }) => scenarioId)).toEqual(
@@ -122,8 +122,11 @@ it('composes native proposals over the complete program before opening final cas
     expect(alone?.winnerComposite).toBe(0.5)
     expect(combined?.optimizationCost).toMatchObject({ totalCostUsd: 0, accountingComplete: true })
     expect(combined?.composition?.stages.map(({ result }) =>
-      result.composition?.stages[0]?.result.searchHistory?.complete,
-    )).toEqual([true, true])
+      result.composition?.stages[0]?.result.searchHistory,
+    )).toMatchObject([
+      { producerId: 'propose-input', complete: true },
+      { producerId: 'propose-offset', complete: true },
+    ])
     const resumed = await compare()
     expect(resumed.scores.map(({ winnerSurface }) => winnerSurface)).toEqual(
       result.scores.map(({ winnerSurface }) => winnerSurface),
