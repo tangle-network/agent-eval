@@ -165,6 +165,9 @@ export interface LoopProvenanceRecord {
    *  composites and `heldOutLift` are ABSENT rather than recorded as a
    *  meaningless 0. */
   holdout?: 'deferred'
+  /** Proposers may learn from these scored cells. They carry no comparable
+   * served snapshot and cannot support release or acceptance decisions. */
+  modelIdentity?: 'provisional-train'
   /** baseline-on-holdout composite mean. Absent when `holdout === 'deferred'`. */
   baselineHoldoutComposite?: number
   /** winner-on-holdout composite mean. Absent when `holdout === 'deferred'`. */
@@ -206,6 +209,7 @@ export interface BuildLoopProvenanceArgs<TArtifact, TScenario extends Scenario> 
    *  below are the shared empty campaign and the record omits the holdout
    *  composites + `heldOutLift`. Default `'measured'`. */
   holdout?: 'measured' | 'deferred'
+  modelIdentity?: 'provisional-train'
   baselineOnHoldout: CampaignResult<TArtifact, TScenario>
   winnerOnHoldout: CampaignResult<TArtifact, TScenario>
   claim?: EvaluationClaim
@@ -392,6 +396,11 @@ function buildLoopProvenanceRecord<TArtifact, TScenario extends Scenario>(
   }
 
   const holdoutDeferred = args.holdout === 'deferred'
+  if (args.modelIdentity && (!holdoutDeferred || args.gate.decision !== 'hold')) {
+    throw new Error(
+      'buildLoopProvenanceRecord: provisional model identity requires a deferred hold',
+    )
+  }
   const claim = args.claim ? defineEvaluationClaim(args.claim) : undefined
   if (claim && !holdoutDeferred && args.independentUnitByScenarioId === undefined) {
     throw new Error('buildLoopProvenanceRecord: a measured claim requires its independent-unit map')
@@ -486,6 +495,7 @@ function buildLoopProvenanceRecord<TArtifact, TScenario extends Scenario>(
     },
     baselineSearchComposite,
     ...(claim ? { claim } : {}),
+    ...(args.modelIdentity && { modelIdentity: args.modelIdentity }),
     gate: {
       decision: args.gate.decision,
       reasons: args.gate.reasons,

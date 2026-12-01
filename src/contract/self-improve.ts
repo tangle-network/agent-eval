@@ -155,6 +155,10 @@ export interface SelfImproveOptions<TScenario extends Scenario, TArtifact>
    * Omit this when every cell reports its concrete model in a receipt.
    */
   model?: string
+  /** Retain scored training campaigns when the serving provider cannot identify
+   * its snapshot. Requires proposer mode, deferred holdout, and no final claim
+   * or promotion. The result carries training evidence without a release report. */
+  modelIdentity?: 'provisional-train'
   /** Explicit pinned baseline/candidate models when the model itself is part of the treatment. */
   modelTreatment?: ModelTreatment
   /** Version of execution behavior outside the candidate surface, used by measurement caches. */
@@ -457,6 +461,21 @@ function assertSelfImproveSearchMode<TScenario extends Scenario, TArtifact>(
   opts: SelfImproveOptions<TScenario, TArtifact>,
 ): void {
   assertSearchHistoryAdmissionOptions(opts)
+  if (
+    opts.modelIdentity !== undefined &&
+    (opts.modelIdentity !== 'provisional-train' ||
+      opts.budget?.holdout !== 'deferred' ||
+      opts.method ||
+      opts.claim ||
+      opts.finalEvidence ||
+      opts.model !== undefined ||
+      opts.modelTreatment ||
+      (opts.autoOnPromote && opts.autoOnPromote !== 'none'))
+  ) {
+    throw new Error(
+      'selfImprove: provisional model identity requires deferred proposer training without final evidence, a model override, or promotion',
+    )
+  }
   if (
     !opts.method &&
     (opts.searchHistoryPolicy !== undefined ||
@@ -912,39 +931,40 @@ async function runSelfImprove<TScenario extends Scenario, TArtifact>(
   const cost = result.cost
   const totalCost = cost.totalCostUsd
 
-  // Rigor packet: feed baseline + winner cells through analyzeRuns().
-  // The two candidates (`baseline` / `winner`) give the lift section a
-  // clean paired comparison; per-judge / per-dimension / cost-quality
-  // sections populate from the cells' judgeScores.
-  const insight = await analyzeRuns({
-    runs: [
-      ...cellsToRunRecords(
-        reportBaselineCampaign.cells,
-        'baseline',
-        runDir,
-        opts.baselineSurface,
-        reportSplit,
-        opts.model,
-      ),
-      ...(reportWinnerCampaign === reportBaselineCampaign
-        ? []
-        : cellsToRunRecords(
-            reportWinnerCampaign.cells,
-            'winner',
-            runDir,
-            result.winnerSurface,
-            reportSplit,
-            opts.model,
-          )),
-    ],
-    baselineCandidateId: 'baseline',
-    ...(reportWinnerCampaign === reportBaselineCampaign
-      ? {}
-      : { modelTreatment: opts.modelTreatment }),
-    independentUnitByScenarioId: reportUnitMap,
-    decisionThreshold: opts.claim?.minimumEffect ?? 0.05,
-    ...(reportWinnerCampaign === reportBaselineCampaign ? {} : { candidateCandidateId: 'winner' }),
-  })
+  // Provisional campaigns retain raw scores, receipts and artifacts. Only
+  // snapshot-identified cells enter the RunRecord-based insight report.
+  const insight = await analyzeRuns(
+    opts.modelIdentity === 'provisional-train'
+      ? { runs: [] }
+      : {
+          runs: [
+            ...cellsToRunRecords(
+              reportBaselineCampaign.cells,
+              'baseline',
+              runDir,
+              opts.baselineSurface,
+              reportSplit,
+              opts.model,
+            ),
+            ...(reportWinnerCampaign === reportBaselineCampaign
+              ? []
+              : cellsToRunRecords(
+                  reportWinnerCampaign.cells,
+                  'winner',
+                  runDir,
+                  result.winnerSurface,
+                  reportSplit,
+                  opts.model,
+                )),
+          ],
+          baselineCandidateId: 'baseline',
+          ...(reportWinnerCampaign === reportBaselineCampaign
+            ? {}
+            : { modelTreatment: opts.modelTreatment, candidateCandidateId: 'winner' }),
+          independentUnitByScenarioId: reportUnitMap,
+          decisionThreshold: opts.claim?.minimumEffect ?? 0.05,
+        },
+  )
 
   // ── Durable provenance: candidate→cell→gate→promote chain + rationale +
   // diff + backend provenance. Always emitted; the +lift recomputes from it.
@@ -961,6 +981,7 @@ async function runSelfImprove<TScenario extends Scenario, TArtifact>(
       totalDurationMs: durationMs,
       independentUnitByScenarioId: holdoutDeferred ? undefined : reportUnitMap,
     }),
+    ...(opts.modelIdentity && { modelIdentity: opts.modelIdentity }),
     storage,
     hostedClient: opts.hostedTenant ? createHostedClient(opts.hostedTenant) : undefined,
   })
