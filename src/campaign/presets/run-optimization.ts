@@ -188,8 +188,12 @@ function assertOptimizationOptions<TScenario extends Scenario, TArtifact>(
   if (typeof opts.runDir !== 'string' || opts.runDir.trim().length === 0) {
     throw new Error('runOptimization: runDir is required and must be a non-empty string')
   }
-  if (opts.historyProducerId !== undefined && !opts.historyProducerId.trim()) {
-    throw new Error('runOptimization: historyProducerId must be non-empty')
+  const { historyProducerId } = opts
+  if (
+    historyProducerId !== undefined &&
+    (!historyProducerId || historyProducerId.trim() !== historyProducerId)
+  ) {
+    throw new Error('runOptimization: historyProducerId must be a trimmed non-empty string')
   }
   if (!Number.isInteger(candidateConcurrency) || candidateConcurrency < 1) {
     throw new Error('runOptimization: candidateConcurrency must be a positive integer')
