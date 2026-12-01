@@ -333,6 +333,14 @@ const verificationOutcomeSchema = z.strictObject({
   failedCheckCount: nonNegativeInteger,
   passedChecks: stringArray,
   failedChecks: stringArray,
+  checks: z
+    .array(
+      z.strictObject({
+        id: nonEmptyString,
+        passed: z.boolean().nullable(),
+      }),
+    )
+    .optional(),
 })
 
 const verificationArtifactRole = z.enum(['final-test-output', 'final-result', 'final-metrics'])

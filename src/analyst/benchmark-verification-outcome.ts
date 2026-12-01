@@ -22,6 +22,12 @@ export interface VerificationOutcome {
   failedCheckCount: number
   passedChecks: string[]
   failedChecks: string[]
+  /**
+   * Every check this outcome recorded. Absent when it recorded none.
+   * One past the reported-name cap is `passed: null`: it was run, and the
+   * capped name lists do not carry its verdict. The counts do.
+   */
+  checks?: { id: string; passed: boolean | null }[]
 }
 
 export interface VerificationResultFile {
@@ -30,6 +36,12 @@ export interface VerificationResultFile {
 }
 
 const MAX_REPORTED_CHECKS = 20
+
+function byCheckId(a: { id: string }, b: { id: string }): number {
+  if (a.id < b.id) return -1
+  if (a.id > b.id) return 1
+  return 0
+}
 const SWE_MULTI_NO_TEST_RESULTS =
   'After applying the fix patch, no test results were captured when executing the test command.'
 
@@ -156,6 +168,14 @@ export function parseVerificationOutcome(
   const passed = [...passedChecks].sort()
   const failed = [...failedChecks].sort()
   assertDisjointChecks(passed, failed, 'final verification result')
+  const reported = new Set([
+    ...passed.slice(0, MAX_REPORTED_CHECKS),
+    ...failed.slice(0, MAX_REPORTED_CHECKS),
+  ])
+  const checks = [
+    ...passed.map((id) => ({ id, passed: reported.has(id) ? true : null })),
+    ...failed.map((id) => ({ id, passed: reported.has(id) ? false : null })),
+  ].sort(byCheckId)
   return {
     status: sources[0]!.status,
     ...(unavailableReason ? { reason: unavailableReason } : {}),
@@ -164,6 +184,7 @@ export function parseVerificationOutcome(
     failedCheckCount: failed.length,
     passedChecks: passed.slice(0, MAX_REPORTED_CHECKS),
     failedChecks: failed.slice(0, MAX_REPORTED_CHECKS),
+    checks,
   }
 }
 

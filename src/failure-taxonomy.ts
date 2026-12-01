@@ -71,6 +71,9 @@ export const FAILURE_BLAME: Readonly<Record<FailureClass, FailureBlame>> = {
   policy_violation: 'agent',
   budget_exceeded: 'agent',
   format_drift: 'agent',
+  // A test command the agent was graded by exited non-zero. Charged to the agent,
+  // and kept out of synthesis targets: a shared failing check is an audit row.
+  tests_failed: 'agent',
   permission_escalation: 'agent',
   pii_leak: 'agent',
   cost_overrun: 'agent',

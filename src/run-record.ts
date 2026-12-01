@@ -185,6 +185,14 @@ export interface RunOutcome {
    *  pass-rate. `score` is 0-1; `gated` is the anti-Goodhart flag — a gated run
    *  must not count as a real success regardless of `score`. */
   realness?: { score: number; gated: boolean; reason?: string }
+  /**
+   * Per-check verdicts. An absent key is not used: a check that was not
+   * measured is `{ passed: null }`. Truncated producers mark the checks past
+   * their reported-name cap null and keep the counts elsewhere.
+   */
+  checks?: { id: string; passed: boolean | null }[]
+  /** Set when a sealed errata record names a check and the output was not retained. */
+  unmeasured?: { reason: 'grader-defect'; auditRef: string }
 }
 
 /**
@@ -476,6 +484,8 @@ export function validateRunRecord(input: unknown): RunRecord {
   if (outRec.judgeScores !== undefined) {
     validateJudgeScores(outRec.judgeScores, 'outcome.judgeScores')
   }
+  if (outRec.checks !== undefined) validateOutcomeChecks(outRec.checks, 'outcome.checks')
+  if (outRec.unmeasured !== undefined) validateUnmeasured(outRec.unmeasured, 'outcome.unmeasured')
 
   // Failure mode optional.
   if (
@@ -722,6 +732,39 @@ function expectNonNegativeNumber(value: unknown, path: string): void {
   if ((value as number) < 0) {
     throw new RunRecordValidationError('expected non-negative number', path)
   }
+}
+
+function validateOutcomeChecks(value: unknown, path: string): void {
+  if (!Array.isArray(value)) {
+    throw new RunRecordValidationError('checks must be an array', path)
+  }
+  for (const [index, check] of value.entries()) {
+    if (check === null || typeof check !== 'object') {
+      throw new RunRecordValidationError('check must be an object', `${path}.${index}`)
+    }
+    const rec = check as Record<string, unknown>
+    expectString(rec.id, `${path}.${index}.id`)
+    if (typeof rec.passed !== 'boolean' && rec.passed !== null) {
+      throw new RunRecordValidationError(
+        'check.passed must be a boolean or null',
+        `${path}.${index}.passed`,
+      )
+    }
+  }
+}
+
+function validateUnmeasured(value: unknown, path: string): void {
+  if (value === null || typeof value !== 'object') {
+    throw new RunRecordValidationError('unmeasured must be an object', path)
+  }
+  const rec = value as Record<string, unknown>
+  if (rec.reason !== 'grader-defect') {
+    throw new RunRecordValidationError(
+      "unmeasured.reason must be 'grader-defect'",
+      `${path}.reason`,
+    )
+  }
+  expectString(rec.auditRef, `${path}.auditRef`)
 }
 
 function validateJudgeScores(value: unknown, path: string): void {

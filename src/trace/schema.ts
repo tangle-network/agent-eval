@@ -295,6 +295,11 @@ export const FAILURE_CLASSES = [
   'policy_violation',
   'budget_exceeded',
   'format_drift',
+  /**
+   * A test command exited non-zero. The agent's work failed the tests;
+   * the failure is not a format.
+   */
+  'tests_failed',
   'permission_escalation',
   'pii_leak',
   'cost_overrun',
