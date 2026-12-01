@@ -41,6 +41,10 @@ interface SpreadCellBase {
    * never estimated.
    */
   tokensSource: 'reported' | 'estimated' | 'unreported'
+  /** Tests the grader named as passed on this cell. */
+  passedTests: string[]
+  /** Tests the grader named as failed on this cell. */
+  failedTests: string[]
 }
 
 export interface ControlCell extends SpreadCellBase {
@@ -233,7 +237,14 @@ export async function gradeSolver(
   dirs: { workdir: string; gradeDir: string },
   task: { prompt: string; solverSnapshot: string },
   run: SolverCellRun,
-): Promise<{ pass: boolean; wrote: string[]; report: SolverReport; change: SolverChange }> {
+): Promise<{
+  pass: boolean
+  wrote: string[]
+  report: SolverReport
+  change: SolverChange
+  passedTests: string[]
+  failedTests: string[]
+}> {
   const graded = await solverRun(dirs, {
     repo: run.repo,
     snapshot: task.solverSnapshot,
@@ -247,6 +258,8 @@ export async function gradeSolver(
     wrote: graded.wrote,
     report: graded.report,
     change: graded.change,
+    passedTests: graded.run.passedTests,
+    failedTests: graded.run.failedTests,
   }
 }
 
@@ -256,8 +269,12 @@ export async function runSolverCell(
   run: SolverCellRun &
     ({ name: 'oracle' | 'null' } | { name: 'middle'; protocolSha256: LedgerHash }),
 ): Promise<{ cell: SpreadCell; wrote: string[]; change: SolverChange }> {
-  const { pass, wrote, report, change } = await gradeSolver(dirs, task, run)
-  const base = { task: task.id, pass, runId: randomUUID() }
+  const { pass, wrote, report, change, passedTests, failedTests } = await gradeSolver(
+    dirs,
+    task,
+    run,
+  )
+  const base = { task: task.id, pass, runId: randomUUID(), passedTests, failedTests }
   if (run.name === 'middle') {
     if (report.run === undefined) throw new Error('the middle solver reported no command run')
     return {

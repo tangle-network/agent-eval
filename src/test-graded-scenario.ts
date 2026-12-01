@@ -53,7 +53,7 @@ export async function runTestGradedScenario(
   const failureClass: FailureClass = pass
     ? 'success'
     : failure === 'test'
-      ? 'format_drift'
+      ? 'tests_failed'
       : failure
         ? 'sandbox_failure'
         : 'unknown'

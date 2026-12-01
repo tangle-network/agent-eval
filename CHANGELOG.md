@@ -9,6 +9,7 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 ### Changed meanings
 
 - A campaign cell records `judgeServedModels`, the served model ids of its successful judge calls. Resuming a campaign whose cached cells recorded a build asks each such judge for the id it is served now. A difference refuses the resume unless `rerunInvalidCachedCells` is set, in which case only those cells are judged again. A cell written before this field, and a judge that cannot observe a served id, stay reusable.
+- A consensus failure audit ranks checks every panel profile fails, higher when those profiles pass the case's other checks. Oracle and null controls are not on the panel. A failing test phase is `tests_failed` and stays out of synthesis targets. A sealed errata record, whose auditor is not the check's author, regrades retained output; a run it cannot regrade is stored unmeasured with reason `grader-defect`.
 
 ## [2.0.33] — 2026-12-01
 

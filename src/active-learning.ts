@@ -118,6 +118,8 @@ export async function proposeSynthesisTargets(
   const failureByClass = new Map<string, Run[]>()
   for (const run of runs) {
     if (run.outcome?.pass === true) continue
+    // A failing test phase is an audit row, not a weakness to author more scenarios for.
+    if (run.outcome?.failureClass === 'tests_failed') continue
     const spans = await traceStore.spans({ runId: run.runId })
     const events = await traceStore.events({ runId: run.runId })
     const { failureClass } = classifyFailure({ run, spans, events })

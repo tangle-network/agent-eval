@@ -19,6 +19,19 @@ export {
 } from '../judge-calibration'
 export * from './calibration'
 export * from './cluster-bootstrap'
+export {
+  type ConsensusCheck,
+  type ConsensusFailure,
+  consensusFailureAudit,
+  type ConsensusPanelCell,
+  type FailedAuditCell,
+  falseRejectionSample,
+  type GraderErrata,
+  type RegradedRun,
+  regradeRetainedOutputs,
+  type RetainedGrade,
+  sealErrata,
+} from './consensus-failure-audit'
 export * from './correlation-study'
 export {
   auditEvaluator,
