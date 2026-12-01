@@ -4,7 +4,19 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
-## Unreleased
+## [2.0.30] — 2026-12-01
+
+- feat: let proposal methods stop independently
+- feat: compose proposal methods in one search
+- Capture train evidence before proposal work can await
+- Reproduce train snapshot invalidation during a proposal
+- docs(changelog): keep the real-work entries under Unreleased, after the 2.0.29 release
+- Report proposal quality from free and unpriced runs
+- Keep per-method proposal yield in the train view
+- Exercise proposal method evidence through the ledger
+- style(real-work): biome format
+- feat(real-work): later fixes on shared source, the middle identity, continuous splits and fresh-clone grading
+- test(real-work): the contract's fixtures for later fixes, the middle identity, split continuity and fresh-clone grading
 
 ### Real-work builder: configs must change
 
