@@ -185,6 +185,11 @@ export { comparePairedArms, pairArms, pairRunRecords } from './paired-arms'
 export { minimumPairsForPairedDeltaTest, pairedDeltaTest } from './paired-delta-test'
 export { dominates, paretoFrontier } from './pareto'
 export { partitionHeldOut } from './partition-held-out'
+export {
+  agentReportFromClaimLine,
+  agentReportFromContinuation,
+  selfReportOutcomeTable,
+} from './agent-report'
 export { budgetBreachView } from './pipelines/budget-breach'
 export { budgetUseView } from './pipelines/budget-use'
 export { failureClusterView } from './pipelines/failure-cluster'
