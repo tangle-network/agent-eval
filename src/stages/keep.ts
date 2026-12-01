@@ -91,9 +91,10 @@ export interface KeepRuleSettings {
   guard?: KeepGuardSettings
   /**
    * Checks refused on one trial, item by item, on the target split and the guard's: an item where every champion trial
-   * held the floor (or the champion was not measured) and a candidate trial breached it. Each names a measure on the
-   * path, with its declared floor or one given here, and must be measured on each split read. Leak and safety checks
-   * belong here: a mean cannot outvote them.
+   * held the floor (or the champion was not measured) and a candidate trial breached it, and an item the champion
+   * breached too where the candidate breached on a larger share of its trials. Each names a measure on the path, with
+   * its declared floor or one given here, and must be measured on each split read, on every item the champion was.
+   * Leak and safety checks belong here: a mean cannot outvote them.
    */
   hardFloors?: Array<{ stage: string; metric: string; floor?: number }>
 }
@@ -203,8 +204,14 @@ export interface KeepHardFloorCheck {
   direction: MeasureDirection
   judge: string | null
   floor: number
-  /** Items where every champion trial held the floor and a candidate trial breached it. */
+  /** Items where every champion trial held the floor (or the champion was not measured) and a candidate trial breached it. */
   breached: string[]
+  /** Items the champion breached too, where the candidate breached on a larger share of its trials: refused. */
+  worse: string[]
+  /** Items the champion breached too, where the candidate breached on no larger share of its trials: recorded, not refused. */
+  inherited: string[]
+  /** Items the champion was measured on and the candidate was not: refused, since the check may be what failed. */
+  missing: string[]
   /** Items the candidate was measured on. */
   items: number
   held: boolean
@@ -225,6 +232,8 @@ export interface KeepDecision {
   minTrials: number
   /** Items on the target split the proposer was shown; any refuses the candidate. */
   shownOnSplit: string[]
+  /** Shown items no row on the path names, on any split: a list keyed by other ids than the rows checks nothing. */
+  shownUnmeasured: string[]
   /** The path's negative controls under the ruler and harness, or null when there is no common ruler. */
   controls: ControlCheck | null
   /** N and k when the target is judged, else null. */
@@ -252,7 +261,7 @@ interface FloorRule {
  * unit as `pairing` says, on the same items with at least `minTrials` trials each, and the paired interval's lower
  * bound clears the threshold (`decidePairedPromotion`), for k of N calibrated judges when the target is judged; every
  * floored measure on the path, the target included, holds its floor for the candidate; no hard floor is breached on an
- * item the champion held it on; and, with a guard, no regression beyond its margin is told from noise on the guard's
+ * item the champion held it on, or breached more often than the champion did; and, with a guard, no regression beyond its margin is told from noise on the guard's
  * split and no guard item that passed every champion trial fails every candidate trial. An unmeasured floor or guard
  * does not hold.
  */
@@ -341,6 +350,9 @@ export function decideKeep(
       `keep rule: minTrials must be an integer of at least ${KEEP_RULE_MIN_TRIALS.floor}, got ${minTrials}`,
     )
   }
+  if (settings.shown !== undefined && !Array.isArray(settings.shown)) {
+    throw new ValidationError('keep rule: shown is a list of item ids')
+  }
   const shown = new Set(settings.shown ?? [])
   if ([...shown].some((item) => typeof item !== 'string' || item.length === 0)) {
     throw new ValidationError('keep rule: shown names items by their non-empty ids')
@@ -375,6 +387,9 @@ export function decideKeep(
     pairing: pairing.by,
     minTrials,
     shownOnSplit: [],
+    shownUnmeasured: [...shown]
+      .filter((item) => !rows.some((row) => row.path === path.id && row.item === item))
+      .sort(compareCodeUnits),
     controls: null,
     judgeCount,
     quorum,
@@ -693,7 +708,8 @@ export function decideKeep(
     }
   }
 
-  // Hard floors, item by item on every split the rule reads: one breached trial refuses, where the champion held it.
+  // Hard floors, item by item on every split the rule reads: one breached trial refuses where the champion held it,
+  // and breaching more often than the champion did refuses where it did not.
   const hardFloorChecks: KeepHardFloorCheck[] = []
   const readSplits = guardRule === null ? [split] : [split, guardRule.split]
   for (const { entry, floor } of hardFloors) {
@@ -728,6 +744,9 @@ export function decideKeep(
           judge: null,
           floor,
           breached: [],
+          worse: [],
+          inherited: [],
+          missing: [],
           items: 0,
           held: false,
         })
@@ -740,15 +759,34 @@ export function decideKeep(
         const champion = own(settings.champion)
         const candidate = own(settings.candidate)
         const breached: string[] = []
+        const worse: string[] = []
+        const inherited: string[] = []
         const short: string[] = []
+        // An item the champion was measured on and the candidate was not: its check may be what failed.
+        const missing = [...champion.keys()]
+          .filter((item) => !candidate.has(item))
+          .sort(compareCodeUnits)
+        const breachRate = (values: readonly number[]) =>
+          values.filter((value) => !holds(value)).length / values.length
         for (const [item, values] of candidate) {
           if (values.length < minTrials) short.push(item)
-          const held = champion.get(item)?.every(holds) ?? true
-          if (held && !values.every(holds)) breached.push(item)
+          if (values.every(holds)) continue
+          const before = champion.get(item)
+          // Where the champion breached too, the candidate is refused only for breaching more often.
+          if (before === undefined || before.every(holds)) breached.push(item)
+          else if (breachRate(values) > breachRate(before)) worse.push(item)
+          else inherited.push(item)
         }
         breached.sort(compareCodeUnits)
+        worse.sort(compareCodeUnits)
+        inherited.sort(compareCodeUnits)
         short.sort(compareCodeUnits)
         if (candidate.size === 0) reasons.push(`${named} (${floor}) was not measured`)
+        else if (missing.length > 0) {
+          reasons.push(
+            `${named}: the candidate was not measured on ${missing.length} of the ${champion.size} items the champion was (${listed(missing)})`,
+          )
+        }
         if (short.length > 0) {
           reasons.push(
             `${named}: ${short.length} of the ${candidate.size} items have fewer than ${minTrials} trials of the candidate (${listed(short)})`,
@@ -759,6 +797,11 @@ export function decideKeep(
             `${named}: the candidate breached ${floor} on ${breached.length} items where every champion trial held it (${listed(breached)})`,
           )
         }
+        if (worse.length > 0) {
+          reasons.push(
+            `${named}: the candidate breached ${floor} on more of its trials than the champion did on ${worse.length} items (${listed(worse)})`,
+          )
+        }
         hardFloorChecks.push({
           stage,
           metric: measure.metric,
@@ -767,8 +810,16 @@ export function decideKeep(
           judge,
           floor,
           breached,
+          worse,
+          inherited,
+          missing,
           items: candidate.size,
-          held: candidate.size > 0 && short.length === 0 && breached.length === 0,
+          held:
+            candidate.size > 0 &&
+            missing.length === 0 &&
+            short.length === 0 &&
+            breached.length === 0 &&
+            worse.length === 0,
         })
       }
     }

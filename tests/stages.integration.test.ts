@@ -1013,7 +1013,13 @@ describe('keep rule: a change is kept only where it generalizes', () => {
     }
     const kept = decideKeep(loop, [...arm('parent', parent), ...arm('patched', general)], settings)
     expect(kept.reasons).toEqual([])
-    expect(kept).toMatchObject({ keep: true, pairing: 'item', minTrials: 1, shownOnSplit: [] })
+    expect(kept).toMatchObject({
+      keep: true,
+      pairing: 'item',
+      minTrials: 1,
+      shownOnSplit: [],
+      shownUnmeasured: [],
+    })
     expect(kept.judges[0]).toMatchObject({ judge: null, items: 24, pairs: 24, won: true })
     expect(kept.guard).toMatchObject({ split: 'guard', margin: 0, pairing: 'trial', held: true })
     expect(kept.guard!.graders[0]).toMatchObject({ items: 5, pairs: 20, broken: [], held: true })
@@ -1126,6 +1132,59 @@ describe('keep rule: a change is kept only where it generalizes', () => {
       'hard floor call.leak on test: 24 of the 24 items have fewer than 2 trials of the candidate (failing~held-out-01, failing~held-out-02, failing~held-out-03, failing~held-out-04, failing~held-out-05 and 19 more)',
       'guard guard: call.score: 5 of the 5 items have fewer than 2 trials of a candidate or unequal trials of the two (other-1, other-2, other-3, other-4, other-5)',
     ])
+  })
+
+  it('refuses a hard floor the candidate was not measured on, and a leak it makes more frequent than the champion did', () => {
+    const lifts: Arm = { ...parent, variant: (i) => 0.85 + spread(i + 2), shown: 1 }
+    // The leak check did not run on one guarded test for the candidate: that check may be what failed.
+    const unmeasured = [...arm('parent', parent), ...arm('patched', lifts)].filter(
+      (r) =>
+        !(
+          r.candidate === 'patched' &&
+          r.split === 'guard' &&
+          r.metric === 'leak' &&
+          r.item === 'other-5'
+        ),
+    )
+    const missing = decideKeep(loop, unmeasured, settings)
+    expect(missing.reasons).toEqual([
+      'hard floor call.leak on guard: the candidate was not measured on 1 of the 5 items the champion was (other-5)',
+    ])
+    expect(missing.hardFloors[1]).toMatchObject({ split: 'guard', missing: ['other-5'], held: false })
+
+    // The champion leaks on one trial of four on other-5. A candidate that leaks on all four is refused; one that
+    // leaks on one is not made worse by the change, and the leak it inherited is recorded.
+    const leakyParent: Arm = { ...parent, guardLeak: (g, t) => (g === 4 && t === 0 ? 1 : 0) }
+    const worse = decideKeep(
+      loop,
+      [...arm('parent', leakyParent), ...arm('patched', { ...lifts, guardLeak: (g) => (g === 4 ? 1 : 0) })],
+      settings,
+    )
+    expect(worse.reasons).toEqual([
+      'hard floor call.leak on guard: the candidate breached 0 on more of its trials than the champion did on 1 items (other-5)',
+    ])
+    expect(worse.hardFloors[1]).toMatchObject({ breached: [], worse: ['other-5'], inherited: [], held: false })
+    const same = decideKeep(
+      loop,
+      [
+        ...arm('parent', leakyParent),
+        ...arm('patched', { ...lifts, guardLeak: (g, t) => (g === 4 && t === 3 ? 1 : 0) }),
+      ],
+      settings,
+    )
+    expect(same.reasons).toEqual([])
+    expect(same.hardFloors[1]).toMatchObject({ breached: [], worse: [], inherited: ['other-5'], held: true })
+
+    // A shown list keyed by ids no row carries checks nothing, and the decision says so.
+    expect(
+      decideKeep(loop, [...arm('parent', parent), ...arm('patched', lifts)], {
+        ...settings,
+        shown: ['failing', 'Failing'],
+      }).shownUnmeasured,
+    ).toEqual(['Failing'])
+    expect(() =>
+      decideKeep(loop, [], { ...settings, shown: 'failing' as unknown as string[] }),
+    ).toThrow(/shown is a list of item ids/)
   })
 
   it('pairs by the independent unit: 24 variants of six callers are six units, too few to keep on', () => {
