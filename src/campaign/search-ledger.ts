@@ -355,6 +355,14 @@ const NodeRefSchema = z.object({ searchId: NON_EMPTY, nodeId: NODE_ID }).strict(
 
 const ArtifactOrUnknownSchema = z.union([ArtifactRefSchema, UnknownRefSchema])
 
+export const SearchProposalMethodSchema = z
+  .object({
+    kind: z.enum(['trace', 'frontier-author', 'human', 'optimizer', 'compound']),
+    name: NON_EMPTY,
+    source: SourceRefSchema,
+  })
+  .strict()
+
 const EdgeRecordedSchema = z
   .object({
     ...EventBaseShape,
@@ -364,15 +372,7 @@ const EdgeRecordedSchema = z
     parents: z.array(NodeRefSchema),
     operator: z.enum(['seed', 'draft', 'improve', 'debug', 'merge', 'derive']),
     attribution: z.enum(['explicit', 'correlated', 'unknown']),
-    proposer: z
-      .object({
-        kind: z.enum(['trace', 'frontier-author', 'human', 'optimizer', 'compound']),
-        name: NON_EMPTY,
-        operationId: NON_EMPTY.nullable(),
-        source: SourceRefSchema,
-      })
-      .strict()
-      .nullable(),
+    proposer: SearchProposalMethodSchema.extend({ operationId: NON_EMPTY.nullable() }).nullable(),
     selection: z
       .object({ rule: NON_EMPTY, evidence: z.record(NON_EMPTY, FINITE_NUMBER) })
       .strict()

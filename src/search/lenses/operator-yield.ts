@@ -101,11 +101,59 @@ export interface OperatorYieldOptions {
  * the policy's own fallback decides what an untrusted operator gets). */
 export type OperatorYieldSignal = Record<ExpansionOperator, number | null>
 
+export interface ProposalMethodYieldRow {
+  method: string
+  proposals: number
+  reproposals: number
+  excluded: number
+  yield: LensSampleSummary
+  /** Gain per known dollar once the method has enough measured outcomes. */
+  weight: number | null
+}
+
+/** The method is credited for new artifacts, using only train scores and costs. */
+export function trainProposalMethodYield(state: SearchStateView): ProposalMethodYieldRow[] {
+  return yieldBy(state, 'train', (edge) => edge.proposer?.name, true).map(
+    ({ key, proposals, reproposals, excluded, yield: summary }) => ({
+      method: key,
+      proposals,
+      reproposals,
+      excluded,
+      yield: summary,
+      weight: yieldWeight(summary),
+    }),
+  )
+}
+
 export function operatorYield(
   state: SearchStateView,
   options: OperatorYieldOptions = {},
 ): { data: OperatorYieldData; signal: { name: string; value: OperatorYieldSignal } } {
   const split = options.split ?? rankingSplit(state)
+  const rows = yieldBy(state, split, (edge) => edge.operator).map(({ key, ...row }) => ({
+    ...row,
+    operator: key,
+  }))
+  const signalValue = {} as OperatorYieldSignal
+  for (const operator of EXPANSION_OPERATORS) {
+    signalValue[operator] = yieldWeight(rows.find((row) => row.operator === operator)?.yield)
+  }
+  return {
+    data: { split, method: YIELD_METHOD, rows },
+    signal: { name: 'operatorYield.weights', value: signalValue },
+  }
+}
+
+function yieldWeight(summary?: LensSampleSummary): number | null {
+  return summary && summary.n >= MIN_OUTCOMES_FOR_WEIGHT ? summary.mean : null
+}
+
+function yieldBy<Key extends string>(
+  state: SearchStateView,
+  split: 'train' | 'selection',
+  keyOf: (edge: SearchEdgeRecordedEvent) => Key | undefined,
+  trainOnly = false,
+) {
   // `searchPosterior` needs an opened search with a root; before that there
   // is no edge to count either.
   const posteriorByNode = new Map(
@@ -115,7 +163,7 @@ export function operatorYield(
   )
 
   const grouped = new Map<
-    SearchEdgeOperator,
+    Key,
     {
       proposals: number
       reproposals: number
@@ -124,8 +172,8 @@ export function operatorYield(
       samples: number[]
     }
   >()
-  const group = (operator: SearchEdgeOperator) => {
-    let existing = grouped.get(operator)
+  const group = (key: Key) => {
+    let existing = grouped.get(key)
     if (!existing) {
       existing = {
         proposals: 0,
@@ -142,7 +190,7 @@ export function operatorYield(
         excluded: 0,
         samples: [],
       }
-      grouped.set(operator, existing)
+      grouped.set(key, existing)
     }
     return existing
   }
@@ -158,19 +206,20 @@ export function operatorYield(
 
   for (const edge of edges) {
     const child = state.node(edge.childNodeId)
-    if (!child) continue
-    const bucket = group(edge.operator)
+    const key = keyOf(edge)
+    if (!child || key === undefined) continue
+    const bucket = group(key)
     bucket.proposals += 1
     if (child.edgeIds[0] !== edge.edgeId) {
       bucket.reproposals += 1
       continue
     }
-    bucket.outcomes[statusKey(child.status)] += 1
+    if (!trainOnly) bucket.outcomes[statusKey(child.status)] += 1
 
     const posterior = posteriorByNode.get(child.nodeId)
-    const costUsd = screenCostUsd(state, child, edge, childEdges)
+    const costUsd = screenCostUsd(state, child, edge, childEdges, trainOnly)
     if (
-      child.status === 'invalid' ||
+      (!trainOnly && child.status === 'invalid') ||
       !posterior ||
       posterior.mean === null ||
       posterior.pairs < 2 ||
@@ -183,41 +232,27 @@ export function operatorYield(
     bucket.samples.push(posterior.mean / costUsd)
   }
 
-  const rows: OperatorYieldRow[] = [...grouped.entries()]
+  return [...grouped.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([operator, bucket]) => ({
-      operator,
+    .map(([key, bucket]) => ({
+      key,
       proposals: bucket.proposals,
       reproposals: bucket.reproposals,
       outcomes: bucket.outcomes,
       excluded: bucket.excluded,
       yield: summarizeSamples(bucket.samples),
     }))
-
-  const signalValue = {} as OperatorYieldSignal
-  for (const operator of EXPANSION_OPERATORS) {
-    const row = rows.find((r) => r.operator === operator)
-    signalValue[operator] =
-      row && row.yield.n >= MIN_OUTCOMES_FOR_WEIGHT && row.yield.mean !== null
-        ? row.yield.mean
-        : null
-  }
-
-  return {
-    data: { split, method: YIELD_METHOD, rows },
-    signal: { name: 'operatorYield.weights', value: signalValue },
-  }
 }
 
-/** The known cost of producing and screening `node`, which `edge` registered;
- * null when any part of it is unknown. The screen ends at the node's first
- * decision: the allocator records `advanced` before it allocates a further
- * rung, and the claim decides `finalist` before it allocates test cells. */
+/** Known proposal and cell costs. The operator lens charges through the
+ * first node decision; the proposer view charges every train cell and does
+ * not use later decisions to select or price evidence. */
 function screenCostUsd(
   state: SearchStateView,
   node: SearchNode,
   edge: SearchEdgeRecordedEvent,
   childEdges: ReadonlyMap<string, number>,
+  trainOnly: boolean,
 ): number | null {
   let usd = 0
   if (edge.proposer !== null) {
@@ -227,9 +262,10 @@ function screenCostUsd(
     if (!operation?.recorded || !operation.costKnown) return null
     usd += operation.spentUsd / childEdges.get(operationId)!
   }
-  const screenEnd = node.decisions[0]?.sequence ?? Number.POSITIVE_INFINITY
+  const screenEnd = trainOnly ? undefined : node.decisions[0]?.sequence
   for (const cell of state.cells({ nodeId: node.nodeId })) {
-    if (cell.allocatedSequence > screenEnd) continue
+    if (trainOnly && cell.split !== 'train') continue
+    if (screenEnd !== undefined && cell.allocatedSequence > screenEnd) continue
     // A cell that has not run has no cost yet, so its cost is not known.
     if (!cell.costKnown || (cell.attempts === 0 && cell.cancelled === null)) return null
     usd += cell.spentUsd

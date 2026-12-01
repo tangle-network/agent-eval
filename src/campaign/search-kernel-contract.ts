@@ -17,6 +17,7 @@ import type {
   SearchLedgerHash,
   SearchOpenedEvent,
   SearchOperationRecordedEvent,
+  SearchProposer,
   SearchProposerKind,
   SearchSourceRef,
   SearchSplit,
@@ -38,6 +39,7 @@ const KERNEL_DEFINITION = {
   expansion:
     'when no cell waits, fewer than twice the lanes capacity run, the cap admits one proposal and its expected screens, and overspend has not taken the search past its cap',
   parents: 'a policy names at least one parent, and every parent finished its screen',
+  attribution: 'a child may name its own proposal method; it keeps the kernel operation identity',
   reservation: {
     hard: 'the lane per-cell maximum',
     estimate: '1.5 times the p99 of the lane settled cells once 20 settled, else the lane prior',
@@ -161,6 +163,8 @@ export interface SearchProposedChild<TArtifact> {
   label: string
   /** The proposer's reason; redacted with the share profile before it is stored. */
   rationale: string
+  /** The method that produced this child. Defaults to the proposal port's identity. */
+  method?: Omit<SearchProposer, 'operationId'>
   /** Typed JSON the proposer attaches to the child, stored with the proposal
    * and never interpreted by the kernel. */
   attribution?: Readonly<Record<string, unknown>>
@@ -251,6 +255,7 @@ export interface SearchProposalBlob {
     diffs: Array<SearchArtifactRef | SearchUnknown>
     label: string
     rationale: string
+    method?: SearchProposedChild<unknown>['method']
     attribution: Readonly<Record<string, unknown>> | null
     invalid: string | null
   }>

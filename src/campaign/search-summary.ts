@@ -16,6 +16,10 @@
  */
 
 import { minimumPairsForPairedDeltaTest } from '../paired-delta-test'
+import {
+  type ProposalMethodYieldRow,
+  trainProposalMethodYield,
+} from '../search/lenses/operator-yield'
 import { BOOTSTRAP_GATE_MIN_N } from '../statistics'
 import { estimateNode } from './estimate-node'
 import { SearchLedgerError } from './search-ledger-errors'
@@ -34,6 +38,8 @@ export interface SearchProposerView {
   scoredCells(nodeId: string): readonly SearchScoredCell[]
   /** Per-unit train-split means of `nodeId`, in unitId order. */
   unitScores(nodeId: string): readonly SearchUnitScore[]
+  /** Evidence by proposal method, computed only from train measurements and proposal costs. */
+  methodYield(): readonly ProposalMethodYieldRow[]
 }
 
 /** The train-only view `ProposeContext.train` carries. */
@@ -45,6 +51,7 @@ export function searchProposerView(state: SearchStateView): SearchProposerView {
     direction: header.objective.direction,
     scoredCells: (nodeId) => state.scoredCells(nodeId, 'train'),
     unitScores: (nodeId) => state.unitScores(nodeId, 'train'),
+    methodYield: () => trainProposalMethodYield(state),
   }
 }
 

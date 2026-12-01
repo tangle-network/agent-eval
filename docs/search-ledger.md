@@ -137,6 +137,7 @@ renderSearchSummary(state, { split: 'train' })
 ```
 
 `ProposeContext.train` (a `SearchProposerView`) and `ProposeContext.summary` (this text, always rendered on `split: 'train'`) are how `runOptimization`'s proposal step hands a proposer the search so far.
+`SearchProposerView.methodYield()` reports each named method's train improvement per known dollar, including its share of the proposal cost and its train measurement cost. A re-proposal of an existing artifact counts as a proposal without adding another measurement. A method receives a weight only after the operator lens's minimum sample count; private selection and test measurements and their decisions never enter this view.
 `searchProposerView(state)` has no parameter that can select another split: its `scoredCells`/`unitScores` always read `'train'`, so a proposer built on it cannot reach the sealed selection or test split even by mistake.
 `ProposeContext.parents` carries every parent the policy chose, primary first, with its artifact — `currentSurface` is `parents[0].artifact`; a `merge` proposal needs every parent, and the built-in `incumbent`/`crowdedFrontierParent` policies always choose one.
 
@@ -359,6 +360,7 @@ The ports:
   A `buildTraceWriter` that sends spans elsewhere implements `traceRef` with that store's id; a writer without it, such as a no-op writer, leaves the trace unknown with that reason.
   A cached cell keeps the trace of the attempt that measured it, and a cell cached before cells carried a trace stays unknown, naming its attempt.
 - **Proposer:** `propose({ parents, operator, leader })` returns children with a label, a rationale and optional typed `attribution`, plus the operation's accounting.
+  If a port runs several configured methods, it can attach `method: { kind, name, source }` to each child. The edge keeps that method and the kernel's operation ID; absent a method, it keeps the port's identity. Choose a distinct name for each method whose returns you want to track separately.
   Its output is stored as a `proposal` blob on `operation-recorded` before any child is registered.
 - **Codec:** `node(recorder, artifact)` content-addresses an artifact, `diff` stores the parent-to-child diff, and `load` reads a node's artifact back.
 - **Policy:** `expand(view)` returns parents and an operator, or null to wait; `leader(view)` names the node the search keeps.

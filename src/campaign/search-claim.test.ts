@@ -167,7 +167,7 @@ const closedSearch = async (direction: 'maximize' | 'minimize') =>
 it('retains each proposal method and reports only train yield to future proposals', async () => {
   const options = await searchOptions('maximize', 'x', {
     searchId: 'method-portfolio',
-    maxNodes: 3,
+    maxNodes: 8,
   })
   const method = { kind: 'optimizer', name: 'gepa', source: SOURCE } as const
   const { proposer, executor } = options
@@ -176,17 +176,23 @@ it('retains each proposal method and reports only train yield to future proposal
       ...options,
       proposer: {
         ...proposer,
-        childrenPerProposal: 2,
+        childrenPerProposal: 7,
         async propose(request) {
           const ordinary = await proposer.propose(request)
           return {
             children: [
               { ...ordinary.children[0]!, method },
+              ...Array.from({ length: 5 }, (_, index) => ({
+                artifact: `variant-${index}`,
+                label: `variant-${index}`,
+                rationale: 'retains the better behavior',
+                method,
+              })),
               { artifact: options.root, label: 'already measured', rationale: 'proposed again' },
             ],
             accounting: {
               ...ordinary.accounting,
-              cost: { status: 'known', usd: 2, source: 'pricing-table' },
+              cost: { status: 'known', usd: 7, source: 'pricing-table' },
             },
           }
         },
@@ -195,7 +201,9 @@ it('retains each proposal method and reports only train yield to future proposal
         ...executor,
         lanes: () => [{ name: 'test', capacity: 4, costCap: 'hard', cellUsd: 8 }],
         async run(work) {
-          const observed = await executor.run(work)
+          const observed = await executor.run(
+            work.artifact.startsWith('variant-') ? { ...work, artifact: 'better' } : work,
+          )
           return {
             ...observed,
             accounting: {
@@ -217,7 +225,7 @@ it('retains each proposal method and reports only train yield to future proposal
     operationId: 'expand-0',
   })
   expect(searchProposerView(result.state).methodYield()).toMatchObject([
-    { method: 'gepa', proposals: 1, reproposals: 0, yield: { n: 1, mean: 0.25 }, weight: null },
+    { method: 'gepa', proposals: 6, reproposals: 0, yield: { n: 6, mean: 0.25 }, weight: 0.25 },
     { method: 'one-child', proposals: 1, reproposals: 1, yield: { n: 0 }, weight: null },
   ])
   expect(searchProposerView((await run()).state).methodYield()).toEqual(
