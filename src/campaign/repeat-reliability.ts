@@ -53,7 +53,10 @@ export interface RepeatReliability {
   passAllKLowerBound: number | null
   /**
    * pass^k counting every repeat that needed a retry as failed on its first attempt: with a
-   * retry policy, the scored pass^k reads "eventually passed", closer to pass@N.
+   * retry policy, the scored pass^k reads "eventually passed", closer to pass@N. The cell keeps
+   * only its retry count, not why the first attempt failed, so a retry of a machine fault or a
+   * judge error is counted against the agent here too: read it as a lower bound on first-attempt
+   * reliability, and beside `retriedCells`.
    */
   passAllKFirstAttempt: number | null
   /** Scored repeats that needed at least one retry (`retryAttempts > 0`). */
