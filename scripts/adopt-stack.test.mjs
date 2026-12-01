@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -77,6 +77,30 @@ describe('adopt-stack --dry-run against npm', () => {
       const raised = JSON.parse(result.stdout).edits.find((edit) => edit.name === contract)
       expect(raised?.from).toBe('2.2.1')
       expect(satisfies(raised.to, '^2.2.2')).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  test('a public release evidence read needs no host credential', () => {
+    const root = mkdtempSync(join(tmpdir(), 'adopt-public-evidence-'))
+    const gh = join(root, 'gh')
+    writeFileSync(gh, '#!/bin/sh\necho "gh-drew: no valid GitHub API token for \'drewstone\' found (keys: DREW_GH_TOKEN DREWSTONE_GH_TOKEN GH_TOKEN)." >&2\nexit 1\n')
+    chmodSync(gh, 0o755)
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'adopt-public-evidence', private: true, devDependencies: { '@tangle-network/agent-runtime': '6.0.2' } }))
+    try {
+      const result = spawnSync(
+        process.execPath,
+        [script, '--dir', root, '--dry-run', '--json', '--packages', '@tangle-network/agent-runtime@6.0.1'],
+        { encoding: 'utf8', env: { ...process.env, ADOPT_STACK_GH: gh } },
+      )
+      expect(result.status, result.stderr).toBe(0)
+      expect(result.stderr).not.toMatch(/no valid GitHub API token/)
+      const evidence = JSON.parse(result.stdout).evidence.find(
+        (entry) => entry.name === '@tangle-network/agent-runtime' && entry.version === '6.0.1',
+      )
+      expect(evidence).toBeDefined()
+      expect(evidence.refused).toMatch(/concluded failure|never started or was deleted/)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
