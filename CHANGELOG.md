@@ -4,6 +4,16 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.40] — 2026-12-01
+
+- chore(eval): update the pinned SkillOpt source
+- chore(release): 2.0.39
+- docs(changelog): list the public evidence read once in 2.0.38
+- chore(release): 2.0.38
+- fix(adopt): read public release evidence without a host token
+- Keep native stage evidence and concurrency under its owner
+- Compose native proposal search with complete optimization methods
+
 ## [2.0.39] — 2026-12-01
 
 - docs(changelog): list the public evidence read once in 2.0.38
