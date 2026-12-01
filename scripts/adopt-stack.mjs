@@ -147,17 +147,35 @@ export function raiseFloor(range, version) {
 
 // ---- registry and release evidence ----
 
+/** A public Actions read. No host credential. A non-OK response refuses; it does not call gh. */
+async function publicActions(repo, path) {
+  const url = `https://api.github.com/repos/${repo}/actions/${path}`
+  const response = await fetch(url, {
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'agent-eval-adopt-stack' },
+  })
+  if (response.ok) return response.json()
+  let detail = ''
+  try {
+    const body = await response.json()
+    if (body?.message) detail = `: ${String(body.message).slice(0, 180)}`
+  } catch { /* the status is the typed reason when the body is not JSON */ }
+  const remaining = response.headers.get('x-ratelimit-remaining')
+  const limit = response.headers.get('x-ratelimit-limit')
+  const quota = remaining == null ? '' : `, remaining ${remaining}/${limit ?? '?'}`
+  throw new Error(`public Actions read refused (${response.status}${quota})${detail}: GET ${url}`)
+}
+
 /**
  * The newest Publish run of tag v`version` (its push, or a retry titled `Publish v<version>`) that ran
  * `evidence` jobs; every one must have succeeded. A tag published before that job existed needs its
  * own upstream-evidence.yml push run to have succeeded. Refused when absent (never started or deleted),
- * unfinished or unsuccessful; null when the producer runs none. The GitHub CLI owns authentication.
+ * unfinished or unsuccessful; null when the producer runs none. The read is public and uses no host credential.
  */
 export async function releaseEvidence(name, version) {
   const source = RELEASE_EVIDENCE.get(name)
   if (!source) return null
   const tag = `v${version}`
-  const get = async (path) => JSON.parse(out(GH, ['api', '--hostname', 'github.com', `repos/${source.repo}/actions/${path}`]))
+  const get = (path) => publicActions(source.repo, path)
   const runs = async (workflow, query) => (await get(`workflows/${workflow}/runs?${query}&per_page=100`)).workflow_runs
   const published = (await Promise.all([`branch=${tag}`, 'event=workflow_dispatch'].map((query) => runs(source.publish, query)))).flat()
     .filter((run) => run.head_branch === tag || run.display_title === `Publish ${tag}`).sort((a, b) => b.id - a.id)
