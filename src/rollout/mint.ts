@@ -455,8 +455,9 @@ function mintLine(
         rep: lineage?.rep ?? 0,
       },
       policy: {
-        harness: null,
-        harness_version: null,
+        // The harness the record's profile cell names, so the license class reads it too.
+        harness: record.agentProfile?.harness?.id ?? null,
+        harness_version: record.agentProfile?.harness?.version ?? null,
         model: record.model,
         provider: null,
         profile_commit: record.commitSha,

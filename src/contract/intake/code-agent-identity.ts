@@ -66,6 +66,31 @@ export function modelFromEntries(
   return providerModel
 }
 
+/**
+ * The harness build a session recorded: Codex's `session_meta.payload.cli_version`, Claude Code's
+ * per-line `version`. A session that ran under several builds (resumed after an upgrade) names
+ * each, sorted and comma-joined, so it matches neither build alone. Other sources record no client
+ * version this reader trusts (a Pi session header's `version` is its file format).
+ */
+export function harnessVersionFromEntries(
+  source: CodeAgentSessionSource,
+  entries: Record<string, unknown>[],
+): string | undefined {
+  const versions = new Set<string>()
+  for (const entry of entries) {
+    const version =
+      source === 'codex'
+        ? entry.type === 'session_meta'
+          ? stringField(record(entry.payload) ?? {}, 'cli_version')
+          : undefined
+        : source === 'claude-code'
+          ? stringField(entry, 'version')
+          : undefined
+    if (version?.trim()) versions.add(version.trim())
+  }
+  return versions.size === 0 ? undefined : [...versions].sort().join(',')
+}
+
 export function cwdFromEntries(entries: Record<string, unknown>[]): string | undefined {
   for (const entry of entries) {
     const path = record(entry.path)

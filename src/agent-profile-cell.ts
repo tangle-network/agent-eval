@@ -1,6 +1,5 @@
 import { ValidationError } from './errors'
-import { canonicalString, jsonDocument } from './ledger-core/canonical'
-import { hashJson } from './pre-registration'
+import { canonicalString, hashCanonical, jsonDocument } from './ledger-core/canonical'
 
 export type AgentProfileCellSchemaVersion = 'agent-profile-cell/v1'
 
@@ -73,9 +72,17 @@ const CELL_ID_PREFIX = 'agent-profile-cell:sha256-rfc8785:'
 export async function buildAgentProfileCell(
   input: AgentProfileCellInput,
 ): Promise<AgentProfileCell> {
-  const material = await normalizeAgentProfileCellInput(input)
-  const cellId = `${CELL_ID_PREFIX}${await hashJson(material)}`
-  return { ...material, cellId }
+  return agentProfileCellOf(input)
+}
+
+/** `buildAgentProfileCell` for synchronous producers, such as session intake. */
+export function agentProfileCellOf(input: AgentProfileCellInput): AgentProfileCell {
+  const material = normalizeAgentProfileCellInput(input)
+  return { ...material, cellId: `${CELL_ID_PREFIX}${hashMaterial(material)}` }
+}
+
+function hashMaterial(value: unknown): string {
+  return hashCanonical(value).slice('sha256:'.length)
 }
 
 function agentProfileCellHashMaterial(cell: AgentProfileCell): Omit<AgentProfileCell, 'cellId'> {
@@ -92,7 +99,7 @@ function agentProfileCellHashMaterial(cell: AgentProfileCell): Omit<AgentProfile
 export async function verifyAgentProfileCell(cell: AgentProfileCell): Promise<boolean> {
   validateAgentProfileCell(cell)
   const material = agentProfileCellHashMaterial(cell)
-  return cell.cellId === `${CELL_ID_PREFIX}${await hashJson(material)}`
+  return cell.cellId === `${CELL_ID_PREFIX}${hashMaterial(material)}`
 }
 
 export function validateAgentProfileCell(input: unknown): AgentProfileCell {
@@ -149,13 +156,13 @@ export function groupRunsByAgentProfileCell<
   return groups
 }
 
-async function normalizeAgentProfileCellInput(
+function normalizeAgentProfileCellInput(
   input: AgentProfileCellInput,
-): Promise<Omit<AgentProfileCell, 'cellId'>> {
+): Omit<AgentProfileCell, 'cellId'> {
   return normalizeAgentProfileCell({
     schemaVersion: 'agent-profile-cell/v1',
     profileId: input.profileId,
-    sourceProfile: await normalizeSourceInput(input.sourceProfile),
+    sourceProfile: normalizeSourceInput(input.sourceProfile),
     harness: input.harness,
     model: input.model,
     promptHash: input.promptHash,
@@ -179,7 +186,7 @@ function normalizeAgentProfileCell(
   })
 }
 
-async function normalizeSourceInput(input: AgentProfileSourceInput): Promise<AgentProfileSource> {
+function normalizeSourceInput(input: AgentProfileSourceInput): AgentProfileSource {
   const kind = requireNonEmpty(input.kind, 'sourceProfile.kind')
   if (input.hash !== undefined && input.profile !== undefined) {
     throw new AgentProfileCellValidationError(
@@ -197,7 +204,7 @@ async function normalizeSourceInput(input: AgentProfileSourceInput): Promise<Age
     )
   }
   assertJson(input.profile, 'sourceProfile.profile')
-  return { kind, hash: await hashJson(input.profile) }
+  return { kind, hash: hashMaterial(input.profile) }
 }
 
 function normalizeSource(input: AgentProfileSource): AgentProfileSource {

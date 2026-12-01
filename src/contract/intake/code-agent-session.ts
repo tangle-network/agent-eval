@@ -1,3 +1,4 @@
+import { agentProfileCellOf } from '../../agent-profile-cell'
 import { hashCanonical as hashJson } from '../../ledger-core/canonical'
 import { isRecord } from '../../llm-client/json'
 import { isModelPriced } from '../../metrics'
@@ -20,6 +21,7 @@ import {
 import {
   cwdFromEntries,
   fallbackSessionId,
+  harnessVersionFromEntries,
   hashString,
   modelFromEntries,
   sessionIdFromEntries,
@@ -176,6 +178,14 @@ function fromCodeAgentSession(
   const terminalOutcome = terminalOutcomeFromSession(observation.terminal)
   const processExitCode = options.execution?.exitCode
   const splitTag = options.splitTag ?? 'holdout'
+  // The harness that ran, with the build its transcript recorded. The cell names the harness
+  // alone: the model is the record's own field, and callers may restate it after intake.
+  const harnessVersion = harnessVersionFromEntries(source, entries)
+  const agentProfile = agentProfileCellOf({
+    profileId: `${source}-session`,
+    sourceProfile: { kind: 'code-agent-session', profile: { source } },
+    harness: { id: source, ...(harnessVersion ? { version: harnessVersion } : {}) },
+  })
   const run: RunRecord = {
     runId: `${source}:${sessionId}`,
     experimentId: options.experimentId ?? `${source}-local-sessions`,
@@ -259,6 +269,7 @@ function fromCodeAgentSession(
     },
     splitTag,
     scenarioId: options.scenarioId ?? sessionId,
+    agentProfile,
   }
 
   return {

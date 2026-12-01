@@ -30,6 +30,7 @@ export {
 export {
   AGENT_PROFILE_KINDS,
   agentProfileCellKey,
+  agentProfileCellOf,
   buildAgentProfileCell,
   groupRunsByAgentProfileCell,
   toAgentProfileJson,
