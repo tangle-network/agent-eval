@@ -213,22 +213,18 @@ An unproxied engine can still receive its native configuration; its external mod
 
 ### SkillOpt
 
-Install the client and the exact SkillOpt source revision tested by Agent Eval:
-
-```sh
-python -m pip install agent-eval-rpc
-python -m pip install \
-  "skillopt @ git+https://github.com/microsoft/SkillOpt.git@79124b37e9a6371e13b753f8bcd7adb1e493ade1"
-```
-
-From `clients/python` in an Agent Eval source checkout, install the locked package with:
+Use the packaged prompts from the verified SkillOpt source. The
+`skillopt-source` dependency group in [`pyproject.toml`](pyproject.toml) owns the
+exact install requirement. In an Agent Eval source checkout, install the locked
+group from `clients/python`:
 
 ```sh
 uv sync --frozen --group skillopt-source
 ```
 
-The published `skillopt==0.2.0` wheel omits the 21 prompt files required by `ReflACTTrainer`.
-The source revision contains those files and is checked before each release.
+If you install the published `agent-eval-rpc` on its own, pass that same source
+requirement to pip. The current PyPI SkillOpt wheel omits prompts required by
+`ReflACTTrainer`. Eval checks for those prompts in the source build.
 
 `skillOptOptimizationMethod()` runs SkillOpt's `ReflACTTrainer` with an Agent Eval environment adapter.
 The adapter sends candidate and case pairs back to the TypeScript process for execution and scoring.

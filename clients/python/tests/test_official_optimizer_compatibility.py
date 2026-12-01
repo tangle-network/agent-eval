@@ -906,7 +906,7 @@ def test_installed_skillopt_runs_reflact_with_packaged_prompts(
         "skillopt",
         "0.2.0",
         "https://github.com/microsoft/SkillOpt.git",
-        "79124b37e9a6371e13b753f8bcd7adb1e493ade1",
+        "bd8a3bb7591afa6c1e923bc263417c33a5a09909",
     )
     prompt_root = resources.files("skillopt.prompts")
     installed_prompts = {
