@@ -26,6 +26,7 @@ import type {
 } from './search-ledger-types'
 import type { SearchPolicy } from './search-policy'
 import type { SearchNode, SearchStateView } from './search-state'
+import type { SearchProposerView } from './search-summary'
 
 /**
  * Every rule the kernel's decisions depend on. Its digest is the kernel's
@@ -149,6 +150,10 @@ export interface SearchArtifactCodec<TArtifact> {
 export interface SearchProposalRequest<TArtifact> {
   expansion: number
   operationId: string
+  /** Completed proposals before this expansion. Interrupted operations do not advance it. */
+  completedExpansions?: number
+  /** The methods' evidence on train. The kernel supplies it on demand. */
+  methodYield?: () => Promise<ReturnType<SearchProposerView['methodYield']>>
   operator: Exclude<SearchEdgeOperator, 'seed' | 'derive'>
   /** The parents the policy chose, primary first. */
   parents: ReadonlyArray<{ nodeId: string; artifact: TArtifact }>
@@ -170,12 +175,20 @@ export interface SearchProposedChild<TArtifact> {
   attribution?: Readonly<Record<string, unknown>>
 }
 
+/** Identifies the portfolio configuration and the method selected by it. */
+export interface SearchProposalDispatch {
+  portfolio: SearchSourceRef
+  method: Omit<SearchProposer, 'operationId'>
+}
+
 export interface SearchProposalResult<TArtifact> {
   children: ReadonlyArray<SearchProposedChild<TArtifact>>
   /** Set when the proposer judges the search converged; expansion stops. */
   stop?: string
   /** What generated the children; default the port's `execution`. */
   execution?: SearchOperationRecordedEvent['execution']
+  /** Method selections, outer portfolio first when portfolios are nested. */
+  dispatch?: readonly SearchProposalDispatch[]
   accounting: SearchAttemptAccounting
 }
 
@@ -250,6 +263,8 @@ export interface SearchProposalBlob {
   operator: SearchProposalRequest<unknown>['operator']
   parents: string[]
   selection: { rule: string; evidence: Record<string, number> }
+  dispatch?: readonly SearchProposalDispatch[]
+  stop?: string
   children: Array<{
     node: RegisterSearchNodeInput
     diffs: Array<SearchArtifactRef | SearchUnknown>

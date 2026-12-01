@@ -459,6 +459,7 @@ export {
   type SearchExecutor,
   type SearchLane,
   type SearchProposalBlob,
+  type SearchProposalDispatch,
   type SearchProposalRequest,
   type SearchProposalResult,
   type SearchProposedChild,
@@ -565,6 +566,11 @@ export {
   type SearchPolicyNode,
   type SearchPolicyView,
 } from './search-policy'
+export {
+  type SearchProposalPortfolioOptions,
+  type SearchProposalSelection,
+  searchProposalPortfolio,
+} from './search-proposal-portfolio'
 export {
   type SearchCell,
   type SearchCompletion,
