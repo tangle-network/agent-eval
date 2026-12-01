@@ -4,7 +4,7 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
-## Unreleased
+## [2.0.38] — 2026-12-01
 
 - fix(adopt): read public release evidence without a host token
 
