@@ -9,13 +9,15 @@ import {
   type GraderCalibration,
   passAllK,
 } from './checks'
-import { checkRows, type PathMeasure, pathMeasures, pathOf } from './registry'
+import { checkRows, type PathMeasure, passes, pathMeasures, pathOf } from './registry'
 import type { MeasureDirection, MeasurementRow, StageRegistry } from './types'
 
 /** Default resamples for a bootstrap the rule decides on, and the fewest it accepts. */
 export const KEEP_RULE_RESAMPLES = { default: 2000, floor: 1000 } as const
 /** Default judges on the target panel, and the fewest it accepts. */
 export const KEEP_RULE_JUDGES = { default: 2, floor: 1 } as const
+/** Default trials each candidate needs of every item the rule reads, and the fewest it accepts. */
+export const KEEP_RULE_MIN_TRIALS = { default: 1, floor: 1 } as const
 
 export interface KeepRuleSettings {
   path: string
@@ -60,9 +62,63 @@ export interface KeepRuleSettings {
   confidence?: number
   /** Bootstrap resamples. Default 2000, at least 1000. */
   resamples?: number
-  /** Paired items each judge needs, beyond the estimator's own minimum. */
+  /** Paired units each judge needs, beyond the estimator's own minimum. */
   minPairs?: number
   seed?: number
+  /**
+   * What pairs on the target, and so what the interval resamples: the independent unit. Default `{ by: 'item' }`.
+   * Name the unit the evidence holds independent; pairing a finer one than that narrows the interval without evidence.
+   */
+  pairing?: KeepPairing
+  /**
+   * Items the proposer was shown: the failures it was asked to fix and any evidence it read. The target is decided only
+   * on items it was not shown, since a change fitted to a shown item passes it whether or not it generalizes; a shown
+   * item on the target split refuses the candidate.
+   */
+  shown?: readonly string[]
+  /**
+   * The fewest trials each candidate needs on every item the rule pairs or checks: the target, the guard and the hard
+   * floors. An item with fewer refuses the candidate. Default 1, at least 1.
+   */
+  minTrials?: number
+  /**
+   * Items the change must not make worse, on their own split: a template's other tests when the target is the failing
+   * one. Under the target's ruler, harness and counted graders, on the target measure, the candidate is refused when
+   * the paired comparison tells a regression beyond `margin` from noise (the champion's gain over the candidate clears
+   * `margin` by `decidePairedPromotion`), when it has too few pairs to tell one, or when an item passed every champion
+   * trial and failed every candidate trial of a target that is a check.
+   */
+  guard?: KeepGuardSettings
+  /**
+   * Checks refused on one trial, item by item, on the target split: an item where every champion trial held the floor
+   * (or the champion was not measured) and a candidate trial breached it. Each names a measure on the path, with its
+   * declared floor or one given here. Leak and safety checks belong here: a mean cannot outvote them.
+   */
+  hardFloors?: Array<{ stage: string; metric: string; floor?: number }>
+}
+
+/**
+ * What pairs, and what the paired interval resamples. `item`: each item's trials are averaged and items pair. `unit`:
+ * item means are averaged into the unit `units` names for each item, and units pair; use it when items share what makes
+ * them differ, as the questions one person answers do. `trial`: an item's n-th trial (by run, then trial) pairs with
+ * the other candidate's n-th trial of the same item; use it when the trials are independent runs and the question is
+ * about these items, not a population they were drawn from. Paired by trial, both candidates need as many trials of
+ * each item.
+ */
+export type KeepPairing =
+  | { by: 'item' }
+  | { by: 'unit'; units: Readonly<Record<string, string>> }
+  | { by: 'trial' }
+
+export interface KeepGuardSettings {
+  split: string
+  /**
+   * How far, in the target's units, the candidate may fall below the champion before a regression counts. Default 0:
+   * any regression the interval tells from noise. At least 0.
+   */
+  margin?: number
+  /** Default `{ by: 'item' }`. */
+  pairing?: KeepPairing
 }
 
 type EvaluatorVerdict = GraderCalibration['audit']['verdict']
@@ -75,11 +131,15 @@ export interface KeepJudgeVerdict {
   /** Whether this judge is on the panel and may count toward k. */
   counted: boolean
   /** Items both candidates were measured on by this judge. */
+  items: number
+  /** Units paired for this judge: items, units or trials, as `pairing` says. */
   pairs: number
   /** Items the champion was measured on and the candidate was not. Any refuses the gain. */
   candidateMissing: string[]
   /** Items the candidate was measured on and the champion was not. Any refuses the gain. */
   championMissing: string[]
+  /** Items either candidate has fewer than `minTrials` trials of, or, paired by trial, unequal trials of. Any refuses. */
+  shortItems: string[]
   won: boolean
   /**
    * The paired decision, or null with no paired item. Its `delta`, `low` and `high` are gains: positive favours the
@@ -104,6 +164,49 @@ export interface KeepFloorCheck {
   held: boolean
 }
 
+/** The guard as one grader read it. */
+export interface KeepGuardVerdict {
+  /** The judge, or null for a code check. */
+  judge: string | null
+  /** Items both candidates were measured on. */
+  items: number
+  /** Units paired: items, units or trials, as the guard's pairing says. */
+  pairs: number
+  candidateMissing: string[]
+  championMissing: string[]
+  shortItems: string[]
+  /** Items that passed every champion trial and failed every candidate trial; empty when the target is no check. */
+  broken: string[]
+  /**
+   * The champion's paired gain over the candidate against the margin, or null with no paired unit: `promote` here
+   * means a regression beyond the margin is told from noise. Its `delta`, `low` and `high` are the candidate's losses.
+   */
+  regression: PairedPromotionDecision | null
+  held: boolean
+}
+
+export interface KeepGuardCheck {
+  split: string
+  margin: number
+  pairing: KeepPairing['by']
+  graders: KeepGuardVerdict[]
+  held: boolean
+}
+
+/** One hard floor as one grader read it, item by item. */
+export interface KeepHardFloorCheck {
+  stage: string
+  metric: string
+  direction: MeasureDirection
+  judge: string | null
+  floor: number
+  /** Items where every champion trial held the floor and a candidate trial breached it. */
+  breached: string[]
+  /** Items the candidate was measured on. */
+  items: number
+  held: boolean
+}
+
 export interface KeepDecision {
   keep: boolean
   path: string
@@ -114,6 +217,11 @@ export interface KeepDecision {
   ruler: string | null
   harness: string | null
   target: { stage: string; metric: string; unit: string; direction: MeasureDirection }
+  /** What paired on the target, and the fewest trials each item needed. */
+  pairing: KeepPairing['by']
+  minTrials: number
+  /** Items on the target split the proposer was shown; any refuses the candidate. */
+  shownOnSplit: string[]
   /** The path's negative controls under the ruler and harness, or null when there is no common ruler. */
   controls: ControlCheck | null
   /** N and k when the target is judged, else null. */
@@ -122,6 +230,9 @@ export interface KeepDecision {
   wins: number
   judges: KeepJudgeVerdict[]
   floors: KeepFloorCheck[]
+  /** The guard, or null when the settings name none. */
+  guard: KeepGuardCheck | null
+  hardFloors: KeepHardFloorCheck[]
   /** Every reason the candidate is not kept; empty when it is. */
   reasons: string[]
 }
@@ -134,10 +245,13 @@ interface FloorRule {
 
 /**
  * The keep rule, the same for every path. Under one ruler and harness, on the split: the path's negative controls
- * fail; the candidate is paired with the champion item by item on the target, on the same items, and the paired
- * interval's lower bound clears the threshold (`decidePairedPromotion`), for k of N calibrated judges when the target
- * is judged; and every floored measure on the path, the target included, holds its floor for the candidate. An
- * unmeasured floor does not hold.
+ * fail; no target item was shown to the proposer; the candidate is paired with the champion on the target, unit by
+ * unit as `pairing` says, on the same items with at least `minTrials` trials each, and the paired interval's lower
+ * bound clears the threshold (`decidePairedPromotion`), for k of N calibrated judges when the target is judged; every
+ * floored measure on the path, the target included, holds its floor for the candidate; no hard floor is breached on an
+ * item the champion held it on; and, with a guard, no regression beyond its margin is told from noise on the guard's
+ * split and no guard item that passed every champion trial fails every candidate trial. An unmeasured floor or guard
+ * does not hold.
  */
 export function decideKeep(
   registry: StageRegistry,
@@ -217,6 +331,28 @@ export function decideKeep(
     )
   }
   const floors = floorRules(measures, settings.floors ?? [], onPath, path.id)
+  const pairing = checkPairing(settings.pairing, 'pairing')
+  const minTrials = settings.minTrials ?? KEEP_RULE_MIN_TRIALS.default
+  if (!Number.isSafeInteger(minTrials) || minTrials < KEEP_RULE_MIN_TRIALS.floor) {
+    throw new ValidationError(
+      `keep rule: minTrials must be an integer of at least ${KEEP_RULE_MIN_TRIALS.floor}, got ${minTrials}`,
+    )
+  }
+  const shown = new Set(settings.shown ?? [])
+  if ([...shown].some((item) => typeof item !== 'string' || item.length === 0)) {
+    throw new ValidationError('keep rule: shown names items by their non-empty ids')
+  }
+  const guardRule = checkGuard(settings.guard, split)
+  const hardFloors = (settings.hardFloors ?? []).map((hard) => {
+    const entry = onPath(hard.stage, hard.metric)
+    const where = `keep rule: the hard floor on ${hard.stage}.${hard.metric}`
+    if (!entry) throw new ValidationError(`${where} names no measure on path '${path.id}'`)
+    const floor = hard.floor ?? entry.measure.floor
+    if (floor === undefined || !Number.isFinite(floor)) {
+      throw new ValidationError(`${where} gives no finite floor and the measure declares none`)
+    }
+    return { entry, floor }
+  })
 
   const name = `${target.stage}.${target.measure.metric}`
   const decision = (fields: Partial<KeepDecision> & { reasons: string[] }): KeepDecision => ({
@@ -233,12 +369,17 @@ export function decideKeep(
       unit: target.measure.unit,
       direction: target.measure.direction,
     },
+    pairing: pairing.by,
+    minTrials,
+    shownOnSplit: [],
     controls: null,
     judgeCount,
     quorum,
     wins: 0,
     judges: [],
     floors: [],
+    guard: null,
+    hardFloors: [],
     ...fields,
   })
 
@@ -312,45 +453,45 @@ export function decideKeep(
     }
   }
 
-  // The target: one paired comparison per judge (or one, for a code check), on item means over the same items.
+  // The target: one paired comparison per judge (or one, for a code check), unit by unit over the same items.
   const targetRows = scoped.filter(
     (row) =>
       row.stage === target.stage &&
       row.metric === target.measure.metric &&
       (row.candidate === settings.champion || row.candidate === settings.candidate),
   )
+  // A change fitted to an item the proposer saw passes it whether or not it generalizes, so a shown item decides nothing.
+  const shownOnSplit = [...new Set(targetRows.map((row) => row.item))]
+    .filter((item) => shown.has(item))
+    .sort(compareCodeUnits)
+  if (shownOnSplit.length > 0) {
+    reasons.push(
+      `${name}: the ${split} split holds ${shownOnSplit.length} items the proposer was shown (${listed(shownOnSplit)}); the target is decided on held-out items only`,
+    )
+  }
+  const higher = target.measure.direction === 'higher'
   const seen = [...new Set(targetRows.map((row) => row.judge))].sort(compareJudges)
   const verdicts: KeepJudgeVerdict[] = [
     ...seen,
     ...(panelIds ?? []).filter((id) => !seen.includes(id)),
   ].map((judge) => {
-    const champion = itemStats(
+    const pairedRows = pairRows(
       targetRows.filter((r) => r.judge === judge && r.candidate === settings.champion),
-    )
-    const candidate = itemStats(
       targetRows.filter((r) => r.judge === judge && r.candidate === settings.candidate),
+      pairing,
+      minTrials,
     )
-    const items = [...champion.keys()].filter((item) => candidate.has(item)).sort(compareCodeUnits)
-    const candidateMissing = [...champion.keys()]
-      .filter((item) => !candidate.has(item))
-      .sort(compareCodeUnits)
-    const championMissing = [...candidate.keys()]
-      .filter((item) => !champion.has(item))
-      .sort(compareCodeUnits)
+    const { before, after } = pairedRows
     let paired: PairedPromotionDecision | null = null
-    if (items.length > 0) {
-      const before = items.map((item) => champion.get(item)!.mean)
-      const after = items.map((item) => candidate.get(item)!.mean)
-      // A binary target measured once per item is paired binary data; otherwise its item means are continuous.
-      const single = items.every(
-        (item) => champion.get(item)!.n === 1 && candidate.get(item)!.n === 1,
-      )
-      const higher = target.measure.direction === 'higher'
+    if (before.length > 0) {
+      // A binary target paired on single trials is paired binary data; otherwise its means are continuous.
       paired = decidePairedPromotion(higher ? before : after, higher ? after : before, {
         threshold,
         confidence,
         resamples,
-        ...(target.measure.binary && single ? { binaryScale: 1 } : { continuous: true }),
+        ...(target.measure.binary && pairedRows.singleTrials
+          ? { binaryScale: 1 }
+          : { continuous: true }),
         ...(settings.minPairs === undefined ? {} : { minPairs: settings.minPairs }),
         ...(settings.seed === undefined ? {} : { seed: settings.seed }),
       })
@@ -359,37 +500,30 @@ export function decideKeep(
       judge,
       calibration: verdictOf(target.stage, target.measure.metric, judge),
       counted: false,
-      pairs: items.length,
-      candidateMissing,
-      championMissing,
+      items: pairedRows.items,
+      pairs: before.length,
+      candidateMissing: pairedRows.candidateMissing,
+      championMissing: pairedRows.championMissing,
+      shortItems: pairedRows.shortItems,
       won:
         paired !== null &&
         paired.promote &&
-        candidateMissing.length === 0 &&
-        championMissing.length === 0,
+        pairedRows.candidateMissing.length === 0 &&
+        pairedRows.championMissing.length === 0 &&
+        pairedRows.shortItems.length === 0,
       decision: paired,
     }
   })
 
   const label = (judge: string | null) => `${name}${judge === null ? '' : ` (${judge})`}`
   const coverageReasons = (verdict: KeepJudgeVerdict, outcome: boolean): string[] => {
-    const out: string[] = []
     const where = label(verdict.judge)
-    if (verdict.candidateMissing.length > 0) {
-      out.push(
-        `${where}: the candidate was not measured on ${verdict.candidateMissing.length} of the ${verdict.pairs + verdict.candidateMissing.length} items the champion was`,
-      )
-    }
-    if (verdict.championMissing.length > 0) {
-      out.push(
-        `${where}: the champion was not measured on ${verdict.championMissing.length} of the ${verdict.pairs + verdict.championMissing.length} items the candidate was`,
-      )
-    }
+    const out = pairingCoverageReasons(where, verdict, minTrials, pairing)
     const d = verdict.decision
     if (d === null) {
       if (out.length === 0) out.push(`${where}: no item was measured on both candidates`)
     } else if (!d.sufficient) {
-      out.push(`${where}: ${verdict.pairs} paired items, ${d.minimumPairs} needed`)
+      out.push(`${where}: ${verdict.pairs} paired ${unitWord(pairing)}, ${d.minimumPairs} needed`)
     } else if (outcome && !d.promote) {
       out.push(
         d.indeterminate
@@ -556,15 +690,371 @@ export function decideKeep(
     }
   }
 
+  // Hard floors, item by item on the split: one breached trial refuses, where the champion held the floor.
+  const hardFloorChecks: KeepHardFloorCheck[] = []
+  for (const { entry, floor } of hardFloors) {
+    const { stage, measure } = entry
+    const what = `${stage}.${measure.metric}`
+    const holds = (value: number) =>
+      measure.direction === 'higher' ? value >= floor : value <= floor
+    const own = (candidate: string, judge: string | null) =>
+      scoped.filter(
+        (row) =>
+          row.candidate === candidate &&
+          row.stage === stage &&
+          row.metric === measure.metric &&
+          row.judge === judge,
+      )
+    const graders: Array<string | null> =
+      measure.grader === 'code'
+        ? [null]
+        : [
+            ...new Set(
+              scoped
+                .filter(
+                  (row) =>
+                    (row.candidate === settings.candidate || row.candidate === settings.champion) &&
+                    row.stage === stage &&
+                    row.metric === measure.metric,
+                )
+                .map((row) => row.judge),
+            ),
+          ]
+            .filter((judge) => mayCount(stage, measure.metric, judge))
+            .sort(compareJudges)
+    if (graders.length === 0) {
+      reasons.push(`hard floor ${what} (${floor}) was not measured`)
+      hardFloorChecks.push({
+        stage,
+        metric: measure.metric,
+        direction: measure.direction,
+        judge: null,
+        floor,
+        breached: [],
+        items: 0,
+        held: false,
+      })
+      continue
+    }
+    for (const judge of graders) {
+      const where = `hard floor ${what}${judge === null ? '' : ` (${judge})`}`
+      const champion = trialsByItem(own(settings.champion, judge))
+      const candidate = trialsByItem(own(settings.candidate, judge))
+      const breached: string[] = []
+      const short: string[] = []
+      for (const [item, values] of candidate) {
+        if (values.length < minTrials) short.push(item)
+        const held = champion.get(item)?.every(holds) ?? true
+        if (held && !values.every(holds)) breached.push(item)
+      }
+      breached.sort(compareCodeUnits)
+      short.sort(compareCodeUnits)
+      if (candidate.size === 0) reasons.push(`${where} (${floor}) was not measured`)
+      if (short.length > 0) {
+        reasons.push(
+          `${where}: ${short.length} of the ${candidate.size} items have fewer than ${minTrials} trials of the candidate (${listed(short)})`,
+        )
+      }
+      if (breached.length > 0) {
+        reasons.push(
+          `${where}: the candidate breached ${floor} on ${breached.length} items where every champion trial held it (${listed(breached)})`,
+        )
+      }
+      hardFloorChecks.push({
+        stage,
+        metric: measure.metric,
+        direction: measure.direction,
+        judge,
+        floor,
+        breached,
+        items: candidate.size,
+        held: candidate.size > 0 && short.length === 0 && breached.length === 0,
+      })
+    }
+  }
+
+  // The guard: other items, on their own split under the same ruler, harness and counted graders, on the target.
+  let guard: KeepGuardCheck | null = null
+  if (guardRule !== null) {
+    const guardRows = rows.filter(
+      (row) =>
+        row.path === path.id &&
+        row.split === guardRule.split &&
+        row.ruler === ruler &&
+        row.harness === harness &&
+        row.stage === target.stage &&
+        row.metric === target.measure.metric &&
+        (row.candidate === settings.champion || row.candidate === settings.candidate),
+    )
+    const graders = judged ? counted.map((verdict) => verdict.judge) : [null]
+    const isCheck = target.measure.pass !== undefined
+    const guardVerdicts = graders.map((judge): KeepGuardVerdict => {
+      const where = `guard ${guardRule.split}: ${label(judge)}`
+      const championRows = guardRows.filter(
+        (r) => r.judge === judge && r.candidate === settings.champion,
+      )
+      const candidateRows = guardRows.filter(
+        (r) => r.judge === judge && r.candidate === settings.candidate,
+      )
+      const pairedRows = pairRows(championRows, candidateRows, guardRule.pairing, minTrials)
+      // An item passed on every champion trial and failed on every candidate trial is broken, whatever the interval says.
+      const broken: string[] = []
+      if (isCheck) {
+        const championTrials = trialsByItem(championRows)
+        for (const [item, values] of trialsByItem(candidateRows)) {
+          const before = championTrials.get(item)
+          if (!before || pairedRows.shortItems.includes(item)) continue
+          if (
+            before.every((v) => passes(target.measure, v)) &&
+            values.every((v) => !passes(target.measure, v))
+          ) {
+            broken.push(item)
+          }
+        }
+        broken.sort(compareCodeUnits)
+      }
+      // The champion as the treatment: `promote` says it beats the candidate by more than the margin, beyond noise.
+      let regression: PairedPromotionDecision | null = null
+      const { before, after } = pairedRows
+      if (before.length > 0) {
+        regression = decidePairedPromotion(higher ? after : before, higher ? before : after, {
+          threshold: guardRule.margin,
+          confidence,
+          resamples,
+          ...(target.measure.binary && pairedRows.singleTrials
+            ? { binaryScale: 1 }
+            : { continuous: true }),
+          ...(settings.minPairs === undefined ? {} : { minPairs: settings.minPairs }),
+          ...(settings.seed === undefined ? {} : { seed: settings.seed }),
+        })
+      }
+      const verdict = {
+        judge,
+        items: pairedRows.items,
+        pairs: before.length,
+        candidateMissing: pairedRows.candidateMissing,
+        championMissing: pairedRows.championMissing,
+        shortItems: pairedRows.shortItems,
+        broken,
+        regression,
+        held: false,
+      }
+      const out = pairingCoverageReasons(where, verdict, minTrials, guardRule.pairing)
+      if (regression === null) {
+        if (out.length === 0) out.push(`${where}: no item was measured on both candidates`)
+      } else if (!regression.sufficient) {
+        out.push(
+          `${where}: ${before.length} paired ${unitWord(guardRule.pairing)}, ${regression.minimumPairs} needed to tell a regression from noise`,
+        )
+      } else if (regression.promote) {
+        out.push(
+          `${where}: the candidate falls ${round(regression.delta)} below the champion, interval [${round(regression.low)}, ${round(regression.high)}], a regression beyond the margin of ${guardRule.margin}`,
+        )
+      }
+      if (broken.length > 0) {
+        out.push(
+          `${where}: ${broken.length} items passed every champion trial and failed every candidate trial (${listed(broken)})`,
+        )
+      }
+      reasons.push(...out)
+      return { ...verdict, held: out.length === 0 }
+    })
+    if (guardVerdicts.length === 0) {
+      reasons.push(`guard ${guardRule.split}: no counted grader of ${name} to read it with`)
+    }
+    guard = {
+      split: guardRule.split,
+      margin: guardRule.margin,
+      pairing: guardRule.pairing.by,
+      graders: guardVerdicts,
+      held: guardVerdicts.length > 0 && guardVerdicts.every((verdict) => verdict.held),
+    }
+  }
+
   return decision({
     ruler,
     harness,
+    shownOnSplit,
     controls,
     wins,
     judges: verdicts,
     floors: floorChecks,
+    guard,
+    hardFloors: hardFloorChecks,
     reasons,
   })
+}
+
+interface PairedRows {
+  /** Items both candidates were measured on. */
+  items: number
+  /** The paired values, champion then candidate, one per unit; items short of trials are left out. */
+  before: number[]
+  after: number[]
+  candidateMissing: string[]
+  championMissing: string[]
+  shortItems: string[]
+  /** Every paired value is one trial's value, never a mean. */
+  singleTrials: boolean
+}
+
+/** The two candidates' rows paired as `pairing` says, with what each lacks. */
+function pairRows(
+  championRows: readonly MeasurementRow[],
+  candidateRows: readonly MeasurementRow[],
+  pairing: KeepPairing,
+  minTrials: number,
+): PairedRows {
+  const champion = trialsByItem(championRows)
+  const candidate = trialsByItem(candidateRows)
+  const candidateMissing = [...champion.keys()]
+    .filter((item) => !candidate.has(item))
+    .sort(compareCodeUnits)
+  const championMissing = [...candidate.keys()]
+    .filter((item) => !champion.has(item))
+    .sort(compareCodeUnits)
+  const both = [...champion.keys()].filter((item) => candidate.has(item)).sort(compareCodeUnits)
+  const shortItems = both.filter((item) => {
+    const a = champion.get(item)!.length
+    const b = candidate.get(item)!.length
+    return a < minTrials || b < minTrials || (pairing.by === 'trial' && a !== b)
+  })
+  const usable = both.filter((item) => !shortItems.includes(item))
+  const before: number[] = []
+  const after: number[] = []
+  let singleTrials: boolean
+  if (pairing.by === 'trial') {
+    for (const item of usable) {
+      const a = champion.get(item)!
+      const b = candidate.get(item)!
+      for (let k = 0; k < a.length; k++) {
+        before.push(a[k]!)
+        after.push(b[k]!)
+      }
+    }
+    singleTrials = true
+  } else if (pairing.by === 'item') {
+    for (const item of usable) {
+      before.push(mean(champion.get(item)!))
+      after.push(mean(candidate.get(item)!))
+    }
+    singleTrials = usable.every(
+      (item) => champion.get(item)!.length === 1 && candidate.get(item)!.length === 1,
+    )
+  } else {
+    const byUnit = new Map<string, string[]>()
+    for (const item of usable) {
+      const unit = pairing.units[item]
+      if (typeof unit !== 'string' || unit.length === 0) {
+        throw new ValidationError(`keep rule: pairing.units names no unit for item '${item}'`)
+      }
+      byUnit.set(unit, [...(byUnit.get(unit) ?? []), item])
+    }
+    for (const unit of [...byUnit.keys()].sort(compareCodeUnits)) {
+      const items = byUnit.get(unit)!
+      before.push(mean(items.map((item) => mean(champion.get(item)!))))
+      after.push(mean(items.map((item) => mean(candidate.get(item)!))))
+    }
+    singleTrials = [...byUnit.values()].every(
+      (items) =>
+        items.length === 1 &&
+        champion.get(items[0]!)!.length === 1 &&
+        candidate.get(items[0]!)!.length === 1,
+    )
+  }
+  return {
+    items: both.length,
+    before,
+    after,
+    candidateMissing,
+    championMissing,
+    shortItems,
+    singleTrials,
+  }
+}
+
+/** Each item's values in trial order: by run, then trial number. */
+function trialsByItem(rows: readonly MeasurementRow[]): Map<string, number[]> {
+  const sorted = [...rows].sort((a, b) => compareCodeUnits(a.run, b.run) || a.trial - b.trial)
+  const out = new Map<string, number[]>()
+  for (const row of sorted) out.set(row.item, [...(out.get(row.item) ?? []), row.value])
+  return out
+}
+
+/** Why a pairing is incomplete: items one candidate lacks, and items short of trials. */
+function pairingCoverageReasons(
+  where: string,
+  paired: {
+    items: number
+    candidateMissing: string[]
+    championMissing: string[]
+    shortItems: string[]
+  },
+  minTrials: number,
+  pairing: KeepPairing,
+): string[] {
+  const out: string[] = []
+  if (paired.candidateMissing.length > 0) {
+    out.push(
+      `${where}: the candidate was not measured on ${paired.candidateMissing.length} of the ${paired.items + paired.candidateMissing.length} items the champion was`,
+    )
+  }
+  if (paired.championMissing.length > 0) {
+    out.push(
+      `${where}: the champion was not measured on ${paired.championMissing.length} of the ${paired.items + paired.championMissing.length} items the candidate was`,
+    )
+  }
+  if (paired.shortItems.length > 0) {
+    out.push(
+      `${where}: ${paired.shortItems.length} of the ${paired.items} items have fewer than ${minTrials} trials of a candidate${pairing.by === 'trial' ? ' or unequal trials of the two' : ''} (${listed(paired.shortItems)})`,
+    )
+  }
+  return out
+}
+
+function checkGuard(
+  guard: KeepGuardSettings | undefined,
+  split: string,
+): { split: string; margin: number; pairing: KeepPairing } | null {
+  if (guard === undefined) return null
+  if (typeof guard.split !== 'string' || guard.split.length === 0) {
+    throw new ValidationError('keep rule: guard.split names the split of the items to guard')
+  }
+  if (guard.split === split) {
+    throw new ValidationError(
+      `keep rule: guard.split is the target split '${split}'; the guard reads other items`,
+    )
+  }
+  const margin = guard.margin ?? 0
+  if (!Number.isFinite(margin) || margin < 0) {
+    throw new ValidationError(
+      `keep rule: guard.margin must be finite and at least 0, got ${margin}`,
+    )
+  }
+  return { split: guard.split, margin, pairing: checkPairing(guard.pairing, 'guard.pairing') }
+}
+
+function checkPairing(pairing: KeepPairing | undefined, where: string): KeepPairing {
+  if (pairing === undefined) return { by: 'item' }
+  if (pairing.by === 'item' || pairing.by === 'trial') return pairing
+  if (pairing.by === 'unit') {
+    if (pairing.units === null || typeof pairing.units !== 'object') {
+      throw new ValidationError(`keep rule: ${where}.units maps each item to its unit`)
+    }
+    return pairing
+  }
+  throw new ValidationError(`keep rule: ${where}.by is item, unit or trial`)
+}
+
+function unitWord(pairing: KeepPairing): string {
+  return pairing.by === 'item' ? 'items' : pairing.by === 'unit' ? 'units' : 'trials'
+}
+
+/** Up to five ids, then how many more. */
+function listed(ids: readonly string[]): string {
+  return ids.length <= 5
+    ? ids.join(', ')
+    : `${ids.slice(0, 5).join(', ')} and ${ids.length - 5} more`
 }
 
 /** The declared floors and those the settings add, keyed by measure and by what they read; settings only tighten. */
