@@ -4,6 +4,11 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.37] — 2026-12-01
+
+- test(calibration): size the limits from three loaded runs
+- test(calibration): give the loaded-host measurement a ceiling
+
 ## [2.0.36] — 2026-12-01
 
 - fix(identity): keep every harness a run was observed to run
