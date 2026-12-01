@@ -4,7 +4,15 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
-## Unreleased
+## [2.0.34] — 2026-12-01
+
+- Format the provisional evidence guard
+- Keep provisional serving identity in training evidence
+- test(adopt): give the major-adoption fixture time on a busy gate host
+- docs(changelog): keep the judge snapshot note unreleased
+- style(judges): format the judge-snapshot evidence helper
+- fix(judges): the served-model probe returns null when the route omits an id
+- feat(judges): refuse a resumed campaign whose judge alias moved
 
 ### Added
 
