@@ -188,6 +188,9 @@ function assertOptimizationOptions<TScenario extends Scenario, TArtifact>(
   if (typeof opts.runDir !== 'string' || opts.runDir.trim().length === 0) {
     throw new Error('runOptimization: runDir is required and must be a non-empty string')
   }
+  if (opts.historyProducerId !== undefined && !opts.historyProducerId.trim()) {
+    throw new Error('runOptimization: historyProducerId must be non-empty')
+  }
   if (!Number.isInteger(candidateConcurrency) || candidateConcurrency < 1) {
     throw new Error('runOptimization: candidateConcurrency must be a positive integer')
   }
@@ -494,7 +497,10 @@ function optimizationResult<TScenario extends Scenario, TArtifact>(
       costLedger.summary(),
       searchCampaigns({ baselineCampaign, generations }),
     ),
-    searchHistory: recorder.receipt({ producerId: opts.proposer.kind, runId: runDir }),
+    searchHistory: recorder.receipt({
+      producerId: opts.historyProducerId ?? opts.proposer.kind,
+      runId: runDir,
+    }),
     paretoFrontier: nodes.frontier(state),
   }
 }
@@ -585,6 +591,8 @@ export interface RunOptimizationOptions<TScenario extends Scenario, TArtifact>
   ) => Promise<TArtifact>
   /** The candidate-generation strategy. */
   proposer: SurfaceProposer<ProposalFinding>
+  /** Owner of the search receipt when an optimization method wraps the proposer. */
+  historyProducerId?: string
   /** Candidates asked of each proposal. */
   populationSize: number
   /** Proposals the search may make. */

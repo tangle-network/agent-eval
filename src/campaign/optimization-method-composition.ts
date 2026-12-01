@@ -52,6 +52,7 @@ export function proposalOptimizationMethod<S extends Scenario, A>(
       const result = await runOptimization({
         ...input.runOptions,
         ...search,
+        historyProducerId: name,
         dispatchRef,
         resumeCompletedSearch: true,
         baselineSurface: input.baselineSurface,
