@@ -15,6 +15,7 @@
  * not by convention.
  */
 
+import { deepFreezeCanonicalJson } from '../ledger-core/deep-freeze'
 import { minimumPairsForPairedDeltaTest } from '../paired-delta-test'
 import {
   type ProposalMethodYieldRow,
@@ -24,7 +25,13 @@ import { BOOTSTRAP_GATE_MIN_N } from '../statistics'
 import { estimateNode } from './estimate-node'
 import { SearchLedgerError } from './search-ledger-errors'
 import type { NodeEstimate, SearchSplit } from './search-ledger-types'
-import type { SearchNode, SearchScoredCell, SearchStateView, SearchUnitScore } from './search-state'
+import {
+  type SearchNode,
+  type SearchScoredCell,
+  type SearchStateView,
+  type SearchUnitScore,
+  searchUnitScores,
+} from './search-state'
 
 const DESCRIPTIVE_FROM = minimumPairsForPairedDeltaTest(0.95)
 
@@ -42,17 +49,23 @@ export interface SearchProposerView {
   methodYield(): readonly ProposalMethodYieldRow[]
 }
 
-/** The train-only view `ProposeContext.train` carries. */
+/** Capture the train evidence a proposer can keep reading as other cells settle. */
 export function searchProposerView(state: SearchStateView): SearchProposerView {
   const header = state.header
   if (!header) throw new SearchLedgerError(`search ${state.searchId} has not been opened`)
-  return {
+  const scores = new Map(
+    state
+      .nodeIds()
+      .map((nodeId) => [nodeId, deepFreezeCanonicalJson(state.scoredCells(nodeId, 'train'))]),
+  )
+  const methods = deepFreezeCanonicalJson(trainProposalMethodYield(state))
+  return Object.freeze({
     searchId: state.searchId,
     direction: header.objective.direction,
-    scoredCells: (nodeId) => state.scoredCells(nodeId, 'train'),
-    unitScores: (nodeId) => state.unitScores(nodeId, 'train'),
-    methodYield: () => trainProposalMethodYield(state),
-  }
+    scoredCells: (nodeId: string) => scores.get(nodeId) ?? [],
+    unitScores: (nodeId: string) => searchUnitScores(scores.get(nodeId) ?? []),
+    methodYield: () => methods,
+  })
 }
 
 export interface SearchSummaryOptions {
