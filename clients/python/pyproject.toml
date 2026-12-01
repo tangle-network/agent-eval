@@ -43,7 +43,7 @@ prism-source = [
   "agent-harness-optimizer @ git+https://github.com/airbnb/agent-harness-optimizer.git@0d7652b42296c8df07532fa3787fc956250741e7",
 ]
 skillopt-source = [
-  "skillopt @ git+https://github.com/microsoft/SkillOpt.git@bd8a3bb7591afa6c1e923bc263417c33a5a09909",
+  "skillopt @ git+https://github.com/microsoft/SkillOpt.git@9a4b84873939f1ccbbc90471b37b53861077d81f",
   "cryptography>=50.0.1",
 ]
 gepa-source = [

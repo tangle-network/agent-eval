@@ -53,7 +53,7 @@ def test_pinned_upstream_packages_report_exact_sources() -> None:
         "package": "skillopt",
         "version": "0.2.0",
         "sourceUrl": "https://github.com/microsoft/SkillOpt.git",
-        "revision": "bd8a3bb7591afa6c1e923bc263417c33a5a09909",
+        "revision": "9a4b84873939f1ccbbc90471b37b53861077d81f",
     }
 
 
