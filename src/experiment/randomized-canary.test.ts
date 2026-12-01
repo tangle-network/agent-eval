@@ -326,5 +326,7 @@ describe('randomized served canary', () => {
     }
     expect(nullPasses / trials).toBeLessThanOrEqual(0.08)
     expect(positivePasses / trials).toBeGreaterThanOrEqual(0.75)
-  }, 20_000)
+    // Three loaded beelink2 runs, at load 86.46, 81.23 and 82.07, took
+    // 22073ms, 19885ms and 36041ms. The limit is three times the slowest.
+  }, 108_123)
 })
