@@ -10,6 +10,18 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 - A consensus failure audit ranks checks every panel profile fails, higher when those profiles pass the case's other checks. Oracle and null controls are not on the panel. A failing test phase is `tests_failed` and stays out of synthesis targets. A sealed errata record, whose auditor is not the check's author, regrades retained output; a run it cannot regrade is stored unmeasured with reason `grader-defect`.
 
+## [2.0.35] — 2026-12-01
+
+- Keep major adoption test children inside the fixture lifetime
+- chore(release): 2.0.34
+- Format the provisional evidence guard
+- Keep provisional serving identity in training evidence
+- test(adopt): give the major-adoption fixture time on a busy gate host
+- docs(changelog): keep the judge snapshot note unreleased
+- style(judges): format the judge-snapshot evidence helper
+- fix(judges): the served-model probe returns null when the route omits an id
+- feat(judges): refuse a resumed campaign whose judge alias moved
+
 ## [2.0.34] — 2026-12-01
 
 - Format the provisional evidence guard
