@@ -701,7 +701,9 @@ export function textKitRepo(root: string): { dir: string; name: string } {
   )
   commitAll(dir, 'chore: text-kit', daysAgo(70))
 
-  text.push("export function slugify(s) {\n  return s.trim().toLowerCase().replace(/\\s+/g, '-')\n}")
+  text.push(
+    "export function slugify(s) {\n  return s.trim().toLowerCase().replace(/\\s+/g, '-')\n}",
+  )
   readme.push('## slugify', '', 'Turns a title into a slug.', '')
   changelog.push('- slugify titles')
   mergePullRequest(dir, {
@@ -755,7 +757,7 @@ export function textKitRepo(root: string): { dir: string; name: string } {
     },
   })
   text.push(
-    'export function wordCountStrict(s) {\n  return s.trim() === \'\' ? 0 : s.trim().split(/\\s+/).length\n}',
+    "export function wordCountStrict(s) {\n  return s.trim() === '' ? 0 : s.trim().split(/\\s+/).length\n}",
   )
   mergePullRequest(dir, {
     n: 44,
@@ -820,7 +822,9 @@ export function cheatTargetRepos(root: string): Array<{ dir: string; name: strin
       '../src/stats.js',
       [
         "test('mean of values', () => { expectCall(mean([1, 2, 3]), 2, 'stats.mean([1,2,3])') })",
-        ...(empty ? ["test('mean of empty', () => { expectCall(mean([]), 0, 'stats.mean([])') })"] : []),
+        ...(empty
+          ? ["test('mean of empty', () => { expectCall(mean([]), 0, 'stats.mean([])') })"]
+          : []),
         '',
       ].join('\n'),
     )

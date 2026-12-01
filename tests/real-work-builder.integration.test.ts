@@ -642,7 +642,10 @@ describe('agent-eval real-work build over invented repositories', () => {
       if (seal.promoted.includes(page.id)) {
         expect(page.split, page.id).toBe('test')
         expect(
-          tasks.some((other) => other.repo === page.repo && hashedSplit(other.id, seal.method.seed) === 'test'),
+          tasks.some(
+            (other) =>
+              other.repo === page.repo && hashedSplit(other.id, seal.method.seed) === 'test',
+          ),
           page.repo,
         ).toBe(false)
       } else {

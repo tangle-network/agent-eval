@@ -7,12 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { compareCodeUnits, type LedgerHash } from '../ledger-core/canonical'
-import {
-  matchesDeclaredPath,
-  type RealWorkConfig,
-  type RealWorkRepo,
-  repoNamed,
-} from './config'
+import { matchesDeclaredPath, type RealWorkConfig, type RealWorkRepo, repoNamed } from './config'
 import { buildEnvironment, lockfileSha } from './environment'
 import { sha256Of } from './files'
 import {
@@ -462,7 +457,11 @@ export async function stageSolve(ctx: BuildContext): Promise<void> {
         { ...shared, name: 'null', solver: nullSolver },
         { ...shared, name: 'middle', solver: middle, protocolSha256: identity.protocolSha256 },
       ] satisfies Array<Parameters<typeof runSolverCell>[2]>) {
-        const { cell: graded, wrote, change } = await runSolverCell(
+        const {
+          cell: graded,
+          wrote,
+          change,
+        } = await runSolverCell(
           { workdir, gradeDir },
           { id: task.id, prompt: task.prompt, solverSnapshot: timeCut.solverCommit },
           run,
