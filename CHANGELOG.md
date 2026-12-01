@@ -10,6 +10,11 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 - A campaign cell records `judgeServedModels`, the served model ids of its successful judge calls. Resuming a campaign whose cached cells recorded a build asks each such judge for the id it is served now. A difference refuses the resume unless `rerunInvalidCachedCells` is set, in which case only those cells are judged again. A cell written before this field, and a judge that cannot observe a served id, stay reusable.
 
+## [2.0.33] — 2026-12-01
+
+- Verify benchmark source with packed dependencies
+- Read the DSPy version from its Python extra
+
 ## [2.0.32] — 2026-12-01
 
 - Lock the qualified SkillOpt revision
