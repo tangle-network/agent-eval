@@ -6,7 +6,7 @@ import { runBenchmarkAdapter } from '../src/benchmarks'
 import * as routing from '../src/benchmarks/routing/index'
 import { runProfileMatrix } from '../src/campaign'
 import { inMemoryCampaignStorage } from '../src/campaign/storage'
-import { type HarnessTreatment, runImprovementLoop } from '../src/contract'
+import { type HarnessTreatment, analyzeRuns, runImprovementLoop } from '../src/contract'
 import { exportProductBenchmark } from '../src/product-benchmark/export'
 import type { RunRecord } from '../src/run-record'
 
@@ -75,6 +75,55 @@ describe('the harness a campaign cell ran', () => {
       expect(record.resolvedHarness).toBeUndefined()
       expect(record.agentProfile?.harness).toEqual({ id: 'claude-code' })
     }
+
+    const several = await runProfileMatrix({
+      profiles: [
+        { name: 'one-build', model: { default: model } },
+        { name: 'two-builds', model: { default: model } },
+      ],
+      scenarios: scenarios.slice(0, 1),
+      storage: inMemoryCampaignStorage(),
+      runDir: 'mem://harness-identity-several',
+      commitSha: 'fixture',
+      integrity: 'off',
+      dispatch: async (profile, _scenario, context) => {
+        context.observeHarness?.(receipt('codex', '0.1.0'))
+        if (profile.name === 'two-builds') context.observeHarness?.(receipt('codex', '0.2.0'))
+        const paid = await context.cost.runPaidCall({
+          actor: 'worker',
+          model,
+          execute: async () => 'done',
+          receipt: () => ({ model, inputTokens: 3, outputTokens: 2, actualCostUsd: 0.001 }),
+        })
+        if (!paid.succeeded) throw paid.error
+        return paid.value
+      },
+      judges: [
+        {
+          name: 'done',
+          dimensions: [{ key: 'done', description: 'The agent finished' }],
+          score: () => ({ composite: 1, dimensions: { done: 1 }, notes: '' }),
+        },
+      ],
+    })
+    const one = several.records.find((record) =>
+      record.agentProfile?.profileId.startsWith('one-build-'),
+    )!
+    const two = several.records.find((record) =>
+      record.agentProfile?.profileId.startsWith('two-builds-'),
+    )!
+    expect(two.resolvedHarnesses).toEqual([
+      { id: 'codex', version: '0.1.0' },
+      { id: 'codex', version: '0.2.0' },
+    ])
+    expect(two.agentProfile?.harness).toBeUndefined()
+    const compared = await analyzeRuns({
+      runs: [one, two],
+      baselineCandidateId: one.candidateId,
+      candidateCandidateId: two.candidateId,
+    })
+    expect(compared.lift?.harnessComparison.eligible).toBe(false)
+    expect(compared.lift?.harnessComparison.unreportedPairs).toBe(0)
 
     const runDir = mkdtempSync(join(tmpdir(), 'harness-export-'))
     roots.push(runDir)
