@@ -326,5 +326,7 @@ describe('randomized served canary', () => {
     }
     expect(nullPasses / trials).toBeLessThanOrEqual(0.08)
     expect(positivePasses / trials).toBeGreaterThanOrEqual(0.75)
-  }, 20_000)
+    // Measurement ceiling. The merged limit replaces this with three times
+    // the slowest of three loaded beelink2 runs, and the comment names them.
+  }, 180_000)
 })
