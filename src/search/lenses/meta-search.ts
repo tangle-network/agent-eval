@@ -75,12 +75,11 @@ export interface SearchPolicyGenome {
     | {
         unknown: string
       }
-  /** What ran the candidate-generation operations (a proposer's model, or
-   * deterministic code), in canonical order; unknown with no such operation. */
+  /** What ran the candidate-generation operations, in canonical order; unknown with no such operation. */
   proposerExecution:
     | Array<
         | { kind: 'model'; model: SearchModelIdentity }
-        | { kind: 'deterministic'; source: SearchSourceRef }
+        | { kind: 'deterministic' | 'compound'; source: SearchSourceRef }
       >
     | { unknown: string }
 }
@@ -302,7 +301,7 @@ export function searchPolicyGenome(state: SearchStateView): SearchPolicyGenome {
   const executions = new Map<
     string,
     | { kind: 'model'; model: SearchModelIdentity }
-    | { kind: 'deterministic'; source: SearchSourceRef }
+    | { kind: 'deterministic' | 'compound'; source: SearchSourceRef }
   >()
   for (const operationId of operations) {
     const execution = state.operation(operationId)?.execution
@@ -310,7 +309,7 @@ export function searchPolicyGenome(state: SearchStateView): SearchPolicyGenome {
     const entry =
       execution.kind === 'model'
         ? { kind: 'model' as const, model: execution.model }
-        : { kind: 'deterministic' as const, source: execution.source }
+        : { kind: execution.kind, source: execution.source }
     executions.set(hashCanonical(entry), entry)
   }
   return {
