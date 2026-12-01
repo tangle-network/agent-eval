@@ -18,6 +18,7 @@ import type { HeldOutGateDecision } from './held-out-gate'
 import { isRealnessGated, observedSplitScore } from './rollout/reward'
 import { type RunRecord, type RunSplitTag, validateRunRecord } from './run-record'
 import { summarizeNumberSeries } from './statistics'
+import { countRepeats } from './statistics/repeat-counts'
 import { FAILURE_CLASSES, type FailureClass } from './trace/schema'
 
 /** Severity of an actionable finding attached to a run/trace. */
@@ -83,6 +84,18 @@ export interface ReleaseConfidenceThresholds {
   requireAsiForFailures?: boolean
   /** Score below this is considered a failure for ASI coverage. Default 0.5. */
   failureScoreThreshold?: number
+  /**
+   * Repeats `repeatPassAllK` is read over: pass^k per scenario, from the runs (or trace rows)
+   * of each scenarioId. Default 0, which computes nothing; `minPassAllK` requires it.
+   */
+  passAllKRepeats?: number
+  /**
+   * Minimum `repeatPassAllK`: how often each scenario succeeds in every one of k repeats,
+   * scenarios weighted equally. A suite where one agent solves a fixed 70% of scenarios every
+   * time and another solves every scenario 70% of the time has one pass rate; this tells them
+   * apart. Fails closed when no scenario has k runs. Unset (the default) checks nothing.
+   */
+  minPassAllK?: number
 }
 
 export interface ReleaseConfidenceInput {
@@ -147,6 +160,14 @@ export interface ReleaseConfidenceMetrics {
    * different way of hiding the same runs.
    */
   realnessGatedRuns: number
+  /**
+   * pass^k per scenario (k = `passAllKRepeats`), scenarios weighted equally over those with k
+   * runs. Null when k is not set or no scenario has k runs. Distinct from `reliabilityRate`,
+   * which counts terminal success per run.
+   */
+  repeatPassAllK: number | null
+  /** Scenarios with k runs that `repeatPassAllK` was read over. */
+  repeatPassAllKScenarios: number
 }
 
 export interface ReleaseConfidenceScorecard {
@@ -176,12 +197,19 @@ const DEFAULT_THRESHOLDS: Required<ReleaseConfidenceThresholds> = {
   maxP95WallMs: Number.POSITIVE_INFINITY,
   requireAsiForFailures: true,
   failureScoreThreshold: 0.5,
+  passAllKRepeats: 0,
+  minPassAllK: Number.NEGATIVE_INFINITY,
 }
 
 export function evaluateReleaseConfidence(
   input: ReleaseConfidenceInput,
 ): ReleaseConfidenceScorecard {
   const thresholds = { ...DEFAULT_THRESHOLDS, ...input.thresholds }
+  if (Number.isFinite(thresholds.minPassAllK) && !(thresholds.passAllKRepeats >= 1)) {
+    throw new ValidationError(
+      'releaseConfidence: minPassAllK needs passAllKRepeats, the k repeats every success must hold over',
+    )
+  }
   const candidateId = input.candidateId ?? null
   const runs = filterCandidate(
     (input.runs ?? []).map(validateRunRecord),
@@ -258,6 +286,18 @@ export function evaluateReleaseConfidence(
     reliabilityRate,
     passRate: passOutcomeRate(passOutcomes),
     realnessGatedRuns: runs.length - honestRuns.length,
+    ...repeatPassAllKFor(
+      runs.length > 0
+        ? honestRuns.map((run) => ({
+            scenarioId: run.scenarioId,
+            pass: runPassOutcome(run, thresholds.failureScoreThreshold),
+          }))
+        : traces.map((trace) => ({
+            scenarioId: trace.scenarioId,
+            pass: tracePassOutcome(trace, thresholds.failureScoreThreshold),
+          })),
+      thresholds.passAllKRepeats,
+    ),
     meanScore: meanOrNull(scoreUniverse),
     searchMeanScore,
     holdoutMeanScore,
@@ -278,6 +318,7 @@ export function evaluateReleaseConfidence(
   checkCorpus(input, thresholds, metrics, issues)
   checkQuality(thresholds, metrics, issues)
   checkReliability(metrics, issues)
+  checkRepeatPassAllK(metrics, thresholds, issues)
   checkGeneralization(input.gateDecision ?? null, thresholds, metrics, issues)
   checkDiagnostics(thresholds, metrics, issues)
   checkEfficiency(thresholds, metrics, issues)
@@ -684,6 +725,49 @@ function passOutcomeRate(outcomes: readonly (boolean | null)[]): number | null {
   const classified = outcomes.filter((outcome): outcome is boolean => outcome !== null)
   if (classified.length === 0) return null
   return classified.filter(Boolean).length / classified.length
+}
+
+/** pass^k per scenario over the rows with a pass outcome; nothing when k is not set. */
+function repeatPassAllKFor(
+  rows: ReadonlyArray<{ scenarioId: string; pass: boolean | null }>,
+  k: number,
+): Pick<ReleaseConfidenceMetrics, 'repeatPassAllK' | 'repeatPassAllKScenarios'> {
+  if (!(k >= 1)) return { repeatPassAllK: null, repeatPassAllKScenarios: 0 }
+  const counts = countRepeats(
+    rows.flatMap((row) =>
+      row.pass === null ? [] : [{ task: row.scenarioId, unit: row.scenarioId, success: row.pass }],
+    ),
+    k,
+  )
+  return {
+    repeatPassAllK: counts.passAllK,
+    repeatPassAllKScenarios: counts.tasks.length - counts.incompleteTasks.length,
+  }
+}
+
+function checkRepeatPassAllK(
+  metrics: ReleaseConfidenceMetrics,
+  thresholds: Required<ReleaseConfidenceThresholds>,
+  issues: ReleaseConfidenceIssue[],
+): void {
+  if (!Number.isFinite(thresholds.minPassAllK)) return
+  if (metrics.repeatPassAllK === null) {
+    issues.push({
+      axis: 'reliability',
+      severity: 'critical',
+      code: 'missing_repeat_evidence',
+      detail: `No scenario has ${thresholds.passAllKRepeats} runs with a pass outcome, so pass^${thresholds.passAllKRepeats} is unmeasured.`,
+    })
+    return
+  }
+  if (metrics.repeatPassAllK < thresholds.minPassAllK) {
+    issues.push({
+      axis: 'reliability',
+      severity: 'critical',
+      code: 'repeat_pass_all_k_below_threshold',
+      detail: `pass^${thresholds.passAllKRepeats} ${metrics.repeatPassAllK.toFixed(3)} over ${metrics.repeatPassAllKScenarios} scenario(s) is below ${thresholds.minPassAllK}.`,
+    })
+  }
 }
 
 function runPassOutcome(run: RunRecord, threshold: number): boolean | null {
