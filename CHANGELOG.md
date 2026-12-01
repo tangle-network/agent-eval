@@ -9,6 +9,7 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 ### Changed meanings
 
 - A consensus failure audit ranks checks every panel profile fails, higher when those profiles pass the case's other checks. Oracle and null controls are not on the panel. A failing test phase is `tests_failed` and stays out of synthesis targets. A sealed errata record, whose auditor is not the check's author, regrades retained output; a run it cannot regrade is stored unmeasured with reason `grader-defect`.
+- A run keeps every harness build it was observed to run. Several builds are not dropped, and a lift across them is ineligible instead of treating the arm as unreported.
 
 ## [2.0.35] — 2026-12-01
 

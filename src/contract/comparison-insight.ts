@@ -209,6 +209,9 @@ export function computeLift(
   // The harness each run was observed to run, else the one its profile cell names; a run with
   // neither is unreported.
   const harnessOf = (run: RunRecord) => {
+    if (run.resolvedHarnesses !== undefined && run.resolvedHarnesses.length > 0) {
+      return run.resolvedHarnesses
+    }
     const harness = run.resolvedHarness ?? run.agentProfile?.harness
     return harness ? [harness] : []
   }

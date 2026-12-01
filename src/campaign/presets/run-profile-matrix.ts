@@ -559,11 +559,18 @@ export async function runProfileMatrix<TScenario extends Scenario, TArtifact>(
       const profileRecords: RunRecord[] = []
       for (const cell of campaign.cells) {
         const cellModel = recordModel(cell, profileId, declaredModel)
+        const severalHarnesses = (cell.resolvedHarnesses?.length ?? 0) > 1
         const agentProfileCell = cell.resolvedHarness
           ? await buildCellIdentity(cellModel, cell.resolvedHarness)
-          : cellModel === UNKNOWN_MODEL
-            ? await buildCellIdentity()
-            : (sharedCellIdentity ?? (await buildCellIdentity(cellModel)))
+          : severalHarnesses
+            ? await buildAgentProfileCell({
+                profileId,
+                sourceProfile: { kind: 'agent-interface-profile', hash: profileHash },
+                ...(cellModel && cellModel !== UNKNOWN_MODEL ? { model: cellModel } : {}),
+              })
+            : cellModel === UNKNOWN_MODEL
+              ? await buildCellIdentity()
+              : (sharedCellIdentity ?? (await buildCellIdentity(cellModel)))
         const record = buildRunRecord({
           cell,
           profile,

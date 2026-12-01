@@ -158,6 +158,9 @@ export function campaignCellToRunRecord<TArtifact>(
     scenarioId: options.scenarioId ?? cell.scenarioId,
     ...(options.agentProfile ? { agentProfile: options.agentProfile } : {}),
     ...(cell.resolvedHarness ? { resolvedHarness: { ...cell.resolvedHarness } } : {}),
+    ...(cell.resolvedHarnesses && cell.resolvedHarnesses.length > 0
+      ? { resolvedHarnesses: cell.resolvedHarnesses.map((harness) => ({ ...harness })) }
+      : {}),
     ...(options.search ? { search: options.search } : {}),
     ...(traceRef ? { traceRef } : {}),
   })
