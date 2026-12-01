@@ -4,7 +4,8 @@
 // four has a mean success of 0.5 and a pass^4 of 0; an agent a user can rely
 // on needs the second number, which a mean never shows.
 
-import { passHatK } from '../statistics/paired-binary'
+import { classifyFailureReason, type FailureBlame } from '../failure-taxonomy'
+import { countRepeats, type RepeatConsistency, type RepeatRow } from '../statistics/repeat-counts'
 import type { CampaignCellResult } from './types'
 
 export interface RepeatReliabilityOptions<TArtifact> {
@@ -28,6 +29,7 @@ export interface ScenarioRepeatReliability {
   meanSuccess: number
   /** Unbiased pass^k over the scored repeats; null below `k` repeats. */
   passAllK: number | null
+  consistency: RepeatConsistency
 }
 
 export interface RepeatReliability {
@@ -38,13 +40,29 @@ export interface RepeatReliability {
   units: number
   /** Mean success, each unit weighted equally; null with no scored repeat. */
   meanSuccess: number | null
+  /** Mean success over the complete scenarios, the population `passAllK` is read on. */
+  meanSuccessComplete: number | null
   /** pass^k, each unit weighted equally over its complete scenarios; null when
    *  no scenario has `k` scored repeats. */
   passAllK: number | null
+  /**
+   * pass^k counting a dispatch-stage error as a failed repeat unless it is blamed on the machine;
+   * judge-stage errors stay voided (a measurement failure, not the agent's). An agent that hangs
+   * on one of four repeats keeps pass^3 = 1 over its three scored repeats; this reads 0.25.
+   */
+  passAllKLowerBound: number | null
+  /**
+   * pass^k counting every repeat that needed a retry as failed on its first attempt: with a
+   * retry policy, the scored pass^k reads "eventually passed", closer to pass@N.
+   */
+  passAllKFirstAttempt: number | null
+  /** Scored repeats that needed at least one retry (`retryAttempts > 0`). */
+  retriedCells: number
+  /** Errored cells by stage, and dispatch errors by who their reason blames. */
+  erroredCells: { dispatch: Partial<Record<FailureBlame, number>>; judge: number }
   /** Scenarios with fewer than `k` scored repeats. */
   incompleteScenarios: string[]
-  /** Cells that failed in dispatch or judging. They are a service or
-   *  measurement failure, never a counted agent failure. */
+  /** Cells that failed in dispatch or judging (the sum of `erroredCells`). */
   failedCells: number
 }
 
@@ -56,51 +74,65 @@ export function repeatReliability<TArtifact>(
   if (!Number.isSafeInteger(opts.k) || opts.k < 1) {
     throw new RangeError(`repeatReliability: k must be a positive integer, got ${opts.k}`)
   }
-  const byScenario = new Map<string, { repeats: number; successes: number }>()
-  let failedCells = 0
+  const unitOf = (scenarioId: string) =>
+    opts.independentUnitByScenarioId?.get(scenarioId) ?? scenarioId
+  const scored: RepeatRow[] = []
+  const lowerBound: RepeatRow[] = []
+  const firstAttempt: RepeatRow[] = []
+  const erroredCells: RepeatReliability['erroredCells'] = { dispatch: {}, judge: 0 }
+  let retriedCells = 0
   for (const cell of cells) {
+    const task = cell.scenarioId
+    const unit = unitOf(task)
     if (cell.error !== undefined) {
-      failedCells += 1
+      if (cell.errorStage === 'judge') {
+        erroredCells.judge += 1
+        continue
+      }
+      // A dispatch error (or a cell from before stages were recorded) is the agent's failed
+      // repeat for the lower bound, unless its reason blames the machine.
+      const { blame } = classifyFailureReason(cell.error)
+      erroredCells.dispatch[blame] = (erroredCells.dispatch[blame] ?? 0) + 1
+      if (blame !== 'machine') {
+        lowerBound.push({ task, unit, success: false })
+        firstAttempt.push({ task, unit, success: false })
+      }
       continue
     }
-    const row = byScenario.get(cell.scenarioId) ?? { repeats: 0, successes: 0 }
     const passed = opts.success(cell.artifact)
     if (typeof passed !== 'boolean') {
-      throw new TypeError(
-        `repeatReliability: success must return a boolean for '${cell.scenarioId}'`,
-      )
+      throw new TypeError(`repeatReliability: success must return a boolean for '${task}'`)
     }
-    row.repeats += 1
-    if (passed) row.successes += 1
-    byScenario.set(cell.scenarioId, row)
+    const retried = (cell.retryAttempts ?? 0) > 0
+    if (retried) retriedCells += 1
+    scored.push({ task, unit, success: passed })
+    lowerBound.push({ task, unit, success: passed })
+    firstAttempt.push({ task, unit, success: passed && !retried })
   }
 
-  const scenarios: ScenarioRepeatReliability[] = [...byScenario].map(([scenarioId, row]) => ({
-    scenarioId,
-    unit: opts.independentUnitByScenarioId?.get(scenarioId) ?? scenarioId,
-    repeats: row.repeats,
-    successes: row.successes,
-    meanSuccess: row.successes / row.repeats,
-    passAllK: row.repeats >= opts.k ? passHatK(row.repeats, row.successes, opts.k) : null,
-  }))
-  const unitMean = (values: (row: ScenarioRepeatReliability) => number | null) => {
-    const units = new Map<string, number[]>()
-    for (const row of scenarios) {
-      const value = values(row)
-      if (value === null) continue
-      units.set(row.unit, [...(units.get(row.unit) ?? []), value])
-    }
-    if (units.size === 0) return null
-    const means = [...units.values()].map((list) => list.reduce((a, b) => a + b, 0) / list.length)
-    return means.reduce((a, b) => a + b, 0) / means.length
-  }
+  const counts = countRepeats(scored, opts.k)
+  const failedCells =
+    erroredCells.judge + Object.values(erroredCells.dispatch).reduce((a, b) => a + (b ?? 0), 0)
   return {
     k: opts.k,
-    scenarios,
-    units: new Set(scenarios.map((row) => row.unit)).size,
-    meanSuccess: unitMean((row) => row.meanSuccess),
-    passAllK: unitMean((row) => row.passAllK),
-    incompleteScenarios: scenarios.filter((row) => row.passAllK === null).map((r) => r.scenarioId),
+    scenarios: counts.tasks.map((task) => ({
+      scenarioId: task.task,
+      unit: task.unit,
+      repeats: task.repeats,
+      successes: task.successes,
+      meanSuccess: task.meanSuccess,
+      passAllK: task.passAllK,
+      consistency: task.consistency,
+    })),
+    units: counts.units,
+    meanSuccess: counts.meanSuccess,
+    meanSuccessComplete: counts.meanSuccessComplete,
+    passAllK: counts.passAllK,
+    passAllKLowerBound: countRepeats(lowerBound, opts.k).passAllK,
+    passAllKFirstAttempt: countRepeats(firstAttempt, opts.k).passAllK,
+    retriedCells,
+    erroredCells,
+    incompleteScenarios: counts.incompleteTasks,
     failedCells,
   }
 }
