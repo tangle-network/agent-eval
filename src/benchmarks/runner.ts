@@ -10,6 +10,7 @@ import {
 import { type CampaignStorage, fsCampaignStorage } from '../campaign/storage'
 import type { RunSplitTag } from '../run-record'
 import { type PassRateUnavailable, summarizeNumberSeries, summarizeScoreForms } from '../statistics'
+import { countRepeats, type RepeatCounts } from '../statistics/repeat-counts'
 import { benchmarkDefinitionDigest } from './definition'
 import { defineBenchmarkResult } from './result'
 import type {
@@ -72,6 +73,10 @@ export interface BenchmarkReport {
   /** This report summarizes normalized Eval scores; native official aggregation is separate. */
   scoreAggregation: 'mean-normalized-score'
   nativeAggregation: 'not-computed'
+  /** With reps > 1: pass^k (k = reps) and per-item consistency over the measured cells. */
+  repeatReliability?: RepeatCounts | null
+  /** Why `repeatReliability` is null: a measured cell's evaluation declared no pass. */
+  repeatReliabilityUnavailable?: 'undeclared' | null
 }
 
 export interface BenchmarkSliceSummary {
@@ -155,6 +160,7 @@ export async function runBenchmarkAdapter<TPayload = unknown, TArtifact = string
     adapter: options.adapter,
     scenarios,
     campaign,
+    reps: options.reps ?? 1,
   })
   storage.ensureDir(campaign.runDir)
   const reportJsonPath = join(campaign.runDir, 'benchmark-report.json')
@@ -246,6 +252,7 @@ function summarizeBenchmarkCampaign<TPayload, TArtifact>(input: {
   adapter: BenchmarkAdapter<BenchmarkDatasetItem<TPayload>, TPayload, TArtifact>
   scenarios: Array<BenchmarkScenario<TPayload>>
   campaign: CampaignResult<TArtifact, BenchmarkScenario<TPayload>>
+  reps: number
 }): BenchmarkReport {
   const scenarioById = new Map(input.scenarios.map((scenario) => [scenario.id, scenario]))
   const rows = input.campaign.cells.map((cell) => {
@@ -304,6 +311,32 @@ function summarizeBenchmarkCampaign<TPayload, TArtifact>(input: {
     score: distribution(scoreValues),
     costUsd: distribution(successful.map((row) => row.cell.costUsd)),
     latencyMs: distribution(successful.map((row) => row.cell.durationMs)),
+    ...(input.reps > 1 ? repeatReliabilityOf(successful, input.reps) : {}),
+  }
+}
+
+/**
+ * pass^k with k = reps over the measured cells, by scenario: the pooled pass rate cannot tell
+ * an agent that always solves a fixed 70% of items from one that solves every item 70% of the
+ * time. Needs a declared pass on every measured cell; otherwise null with reason `undeclared`.
+ */
+function repeatReliabilityOf(
+  rows: ReadonlyArray<{ cell: { scenarioId: string }; passed: boolean | undefined }>,
+  reps: number,
+): Pick<BenchmarkReport, 'repeatReliability' | 'repeatReliabilityUnavailable'> {
+  if (rows.some((row) => row.passed === undefined)) {
+    return { repeatReliability: null, repeatReliabilityUnavailable: 'undeclared' }
+  }
+  return {
+    repeatReliability: countRepeats(
+      rows.map((row) => ({
+        task: row.cell.scenarioId,
+        unit: row.cell.scenarioId,
+        success: row.passed === true,
+      })),
+      reps,
+    ),
+    repeatReliabilityUnavailable: null,
   }
 }
 

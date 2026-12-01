@@ -420,6 +420,7 @@ describe('reliability across seeded repeats', () => {
         successes: 2,
         meanSuccess: 0.5,
         passAllK: 0,
+        consistency: 'mixed',
       },
       {
         scenarioId: steady.id,
@@ -428,6 +429,7 @@ describe('reliability across seeded repeats', () => {
         successes: 4,
         meanSuccess: 1,
         passAllK: 1,
+        consistency: 'allPass',
       },
     ])
     expect(reliability).toMatchObject({ k: 4, units: 2, meanSuccess: 0.75, passAllK: 0.5 })
