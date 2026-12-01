@@ -201,7 +201,7 @@ export function llmJudge<TArtifact = unknown, TScenario extends Scenario = Scena
         },
         { signal },
       )
-      return response.servedModel
+      return response.servedModel ?? null
     },
     async score({
       artifact,
