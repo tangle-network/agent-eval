@@ -19,22 +19,25 @@ export function proposalOptimizationMethod<S extends Scenario, A>(
     | 'proposer'
     | 'populationSize'
     | 'maxGenerations'
+    | 'maxConcurrency'
     | 'candidateConcurrency'
     | 'maxImprovementShots'
     | 'policy'
     | 'findings'
     | 'analyzeGeneration'
+    | 'describeArtifact'
   > & {
     name: string
     /** Exact caller-owned revision of the proposer and its settings. */
     executionRef: string
   },
 ): OptimizationMethod<S, A> {
-  const { name, executionRef, ...search } = options
+  const { name, executionRef, describeArtifact, ...search } = options
   if (!name.trim() || name.trim() !== name || !executionRef.trim())
     throw new Error('proposal optimization requires a name and execution identity')
   return {
     name,
+    ...(describeArtifact ? { ownsArtifactDescription: true } : {}),
     async optimize(input) {
       const started = Date.now()
       const dispatchRef = JSON.stringify([input.runOptions.dispatchRef ?? null, name, executionRef])
@@ -45,6 +48,7 @@ export function proposalOptimizationMethod<S extends Scenario, A>(
         baseline: surfaceContentHash(input.baselineSurface),
       })
       const scope = createMethodCostScope(input.costLedger, name, attemptIdentity)
+      const describe = describeArtifact ?? input.describeArtifact
       const result = await runOptimization({
         ...input.runOptions,
         ...search,
@@ -60,7 +64,7 @@ export function proposalOptimizationMethod<S extends Scenario, A>(
           : { costCeiling: input.costLedger.costCeilingUsd }),
         costLedger: { ...scope.ledger, summary: scope.summary, list: scope.list },
         dispatchWithSurface: input.dispatchWithSurface,
-        ...(input.describeArtifact && { describeArtifact: input.describeArtifact }),
+        ...(describe && { describeArtifact: describe }),
       })
       return {
         winnerSurface: result.winnerSurface,
