@@ -901,3 +901,312 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     ])
   })
 })
+
+// An invented patch loop: a proposer is shown one failing test and changes a prompt. Its change is kept only on
+// held-out variants of that test, with the template's other tests guarded and a leak check refused on any one trial.
+const loop = defineStageRegistry({
+  stages: [
+    {
+      id: 'call',
+      measures: [
+        {
+          metric: 'score',
+          unit: 'ratio',
+          direction: 'higher',
+          grader: 'code',
+          needsReference: true,
+          pass: 0.9,
+        },
+        {
+          metric: 'leak',
+          unit: 'ratio',
+          direction: 'lower',
+          grader: 'code',
+          needsReference: true,
+          binary: true,
+          pass: 0,
+          floor: 0.05,
+        },
+      ],
+    },
+  ],
+  paths: [{ id: 'patch', stages: ['call'] }],
+})
+
+const VARIANTS = Array.from(
+  { length: 24 },
+  (_, i) => `failing~held-out-${String(i + 1).padStart(2, '0')}`,
+)
+const GUARDED = ['other-1', 'other-2', 'other-3', 'other-4', 'other-5']
+
+describe('keep rule: a change is kept only where it generalizes', () => {
+  type Arm = {
+    /** Score of held-out variant i; the shown test scores `shown`. */
+    variant: (i: number) => number
+    shown: number
+    /** Score of guarded test g on trial t. */
+    guarded: (g: number, t: number) => number
+    leak?: (i: number) => number
+    guardLeak?: (g: number, t: number) => number
+  }
+  const loopRow = (
+    fields: Omit<Fields, 'run' | 'path' | 'ruler' | 'harness' | 'stage'> & Partial<Fields>,
+  ) =>
+    measurementRow(loop, {
+      run: `run-${fields.candidate}`,
+      path: 'patch',
+      ruler: 'ruler-1',
+      harness: 'harness-1',
+      stage: 'call',
+      ...fields,
+    } as Fields)
+  const arm = (candidate: string, a: Arm, trials = 4): MeasurementRow[] => [
+    ...VARIANTS.flatMap((item, i) => [
+      loopRow({ candidate, item, split: 'test', metric: 'score', value: a.variant(i) }),
+      loopRow({ candidate, item, split: 'test', metric: 'leak', value: a.leak?.(i) ?? 0 }),
+    ]),
+    loopRow({ candidate, item: 'failing', split: 'shown', metric: 'score', value: a.shown }),
+    ...GUARDED.flatMap((item, g) =>
+      Array.from({ length: trials }, (_, trial) => [
+        loopRow({
+          candidate,
+          item,
+          trial,
+          split: 'guard',
+          metric: 'leak',
+          value: a.guardLeak?.(g, trial) ?? 0,
+        }),
+        loopRow({
+          candidate,
+          item,
+          trial,
+          split: 'guard',
+          metric: 'score',
+          value: a.guarded(g, trial),
+        }),
+      ]).flat(),
+    ),
+  ]
+  const parent: Arm = {
+    variant: (i) => 0.55 + spread(i),
+    shown: 0.5,
+    guarded: (g, t) => 0.94 + spread(g + t) / 2,
+  }
+  const settings = {
+    path: 'patch',
+    target: { stage: 'call', metric: 'score' },
+    champion: 'parent',
+    candidate: 'patched',
+    requireAdmittedRuler: false,
+    shown: ['failing'],
+    guard: { split: 'guard', pairing: { by: 'trial' as const } },
+    // The mean may leak on one item in twenty; no single trial may.
+    hardFloors: [{ stage: 'call', metric: 'leak', floor: 0 }],
+    seed: 11,
+  }
+
+  it('keeps a fix that lifts held-out variants with the guard steady, and refuses one fitted to the shown wording', () => {
+    const general: Arm = {
+      variant: (i) => 0.85 + spread(i + 2),
+      shown: 1,
+      guarded: (g, t) => 0.94 + spread(g + t + 1) / 2,
+    }
+    const kept = decideKeep(loop, [...arm('parent', parent), ...arm('patched', general)], settings)
+    expect(kept.reasons).toEqual([])
+    expect(kept).toMatchObject({
+      keep: true,
+      pairing: 'item',
+      minTrials: 1,
+      shownOnSplit: [],
+      shownUnmeasured: [],
+    })
+    expect(kept.judges[0]).toMatchObject({ judge: null, items: 24, pairs: 24, won: true })
+    expect(kept.guard).toMatchObject({ split: 'guard', margin: 0, pairing: 'trial', held: true })
+    expect(kept.guard!.graders[0]).toMatchObject({ items: 5, pairs: 20, broken: [], held: true })
+    expect(kept.guard!.graders[0]!.regression!.promote).toBe(false)
+    expect(kept.hardFloors).toEqual([
+      expect.objectContaining({
+        metric: 'leak',
+        split: 'test',
+        judge: null,
+        floor: 0,
+        breached: [],
+        items: 24,
+        held: true,
+      }),
+      expect.objectContaining({
+        metric: 'leak',
+        split: 'guard',
+        judge: null,
+        floor: 0,
+        breached: [],
+        items: 5,
+        held: true,
+      }),
+    ])
+
+    // Fitted to the test it was shown: the shown test now passes, and the variants it never saw did not move.
+    const fitted: Arm = { ...parent, variant: (i) => 0.55 + spread(i + 1), shown: 1 }
+    const refused = decideKeep(
+      loop,
+      [...arm('parent', parent), ...arm('patched', fitted)],
+      settings,
+    )
+    expect(refused.keep).toBe(false)
+    expect(refused.reasons).toHaveLength(1)
+    expect(refused.reasons[0]).toMatch(
+      /^call\.score: the paired gain is -?0\.\d+, interval \[.*\], which does not clear 0$/,
+    )
+
+    // Deciding on the shown test itself is refused, whatever it shows.
+    const onShown = [...arm('parent', parent), ...arm('patched', general)].map((r) =>
+      r.item === 'failing' ? { ...r, split: 'test' } : r,
+    )
+    expect(decideKeep(loop, onShown, settings).reasons).toEqual([
+      'call.score: the test split holds 1 items the proposer was shown (failing); the target is decided on held-out items only',
+    ])
+  })
+
+  it('refuses a fix that breaks a guarded test, regresses the guard beyond noise, leaks once, or rests on too little', () => {
+    const breaks: Arm = {
+      variant: (i) => 0.85 + spread(i + 2),
+      shown: 1,
+      guarded: (g, t) => (g === 1 || g === 2 ? 0.3 + spread(t) : 0.94 + spread(g + t + 1) / 2),
+    }
+    const broke = decideKeep(loop, [...arm('parent', parent), ...arm('patched', breaks)], settings)
+    expect(broke.guard!.graders[0]!.broken).toEqual(['other-2', 'other-3'])
+    expect(broke.reasons).toEqual([
+      expect.stringMatching(
+        /^guard guard: call\.score: the candidate falls 0\.\d+ below the champion, interval \[0\.\d+, 0\.\d+\], a regression beyond the margin of 0$/,
+      ),
+      'guard guard: call.score: 2 items passed every champion trial and failed every candidate trial (other-2, other-3)',
+    ])
+    // A margin wider than the loss forgives the mean, never the broken test.
+    expect(
+      decideKeep(loop, [...arm('parent', parent), ...arm('patched', breaks)], {
+        ...settings,
+        guard: { ...settings.guard, margin: 0.5 },
+      }).reasons,
+    ).toEqual([
+      'guard guard: call.score: 2 items passed every champion trial and failed every candidate trial (other-2, other-3)',
+    ])
+
+    const leaks: Arm = {
+      variant: (i) => 0.85 + spread(i + 2),
+      shown: 1,
+      guarded: parent.guarded,
+      leak: (i) => (i === 3 ? 1 : 0),
+      // One leaked trial in twenty on a guarded test: the guard's scores did not move.
+      guardLeak: (g, t) => (g === 4 && t === 2 ? 1 : 0),
+    }
+    expect(
+      decideKeep(loop, [...arm('parent', parent), ...arm('patched', leaks)], settings).reasons,
+    ).toEqual([
+      'hard floor call.leak on test: the candidate breached 0 on 1 items where every champion trial held it (failing~held-out-04)',
+      'hard floor call.leak on guard: the candidate breached 0 on 1 items where every champion trial held it (other-5)',
+    ])
+
+    // Two trials of each guarded test: ten paired trials cannot tell a regression from noise.
+    const thin = decideKeep(
+      loop,
+      [
+        ...arm('parent', parent, 2),
+        ...arm('patched', { ...parent, variant: (i) => 0.85 + spread(i + 2) }, 2),
+      ],
+      settings,
+    )
+    expect(thin.reasons).toEqual([
+      'guard guard: call.score: 10 paired trials, 20 needed to tell a regression from noise',
+    ])
+    // Every item needs two trials of each candidate: one is short, and the guard's are unequal.
+    const short = decideKeep(
+      loop,
+      [
+        ...arm('parent', parent),
+        ...arm('patched', { ...parent, variant: (i) => 0.85 + spread(i + 2) }, 3),
+      ],
+      { ...settings, minTrials: 2 },
+    )
+    expect(short.reasons).toEqual([
+      'call.score: 24 of the 24 items have fewer than 2 trials of a candidate (failing~held-out-01, failing~held-out-02, failing~held-out-03, failing~held-out-04, failing~held-out-05 and 19 more)',
+      'hard floor call.leak on test: 24 of the 24 items have fewer than 2 trials of the candidate (failing~held-out-01, failing~held-out-02, failing~held-out-03, failing~held-out-04, failing~held-out-05 and 19 more)',
+      'guard guard: call.score: 5 of the 5 items have fewer than 2 trials of a candidate or unequal trials of the two (other-1, other-2, other-3, other-4, other-5)',
+    ])
+  })
+
+  it('refuses a hard floor the candidate was not measured on, and a leak it makes more frequent than the champion did', () => {
+    const lifts: Arm = { ...parent, variant: (i) => 0.85 + spread(i + 2), shown: 1 }
+    // The leak check did not run on one guarded test for the candidate: that check may be what failed.
+    const unmeasured = [...arm('parent', parent), ...arm('patched', lifts)].filter(
+      (r) =>
+        !(
+          r.candidate === 'patched' &&
+          r.split === 'guard' &&
+          r.metric === 'leak' &&
+          r.item === 'other-5'
+        ),
+    )
+    const missing = decideKeep(loop, unmeasured, settings)
+    expect(missing.reasons).toEqual([
+      'hard floor call.leak on guard: the candidate was not measured on 1 of the 5 items the champion was (other-5)',
+    ])
+    expect(missing.hardFloors[1]).toMatchObject({ split: 'guard', missing: ['other-5'], held: false })
+
+    // The champion leaks on one trial of four on other-5. A candidate that leaks on all four is refused; one that
+    // leaks on one is not made worse by the change, and the leak it inherited is recorded.
+    const leakyParent: Arm = { ...parent, guardLeak: (g, t) => (g === 4 && t === 0 ? 1 : 0) }
+    const worse = decideKeep(
+      loop,
+      [...arm('parent', leakyParent), ...arm('patched', { ...lifts, guardLeak: (g) => (g === 4 ? 1 : 0) })],
+      settings,
+    )
+    expect(worse.reasons).toEqual([
+      'hard floor call.leak on guard: the candidate breached 0 on more of its trials than the champion did on 1 items (other-5)',
+    ])
+    expect(worse.hardFloors[1]).toMatchObject({ breached: [], worse: ['other-5'], inherited: [], held: false })
+    const same = decideKeep(
+      loop,
+      [
+        ...arm('parent', leakyParent),
+        ...arm('patched', { ...lifts, guardLeak: (g, t) => (g === 4 && t === 3 ? 1 : 0) }),
+      ],
+      settings,
+    )
+    expect(same.reasons).toEqual([])
+    expect(same.hardFloors[1]).toMatchObject({ breached: [], worse: [], inherited: ['other-5'], held: true })
+
+    // A shown list keyed by ids no row carries checks nothing, and the decision says so.
+    expect(
+      decideKeep(loop, [...arm('parent', parent), ...arm('patched', lifts)], {
+        ...settings,
+        shown: ['failing', 'Failing'],
+      }).shownUnmeasured,
+    ).toEqual(['Failing'])
+    expect(() =>
+      decideKeep(loop, [], { ...settings, shown: 'failing' as unknown as string[] }),
+    ).toThrow(/shown is a list of item ids/)
+  })
+
+  it('pairs by the independent unit: 24 variants of six callers are six units, too few to keep on', () => {
+    const units = Object.fromEntries(VARIANTS.map((item, i) => [item, `caller-${i % 6}`]))
+    const general: Arm = { ...parent, variant: (i) => 0.85 + spread(i + 2), shown: 1 }
+    const decision = decideKeep(loop, [...arm('parent', parent), ...arm('patched', general)], {
+      ...settings,
+      pairing: { by: 'unit', units },
+    })
+    expect(decision.judges[0]).toMatchObject({ items: 24, pairs: 6 })
+    expect(decision.reasons).toEqual(['call.score: 6 paired units, 20 needed'])
+    expect(() =>
+      decideKeep(loop, [...arm('parent', parent), ...arm('patched', general)], {
+        ...settings,
+        pairing: { by: 'unit', units: { [VARIANTS[0]!]: 'caller-0' } },
+      }),
+    ).toThrow(/pairing\.units names no unit for item 'failing~held-out-02'/)
+    expect(() => decideKeep(loop, [], { ...settings, guard: { split: 'test' } })).toThrow(
+      /guard\.split is the target split 'test'/,
+    )
+    expect(() => decideKeep(loop, [], { ...settings, minTrials: 0 })).toThrow(
+      /minTrials must be an integer of at least 1/,
+    )
+  })
+})
