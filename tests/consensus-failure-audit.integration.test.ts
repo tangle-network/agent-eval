@@ -168,7 +168,7 @@ describe('consensus failure audit', () => {
     expect(outcome.failedCheckCount).toBe(21)
     expect(outcome.failedChecks).toHaveLength(20)
     expect(outcome.checks).toHaveLength(21)
-    expect(outcome.checks.filter((check) => check.passed === null)).toEqual([
+    expect(outcome.checks?.filter((check) => check.passed === null)).toEqual([
       { id: 'check-20', passed: null },
     ])
   })

@@ -23,10 +23,11 @@ export interface VerificationOutcome {
   passedChecks: string[]
   failedChecks: string[]
   /**
-   * Every check. One past the reported-name cap is `passed: null`: it was run,
-   * and the capped name lists do not carry its verdict. The counts do.
+   * Every check this outcome recorded. Absent when it recorded none.
+   * One past the reported-name cap is `passed: null`: it was run, and the
+   * capped name lists do not carry its verdict. The counts do.
    */
-  checks: { id: string; passed: boolean | null }[]
+  checks?: { id: string; passed: boolean | null }[]
 }
 
 export interface VerificationResultFile {
