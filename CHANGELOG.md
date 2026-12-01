@@ -4,6 +4,14 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.41] — 2026-12-01
+
+- Refuse invalid receipt owner names before starting work
+- Bind composed native search receipts to the optimization method
+- fix(release): authenticate public Actions evidence reads
+- chore(release): 2.0.40
+- chore(eval): update the pinned SkillOpt source
+
 ## [2.0.40] — 2026-12-01
 
 - chore(eval): update the pinned SkillOpt source
