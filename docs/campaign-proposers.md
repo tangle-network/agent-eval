@@ -27,6 +27,12 @@ Both entry points take the same per-cell dispatch, so the target decides what to
 | One artifact per case | Your `agent(surface, scenario, ctx)` | Your judge; `defaultProductionGate` | `describeArtifact`, or the artifact text |
 | A multi-turn conversation with a simulated user | `multishotRollout(...).agent` and its `dispatchRef` | `conversationJudge()`; `conversationGate()` refuses arms that met a different user or seed | `describeConversation` ([multi-turn optimization](./multi-turn-optimization.md)) |
 
+If a provider cannot identify its served snapshot, a proposer run may use
+`modelIdentity: 'provisional-train'` with `budget.holdout: 'deferred'`.
+The run scores candidates on training cases and retains scores, receipts, artifacts,
+and the serving-identity gap. It issues a hold and omits the release analysis and
+held-out lift. Use an independently verified serving snapshot for final comparison.
+
 ## Compose searches over a candidate
 
 Use `scopedOptimizationMethod()` to change one projection while scoring the complete candidate.

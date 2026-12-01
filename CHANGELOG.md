@@ -6,6 +6,10 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ## Unreleased
 
+### Added
+
+- Proposer-mode `selfImprove` can retain scored training campaigns while serving identity remains unverified. This mode defers held-out work, records a hold, and retains the identity gap for later review.
+
 ### Changed meanings
 
 - A campaign cell records `judgeServedModels`, the served model ids of its successful judge calls. Resuming a campaign whose cached cells recorded a build asks each such judge for the id it is served now. A difference refuses the resume unless `rerunInvalidCachedCells` is set, in which case only those cells are judged again. A cell written before this field, and a judge that cannot observe a served id, stay reusable.

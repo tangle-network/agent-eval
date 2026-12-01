@@ -91,6 +91,60 @@ afterEach(() => {
 })
 
 describe('selfImprove provenance emission (durable by default)', () => {
+  it('retains scored proposals without a served snapshot only in an explicit training run', async () => {
+    const ran: string[] = []
+    const options = {
+      agent: async (surface: MutableSurface, scenario: S, context: DispatchContext) => {
+        ran.push(scenario.id)
+        const paid = await context.cost.runPaidCall({
+          actor: 'training-provider',
+          model: 'unknown',
+          maximumCharge: { externallyEnforcedMaximumUsd: 0 },
+          execute: async () => ({ text: String(surface) }),
+          receipt: () => ({ model: 'unknown', inputTokens: 12, outputTokens: 3, actualCostUsd: 0 }),
+        })
+        if (!paid.succeeded) throw paid.error
+        return paid.value
+      },
+      modelIdentity: 'provisional-train' as const,
+      scenarios: SCENARIOS.slice(0, 2),
+      judge,
+      baselineSurface: 'BASE',
+      proposer,
+      runDir,
+    }
+    await expect(selfImprove(options)).rejects.toThrow('provisional model identity')
+    await expect(
+      selfImprove({
+        ...options,
+        autoOnPromote: 'pr',
+        budget: { holdout: 'deferred' },
+      }),
+    ).rejects.toThrow('provisional model identity')
+    expect(ran).toEqual([])
+
+    const result = await selfImprove({
+      ...options,
+      budget: { holdout: 'deferred', generations: 1, populationSize: 1 },
+    })
+    expect(ran.sort()).toEqual(['s0', 's0', 's1', 's1'])
+    expect(result.winner).toMatchObject({ surface: 'BASE STRICT_SCHEMA', compositeMean: 1 })
+    expect(result.gateDecision).toBe('hold')
+    expect(result.lift).toBeUndefined()
+    expect(result.raw.baselineOnHoldout.cells).toEqual([])
+    expect(result.insight).toMatchObject({ n: 0 })
+    expect(result.insight.lift).toBeUndefined()
+    expect(result.receipts.map((receipt) => receipt.model)).toEqual(
+      Array.from({ length: 4 }, () => 'unknown'),
+    )
+    expect(JSON.parse(readFileSync(provenanceRecordPath(runDir), 'utf8'))).toMatchObject({
+      modelIdentity: 'provisional-train',
+      holdout: 'deferred',
+      gate: { decision: 'hold' },
+      backend: { models: ['unknown'], workerCallCount: 4 },
+    })
+  }, 60_000)
+
   it('threads rationale + diff + durable provenance, and the +lift recomputes from disk', async () => {
     let captured: LoopProvenanceRecord | undefined
     const result = await selfImprove<S, A>({
