@@ -239,7 +239,7 @@
     "typecheck": "tsc --noEmit",
     "typecheck:examples": "tsc -p tsconfig.examples.json",
     "typecheck:scripts": "tsc -p tsconfig.script.json",
-    "lint": "biome check src",
+    "lint": "biome check src && node scripts/check-analyst-benchmark-implementation.mjs --source-only",
     "format": "biome format --write src",
     "check:skill": "node scripts/check-skill.mjs",
     "check:model-ids": "node scripts/check-model-id-requests.mjs",

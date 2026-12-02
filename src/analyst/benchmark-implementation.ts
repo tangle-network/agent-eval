@@ -60,6 +60,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
   'src/analyst/benchmark-verification-artifacts.ts',
   'src/analyst/benchmark-verification-outcome.ts',
   'src/analyst/benchmark.ts',
+  'src/analyst/chat-trace-engine.ts',
   'src/analyst/definition.ts',
   'src/analyst/dspy-rlm-engine.ts',
   'src/analyst/engine.ts',
@@ -97,6 +98,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
   'src/campaign/search-ledger-file.ts',
   'src/campaign/single-run-lock.ts',
   'src/campaign/storage.ts',
+  'src/chat-json-call.ts',
   'src/concurrency.ts',
   'src/cost-ledger.ts',
   'src/cost-ledger/errors.ts',
@@ -184,7 +186,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
 ])
 
 export const ANALYST_BENCHMARK_IMPLEMENTATION_SHA256 =
-  '59691637e91500f0b7f1f7db7bccc462c9bf0f4e19be9456b17103a82b52a1d5'
+  'c9bbb96f9cecf3a04a17ecc042dba3e7cb644294e24efa8a713831feb33b4a17'
 
 export function analystBenchmarkImplementationDigest() {
   return ANALYST_BENCHMARK_IMPLEMENTATION_SHA256
