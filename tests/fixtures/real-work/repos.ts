@@ -92,6 +92,15 @@ function mergePullRequest(
   )
 }
 
+/** Squash-merge `files` as pull request `n`: one commit on main whose subject ends with ` (#n)`, as GitHub writes it. */
+function squashPullRequest(
+  dir: string,
+  change: { n: number; date: string; subject: string; files: Record<string, string> },
+): void {
+  for (const [path, content] of Object.entries(change.files)) write(dir, path, content)
+  commitAll(dir, `${change.subject} (#${change.n})`, change.date)
+}
+
 /** How the fixture gate reports, mimicking the runner the repository declares. */
 type GateFormat = 'jest' | 'tap' | 'vitest' | 'pytest'
 
@@ -638,7 +647,8 @@ test('single item', () => { expectCall(recoverQueue([9]), [9], 'service.recoverQ
 
 /**
  * Two merges after the widget-lib release: #25 adds `repeat` to the widget and
- * #26 a vowel counter in its own file, so the next release has new tasks.
+ * #26, squash-merged, a vowel counter in its own file, so the next release has
+ * new tasks.
  */
 export function widgetFollowUps(dir: string): void {
   const widget = readFileSync(join(dir, 'src/widget.js'), 'utf8')
@@ -656,9 +666,8 @@ export function widgetFollowUps(dir: string): void {
       ),
     },
   })
-  mergePullRequest(dir, {
+  squashPullRequest(dir, {
     n: 26,
-    branch: 'feat/vowels',
     date: daysAgo(2),
     subject: 'feat: count vowels',
     files: {

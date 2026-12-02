@@ -12,12 +12,12 @@ import { BUILDER_COMMIT_ENV, git, gitOrThrow } from './process'
 
 export interface MergedChange {
   mergedCommit: string
-  /** The merge's first parent: the default branch just before the change. */
+  /** The first parent: the default branch just before the change. */
   snapshotCommit: string
   mergedAt: string
-  /** The merge commit's subject. */
+  /** The merge commit's subject, or the squash commit's. */
   subject: string
-  /** The subject of the merged branch's tip commit, which names the change itself. */
+  /** The merged branch's tip subject, or the squash subject without its ` (#n)`: the change's own name. */
   branchSubject: string
   authorName: string
   authorEmail: string
@@ -54,17 +54,21 @@ export function ensureCache(outDir: string, repo: RealWorkRepo): string {
 
 const LOG_FORMAT = '%H%x09%P%x09%cI%x09%an%x09%ae%x09%s'
 
+/** A squash-merged pull request: one commit on the default branch whose subject ends with ` (#n)`, as GitHub writes it. */
+const SQUASHED = / \(#(\d+)\)$/
+
 /**
- * First-parent merges on the default branch, newest first, optionally bounded
- * by committer time. A later fix is looked for in the same list, so a merge on
- * some other branch never counts as one.
+ * Merged pull requests on the default branch, newest first, optionally bounded
+ * by committer time: first-parent merge commits and squash-merged commits. A
+ * commit pushed without a pull request is neither. A later fix is looked for in
+ * the same list, so a merge on some other branch never counts as one.
  */
 export function listMerges(
   cache: string,
   repo: RealWorkRepo,
   window: { sinceMs?: number; untilMs?: number } = {},
 ): MergedChange[] {
-  const args = ['log', '--first-parent', '--merges', '--no-show-signature']
+  const args = ['log', '--first-parent', '--no-show-signature']
   if (window.sinceMs !== undefined) args.push(`--since=${new Date(window.sinceMs).toISOString()}`)
   if (window.untilMs !== undefined) args.push(`--until=${new Date(window.untilMs).toISOString()}`)
   args.push(`--pretty=format:${LOG_FORMAT}`, repo.defaultBranch, '--')
@@ -72,7 +76,7 @@ export function listMerges(
   return out
     .split('\n')
     .filter(Boolean)
-    .map((line) => {
+    .flatMap((line) => {
       const [
         mergedCommit = '',
         parents = '',
@@ -82,17 +86,24 @@ export function listMerges(
         subject = '',
       ] = line.split('\t')
       const [firstParent = '', branchTip] = parents.split(' ')
-      const prMatch = subject.match(/#(\d+)/)
-      return {
-        mergedCommit,
-        snapshotCommit: firstParent,
-        mergedAt,
-        subject,
-        branchSubject: branchTip === undefined ? subject : commitSubject(cache, branchTip),
-        authorName,
-        authorEmail,
-        prNumber: prMatch?.[1] === undefined ? null : Number(prMatch[1]),
-      }
+      const squashed = branchTip === undefined ? subject.match(SQUASHED) : null
+      if (branchTip === undefined && squashed === null) return []
+      const prNumber = squashed?.[1] ?? subject.match(/#(\d+)/)?.[1]
+      return [
+        {
+          mergedCommit,
+          snapshotCommit: firstParent,
+          mergedAt,
+          subject,
+          branchSubject:
+            branchTip === undefined
+              ? subject.replace(SQUASHED, '')
+              : commitSubject(cache, branchTip),
+          authorName,
+          authorEmail,
+          prNumber: prNumber === undefined ? null : Number(prNumber),
+        },
+      ]
     })
 }
 
