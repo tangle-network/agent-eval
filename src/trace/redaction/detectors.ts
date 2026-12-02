@@ -633,6 +633,22 @@ function spokenTokens(run: string): SpokenToken[] {
 }
 
 /**
+ * Whether the stretch from `start` to the next pause reads as a 24-hour time: a zero word and a digit word for the
+ * hour, then minutes as a tens or teen word (with a ones word after a tens word) or as a zero word and a digit word
+ * ("oh nine thirty", "zero eight forty-five", "oh nine oh five").
+ */
+function readsAsTime(tokens: readonly SpokenToken[], start: number): boolean {
+  let end = start + 1
+  while (end < tokens.length && !tokens[end]?.paused) end += 1
+  const kinds = tokens.slice(start + 2, end).map((token) => token.kind)
+  const [minute, unit] = kinds
+  if (kinds.length === 1) return minute === 'ten' || minute === 'teen'
+  if (kinds.length === 2)
+    return (minute === 'ten' && unit === 'one') || (minute === 'zero' && unit === 'one')
+  return false
+}
+
+/**
  * The digits a run of number words and numerals stands for when it reads as a number someone dictated, else 0.
  *
  * A digit word or a numeral's digit counts once, a teen twice and a tens word twice, except where adjacent words compose
@@ -662,6 +678,10 @@ export function spokenDigitCount(run: string): number {
   }
   const kindAt = (index: number) => tokens[index]?.kind
   const otherNumberWord = tokens.some((token) => token.kind !== 'numeral' && token.word !== 'null')
+  // Numerals each after a comma, as a code literal lists them ("[null, 1, 2, 3]"); dictated groups are spaced.
+  const commaList = tokens.every(
+    (token, index) => index === 0 || token.kind !== 'numeral' || token.paused,
+  )
   let digits = 0
   let unitDigits = 0
   let words = 0
@@ -682,7 +702,8 @@ export function spokenDigitCount(run: string): number {
       continue
     }
     const nextPaused = tokens[index + 1]?.paused ?? false
-    if (token.word === 'null' && !otherNumberWord && (token.paused || nextPaused)) continue
+    if (token.word === 'null' && !otherNumberWord && commaList && (token.paused || nextPaused))
+      continue
     const next = nextPaused ? undefined : wordAt(index + 1)
     const nextKind = nextPaused ? undefined : kindAt(index + 1)
     words += 1
@@ -708,29 +729,20 @@ export function spokenDigitCount(run: string): number {
       digits += 2
     }
   }
-  const joinedCarry = carrierWords >= 2
+  const opensDictated = tokens.some((token, index) => {
+    if ((index > 0 && !token.paused) || token.kind === 'numeral') return false
+    const second = tokens[index + 1]
+    if (!second || second.paused || second.kind !== 'one') return false
+    if (token.kind === 'zero') return !readsAsTime(tokens, index)
+    return token.word === second.word && !SPOKEN_AMBIGUOUS.has(token.word)
+  })
+  // Numerals joined by punctuation carry beside two number words, or after a dictated opening ("zéro six, 12-85-60-61").
+  const joinedCarry = carrierWords >= 2 || opensDictated
   const carriers = carrierWords + numerals + (joinedCarry ? joinedNumerals : 0)
   if (joinedCarry) {
     digits += joinedDigits
     unitDigits += joinedDigits
   }
-  const opensDictated = tokens.some((token, index) => {
-    if (index > 0 && !token.paused) return false
-    const second = tokens[index + 1]
-    if (!second || second.paused || token.kind === 'numeral' || second.kind !== 'one') return false
-    // "oh nine thirty" is a time.
-    const third = tokens[index + 2]
-    if (
-      token.word === 'oh' &&
-      third &&
-      !third.paused &&
-      (third.kind === 'ten' || third.kind === 'teen')
-    )
-      return false
-    return (
-      token.kind === 'zero' || (token.word === second.word && !SPOKEN_AMBIGUOUS.has(token.word))
-    )
-  })
   if (words === 0 || carriers < 2 || (!opensDictated && unitDigits * 2 < digits)) return 0
   return digits
 }
