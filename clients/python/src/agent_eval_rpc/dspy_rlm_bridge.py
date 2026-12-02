@@ -502,7 +502,8 @@ def _structured_report(
     prompt = (
         "Return one JSON object in the response schema named trace_analysis_report. "
         "answer is a direct prose answer. findings is an array of cited findings. "
-        "Each excerpt must be an exact span string of at least 8 characters, copied from the investigation output. "
+        "Each excerpt must be an exact span string of at least 8 characters, "
+        "copied from the investigation output. "
         "A prose-only reply is not a finding.\n"
         f"Question: {question}\n"
         f"Draft answer: {draft_answer}\n"
@@ -527,7 +528,9 @@ def _structured_report(
     except (TypeError, ValueError):
         return [], None, calls
     reported_answer = payload.get("answer")
-    return rows, reported_answer if isinstance(reported_answer, str) and reported_answer.strip() else None, calls
+    if not isinstance(reported_answer, str) or not reported_answer.strip():
+        reported_answer = None
+    return rows, reported_answer, calls
 
 
 def _uses_codetrace_contract(instructions: str) -> bool:
