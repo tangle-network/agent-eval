@@ -4,6 +4,18 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.42] — 2026-12-02
+
+- fix(real-work): count squash-merged pull requests as merged changes (#1481)
+- Pin the analyst benchmark digest to the advisory cap sources.
+- Keep the advisory charge condition on one line for the formatter.
+- Accept an over-cap completion when the route cannot enforce max_tokens.
+- Use the formatter quote style in the ask-route investigation test.
+- Preserve campaign failures in the strict search ledger
+- Let the red ask-route test typecheck before the cap option exists.
+- Keep the ask-route investigation test within the formatter line width.
+- Prove an /ask investigation still dies when the route ignores its token cap.
+
 ## [Unreleased]
 
 - An /ask route that cannot enforce max_tokens accepts the response and records the overrun. The default investigation ceiling covers every model call, input included. An enforcing route still refuses an overrun.
