@@ -5,13 +5,19 @@
  */
 
 export type {
+  BlameFixChange,
   ChangeOutcome,
   ChangeOutcomeIndex,
   ChangeOutcomeReading,
   InvocationChanges,
   SessionChanges,
 } from './change-outcome'
-export { HOTFIX_WINDOW_DAYS, indexChangeOutcomes, joinInvocationToChanges } from './change-outcome'
+export {
+  blameConfirmedFixes,
+  HOTFIX_WINDOW_DAYS,
+  indexChangeOutcomes,
+  joinInvocationToChanges,
+} from './change-outcome'
 export type { ProcedureRegistryCommandIo } from './command'
 export { runProcedureRegistryCommand } from './command'
 export type {

@@ -10,6 +10,27 @@
  */
 
 import { ValidationError } from '../errors'
+import { type BlameFixChange, confirmFixesByBlame } from './blame-fix'
+
+export type { BlameFixChange }
+
+/**
+ * Blame-confirmed fixes for merged pull requests in one git directory.
+ * Each result is a {@link ChangeOutcome} whose `hotfixMethod` is `blame-confirmed`.
+ * `merged` is true because every input is an already merged pull request.
+ * `gateGreenFirstTry` stays unknown: this producer does not read the gate.
+ */
+export function blameConfirmedFixes(
+  gitDir: string,
+  changes: readonly BlameFixChange[],
+  options: { observedAt: string },
+): {
+  outcomes: Array<ChangeOutcome & { hotfixMethod: 'blame-confirmed' }>
+  /** Every later merge that makes `hotfixed` true, earliest first. */
+  pairs: { earlier: string; later: string }[]
+} {
+  return confirmFixesByBlame(gitDir, changes, options, HOTFIX_WINDOW_DAYS)
+}
 
 /** A later merged change that fixes this one lands within this many days. */
 export const HOTFIX_WINDOW_DAYS = 7
@@ -29,6 +50,11 @@ export interface ChangeOutcome {
   hotfixed: boolean | null
   /** The window `hotfixed` was judged over. Must be {@link HOTFIX_WINDOW_DAYS}. */
   hotfixWindowDays: number
+  /**
+   * How `hotfixed` was decided, when the caller names a method.
+   * `blame-confirmed` is {@link blameConfirmedFixes}.
+   */
+  hotfixMethod?: 'blame-confirmed'
 }
 
 /** A change's outcome as the registry reads it: each field is the caller's, or unknown. */
@@ -37,6 +63,8 @@ export interface ChangeOutcomeReading {
   merged: boolean | null
   gateGreenFirstTry: boolean | null
   hotfixed: boolean | null
+  /** Present when the outcome named a method and the window is the 7-day one. */
+  hotfixMethod?: 'blame-confirmed'
 }
 
 export interface ChangeOutcomeIndex {
@@ -69,6 +97,8 @@ export function indexChangeOutcomes(outcomes: Iterable<ChangeOutcome>): ChangeOu
       gateGreenFirstTry: outcome.gateGreenFirstTry,
       hotfixed: sameWindow ? outcome.hotfixed : null,
     }
+    if (sameWindow && outcome.hotfixMethod !== undefined)
+      reading.hotfixMethod = outcome.hotfixMethod
     const known = byRef.get(outcome.ref)
     if (known !== undefined) {
       duplicates += 1

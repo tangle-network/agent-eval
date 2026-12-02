@@ -149,12 +149,18 @@ function readOutcomes(path: string): ChangeOutcome[] {
     if (typeof item.hotfixWindowDays !== 'number') {
       throw new Error(`--outcomes ${path}: entry ${index} needs hotfixWindowDays`)
     }
+    if (item.hotfixMethod !== undefined && item.hotfixMethod !== 'blame-confirmed') {
+      throw new Error(`--outcomes ${path}: entry ${index} hotfixMethod is not blame-confirmed`)
+    }
     return {
       ref: item.ref,
       merged: tri(item, 'merged', index),
       gateGreenFirstTry: tri(item, 'gateGreenFirstTry', index),
       hotfixed: tri(item, 'hotfixed', index),
       hotfixWindowDays: item.hotfixWindowDays,
+      ...(item.hotfixMethod === 'blame-confirmed'
+        ? { hotfixMethod: 'blame-confirmed' as const }
+        : {}),
     }
   })
 }

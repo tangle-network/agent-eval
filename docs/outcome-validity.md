@@ -194,6 +194,7 @@ Name the size measure as the outcome's `exposure`.
 Its bins are fixed before the cut, every other measure is also tested inside them, and only a measure that passes there is climbed; the exposure itself is reported and never climbed.
 Bins cut at quantiles leave some exposure inside each bin, so a measure that tracks the exposure closely can still show a small effect inside bins; read its size, not only its label.
 An outcome defined by overlap with the change's own content, such as "a later fix touched the same lines", is exposed by construction: record a stricter outcome that does not depend on size, such as a later fix that names the change, and report it beside the overlap outcome.
+`blameConfirmedFixes` is that record: a later merge within 7 days deletes a line this change added, git blame on the later merge's parent attributes the line to this change, and the later merge cites this change, uses a fix word, or reverts it. It sets `hotfixed` and names the method `blame-confirmed`.
 
 Prediction is not causation.
 An admitted measure forecasts the outcome of changes like these; it does not show that raising the measure raises the outcome, and a climbed measure can be moved without the work it used to reflect.
