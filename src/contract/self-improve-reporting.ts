@@ -9,7 +9,13 @@ import type {
   Scenario,
 } from '../campaign/types'
 import { ValidationError } from '../errors'
-import { modelHasSnapshot, type RunRecord, type RunSplitTag } from '../run-record'
+import {
+  isMixedModelList,
+  MIXED_MODELS,
+  modelHasSnapshot,
+  type RunRecord,
+  type RunSplitTag,
+} from '../run-record'
 
 export function pairedCompositeSummary<TArtifact, TScenario extends Scenario>(
   baseline: CampaignResult<TArtifact, TScenario>,
@@ -64,20 +70,16 @@ export function cellsToRunRecords<TArtifact>(
   const configHash = surfaceContentHash(candidateId)
   return cells.map((cell) => {
     const receiptModels = cellReceiptModels(cell)
-    if (receiptModels.length > 1) {
-      throw new ValidationError(
-        `selfImprove cell ${cell.cellId} used multiple agent models: ${receiptModels.join(', ')}`,
-      )
-    }
-    const model = receiptModels[0] ?? fallbackModel
+    const mixed = receiptModels.length > 1
+    const model = mixed ? MIXED_MODELS : (receiptModels[0] ?? fallbackModel)
     if (!model) {
       throw new ValidationError(
         `selfImprove.model is required when cell ${cell.cellId} has no paid-call model receipt`,
       )
     }
-    if (!modelHasSnapshot(model)) {
+    if (mixed ? !isMixedModelList(receiptModels) : !modelHasSnapshot(model)) {
       throw new ValidationError(
-        `selfImprove model "${model}" lacks a snapshot version for cell ${cell.cellId}`,
+        `selfImprove model "${receiptModels.join(', ') || model}" lacks a snapshot version for cell ${cell.cellId}`,
       )
     }
     return campaignCellToRunRecord(cell, {
@@ -92,6 +94,7 @@ export function cellsToRunRecords<TArtifact>(
           .split('')
           .reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 0),
       model,
+      ...(mixed ? { servedModels: receiptModels } : {}),
       promptHash,
       configHash,
       commitSha: 'cell',

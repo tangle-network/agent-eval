@@ -65,6 +65,8 @@ export interface PendingCostCallView extends PendingCostCall {
 
 export interface CostReceipt extends CostCallBase, CostUsage {
   costBreakdown?: CostBreakdown
+  /** Exact snapshots on a single aggregate charge spanning multiple model calls. */
+  servedModels?: readonly string[]
   status: 'settled'
   costUsd: number
   costUnknown: boolean
@@ -90,6 +92,8 @@ export type CostLedgerRecord = PendingCostCall | CostReceipt
 export interface CostReceiptInput extends CostUsage {
   costBreakdown?: CostBreakdown
   model: string
+  /** Exact snapshots on a single aggregate charge. Use the model value `mixed`. */
+  servedModels?: readonly string[]
   /** Caller-supplied rates for a local estimate when the provider does not report billed cost. */
   customTokenPricing?: CustomTokenPricing
   actualCostUsd?: number

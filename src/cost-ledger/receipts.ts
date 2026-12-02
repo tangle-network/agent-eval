@@ -1,6 +1,7 @@
 /** Create, validate, filter, and detach the receipts stored by a cost ledger. */
 import { z } from 'zod'
 import { ValidationError } from '../errors'
+import { isMixedModelList, MIXED_MODELS } from '../run-record'
 import type {
   CostCallBase,
   CostLedgerFilter,
@@ -68,6 +69,7 @@ const CostBreakdownSchema = z.strictObject({
 })
 const CostReceiptBaseShape = {
   costBreakdown: CostBreakdownSchema.optional(),
+  servedModels: z.array(z.string()).optional(),
   status: z.literal('settled'),
   ...CostCallBaseShape,
   inputTokens: TokenCount,
@@ -91,6 +93,8 @@ export const CostReceiptSchema = z
 
 function validateCostReceipt(
   receipt: CostUsage & {
+    model: string
+    servedModels?: CostReceipt['servedModels']
     costUsd: number
     costUnknown: boolean
     usageUnknown: boolean
@@ -101,6 +105,15 @@ function validateCostReceipt(
   },
   ctx: z.RefinementCtx,
 ): void {
+  if (receipt.model === MIXED_MODELS || receipt.servedModels !== undefined) {
+    if (receipt.model !== MIXED_MODELS || !isMixedModelList(receipt.servedModels)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['servedModels'],
+        message: 'expected distinct immutable served models',
+      })
+    }
+  }
   const split = receipt.costBreakdown
   if (split) {
     if (
@@ -249,6 +262,7 @@ export function buildReceipt(
       phase: pending.phase,
       actor: pending.actor,
       model: observed.model,
+      ...(observed.servedModels === undefined ? {} : { servedModels: [...observed.servedModels] }),
       inputTokens: observed.inputTokens,
       outputTokens: observed.outputTokens,
       ...(observed.reasoningTokens === undefined
@@ -348,9 +362,10 @@ export function clonePendingCall(record: PendingCostCall): PendingCostCall {
 }
 
 export function cloneReceipt(receipt: CostReceipt): CostReceipt {
-  const { pricing, tags, costBreakdown, ...rest } = receipt
+  const { pricing, tags, costBreakdown, servedModels, ...rest } = receipt
   return {
     ...rest,
+    ...(servedModels ? { servedModels: [...servedModels] } : {}),
     ...(costBreakdown ? { costBreakdown: structuredClone(costBreakdown) } : {}),
     ...(tags ? { tags: { ...tags } } : {}),
     ...(pricing ? { pricing: { ...pricing } } : {}),

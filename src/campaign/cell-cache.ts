@@ -60,12 +60,12 @@ export function assertScheduleCachesReusable<TScenario extends Scenario>(args: {
 }
 
 export function modelEvidenceFromReceipts(
-  receipts: ReadonlyArray<Pick<CostReceipt, 'model' | 'error'>>,
+  receipts: ReadonlyArray<Pick<CostReceipt, 'model' | 'servedModels' | 'error'>>,
 ): Pick<CampaignCellResult<unknown>, 'resolvedModels' | 'resolvedModel'> {
   // A failed call's receipt names the requested id or `unknown`, not a served model, so a cell
   // whose calls all failed reports none.
   const served = receipts.filter((receipt) => receipt.error === undefined)
-  const models = [...new Set(served.map(({ model }) => model))]
+  const models = [...new Set(served.flatMap(({ model, servedModels }) => servedModels ?? [model]))]
   if (models.length === 0) return {}
   return {
     resolvedModels: models,

@@ -31,7 +31,7 @@ import {
   type LedgerTrustedHeadRemoval,
 } from '../ledger-core'
 import { MemoryLedgerJournal, replayLedgerText } from '../ledger-core/journal'
-import { modelHasSnapshot } from '../run-record'
+import { isMixedModelList, MIXED_MODELS, modelHasSnapshot } from '../run-record'
 import {
   SearchLedgerConflictError,
   SearchLedgerError,
@@ -95,8 +95,18 @@ const ModelIdentitySchema = z.union([
 ])
 
 const ExecutionIdentitySchema = z
-  .object({ model: ModelIdentitySchema, agent: SourceRefSchema, benchmark: SourceRefSchema })
+  .object({
+    model: ModelIdentitySchema,
+    servedModels: z.array(z.string()).refine(isMixedModelList).optional(),
+    agent: SourceRefSchema,
+    benchmark: SourceRefSchema,
+  })
   .strict()
+  .refine(
+    ({ model, servedModels }) =>
+      servedModels === undefined || ('alias' in model && model.alias === MIXED_MODELS),
+    { path: ['servedModels'], message: 'multiple snapshots require mixed model identity' },
+  )
 
 const SURFACE_KINDS = [
   'prompt',

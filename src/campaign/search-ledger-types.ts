@@ -251,6 +251,8 @@ export type SearchTraceRef =
 
 export interface SearchExecutionIdentity {
   model: SearchModelIdentity
+  /** Exact served snapshots when an attempt used multiple models. */
+  servedModels?: string[]
   agent: SearchSourceRef
   benchmark: SearchSourceRef
 }

@@ -16,8 +16,11 @@ import {
   type Scenario,
   transientDispatchFailure,
 } from '../../src/campaign/index'
+import { campaignCellSearchResult } from '../../src/campaign/search-campaign-cell'
 import { CostLedger } from '../../src/cost-ledger'
+import { cellsToRunRecords } from '../../src/contract/self-improve-reporting'
 import { BackendIntegrityError } from '../../src/integrity/backend-integrity'
+import { MIXED_MODELS } from '../../src/run-record'
 
 interface FakeScenario extends Scenario {
   id: string
@@ -175,6 +178,49 @@ describe('runCampaign — core primitive', () => {
     expect(resumed.cells[0]!.cached).toBe(true)
     expect(resumed.cells[0]!.resolvedModels).toEqual(models)
     expect(resumed.cells[0]!.resolvedModel).toBeUndefined()
+  })
+
+  it('reopens one graph charge with both served snapshots in the run and search evidence', async () => {
+    const servedModels = ['claude-sonnet-4-6', 'claude-haiku-4-5-20251001']
+    const dispatch: DispatchFn<FakeScenario, FakeArtifact> = async (scenario, ctx) => {
+      const paid = await ctx.cost.runPaidCall({
+        actor: 'graph',
+        execute: async () => ({ text: 'done', intent: scenario.intent }),
+        receipt: () => ({
+          model: MIXED_MODELS,
+          servedModels,
+          inputTokens: 20,
+          outputTokens: 4,
+          actualCostUsd: 0.002,
+        }),
+      })
+      if (!paid.succeeded) throw paid.error
+      return paid.value
+    }
+    const options = { scenarios: SCENARIOS.slice(0, 1), dispatch, runDir }
+    await runCampaign(options)
+    const resumed = await runCampaign(options)
+    const [cell] = resumed.cells
+    expect(cell).toMatchObject({
+      cached: true,
+      resolvedModels: servedModels,
+      tokenUsage: { input: 20, output: 4 },
+      costUsd: 0.002,
+    })
+    expect(cell!.costCallIds).toHaveLength(1)
+    expect(cell!.resolvedModel).toBeUndefined()
+    const records = cellsToRunRecords([cell!], 'baseline', 'graph-run', 'instructions', 'holdout')
+    expect(records[0]).toMatchObject({ model: MIXED_MODELS, servedModels, costUsd: 0.002 })
+    const source = { uri: 'file:///graph', revision: 'a'.repeat(40) }
+    const search = campaignCellSearchResult(cell!, {
+      execution: {
+        model: { provider: 'anthropic', snapshot: servedModels[0]! },
+        agent: source,
+        benchmark: source,
+      },
+      lane: 'graph',
+    })
+    expect(search.identity).toMatchObject({ model: { alias: MIXED_MODELS }, servedModels })
   })
 
   it('uses common random seeds for scenario variants in the same seed group', async () => {
