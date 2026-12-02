@@ -84,27 +84,24 @@ export function tryAcquireAtomicFileLock(
   if (!Number.isSafeInteger(pid) || pid <= 0) {
     throw new AtomicFileLockError('atomic file lock pid must be a positive integer')
   }
-  const owner: AtomicFileLockOwner = { ...readLockHolderIdentity(pid), nonce: randomUUID() }
+  let owner: AtomicFileLockOwner | undefined
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    if (existsSync(recoveryPath(options.lockPath))) {
-      const recovery = tryAcquireRecoveryLease(options.lockPath, owner, attempt)
-      if (!recovery) return { acquired: false, reason: 'recovery' }
-      try {
-        return recoverLock(options.lockPath, owner, attempt)
-      } finally {
-        recovery.release()
-      }
-    }
-    if (tryLinkOwner(options.lockPath, owner, `acquire.${attempt}`)) {
-      return acquired(options.lockPath, owner)
-    }
-
-    const holder = ownerState(options.lockPath)
-    if (holder.state === 'missing') continue
-    if (holder.state === 'held') {
+    // A live holder is already authoritative. Contenders can poll without creating and
+    // unlinking losing owner files on the same filesystem the holder is trying to sync.
+    const holder = existsSync(recoveryPath(options.lockPath))
+      ? undefined
+      : ownerState(options.lockPath)
+    if (holder?.state === 'held') {
       return { acquired: false, reason: 'held', holder: holder.owner }
     }
 
+    owner ??= { ...readLockHolderIdentity(pid), nonce: randomUUID() }
+    if (holder?.state === 'missing') {
+      if (tryLinkOwner(options.lockPath, owner, `acquire.${attempt}`)) {
+        return acquired(options.lockPath, owner)
+      }
+      continue
+    }
     const recovery = tryAcquireRecoveryLease(options.lockPath, owner, attempt)
     if (!recovery) return { acquired: false, reason: 'recovery' }
     try {
