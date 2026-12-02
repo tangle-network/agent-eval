@@ -2,11 +2,13 @@
  * A task's environment is the repository's own build, run twice in two clean
  * directories at the snapshot from the same frozen lockfile.
  *
- * - `treeDigest` covers the source tree at the snapshot, without the install
- *   and build outputs.
+ * - `treeDigest` covers the source tree at the snapshot, without the build
+ *   outputs or any `node_modules` directory: a workspace package's own install
+ *   sits beside its source.
  * - `imageDigest` covers the installed tree. Symlinks hash as their link text,
- *   pnpm's timestamped bookkeeping is left out, and the build directory's own
- *   path is normalized so two directories can compare equal.
+ *   pnpm's timestamped bookkeeping is left out in every `node_modules`, and the
+ *   build directory's own path is normalized so two directories can compare
+ *   equal.
  *
  * Both builds must exit 0 and agree on both digests, or the candidate is
  * `env-unbuildable`.
@@ -35,10 +37,12 @@ export interface EnvironmentRecord {
   error: string | null
 }
 
-const INSTALL_BOOKKEEPING = [
-  'node_modules/.modules.yaml',
-  'node_modules/.pnpm-workspace-state-v1.json',
-]
+/** pnpm's timestamped bookkeeping, in the root's and each workspace package's `node_modules`. */
+const INSTALL_BOOKKEEPING = ['.modules.yaml', '.pnpm-workspace-state-v1.json']
+const isBookkeeping = (path: string): boolean =>
+  INSTALL_BOOKKEEPING.some(
+    (name) => path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`),
+  )
 
 /** Literal substitutions applied before hashing, so two build directories compare equal. */
 type PathReplacements = ReadonlyArray<readonly [from: string, to: string]>
@@ -60,12 +64,19 @@ function entrySha(path: string, replace: PathReplacements = []): LedgerHash {
 /** Digest of a directory: the canonical form of its sorted `[path, sha256]` pairs. */
 function linkPreservingTreeDigest(
   root: string,
-  options: { exclude?: readonly string[]; replace?: PathReplacements } = {},
+  options: {
+    exclude?: readonly string[]
+    skipDirectories?: readonly string[]
+    skip?: (path: string) => boolean
+    replace?: PathReplacements
+  } = {},
 ): LedgerHash {
   const exclude = options.exclude ?? []
-  const pairs = walkFiles(root)
+  const pairs = walkFiles(root, ['.git', ...(options.skipDirectories ?? [])])
     .filter(
-      (path) => !exclude.some((pattern) => path === pattern || path.startsWith(`${pattern}/`)),
+      (path) =>
+        !exclude.some((pattern) => path === pattern || path.startsWith(`${pattern}/`)) &&
+        !options.skip?.(path),
     )
     .map((path) => [path, entrySha(join(root, path), options.replace)])
   return hashCanonical(pairs)
@@ -86,7 +97,7 @@ export async function buildEnvironment(
   if (!repo.build) {
     return { buildable: false, builds: [], lockfileSha256: lockfile, error: 'no build command' }
   }
-  const outputs = ['node_modules', ...repo.build.outputs]
+  const outputs = repo.build.outputs
   const builds: EnvironmentBuild[] = []
   let error: string | null = null
   for (let index = 1; index <= 2; index++) {
@@ -102,8 +113,11 @@ export async function buildEnvironment(
       builds.push({
         buildId: `build-${index}-${id}`,
         exitCode: installed?.exitCode ?? 1,
-        treeDigest: linkPreservingTreeDigest(dir, { exclude: outputs }),
-        imageDigest: linkPreservingTreeDigest(dir, { exclude: INSTALL_BOOKKEEPING, replace }),
+        treeDigest: linkPreservingTreeDigest(dir, {
+          exclude: outputs,
+          skipDirectories: ['node_modules'],
+        }),
+        imageDigest: linkPreservingTreeDigest(dir, { skip: isBookkeeping, replace }),
       })
     } catch (caught) {
       error = caught instanceof Error ? caught.message : String(caught)
