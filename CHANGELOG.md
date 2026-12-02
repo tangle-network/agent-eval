@@ -4,6 +4,14 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.45] — 2026-12-02
+
+- Refresh the benchmark fingerprint for ledger improvements
+- Format the served snapshot validation error
+- Read the active lock owner before attempting to publish another
+- Preserve multiple served snapshots on one campaign charge
+- fix(ci): include the managed adoption scripts directory
+
 ## [2.0.44] — 2026-12-02
 
 - Emit the change-outcome entry from the package build.
