@@ -412,7 +412,10 @@ export function validateRunRecord(input: unknown): RunRecord {
   // stopped before a model identity was observed.
   if (obj.model === MIXED_MODELS || obj.servedModels !== undefined) {
     if (obj.model !== MIXED_MODELS || !isMixedModelList(obj.servedModels)) {
-      throw new RunRecordValidationError('expected distinct immutable served models', 'servedModels')
+      throw new RunRecordValidationError(
+        'expected distinct immutable served models',
+        'servedModels',
+      )
     }
   } else if (
     !modelHasSnapshot(obj.model as string) &&
