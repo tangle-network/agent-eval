@@ -63,6 +63,26 @@ export const MODEL_PRICING: Record<string, TokenPrice> = {
   // $0.10 / $0.50 per Mtok. Exact, because the coarse gpt-5 family row would
   // overstate it 12x on input and 20x on output.
   'gpt-6-luna': { input: 0.0001, output: 0.0005 },
+  // OpenAI's published standard rate
+  // (https://developers.openai.com/api/docs/pricing, read 2026-12-02),
+  // per Mtok: input / cached input / 30-minute cache write / output.
+  // gpt-6.2-astra: $8 / $0.40 / $10 / $40. Over 272,000 input tokens:
+  // $16 / $0.80 / $20 / $60. The ledger applies that long rate when
+  // input + cache read + cache write exceeds 272,000. Exact, because
+  // gpt-6-luna is $0.10 / $0.50 and a gpt-6 family row would price one wrong.
+  'gpt-6.2-astra': {
+    input: 0.008,
+    output: 0.04,
+    cacheRead: 0.0004,
+    cacheWrite: 0.01,
+    longPrompt: {
+      aboveTokens: 272_000,
+      input: 0.016,
+      output: 0.06,
+      cacheRead: 0.0008,
+      cacheWrite: 0.02,
+    },
+  },
   // Router receipts for the served id `gpt-5-mini-2025-08-07` solve exactly
   // to $0.25 / $2 per Mtok; the gpt-5 family row is 5x too high.
   'gpt-5-mini': { input: 0.00025, output: 0.002 },
