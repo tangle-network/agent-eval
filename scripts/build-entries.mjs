@@ -25,6 +25,7 @@ export const buildEntries = {
   'search/index': 'src/search/index.ts',
   'ledger-core/index': 'src/ledger-core/index.ts',
   'ledger-core/lock-holder': 'src/ledger-core/lock-holder.ts',
+  'procedure-registry/change-outcome': 'src/procedure-registry/change-outcome.ts',
   'authenticity/index': 'src/authenticity/index.ts',
   'contract/index': 'src/contract/index.ts',
   'rollout/index': 'src/rollout/index.ts',

@@ -129,6 +129,11 @@
       "import": "./dist/ledger-core/index.js",
       "default": "./dist/ledger-core/index.js"
     },
+    "./procedure-registry/change-outcome": {
+      "types": "./dist/procedure-registry/change-outcome.d.ts",
+      "import": "./dist/procedure-registry/change-outcome.js",
+      "default": "./dist/procedure-registry/change-outcome.js"
+    },
     "./lock-holder": {
       "types": "./dist/ledger-core/lock-holder.d.ts",
       "import": "./dist/ledger-core/lock-holder.js",
