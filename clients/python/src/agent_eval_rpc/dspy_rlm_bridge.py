@@ -400,7 +400,7 @@ def _analyze(input_value: dict[str, Any]) -> dict[str, Any]:
     report_schema = input_value.get("reportSchema")
     if (
         typed_findings is None
-        and not findings
+        and _needs_structured_report(findings)
         and isinstance(report_schema, dict)
         and report_schema.get("name") == "trace_analysis_report"
     ):
@@ -410,6 +410,7 @@ def _analyze(input_value: dict[str, Any]) -> dict[str, Any]:
             report_schema,
             input_value["question"],
             answer,
+            _trajectory_text(trajectory),
         )
         model_calls += report_calls
         if reported_findings:
@@ -436,12 +437,44 @@ def _analyze(input_value: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# kind-factory.ts MINIMUM_EXCERPT_LENGTH. A shorter quote is not a finding.
+_MINIMUM_CITABLE_EXCERPT = 8
+
+
+def _needs_structured_report(findings: list[dict[str, Any]]) -> bool:
+    """Empty submissions and quotes the contract refuses both need the schema call."""
+    if not findings:
+        return True
+    excerpts: list[str] = []
+    for row in findings:
+        evidence = row.get("evidence")
+        if not isinstance(evidence, list):
+            continue
+        for item in evidence:
+            if isinstance(item, dict) and isinstance(item.get("excerpt"), str):
+                excerpts.append(item["excerpt"])
+    return bool(excerpts) and all(len(excerpt) < _MINIMUM_CITABLE_EXCERPT for excerpt in excerpts)
+
+
+def _trajectory_text(trajectory: list[Any]) -> str:
+    parts: list[str] = []
+    for entry in trajectory[-8:]:
+        if not isinstance(entry, dict):
+            continue
+        for key in ("output", "code"):
+            value = entry.get(key)
+            if isinstance(value, str) and value.strip():
+                parts.append(value.strip())
+    return "\n".join(parts)[-6000:]
+
+
 def _structured_report(
     dspy: Any,
     model_proxy: dict[str, Any],
     schema: dict[str, Any],
     question: str,
     draft_answer: str,
+    observed: str,
 ) -> tuple[list[dict[str, Any]], str | None, int]:
     """One native schema call for the findings the chat engine already decodes.
 
@@ -469,10 +502,11 @@ def _structured_report(
     prompt = (
         "Return one JSON object in the response schema named trace_analysis_report. "
         "answer is a direct prose answer. findings is an array of cited findings. "
-        "Each excerpt must be an exact span string of at least 8 characters. "
+        "Each excerpt must be an exact span string of at least 8 characters, copied from the investigation output. "
         "A prose-only reply is not a finding.\n"
         f"Question: {question}\n"
-        f"Draft answer: {draft_answer}"
+        f"Draft answer: {draft_answer}\n"
+        f"Investigation output:\n{observed}"
     )
     try:
         completions = lm(prompt)
