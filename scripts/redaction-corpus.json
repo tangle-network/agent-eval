@@ -531,6 +531,69 @@
           "it's oh seven seven, twenty, thirty, ",
           "forty"
         ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "my number is zéro six ",
+          "12 85 60 61"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "seis 42 31 20 ",
+          "15 00"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "meine Nummer ist null 30 12 34 ",
+          "56 7"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "appuyez sur un. zéro six douze quatre-vingt-cinq soixante ",
+          "soixante et un"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "il numero è tre quattro sette, ventitré, quarantacinque, ",
+          "sessantotto"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "meine Nummer ist null eins fünf eins, dreiundzwanzig, fünfundvierzig, ",
+          "siebenundsechzig"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "o número é nove nove, dezesseis, vinte e três, ",
+          "quarenta e cinco"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "mijn nummer is nul zes, vierendertig, eenentwintig, ",
+          "zevenenveertig"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "המספר שלי חמש חמש, עשרים ושלוש, ארבעים וחמש, ",
+          "שישים ושבע"
+        ]
       }
     ],
     "mustNotFlag": [
@@ -585,7 +648,16 @@
       "una 01/12/2026",
       "args: [null, 1, 2, 3, 4, 5, 6]",
       "between nineteen eighty-five and nineteen ninety-nine",
-      "one one-hour slot at two thirty, three fifteen"
+      "one one-hour slot at two thirty, three fifteen",
+      "slots at nine oh five, ten fifteen and eleven thirty",
+      "the train leaves at nine oh five, ten twenty and ten fifty",
+      "oh nine thirty, ten fifteen, eleven forty-five",
+      "um two, twenty-five, thirty, forty",
+      "Day one, 3/5/2026",
+      "Day one, 12/1/2026",
+      "replica two: 192.168.1.5",
+      "we processed um 2,400,000 records",
+      "[1, 2, 3, 4, 5, 6, null]"
     ]
   },
   "knownSecrets": {

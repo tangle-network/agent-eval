@@ -457,10 +457,14 @@ function numericPrivacyKind(
 /**
  * Number words as speech-to-text writes a number read aloud ("five five five oh one four three"), by language and
  * class. The languages are the ones voice agents commonly serve; a language missing here is covered only by its
- * numerals and by known values.
+ * numerals and by known values. `compound` matches one word that is a tens word and a ones word written together
+ * ("dreiundzwanzig", "vierendertig", "ventitré", "veintitrés").
  */
 const SPOKEN_NUMBER_WORDS: Readonly<
-  Record<string, { zero: string; ones: string; teens: string; tens: string; repeat?: string }>
+  Record<
+    string,
+    { zero: string; ones: string; teens: string; tens: string; repeat?: string; compound?: string }
+  >
 > = {
   en: {
     zero: 'zero oh',
@@ -475,6 +479,7 @@ const SPOKEN_NUMBER_WORDS: Readonly<
     teens: 'diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve',
     tens: 'veinte treinta cuarenta cincuenta sesenta setenta ochenta noventa',
     repeat: 'doble triple',
+    compound: 'veinti(?:uno|ún|una|dós|dos|trés|tres|cuatro|cinco|séis|seis|siete|ocho|nueve)',
   },
   fr: {
     zero: 'zéro',
@@ -485,27 +490,35 @@ const SPOKEN_NUMBER_WORDS: Readonly<
   de: {
     zero: 'null',
     ones: 'eins ein zwei zwo drei vier fünf sechs sieben acht neun',
-    teens: 'zehn elf zwölf',
+    teens: 'zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn',
     tens: 'zwanzig dreißig vierzig fünfzig sechzig siebzig achtzig neunzig',
+    compound:
+      '(?:ein|zwei|drei|vier|fünf|sechs|sieben|acht|neun)und(?:zwanzig|dreißig|vierzig|fünfzig|sechzig|siebzig|achtzig|neunzig)',
   },
   it: {
     zero: 'zero',
     ones: 'uno una due tre quattro cinque sei sette otto nove',
-    teens: 'dieci undici dodici',
+    teens:
+      'dieci undici dodici tredici quattordici quindici sedici diciassette diciotto diciannove',
     tens: 'venti trenta quaranta cinquanta sessanta settanta ottanta novanta',
+    compound:
+      '(?:vent|trent|quarant|cinquant|sessant|settant|ottant|novant)[ai]?(?:uno|due|tré|tre|quattro|cinque|sei|sette|otto|nove)',
   },
   pt: {
     zero: 'zero',
     // "meia" is six in Brazilian Portuguese phone reading.
     ones: 'um uma dois duas três quatro cinco seis meia sete oito nove',
-    teens: 'dez onze doze',
+    teens:
+      'dez onze doze treze catorze quatorze quinze dezesseis dezasseis dezessete dezassete dezoito dezenove dezanove',
     tens: 'vinte trinta quarenta cinquenta sessenta setenta oitenta noventa',
   },
   nl: {
     zero: 'nul',
     ones: 'een één twee drie vier vijf zes zeven acht negen',
-    teens: 'tien elf twaalf',
+    teens: 'tien elf twaalf dertien veertien vijftien zestien zeventien achttien negentien',
     tens: 'twintig dertig veertig vijftig zestig zeventig tachtig negentig',
+    compound:
+      '(?:een|één|twee|drie|vier|vijf|zes|zeven|acht|negen)[eë]n(?:twintig|dertig|veertig|vijftig|zestig|zeventig|tachtig|negentig)',
   },
   he: {
     zero: 'אפס',
@@ -530,13 +543,39 @@ const SPOKEN_CLASS: ReadonlyMap<string, SpokenClass> = new Map(
   ]),
 )
 
+const SPOKEN_COMPOUNDS = Object.values(SPOKEN_NUMBER_WORDS)
+  .map((language) => language.compound)
+  .filter((compound): compound is string => compound !== undefined)
+const SPOKEN_COMPOUND = new RegExp(`^(?:${SPOKEN_COMPOUNDS.join('|')})$`, 'u')
+
+/** Hebrew writes "and" as a prefix on the next word ("ושלוש", "and three"). */
+const HEBREW_AND = 'ו'
+
 /** Words that join two number words ("cuarenta y tres", "vingt et un") and stand for no digit. */
 const SPOKEN_JOINERS: ReadonlySet<string> = new Set(['and', 'y', 'e', 'et', 'und'])
+
+/** Digit words that are also articles or fillers, so two of them in a row ("um um", "un un") are not a number. */
+const SPOKEN_AMBIGUOUS: ReadonlySet<string> = new Set([
+  'um',
+  'uma',
+  'un',
+  'une',
+  'una',
+  'uno',
+  'ein',
+  'een',
+  'one',
+])
 
 /** Fewest digits a spoken run must stand for to be redacted: a local phone number without its area code. */
 const SPOKEN_NUMBER_MIN_DIGITS = 7
 
-const SPOKEN_TOKEN = `(?:${[...SPOKEN_CLASS.keys()]
+const SPOKEN_TOKEN = `(?:${[
+  ...SPOKEN_COMPOUNDS,
+  ...[...SPOKEN_CLASS.keys()].map((word) =>
+    /^\p{Script=Hebrew}/u.test(word) ? `${HEBREW_AND}?${word}` : word,
+  ),
+]
   .sort((left, right) => right.length - left.length)
   .join('|')}|\\d+)`
 // Between two tokens: punctuation or space, and at most one joining word.
@@ -546,90 +585,153 @@ const SPOKEN_NUMBER = new RegExp(
   'giu',
 )
 
+type SpokenToken =
+  | { kind: SpokenClass | 'compound'; word: string; paused: boolean }
+  /** Digits written as numerals; `joined` when two or more groups are joined by punctuation with no space (a date). */
+  | { kind: 'numeral'; digits: number; joined: boolean; paused: boolean }
+
 /**
- * The digits a run of number words and numerals stands for when it reads as a number someone dictated, else 0.
- *
- * A digit word or a numeral's digit counts once, a teen twice and a tens word twice, except where adjacent words compose
- * one two-digit number: a tens word before a ones word ("forty three", "vingt et un") or a teen ("soixante-dix"),
- * "quatre" before "vingt", and "dix" before a ones word ("dix-sept"). "double" and "triple" repeat the next digit.
- *
- * A run is a dictated number when it opens on two digit words with no pause between them ("zéro six", "oh two",
- * "seis seis"), as a national number read in pairs does, or else when its digits come mostly from digit words and
- * numerals, as a number read digit by digit does. Times, years and prices read aloud ("two thirty, three fifteen and four
- * forty-five", "nineteen eighty-five and nineteen ninety-nine") come mostly from tens and teens and are left alone; so is
- * an English number read in pairs from its first digit ("twelve thirty-four fifty-six seventy-eight"), which reads the
- * same as a list of times.
- *
- * It also needs two carriers: words other than a zero word, and numerals. A numeral of more than one digit (a year, a
- * date's parts) carries only beside two such words, so "day one, 2026-12-01" is not a number; and "null", a code
- * literal as often as a German zero, counts only beside another number word, so `[null, 1, 2, 3, 4, 5, 6]` is not one.
+ * The run's tokens, each with whether a pause (a comma, a stop, a colon or a slash) comes before it. Numerals joined
+ * by punctuation with no space ("2026-12-01", "192.168.1.5", "2,400,000") are one token; joining words are dropped.
  */
-export function spokenDigitCount(run: string): number {
-  // Tokens with the punctuation before each: words compose one number only across a space, a dash or a joining word,
-  // never across a comma or a stop ("two thirty, three fifteen" is two times, not "thirty-three").
-  const tokens: string[] = []
-  const pausedBefore: boolean[] = []
-  let paused = false
+function spokenTokens(run: string): SpokenToken[] {
+  const tokens: SpokenToken[] = []
+  let separator = ''
   for (const [index, part] of run
     .toLowerCase()
     .split(/([\s,.;:/–—-]+)/u)
     .entries()) {
     if (index % 2 === 1) {
-      paused ||= /[,.;:/]/u.test(part)
+      separator += part
       continue
     }
-    if (part === '' || SPOKEN_JOINERS.has(part)) continue
-    tokens.push(part)
-    pausedBefore.push(paused)
-    paused = false
+    if (part === '') continue
+    if (SPOKEN_JOINERS.has(part)) {
+      separator += ' '
+      continue
+    }
+    const paused = /[,.;:/]/u.test(separator)
+    const last = tokens.at(-1)
+    if (/^\d+$/u.test(part)) {
+      if (last?.kind === 'numeral' && separator !== '' && !/\s/u.test(separator)) {
+        last.digits += part.length
+        last.joined = true
+      } else {
+        tokens.push({ kind: 'numeral', digits: part.length, joined: false, paused })
+      }
+    } else {
+      const word =
+        !SPOKEN_CLASS.has(part) && part.startsWith(HEBREW_AND)
+          ? part.slice(HEBREW_AND.length)
+          : part
+      const kind = SPOKEN_COMPOUND.test(word) ? 'compound' : SPOKEN_CLASS.get(word)
+      if (kind !== undefined) tokens.push({ kind, word, paused })
+    }
+    separator = ''
   }
+  return tokens
+}
+
+/**
+ * The digits a run of number words and numerals stands for when it reads as a number someone dictated, else 0.
+ *
+ * A digit word or a numeral's digit counts once, a teen twice and a tens word twice, except where adjacent words compose
+ * one two-digit number: a tens word before a ones word ("forty three", "vingt et un") or a teen ("soixante-dix"),
+ * "quatre" before "vingt", and "dix" before a ones word ("dix-sept"); a compound word counts twice. "double" and
+ * "triple" repeat the next digit. Words compose only across a space, a dash or a joining word, never across a pause
+ * ("two thirty, three fifteen" is two times, not "thirty-three").
+ *
+ * A run is a dictated number when a stretch of it opens on a zero word and a digit word with no pause between them
+ * ("zéro six", "cero seis"), or on one digit word said twice ("seis seis"), as a national number read in pairs does;
+ * or else when its digits come mostly from digit words and numerals, as a number read digit by digit does. Times,
+ * years and prices read aloud ("nine oh five, ten fifteen", "oh nine thirty", "nineteen eighty-five and nineteen
+ * ninety-nine") come mostly from tens and teens and are left alone; so is a number read in pairs from its first digit
+ * ("twelve thirty-four fifty-six seventy-eight", "cincuenta y cinco, doce, treinta y cuatro"), which reads the same as
+ * a list of times or ages.
+ *
+ * It also needs a number word and two carriers: words other than a zero word, and numerals. Numerals joined by
+ * punctuation (a date, an address, a thousands figure) carry only beside two such words, so "day one, 3/5/2026" is not
+ * a number; and "null" beside a comma, with no other number word, is a code literal, so `[null, 1, 2, 3, 4, 5, 6]` is
+ * not one.
+ */
+export function spokenDigitCount(run: string): number {
+  const tokens = spokenTokens(run)
+  const wordAt = (index: number): string | undefined => {
+    const token = tokens[index]
+    return token && token.kind !== 'numeral' ? token.word : undefined
+  }
+  const kindAt = (index: number) => tokens[index]?.kind
+  const otherNumberWord = tokens.some((token) => token.kind !== 'numeral' && token.word !== 'null')
   let digits = 0
   let unitDigits = 0
   let words = 0
-  let nullWords = 0
   let carrierWords = 0
-  let digitNumerals = 0
-  let longNumerals = 0
+  let numerals = 0
+  let joinedDigits = 0
+  let joinedNumerals = 0
   for (const [index, token] of tokens.entries()) {
-    if (/^\d+$/.test(token)) {
-      digits += token.length
-      unitDigits += token.length
-      if (token.length === 1) digitNumerals += 1
-      else longNumerals += 1
+    if (token.kind === 'numeral') {
+      if (token.joined) {
+        joinedNumerals += 1
+        joinedDigits += token.digits
+      } else {
+        numerals += 1
+        digits += token.digits
+        unitDigits += token.digits
+      }
       continue
     }
-    const kind = SPOKEN_CLASS.get(token)
-    if (kind === undefined) continue
-    const next = pausedBefore[index + 1] ? undefined : tokens[index + 1]
-    const nextKind = next === undefined ? undefined : SPOKEN_CLASS.get(next)
+    const nextPaused = tokens[index + 1]?.paused ?? false
+    if (token.word === 'null' && !otherNumberWord && (token.paused || nextPaused)) continue
+    const next = nextPaused ? undefined : wordAt(index + 1)
+    const nextKind = nextPaused ? undefined : kindAt(index + 1)
     words += 1
-    if (token === 'null') nullWords += 1
-    if (kind !== 'zero') carrierWords += 1
-    if (kind === 'zero' || kind === 'one') {
+    if (token.kind !== 'zero') carrierWords += 1
+    if (token.kind === 'zero' || token.kind === 'one') {
       // "quatre-vingt" is eighty: the "quatre" is part of the tens word.
-      if (token === 'quatre' && (next === 'vingt' || next === 'vingts')) continue
+      if (token.word === 'quatre' && (next === 'vingt' || next === 'vingts')) continue
       digits += 1
       unitDigits += 1
-    } else if (kind === 'repeat') {
-      const times = token === 'triple' ? 2 : 1
+    } else if (token.kind === 'repeat') {
+      const times = token.word === 'triple' ? 2 : 1
       digits += times
       unitDigits += times
-    } else if (kind === 'teen') {
+    } else if (token.kind === 'compound') {
+      digits += 2
+      unitDigits += 1
+    } else if (token.kind === 'teen') {
       // "dix-sept" is seventeen.
-      digits += token === 'dix' && nextKind === 'one' ? 1 : 2
+      digits += token.word === 'dix' && nextKind === 'one' ? 1 : 2
     } else if (nextKind === 'one') {
       digits += 1
     } else if (nextKind !== 'teen') {
       digits += 2
     }
   }
-  const carriers = carrierWords + digitNumerals + (carrierWords >= 2 ? longNumerals : 0)
-  const isDigitWord = (index: number) => {
-    const kind = SPOKEN_CLASS.get(tokens[index] ?? '')
-    return kind === 'zero' || kind === 'one'
+  const joinedCarry = carrierWords >= 2
+  const carriers = carrierWords + numerals + (joinedCarry ? joinedNumerals : 0)
+  if (joinedCarry) {
+    digits += joinedDigits
+    unitDigits += joinedDigits
   }
-  const opensDictated = isDigitWord(0) && isDigitWord(1) && !pausedBefore[1]
-  if (words === nullWords || carriers < 2 || (!opensDictated && unitDigits * 2 < digits)) return 0
+  const opensDictated = tokens.some((token, index) => {
+    if (index > 0 && !token.paused) return false
+    const second = tokens[index + 1]
+    if (!second || second.paused || token.kind === 'numeral' || second.kind !== 'one') return false
+    // "oh nine thirty" is a time.
+    const third = tokens[index + 2]
+    if (
+      token.word === 'oh' &&
+      third &&
+      !third.paused &&
+      (third.kind === 'ten' || third.kind === 'teen')
+    )
+      return false
+    return (
+      token.kind === 'zero' || (token.word === second.word && !SPOKEN_AMBIGUOUS.has(token.word))
+    )
+  })
+  if (words === 0 || carriers < 2 || (!opensDictated && unitDigits * 2 < digits)) return 0
   return digits
 }
 
