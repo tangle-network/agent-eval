@@ -128,7 +128,7 @@ async function investigate(args: {
     ...(args.outputTokenCap === undefined ? {} : { outputTokenCap: args.outputTokenCap }),
     timeoutMs: 60_000,
     runner: { command: process.execPath, args: ['-e', CHILD, '--'] },
-  } as DspyRlmTraceEngineOptions
+  } satisfies DspyRlmTraceEngineOptions
   const engine = createDspyRlmTraceEngine(options)
   return engine.analyze({
     analystId: 'ask-route',
@@ -145,8 +145,9 @@ describe('ask investigation model route', () => {
   it('completes when the route ignores max_tokens and records the overrun', async () => {
     const server = provider({ prompt_tokens: 20, completion_tokens: 5405 })
     const port = await listen(server)
-    const observations: Array<{ outputCapOverrun?: { completionTokens: number; requestedLimit: number } }> =
-      []
+    const observations: Array<{
+      outputCapOverrun?: { completionTokens: number; requestedLimit: number }
+    }> = []
     try {
       const result = await investigate({
         port,
@@ -201,7 +202,7 @@ describe('ask investigation model route', () => {
     }
   })
 
-  it('an explicit one-dollar ceiling still refuses once several calls of input exceed it', async () => {
+  it('a pinned one-dollar ceiling still refuses several input calls', async () => {
     const server = provider({ prompt_tokens: 250_000, completion_tokens: 10 })
     const port = await listen(server)
     try {
