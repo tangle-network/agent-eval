@@ -40,7 +40,7 @@ export function captureModelTreatment(
 export function compareModelIdentities(
   pairs: readonly ModelComparisonPair[],
   treatment?: ModelTreatment,
-  requireReported = false,
+  requireReported: boolean | 'roster' = false,
 ): ModelComparison {
   treatment = captureModelTreatment(treatment)
   const issues: ModelComparison['issues'] = []
@@ -57,9 +57,12 @@ export function compareModelIdentities(
     }
     const baseline = [...new Set(pair.baseline.map(modelSnapshotIdentity))]
     const candidate = [...new Set(pair.candidate.map(modelSnapshotIdentity))]
-    // A matched cell may call several models. A declared treatment names one snapshot per arm.
+    // A single-model record counts reported spellings; a treatment binds snapshot identities.
+    const counted =
+      requireReported === true ? [pair.baseline, pair.candidate] : [baseline, candidate]
     const reason =
-      treatment !== undefined && (baseline.length !== 1 || candidate.length !== 1)
+      (treatment !== undefined || requireReported === true) &&
+      counted.some((arm) => arm.length !== 1)
         ? 'each arm needs one unambiguous served model'
         : baseline.length === 0 || candidate.length === 0
           ? 'each arm needs a reported served model'

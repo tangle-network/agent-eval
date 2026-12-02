@@ -353,6 +353,7 @@ function measureMethodWinner<TScenario extends Scenario, TArtifact>(
     model: opts.model,
     modelTreatment: opts.modelTreatment,
     requireReportedModel: true,
+    allowMixedServedModels: opts.allowMixedServedModels,
     claim: opts.claim,
     finalEvidence: opts.finalEvidence,
     baselineSurface,
@@ -437,7 +438,7 @@ function analyzeMethodHoldout<TScenario extends Scenario, TArtifact>(
         runDir,
         baselineSurface,
         'holdout',
-        opts.model,
+        opts,
       ),
       ...(comparison.winnerOnHoldout === comparison.baselineOnHoldout
         ? []
@@ -447,7 +448,7 @@ function analyzeMethodHoldout<TScenario extends Scenario, TArtifact>(
             runDir,
             selected.winnerSurface,
             'holdout',
-            opts.model,
+            opts,
           )),
     ],
     baselineCandidateId: 'baseline',

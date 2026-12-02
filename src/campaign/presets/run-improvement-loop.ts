@@ -50,6 +50,8 @@ export type RunImprovementLoopOptions<
   /** Require one reported model id per arm (two spellings of one snapshot count as two), even
    *  when neither arm reports a model call. Enabled by selfImprove. */
   requireReportedModel?: boolean
+  /** Require matched pinned model rosters instead of single-model arms. */
+  allowMixedServedModels?: boolean
   /** Declare a harness change as part of the treatment, checked against the builds each
    *  arm's runtime reported through `ctx.observeHarness`. */
   harnessTreatment?: HarnessTreatment

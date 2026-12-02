@@ -161,6 +161,8 @@ export interface SelfImproveOptions<TScenario extends Scenario, TArtifact>
   modelIdentity?: 'provisional-train'
   /** Explicit pinned baseline/candidate models when the model itself is part of the treatment. */
   modelTreatment?: ModelTreatment
+  /** Let a cell report several pinned models. Both arms must serve the same snapshot roster. */
+  allowMixedServedModels?: boolean
   /** Version of execution behavior outside the candidate surface, used by measurement caches. */
   dispatchRef?: string
 
@@ -470,6 +472,7 @@ function assertSelfImproveSearchMode<TScenario extends Scenario, TArtifact>(
       opts.finalEvidence ||
       opts.model !== undefined ||
       opts.modelTreatment ||
+      opts.allowMixedServedModels ||
       (opts.autoOnPromote && opts.autoOnPromote !== 'none'))
   ) {
     throw new Error(
@@ -837,6 +840,7 @@ async function runSelfImprove<TScenario extends Scenario, TArtifact>(
     model: opts.model,
     modelTreatment: opts.modelTreatment,
     requireReportedModel: true,
+    allowMixedServedModels: opts.allowMixedServedModels,
     dispatchRef: opts.dispatchRef,
     proposer,
     judges: [opts.judge],
@@ -944,7 +948,7 @@ async function runSelfImprove<TScenario extends Scenario, TArtifact>(
               runDir,
               opts.baselineSurface,
               reportSplit,
-              opts.model,
+              opts,
             ),
             ...(reportWinnerCampaign === reportBaselineCampaign
               ? []
@@ -954,7 +958,7 @@ async function runSelfImprove<TScenario extends Scenario, TArtifact>(
                   runDir,
                   result.winnerSurface,
                   reportSplit,
-                  opts.model,
+                  opts,
                 )),
           ],
           baselineCandidateId: 'baseline',

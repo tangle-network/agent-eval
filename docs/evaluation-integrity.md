@@ -80,6 +80,10 @@ the retry's model alone, and a cell whose calls all failed reports no model.
 model under two spellings, holds promotion before the gate. In a baseline or winner cell the call
 then fails with a `SelfImproveRunError` whose cause is a `ValidationError` naming the cell; in a
 neutralized cell the hold is the only effect.
+For a graph with several worker models, set `allowMixedServedModels: true`. Every compared arm
+then needs a reported roster, and the same pinned snapshots must serve both arms. Eval retains the
+full roster with its original usage and cost. A declared `modelTreatment` still names one snapshot
+per arm.
 
 When changing the model is part of the experiment, declare
 `modelTreatment: { baseline: 'model@build-a', candidate: 'model@build-b' }`
