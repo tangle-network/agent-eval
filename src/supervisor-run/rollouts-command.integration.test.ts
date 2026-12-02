@@ -461,7 +461,8 @@ describe('supervisor-run rollouts', () => {
       readNativeTranscript,
     } = await nativeRun()
     await appendAttempt('attempt-1', true)
-    const firstRun = await runtimeRunRolloutLines(runDir, { readNativeTranscript })
+    const captureOptions = { readNativeTranscript, capturedAt: '2026-10-25T04:05:00.000Z' }
+    const firstRun = await runtimeRunRolloutLines(runDir, captureOptions)
     const first = firstRun.lines.find((line) => line.rollout_id === WORKER)!
     expect(first.provenance.lossy_projection).toBeUndefined()
     expect(first.provenance.tool_definitions_gap).toContain('no complete recorded tool inventory')
@@ -469,7 +470,7 @@ describe('supervisor-run rollouts', () => {
       { attempt_id: 'attempt-1', verified: true, native_session_ids: [session.nativeSessionId] },
     ])
     const graph = await runtimeRunRolloutLines(runDir, {
-      readNativeTranscript,
+      ...captureOptions,
       rootTranscript: 'not-applicable',
     })
     expect(graph.lines).toEqual(firstRun.lines)
