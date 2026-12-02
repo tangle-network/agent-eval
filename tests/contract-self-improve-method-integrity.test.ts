@@ -398,6 +398,34 @@ describe('complete method measurement integrity', () => {
     ).toBe(true)
   })
 
+  it('retains a Harbor preparation refusal in the search ledger', async () => {
+    const options = common()
+    const error =
+      'Command failed: ssh docker-replay-host df -B1 --output=avail /var/lib/docker\n' +
+      'banner exchange: Connection to UNKNOWN port 65535: invalid format\r\n'
+    await expect(
+      runOptimization({
+        ...options,
+        scenarios: [scenarios[0]!],
+        judges: [judge],
+        proposer: {
+          kind: 'unused',
+          propose: async () => {
+            throw new Error('an unmeasured incumbent cannot propose candidates')
+          },
+        },
+        dispatchWithSurface: async () => {
+          throw new Error(error)
+        },
+        populationSize: 1,
+        maxGenerations: 1,
+      }),
+    ).rejects.toThrow(/baseline is incomplete/)
+    expect(options.storage.read(`${options.runDir}/search/ledger.jsonl`)).toContain(
+      JSON.stringify(error.trim()),
+    )
+  })
+
   it('rejects a premeasured baseline from a different judge revision', async () => {
     const train = scenarios.slice(0, 3)
     const oldBaseline = await runCampaign({

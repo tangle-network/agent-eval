@@ -131,7 +131,7 @@ function campaignCellOutcome<TArtifact>(cell: CampaignCellResult<TArtifact>): Se
       metrics: {},
       error: {
         code: cell.errorStage ?? 'unscored',
-        message: cell.error ?? 'the cell produced no complete judge score',
+        message: cell.error?.trim() || 'the cell produced no complete judge score',
         retryable: false,
       },
     }
