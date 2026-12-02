@@ -543,6 +543,12 @@ describe('feedback trajectories', () => {
     expect(updated.attempts[0]!.feedback).toEqual([label])
     expect(entries).toHaveLength(1)
     expect(renderPreferenceMemoryMarkdown(entries)).toContain('make the rollout steps concrete')
+    expect(renderPreferenceMemoryMarkdown(entries)).toContain('Source: feedback-1')
+
+    const guidance = renderPreferenceMemoryMarkdown(entries, { includeSources: false })
+    expect(guidance).toContain('make the rollout steps concrete')
+    expect(guidance).not.toContain('feedback-1')
+    expect(guidance).not.toContain('Source:')
   })
 
   it('persists trajectories and skips corrupt JSONL records without losing valid data', async () => {
