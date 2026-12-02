@@ -543,10 +543,14 @@ export function decideKeep(
     } else if (!d.sufficient) {
       out.push(`${where}: ${verdict.pairs} paired ${unitWord(pairing)}, ${d.minimumPairs} needed`)
     } else if (outcome && !d.promote) {
+      // A refused interval that clears was refused by McNemar's exact test alone (promote needs both).
+      const against = d.clearsThreshold
+        ? `which clears ${threshold}, but McNemar's exact test does not reject (p = ${round(d.mcnemar?.pValue ?? Number.NaN)})`
+        : `which does not clear ${threshold}${d.exactTestVetoes ? "; McNemar's exact test does not reject" : ''}`
       out.push(
         d.indeterminate
           ? `${where}: the paired interval is indeterminate (${d.indeterminateCause})`
-          : `${where}: the paired gain is ${round(d.delta)}, interval [${round(d.low)}, ${round(d.high)}], which does not clear ${threshold}${d.exactTestVetoes ? "; McNemar's exact test does not reject" : ''}`,
+          : `${where}: the paired gain is ${round(d.delta)}, interval [${round(d.low)}, ${round(d.high)}], ${against}`,
       )
     }
     return out
