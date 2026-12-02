@@ -427,6 +427,11 @@ the reader does not infer a training partition from an outcome. Missing or
 structured execution inputs are retained explicitly: object inputs stay complete
 JSON instead of losing every field except `instruction` or `prompt`.
 
+When the execution owner knows the root is a deterministic controller, pass
+`rootTranscript: 'not-applicable'`. The reader still records missing worker
+transcripts and checks for root execution evidence. Workspace and reward gaps
+retain their own status.
+
 Execution event streams are audit projections and remain lossy even when they
 contain tool calls. A full native join uses `readNativeTranscript(request)`,
 injected by the execution owner. Eval reads each content-addressed

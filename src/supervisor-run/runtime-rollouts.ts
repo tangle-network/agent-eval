@@ -59,6 +59,8 @@ export interface RuntimeRunRolloutOptions {
   split?: RolloutSplit
   capturedAt?: string
   verdict?: RunVerdict | null
+  /** The caller knows the root is a deterministic controller without an agent transcript. */
+  rootTranscript?: 'not-applicable'
   /** Runtime's verified reader can be injected without making Eval depend on Runtime. */
   readNativeTranscript?: (
     request: RuntimeNativeTranscriptRequest,
@@ -507,7 +509,16 @@ export async function runtimeRunRolloutLines(
     const producer = fact.model === undefined ? null : producerOf(fact.model)
     const license = licenseClassOfName(producer?.model) ?? licenseClassOfName(producer?.harness)
     const harness = producer?.harness ?? node.policy.harness ?? 'sandbox'
-    const episode = await nodeSessions(runDir, harness, node.rollout_id, fact, options)
+    const deterministicRoot =
+      options.rootTranscript === 'not-applicable' &&
+      node.parent_rollout_id === null &&
+      src.rootTranscriptRef == null &&
+      fact.model === undefined &&
+      fact.executions.length === 0 &&
+      facts0.brain.meteredCount === 0
+    const episode: NodeSessions = deterministicRoot
+      ? { sessions: [], native: [], captures: [], gaps: [] }
+      : await nodeSessions(runDir, harness, node.rollout_id, fact, options)
     if (
       tree.gaps.some(
         (gap) => gap.code === 'journal-unavailable' || gap.code === 'source-row-malformed',
@@ -555,7 +566,9 @@ export async function runtimeRunRolloutLines(
               gap: [node.provenance.gap, ...episode.gaps].filter(Boolean).join('; '),
             }),
         native_captures: episode.captures,
-        ...(inventory.gap === undefined ? {} : { tool_definitions_gap: inventory.gap }),
+        ...(deterministicRoot || inventory.gap === undefined
+          ? {}
+          : { tool_definitions_gap: inventory.gap }),
       },
       outcome: judged(node, verdict, fact.unansweredSince),
     })
