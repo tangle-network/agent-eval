@@ -29,7 +29,7 @@ The builder records its own commit in the manifest: HEAD of the agent-eval check
 
 Before any environment is built, a candidate is `no-tests` when it touches no test path, `too-large` when it adds more than `maxAddedLines` lines or touches more than `maxFiles` files, and `generated-only` when every non-test file it touches is under a `generatedOnly` path. A repository without a gate makes its candidates `no-gate`.
 
-A candidate is `env-unbuildable` when its snapshot's lockfile differs from the lockfile at `gateRef` (the default branch unless set), when the repository declares no build command, when either build fails, when the two builds disagree on a digest, or when the environment fails to install before a graded run.
+Each environment installs from the lockfile frozen at the candidate's own snapshot, so one repository's tasks may span lockfile eras; the task page records `lockfile`, `lockfileAt` (the snapshot) and `lockfileSha256`. A candidate is `env-unbuildable` when its snapshot has no lockfile, when the repository declares no build command, when either build fails, when the two builds disagree on a digest, or when the environment fails to install before a graded run.
 
 Grading rejects a candidate as `no-tests` when the merged change's run reports no test, `tests-flaky` when the three runs of a receipt disagree, the snapshot's run fails without naming a failing test, or a test failing red does not pass green, `already-passes` when the snapshot passes, `generated-only` when the change touches only test files, `merged-fails` when the merged change does not pass, and `duplicate` when its merged commit is already a task. The retrieval stage moves a task it solves to `answer-in-notes`.
 

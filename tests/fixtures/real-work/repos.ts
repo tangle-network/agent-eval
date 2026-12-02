@@ -750,6 +750,13 @@ export function textKitRepo(root: string): { dir: string; name: string } {
       ),
     },
   })
+  // A dependency bump straight on main starts a second lockfile era: 41 and 42
+  // sit on the first lockfile, 43 and 44 on this one.
+  const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'))
+  lock.packages[''].version = '1.1.0'
+  lock.version = '1.1.0'
+  write(dir, 'package-lock.json', `${JSON.stringify(lock, null, 2)}\n`)
+  commitAll(dir, 'chore: bump the lockfile', daysAgo(55))
   text.push("export function wordCount(s) {\n  return s.split(' ').length\n}")
   mergePullRequest(dir, {
     n: 43,

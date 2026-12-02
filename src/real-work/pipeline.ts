@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { compareCodeUnits, type LedgerHash } from '../ledger-core/canonical'
 import { matchesDeclaredPath, type RealWorkConfig, type RealWorkRepo, repoNamed } from './config'
-import { buildEnvironment, lockfileSha } from './environment'
+import { buildEnvironment } from './environment'
 import { sha256Of } from './files'
 import {
   addedLines,
@@ -152,23 +152,19 @@ function preEnvironmentReason(
   return null
 }
 
-/** Two clean environment builds per eligible candidate, at its snapshot, from the frozen lockfile. */
+/**
+ * Two clean environment builds per eligible candidate, at its snapshot, from the
+ * lockfile frozen at that snapshot. Tasks of one repository may sit on different
+ * lockfile eras; each task records its own lockfile hash, and its two builds must
+ * agree.
+ */
 export async function stageBuildEnv(ctx: BuildContext): Promise<void> {
   const { config, state } = ctx
-  for (const repo of config.repos) {
-    const cache = requireCache(ctx, repo)
-    const lockfile = repo.gate?.lockfile ?? 'package-lock.json'
-    const gateRef = repo.gateRef ?? repo.defaultBranch
-    if (blobContent(cache, gateRef, lockfile) !== null) {
-      state.repoLockfiles[repo.name] = lockfileSha(cache, gateRef, lockfile)
-    }
-  }
   for (const candidate of state.candidates) {
     if (state.environments[candidate.id]) continue
     const repo = repoNamed(config, candidate.repo)
     const cache = requireCache(ctx, repo)
     const lockfile = repo.gate?.lockfile ?? 'package-lock.json'
-    const frozen = state.repoLockfiles[repo.name]
     const unbuildable = (error: string | null) => ({
       buildable: false,
       builds: [],
@@ -177,16 +173,8 @@ export async function stageBuildEnv(ctx: BuildContext): Promise<void> {
     })
     if (!repo.gate || preEnvironmentReason(candidate, config) !== null) {
       state.environments[candidate.id] = unbuildable(null)
-    } else if (frozen === undefined) {
-      state.environments[candidate.id] = unbuildable(
-        `${lockfile} is missing at ${repo.gateRef ?? repo.defaultBranch}`,
-      )
     } else if (blobContent(cache, candidate.snapshotCommit, lockfile) === null) {
       state.environments[candidate.id] = unbuildable(`${lockfile} is missing at the snapshot`)
-    } else if (lockfileSha(cache, candidate.snapshotCommit, lockfile) !== frozen) {
-      state.environments[candidate.id] = unbuildable(
-        `the snapshot's ${lockfile} differs from ${repo.gateRef ?? repo.defaultBranch}`,
-      )
     } else {
       state.environments[candidate.id] = await buildEnvironment(cache, repo, {
         snapshot: candidate.snapshotCommit,

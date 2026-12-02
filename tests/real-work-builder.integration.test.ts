@@ -90,6 +90,10 @@ interface TaskPage {
     appliedChangeSha256: Record<string, string>
   }
   environment: {
+    gateCommand: string
+    lockfile: string
+    lockfileAt: string
+    lockfileSha256: string
     builds: Array<{ buildId: string; exitCode: number; treeDigest: string; imageDigest: string }>
   }
   timeCut: {
@@ -346,6 +350,33 @@ describe('agent-eval real-work build over invented repositories', () => {
       yield: Math.round((tasks.length / candidates.length) * 1e4) / 1e4,
       byReason,
     })
+  })
+
+  it("builds each task at its own snapshot's lockfile, so one repository spans two lockfile eras", () => {
+    const textKit = tasks.filter((page) => page.repo === 'fixture-owner/text-kit')
+    expect(textKit.map((page) => page.id).sort()).toEqual([
+      'text-kit-41',
+      'text-kit-42',
+      'text-kit-43',
+      'text-kit-44',
+    ])
+    for (const page of tasks) {
+      const env = page.environment
+      const lock = git(repoDir(page.repo), ['show', `${page.snapshotCommit}:package-lock.json`], daysAgo(0))
+      expect(env.lockfile, page.id).toBe('package-lock.json')
+      expect(env.lockfileAt, page.id).toBe(page.snapshotCommit)
+      expect(env.lockfileSha256, page.id).toBe(sha256(lock))
+      expect(new Set(env.builds.map((b) => b.treeDigest)).size, page.id).toBe(1)
+      expect(manifest.repoGates[page.repo], page.id).toEqual({
+        command: env.gateCommand,
+        lockfile: 'package-lock.json',
+      })
+    }
+    const eras = (ids: string[]) =>
+      new Set(textKit.filter((page) => ids.includes(page.id)).map((page) => page.environment.lockfileSha256))
+    expect(eras(['text-kit-41', 'text-kit-42']).size).toBe(1)
+    expect(eras(['text-kit-43', 'text-kit-44']).size).toBe(1)
+    expect(eras(['text-kit-41', 'text-kit-42', 'text-kit-43', 'text-kit-44']).size).toBe(2)
   })
 
   it('records red failing and green passing over three agreeing runs, with digests that recompute', () => {

@@ -5,7 +5,6 @@
  */
 
 import { join } from 'node:path'
-import type { LedgerHash } from '../ledger-core/canonical'
 import type { RealWorkConfig } from './config'
 import type { EnvironmentRecord } from './environment'
 import { writeJsonAtomic } from './files'
@@ -25,7 +24,6 @@ function taskPage(
   config: RealWorkConfig,
   context: {
     builderCommit: string
-    lockfileSha256: LedgerHash | null
     environment: EnvironmentRecord
   },
 ) {
@@ -76,7 +74,9 @@ function taskPage(
     environment: {
       image: repo.image,
       gateCommand: repo.gate.command,
-      lockfileSha256: context.lockfileSha256,
+      lockfile: repo.gate.lockfile,
+      lockfileAt: task.snapshotCommit,
+      lockfileSha256: context.environment.lockfileSha256,
       needsService: repo.service?.needs ?? false,
       gateHasService: repo.service?.gateHas ?? false,
       services: repo.service?.services ?? [],
@@ -139,17 +139,16 @@ export function writeReport(
       join(outDir, 'tasks', `${task.id}.json`),
       taskPage(task, config, {
         builderCommit: build.builder.commit,
-        lockfileSha256: state.repoLockfiles[task.repo] ?? null,
         environment,
       }),
     )
   }
-  const repoGates: Record<string, { command: string | null; lockfileSha256: LedgerHash | null }> =
-    {}
+  // The command is the repository's; each task's page records the lockfile hash at its own snapshot.
+  const repoGates: Record<string, { command: string | null; lockfile: string | null }> = {}
   for (const repo of config.repos) {
     repoGates[repo.name] = {
       command: repo.gate?.command ?? null,
-      lockfileSha256: state.repoLockfiles[repo.name] ?? null,
+      lockfile: repo.gate?.lockfile ?? null,
     }
   }
   writeJsonAtomic(join(outDir, 'manifest.json'), {
