@@ -571,8 +571,13 @@ def _validate_analyze_input(value: dict[str, Any]) -> dict[str, Any]:
             "controlAdapter",
         },
         "analyze input",
-        optional={"taskInputs"},
+        optional={"taskInputs", "reportSchema"},
     )
+    if "reportSchema" in value:
+        schema = _require_object(value["reportSchema"], "reportSchema")
+        _require_non_empty_string(schema.get("name"), "reportSchema.name")
+        _require_object(schema.get("schema"), "reportSchema.schema")
+        _require_finite_json(schema, "reportSchema")
     if "taskInputs" in value:
         task_inputs = _require_object(value["taskInputs"], "taskInputs")
         _require_finite_json(task_inputs, "taskInputs")
