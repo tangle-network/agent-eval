@@ -1,7 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
-import { redactForShare, redactText } from '../src/trace/redact'
+import {
+  CREDENTIAL_DETECTORS,
+  matchValueDetector,
+  redactForShare,
+  redactText,
+} from '../src/trace/redact'
 
 it('holds every corpus case: credentials, personal data, numbers read aloud, known secrets and known numbers', () => {
   // The corpus command itself, as `pnpm redaction:corpus` runs it: it exits 1 on any miss and prints each one.
@@ -43,25 +48,35 @@ it("removes a caller's number from a call record however the call wrote it, befo
   )
 })
 
-it('removes a truncated private key from a serialized record and leaves the record parseable', () => {
+it('a truncated private key span in serialized text leaves the text parseable when replaced in place', () => {
   // A tool output quoting a key cut off before its END line, stored the way archives keep it: a JSON event serialized
-  // inside another JSON line, so its quotes arrive escaped as \" and its line breaks as \\n.
+  // inside another JSON line, so its quotes arrive escaped as \" and its line breaks as \\n. A consumer that redacts in
+  // place slices the spans `matchValueDetector` returns, so each span must end before the escape of the closing quote.
   const event = {
     tool: 'shell',
     output: 'cat deploy.pem\n-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAzTRUNCATED',
   }
   const line = JSON.stringify({ event: JSON.stringify(event), next: 'kept' })
-  const redacted = redactText(line)
+  const inPlace = (text: string): string => {
+    const detector = CREDENTIAL_DETECTORS.find((rule) => rule.id === 'private-key')
+    if (!detector) throw new Error('private-key detector missing')
+    const spans = [...matchValueDetector(text, detector)]
+    expect(spans).toHaveLength(1)
+    return spans.reduceRight(
+      (out, { start, end }) => `${out.slice(0, start)}[REDACTED:private-key]${out.slice(end)}`,
+      text,
+    )
+  }
+  const redacted = inPlace(line)
   expect(redacted).not.toContain('MIIEow')
   const outer = JSON.parse(redacted) as { event: string; next: string }
   expect(outer.next).toBe('kept')
   const inner = JSON.parse(outer.event) as { tool: string; output: string }
-  expect(inner.tool).toBe('shell')
-  expect(inner.output.startsWith('cat deploy.pem\n')).toBe(true)
+  expect(inner).toEqual({ tool: 'shell', output: 'cat deploy.pem\n[REDACTED:private-key]' })
   // A complete key is still removed through its END line, and the text after it survives.
-  const complete = 'before -----BEGIN EC PRIVATE KEY-----\nAAAA\n-----END EC PRIVATE KEY----- after'
-  const out = redactText(complete)
-  expect(out).not.toContain('AAAA')
-  expect(out.startsWith('before ')).toBe(true)
-  expect(out.endsWith(' after')).toBe(true)
+  expect(
+    inPlace('before -----BEGIN EC PRIVATE KEY-----\nAAAA\n-----END EC PRIVATE KEY----- after'),
+  ).toBe('before [REDACTED:private-key] after')
+  // Whole-value redaction is unchanged: a string holding a credential is replaced whole.
+  expect(redactText(line)).toBe('[REDACTED:private-key]')
 })
