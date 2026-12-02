@@ -146,7 +146,10 @@ export function writeReport(
   // The command is the repository's; each task's page records the lockfile hash at its own snapshot.
   const repoGates: Record<string, { command: string | null; lockfile: string | null }> = {}
   for (const repo of config.repos) {
-    repoGates[repo.name] = { command: repo.gate?.command ?? null, lockfile: repo.gate?.lockfile ?? null }
+    repoGates[repo.name] = {
+      command: repo.gate?.command ?? null,
+      lockfile: repo.gate?.lockfile ?? null,
+    }
   }
   writeJsonAtomic(join(outDir, 'manifest.json'), {
     schema: MANIFEST_SCHEMA,
