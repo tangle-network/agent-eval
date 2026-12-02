@@ -4,6 +4,13 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.46] — 2026-12-02
+
+- Pin the analyst benchmark digest to the gpt-6.2-astra price.
+- Price gpt-6.2-astra at OpenAI's published standard rate.
+- Require the published rate for the served Codex model gpt-6.2-astra.
+- fix(real-work): two builds of a workspace repository agree on their digests (#1497)
+
 ## [2.0.45] — 2026-12-02
 
 - Refresh the benchmark fingerprint for ledger improvements
