@@ -49,8 +49,6 @@ const repoSchema = z.strictObject({
       timeout: timeoutMs.default(600_000),
     })
     .optional(),
-  /** The ref whose lockfile every environment must match. Defaults to the default branch. */
-  gateRef: nonEmpty.optional(),
   service: z
     .strictObject({
       needs: z.boolean().default(false),

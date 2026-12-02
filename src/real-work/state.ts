@@ -116,7 +116,6 @@ export interface RealWorkState {
   stagesRun: string[]
   census: Record<string, number>
   candidates: Candidate[]
-  repoLockfiles: Record<string, LedgerHash>
   environments: Record<string, EnvironmentRecord>
   tasks: TaskRecord[]
   spreadCells: SpreadCell[]
@@ -145,7 +144,6 @@ const emptyState = (): RealWorkState => ({
   stagesRun: [],
   census: {},
   candidates: [],
-  repoLockfiles: {},
   environments: {},
   tasks: [],
   spreadCells: [],
