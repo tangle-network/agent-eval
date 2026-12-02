@@ -438,4 +438,113 @@ describe.skipIf(!python)('official Python DSPy RLM consumer', () => {
       )
     }
   }, 360_000)
+
+  it('reads findings from a Codex schema response when the recorded final message is prose', async () => {
+    // The final message of the 2026-12-02 Codex /ask. The engine kept this
+    // text as the answer and returned no findings.
+    const recordedProse = [
+      '[[ ## plan ## ]]',
+      '"Submit one info finding citing the verified final reply."',
+      '',
+      '[[ ## code ## ]]',
+      'answer = "The assistant replied with the single word pong."',
+      'SUBMIT(answer=answer, findings_json="[]")',
+      '',
+      '[[ ## completed ## ]]',
+    ].join('\n')
+    const report = {
+      answer: 'The assistant replied with the single word pong.',
+      findings: [
+        {
+          severity: 'info',
+          claim: 'The assistant replied with the single word pong.',
+          confidence: 0.9,
+          evidence: [
+            {
+              uri: 'trace://trace/span/span-1',
+              excerpt: 'Reply with the single word pong.',
+            },
+          ],
+        },
+      ],
+    }
+    const bodies: Array<Record<string, unknown>> = []
+    const provider = createServer(async (request, response) => {
+      let body = ''
+      for await (const chunk of request) body += chunk
+      const payload = JSON.parse(body) as Record<string, unknown>
+      bodies.push(payload)
+      const format = payload.response_format as { json_schema?: { name?: string } } | undefined
+      const schemaNamed =
+        format?.json_schema?.name === 'trace_analysis_report'
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(
+        JSON.stringify({
+          id: `completion-${bodies.length}`,
+          object: 'chat.completion',
+          model: payload.model,
+          choices: [
+            {
+              index: 0,
+              finish_reason: 'stop',
+              message: {
+                role: 'assistant',
+                content: schemaNamed ? JSON.stringify(report) : recordedProse,
+              },
+            },
+          ],
+          usage: { prompt_tokens: 13, completion_tokens: 7 },
+        }),
+      )
+    })
+    await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve))
+    const address = provider.address()
+    if (!address || typeof address === 'string') throw new Error('No provider address')
+    try {
+      const engine = createDspyRlmTraceEngine({
+        ...testModelExecutionOwner({
+          baseUrl: `http://127.0.0.1:${address.port}/v1`,
+          bearer: 'owner-only-secret',
+          fetchImpl: fetch,
+          pricing,
+          onExecution: () => {},
+        }),
+        model: 'codex/gpt-6.2-astra',
+        pricing,
+        maxCostUsd: 1,
+        maxOutputTokens: 2000,
+        maxModelRequests: 4,
+        timeoutMs: 120_000,
+        runner: { command: python, env: { OPENAI_API_KEY: 'must-not-reach-python' } },
+      })
+      const result = await engine.analyze({
+        analystId: 'question',
+        question: 'What did the assistant reply?',
+        instructions: 'Cite the reply.',
+        tools: [],
+        limits: { maxIterations: 1, maxLlmCalls: 2, maxToolCalls: 1, maxOutputChars: 8000 },
+        costLedger: new CostLedger(),
+        costPhase: 'compatibility',
+      })
+      expect(
+        bodies.some(
+          (body) =>
+            (body.response_format as { json_schema?: { name?: string } } | undefined)?.json_schema
+              ?.name === 'trace_analysis_report',
+        ),
+      ).toBe(true)
+      expect(result.findings).toEqual([
+        expect.objectContaining({
+          claim: 'The assistant replied with the single word pong.',
+          evidence: [
+            expect.objectContaining({ excerpt: 'Reply with the single word pong.' }),
+          ],
+        }),
+      ])
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        provider.close((error) => (error ? reject(error) : resolve())),
+      )
+    }
+  }, 180_000)
 })
