@@ -4,6 +4,10 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [Unreleased]
+
+- Publish `joinInvocationToChanges` at `@tangle-network/agent-eval/procedure-registry/change-outcome`, with the seven-day hotfix window. The join was already the registry's; a consumer could not import it.
+
 ## [2.0.43] — 2026-12-02
 
 - fix(analyst): pin the benchmark implementation with the rate-ratio interval (#1486)
