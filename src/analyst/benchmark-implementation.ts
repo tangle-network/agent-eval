@@ -184,7 +184,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
 ])
 
 export const ANALYST_BENCHMARK_IMPLEMENTATION_SHA256 =
-  'fe88cbc1aa64f626298121f6aaa5da6bc7bd5c5caada0ffcef2b36603654ea4f'
+  '2e53445597b8cb06677234bb88752b03a0dc2d3a0735718703fc67c9953b159e'
 
 export function analystBenchmarkImplementationDigest() {
   return ANALYST_BENCHMARK_IMPLEMENTATION_SHA256
