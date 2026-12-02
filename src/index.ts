@@ -238,6 +238,7 @@ export {
   passHatK,
   pearsonR,
   ranks,
+  rateRatioInterval,
   requiredPairedSampleSize,
   requiredSampleSize,
   spearmanR,
