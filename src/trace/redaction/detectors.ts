@@ -585,10 +585,11 @@ const SPOKEN_NUMBER = new RegExp(
   'giu',
 )
 
+/** `paused`: a pause (a comma, a stop, a colon or a slash) comes before it; `afterJoiner`: a joining word does. */
 type SpokenToken =
-  | { kind: SpokenClass | 'compound'; word: string; paused: boolean }
+  | { kind: SpokenClass | 'compound'; word: string; paused: boolean; afterJoiner: boolean }
   /** Digits written as numerals; `joined` when two or more groups are joined by punctuation with no space (a date). */
-  | { kind: 'numeral'; digits: number; joined: boolean; paused: boolean }
+  | { kind: 'numeral'; digits: number; joined: boolean; paused: boolean; afterJoiner: boolean }
 
 /**
  * The run's tokens, each with whether a pause (a comma, a stop, a colon or a slash) comes before it. Numerals joined
@@ -597,6 +598,7 @@ type SpokenToken =
 function spokenTokens(run: string): SpokenToken[] {
   const tokens: SpokenToken[] = []
   let separator = ''
+  let afterJoiner = false
   for (const [index, part] of run
     .toLowerCase()
     .split(/([\s,.;:/–—-]+)/u)
@@ -608,6 +610,7 @@ function spokenTokens(run: string): SpokenToken[] {
     if (part === '') continue
     if (SPOKEN_JOINERS.has(part)) {
       separator += ' '
+      afterJoiner = true
       continue
     }
     const paused = /[,.;:/]/u.test(separator)
@@ -617,7 +620,7 @@ function spokenTokens(run: string): SpokenToken[] {
         last.digits += part.length
         last.joined = true
       } else {
-        tokens.push({ kind: 'numeral', digits: part.length, joined: false, paused })
+        tokens.push({ kind: 'numeral', digits: part.length, joined: false, paused, afterJoiner })
       }
     } else {
       const word =
@@ -625,21 +628,27 @@ function spokenTokens(run: string): SpokenToken[] {
           ? part.slice(HEBREW_AND.length)
           : part
       const kind = SPOKEN_COMPOUND.test(word) ? 'compound' : SPOKEN_CLASS.get(word)
-      if (kind !== undefined) tokens.push({ kind, word, paused })
+      if (kind !== undefined) tokens.push({ kind, word, paused, afterJoiner })
     }
     separator = ''
+    afterJoiner = false
   }
   return tokens
 }
 
+/** Zero words English speakers open a 24-hour time with ("oh nine thirty"); other languages do not say times so. */
+const TIME_ZERO_WORDS: ReadonlySet<string> = new Set(['oh', 'zero'])
+
 /**
- * Whether the stretch from `start` to the next pause reads as a 24-hour time: a zero word and a digit word for the
- * hour, then minutes as a tens or teen word (with a ones word after a tens word) or as a zero word and a digit word
- * ("oh nine thirty", "zero eight forty-five", "oh nine oh five").
+ * Whether the stretch from `start` to the next pause or "and" reads as a 24-hour time: "oh" or "zero" and a digit
+ * word for the hour, then minutes as a tens or teen word (with a ones word after a tens word) or as a zero word and a
+ * digit word ("oh nine thirty", "zero eight forty-five", "oh nine oh five and ten fifteen").
  */
 function readsAsTime(tokens: readonly SpokenToken[], start: number): boolean {
+  const opening = tokens[start]
+  if (opening?.kind === 'numeral' || !TIME_ZERO_WORDS.has(opening?.word ?? '')) return false
   let end = start + 1
-  while (end < tokens.length && !tokens[end]?.paused) end += 1
+  while (end < tokens.length && !tokens[end]?.paused && !tokens[end]?.afterJoiner) end += 1
   const kinds = tokens.slice(start + 2, end).map((token) => token.kind)
   const [minute, unit] = kinds
   if (kinds.length === 1) return minute === 'ten' || minute === 'teen'
