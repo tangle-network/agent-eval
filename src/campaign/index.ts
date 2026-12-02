@@ -563,8 +563,10 @@ export {
   incumbent,
   incumbentWithOperatorBandit,
   type SearchExpansion,
+  type SearchFrontierResource,
   type SearchPolicy,
   type SearchPolicyNode,
+  type SearchPolicyTrial,
   type SearchPolicyView,
 } from './search-policy'
 export {

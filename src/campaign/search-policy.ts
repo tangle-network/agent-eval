@@ -24,7 +24,22 @@ import { mean } from '../statistics/mean'
 import { mulberry32 } from '../statistics/random'
 import type { SearchPosterior } from './estimate-node'
 import type { NodeEstimate, SearchEdgeOperator, SearchNodeStatus } from './search-ledger-types'
+import { measuredFrontier, type SearchFrontierResource } from './search-policy-resources'
 import type { SearchUnitScore } from './search-state'
+
+export type { SearchFrontierResource } from './search-policy-resources'
+
+/** One admitted trial on the policy split, covering every execution attempt. */
+export interface SearchPolicyTrial {
+  readonly taskId: string
+  readonly rep: number
+  readonly lane: string | null
+  readonly score: number | null
+  /** Observed dollars, or null when any attempt lacks billing evidence. */
+  readonly billedUsd: number | null
+  /** Sum of measured attempt durations, or null if any attempt lacked timing. */
+  readonly attemptWallMs: number | null
+}
 
 /** What a policy may read about a search. */
 export interface SearchPolicyView {
@@ -47,6 +62,9 @@ export interface SearchPolicyView {
   complete(nodeId: string): boolean
   /** Per-unit means on `split`, in unitId order. */
   unitScores(nodeId: string): readonly SearchUnitScore[]
+  /** Admitted trials on `split`, including those not scored yet.
+   * Older custom views may omit this; no resource comparison is then possible. */
+  trials?(nodeId: string): readonly SearchPolicyTrial[]
   /** The paired contrast of `nodeId` against `against` on `split`. */
   estimate(nodeId: string, against: string): NodeEstimate
   /** Every node whose edge is recorded, in registration order, root first:
@@ -237,23 +255,45 @@ function chooseOperator(
 
 /**
  * The hill climb with a different parent: each expansion draws two distinct
- * members of the Pareto frontier (per-unit means on the policy split) with a
+ * members of the Pareto frontier with a
  * PRNG seeded from `seed` and the expansion index, and keeps the one with the
  * larger crowding distance, the more isolated. Boundary members carry infinite
  * distance. Ties fall to the higher mean, then to the earlier node. The leader
  * rule is the incumbent's: a frontier parent explores, and only a node that
- * beats the leader leads.
+ * beats the leader leads. By default the axes are per-unit means. Opt in to
+ * measured resources to use aggregate quality and the requested resource
+ * axes over the same complete admitted trials as the root.
  */
-export function crowdedFrontierParent(options: { seed: number }): SearchPolicy {
+export function crowdedFrontierParent(options: {
+  seed: number
+  resources?: readonly SearchFrontierResource[]
+}): SearchPolicy {
   const { seed } = options
   if (!Number.isInteger(seed)) {
     throw new TypeError(`crowdedFrontierParent: seed must be an integer, got ${String(seed)}`)
   }
+  const resources = [...new Set(options.resources)].sort()
+  for (const resource of resources) {
+    if (resource !== 'billedUsd' && resource !== 'attemptWallMs') {
+      throw new TypeError(`crowdedFrontierParent: unknown resource ${String(resource)}`)
+    }
+  }
   return hillClimb({
-    name: `crowded-frontier(seed=${seed})`,
+    name:
+      resources.length === 0
+        ? `crowded-frontier(seed=${seed})`
+        : `crowded-frontier(seed=${seed},resources=${resources.join('+')})`,
     parent: (view, leader): { nodeId: string; evidence: Record<string, number> } => {
-      const frontier = paretoMembers(view)
-      if (frontier.length <= 1) return { nodeId: frontier[0]?.nodeId ?? leader, evidence: {} }
+      const measured = resources.length > 0 ? measuredFrontier(view, resources) : undefined
+      const frontier = measured?.frontier ?? paretoMembers(view)
+      const firstEvidence = measured?.evidence ?? {}
+      if (frontier.length <= 1) {
+        const only = frontier[0]
+        return {
+          nodeId: only?.nodeId ?? leader,
+          evidence: { ...firstEvidence, ...only?.resourceEvidence },
+        }
+      }
       const rng = mulberry32((seed ^ Math.imul(view.expansions + 1, 0x9e3779b1)) | 0)
       const first = Math.floor(rng() * frontier.length)
       const offset = Math.floor(rng() * (frontier.length - 1))
@@ -264,6 +304,8 @@ export function crowdedFrontierParent(options: { seed: number }): SearchPolicy {
       return {
         nodeId: winner.nodeId,
         evidence: {
+          ...firstEvidence,
+          ...winner.resourceEvidence,
           frontierSize: frontier.length,
           crowding: Number.isFinite(winner.distance) ? winner.distance : -1,
         },
@@ -592,6 +634,7 @@ interface FrontierMember {
   mean: number
   objectives: ReadonlyMap<string, number>
   distance: number
+  resourceEvidence?: Record<string, number>
 }
 
 function hillClimb(spec: {
@@ -706,7 +749,10 @@ function paretoMembers(view: SearchPolicyView): FrontierMember[] {
 }
 
 /** Negative when `a` wins the tournament. */
-function compareCrowded(a: FrontierMember, b: FrontierMember): number {
+function compareCrowded(
+  a: Pick<FrontierMember, 'distance' | 'mean' | 'ordinal'>,
+  b: Pick<FrontierMember, 'distance' | 'mean' | 'ordinal'>,
+): number {
   if (a.distance !== b.distance) return a.distance > b.distance ? -1 : 1
   if (a.mean !== b.mean) return a.mean > b.mean ? -1 : 1
   return a.ordinal - b.ordinal

@@ -106,6 +106,9 @@ export interface SearchCell {
   spentUsd: number
   /** Every attempt's cost is known. */
   costKnown: boolean
+  /** Observed dollars across all attempts, or null when any attempt lacks
+   * provider cost or a verified free rate. Estimates still live in spentUsd. */
+  billedUsd: number | null
   /** Attempts whose cost basis is a subscription seat: known, with no dollar figure. */
   subscriptionAttempts: number
   /** Tokens summed over the attempts that reported them. Read `tokensKnown`
