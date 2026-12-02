@@ -1,4 +1,4 @@
-import { regularizedIncompleteBeta } from '../math/special-functions'
+import { inverseRegularizedIncompleteBeta } from '../math/special-functions'
 import { binomialSignTwoSided, zQuantile } from './internal'
 
 /** A binomial proportion estimate with a confidence interval. */
@@ -311,8 +311,8 @@ export function pairedRiskDifferenceExact(
     return { n, b, c, nDiscordant: 0, riskDifference: 0, lower: 0, upper: 0, confidence, pValue }
   }
   const alpha = 1 - confidence
-  const piLow = b === 0 ? 0 : betaQuantile(alpha / 2, b, m - b + 1)
-  const piHigh = b === m ? 1 : betaQuantile(1 - alpha / 2, b + 1, m - b)
+  const piLow = b === 0 ? 0 : inverseRegularizedIncompleteBeta(alpha / 2, b, m - b + 1)
+  const piHigh = b === m ? 1 : inverseRegularizedIncompleteBeta(1 - alpha / 2, b + 1, m - b)
   const scale = m / n
   return {
     n,
@@ -325,23 +325,6 @@ export function pairedRiskDifferenceExact(
     confidence,
     pValue,
   }
-}
-
-/** Inverse regularized incomplete beta by bisection on
- *  {@link regularizedIncompleteBeta}, which is monotone increasing in x. 80
- *  halvings of [0,1] resolve to ~8e-25, far past the continued fraction's own
- *  3e-15 tolerance, so the quantile is as exact as the CDF it inverts. */
-function betaQuantile(p: number, a: number, b: number): number {
-  if (p <= 0) return 0
-  if (p >= 1) return 1
-  let lo = 0
-  let hi = 1
-  for (let i = 0; i < 80; i++) {
-    const mid = (lo + hi) / 2
-    if (regularizedIncompleteBeta(mid, a, b) < p) lo = mid
-    else hi = mid
-  }
-  return (lo + hi) / 2
 }
 
 /** A paired binary effect size with an interval that is valid at a NONZERO

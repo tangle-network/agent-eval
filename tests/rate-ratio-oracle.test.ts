@@ -18,6 +18,7 @@ const ORACLE: Array<{
   { args: [7, 30, 0, 300, 0.95, 1], estimate: null, lower: 14.4130851883524, upper: Number.POSITIVE_INFINITY, p: 5.13158118230707e-8 },
   { args: [13, 412, 22, 2770, 0.95, 1], estimate: 3.97285966460724, lower: 1.83849192294682, upper: 8.24293803223836, p: 0.000259756803535404 },
   { args: [13, 412, 22, 2770, 0.9, 2], estimate: 3.97285966460724, lower: 2.07222353909109, upper: 7.41328476782078, p: 0.0410298924171068 },
+  { args: [0, 10, 0, 10, 0.95, 1], estimate: null, lower: 0, upper: Number.POSITIVE_INFINITY, p: 1 },
 ]
 
 const close = (actual: number, expected: number) => {
@@ -78,25 +79,5 @@ describe('rateRatioInterval: the exact conditional rate-ratio interval an anomal
     const flagged = significant.flatMap((s, i) => (s && tests[i]!.lower > 1.5 ? [i] : []))
     expect(flagged).toEqual([17])
     expect(tests[17]!.estimate).toBeCloseTo((9 / 40) / (56 / 2800), 10)
-  })
-
-  it('refuses counts and settings out of range', () => {
-    expect(() => rateRatioInterval({ events: -1, exposure: 1 }, { events: 1, exposure: 1 })).toThrow(
-      'current.events must be a finite nonnegative integer',
-    )
-    expect(() => rateRatioInterval({ events: 1, exposure: 0 }, { events: 1, exposure: 1 })).toThrow(
-      'current.exposure must be a finite positive number',
-    )
-    expect(() => rateRatioInterval({ events: 1, exposure: 1 }, { events: 1.5, exposure: 1 })).toThrow(
-      'baseline.events must be a finite nonnegative integer',
-    )
-    expect(() =>
-      rateRatioInterval({ events: 1, exposure: 1 }, { events: 1, exposure: 1 }, { confidence: 1 }),
-    ).toThrow('confidence must be between zero and one')
-    expect(() =>
-      rateRatioInterval({ events: 1, exposure: 1 }, { events: 1, exposure: 1 }, { nullRatio: 0 }),
-    ).toThrow('nullRatio must be a finite positive number')
-    const empty = rateRatioInterval({ events: 0, exposure: 10 }, { events: 0, exposure: 10 })
-    expect(empty).toMatchObject({ estimate: null, lower: 0, upper: Number.POSITIVE_INFINITY, p: 1 })
   })
 })

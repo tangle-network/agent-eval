@@ -1,5 +1,8 @@
 import { ValidationError } from '../errors'
-import { regularizedIncompleteBeta } from '../math/special-functions'
+import {
+  inverseRegularizedIncompleteBeta,
+  regularizedIncompleteBeta,
+} from '../math/special-functions'
 
 /** Events counted over an exposure: calls, hours, turns. */
 export interface RateCount {
@@ -57,8 +60,8 @@ export function rateRatioInterval(
   const toRatio = (share: number) =>
     share >= 1 ? Number.POSITIVE_INFINITY : (share / (1 - share)) * scale
   const alpha = 1 - confidence
-  const lowerShare = x === 0 ? 0 : betaQuantile(alpha / 2, x, n - x + 1)
-  const upperShare = x === n ? 1 : betaQuantile(1 - alpha / 2, x + 1, n - x)
+  const lowerShare = x === 0 ? 0 : inverseRegularizedIncompleteBeta(alpha / 2, x, n - x + 1)
+  const upperShare = x === n ? 1 : inverseRegularizedIncompleteBeta(1 - alpha / 2, x + 1, n - x)
   const nullShare =
     (nullRatio * current.exposure) / (nullRatio * current.exposure + baseline.exposure)
   return {
@@ -84,16 +87,4 @@ function checkCount(label: string, count: RateCount): void {
       `rateRatioInterval: ${label}.exposure must be a finite positive number`,
     )
   }
-}
-
-/** The x with I_x(a, b) = q, by bisection: I_x is increasing in x, and 200 halvings reach double precision. */
-function betaQuantile(q: number, a: number, b: number): number {
-  let low = 0
-  let high = 1
-  for (let step = 0; step < 200 && high - low > Number.EPSILON; step += 1) {
-    const middle = (low + high) / 2
-    if (regularizedIncompleteBeta(middle, a, b) < q) low = middle
-    else high = middle
-  }
-  return (low + high) / 2
 }

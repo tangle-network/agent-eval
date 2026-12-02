@@ -37,6 +37,23 @@ export function regularizedIncompleteBeta(x: number, a: number, b: number): numb
   return 1 - (front * betaContinuedFraction(1 - x, b, a)) / b
 }
 
+/**
+ * The x with I_x(a, b) = p, by bisection: I_x is increasing in x, and 80 halvings narrow the bracket past double
+ * precision. 0 for p ≤ 0 and 1 for p ≥ 1. Clopper–Pearson bounds are its quantiles.
+ */
+export function inverseRegularizedIncompleteBeta(p: number, a: number, b: number): number {
+  if (p <= 0) return 0
+  if (p >= 1) return 1
+  let lo = 0
+  let hi = 1
+  for (let i = 0; i < 80; i++) {
+    const mid = (lo + hi) / 2
+    if (regularizedIncompleteBeta(mid, a, b) < p) lo = mid
+    else hi = mid
+  }
+  return (lo + hi) / 2
+}
+
 /** Modified Lentz evaluation of the beta continued fraction at `x`. */
 function betaContinuedFraction(x: number, a: number, b: number): number {
   const maxIterations = 300
