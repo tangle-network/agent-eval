@@ -33,6 +33,28 @@ describe('estimateCost — real harness/router model ids price non-zero', () => 
     expect(estimateCost(1_000_000, 1_000_000, 'gpt-6-luna')).toBeCloseTo(0.6, 6)
   })
 
+  it('prices the served Codex id gpt-6.2-astra and leaves the alias unpriced', () => {
+    const published = {
+      input: 0.008,
+      output: 0.04,
+      cacheRead: 0.0004,
+      cacheWrite: 0.01,
+      longPrompt: {
+        aboveTokens: 272_000,
+        input: 0.016,
+        output: 0.06,
+        cacheRead: 0.0008,
+        cacheWrite: 0.02,
+      },
+    }
+    for (const id of ['gpt-6.2-astra', 'codex/gpt-6.2-astra']) {
+      expect(resolveModelPricing(id)).toEqual(published)
+    }
+    expect(estimateCost(1_000_000, 1_000_000, 'gpt-6.2-astra')).toBeCloseTo(48, 6)
+    expect(isModelPriced('codex/default')).toBe(false)
+    expect(resolveModelPricing('codex/default')).toBeNull()
+  })
+
   it('prices gpt-5-mini at the router receipt rate, dated-snapshot id or not', () => {
     // Six Pi receipts charged $0.052225 for 64,596 in + 18,038 out (#795).
     const servedId = 'pi/tangle-router/gpt-5-mini-2025-08-07'
