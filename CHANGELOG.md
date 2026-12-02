@@ -4,6 +4,12 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.47] — 2026-12-02
+
+- Format the resource policy projection
+- Use measured resources in campaign parent selection
+- fix(stages, held-out-gate): a refusal by McNemar's exact test alone says the interval clears (#1502)
+
 ## [2.0.46] — 2026-12-02
 
 - Pin the analyst benchmark digest to the gpt-6.2-astra price.

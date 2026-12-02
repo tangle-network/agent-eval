@@ -50,7 +50,7 @@ from .models import (
 try:
     __version__ = version("agent-eval-rpc")
 except PackageNotFoundError:
-    __version__ = "2.0.46"
+    __version__ = "2.0.47"
 
 __all__ = [
     "Client",
