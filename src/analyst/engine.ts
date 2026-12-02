@@ -1,4 +1,4 @@
-import type { CostLedgerHandle } from '../cost-ledger'
+import type { CostLedgerHandle, CustomTokenPricing } from '../cost-ledger'
 import type { TraceAnalysisToolDescriptor } from '../trace-analyst/tools'
 import type { RawAnalystFinding } from './finding-signature'
 
@@ -34,8 +34,67 @@ const DEFAULT_TRACE_ANALYST_LIMITS: Readonly<TraceAnalystLimits> = {
  *
  * The cap exists to bound a single response, not to bound spend: the cost
  * ledger does that directly, so this starts above what a real report needs.
+ * A route that cannot enforce the cap treats it as advisory. The response is
+ * accepted, the overrun is recorded on the execution receipt, and
+ * {@link traceAnalystInvestigationCostCeiling} bounds the investigation.
  */
 export const DEFAULT_TRACE_ANALYST_OUTPUT_TOKENS = 16_384
+
+/**
+ * Input dollars reserved for every model call when the caller sets no ceiling.
+ *
+ * One dollar for the whole investigation was smaller than a warm-up's input
+ * (five calls, about 117k tokens). Each call gets its own allowance.
+ */
+export const TRACE_ANALYST_INPUT_USD_PER_CALL = 1
+
+/** Model calls one investigation may make from its iteration and query limits. */
+export function traceAnalystModelRequestBudget(
+  limits: Pick<TraceAnalystLimits, 'maxIterations' | 'maxLlmCalls'>,
+): number {
+  const calls = limits.maxIterations + limits.maxLlmCalls + 1
+  if (!Number.isSafeInteger(calls) || calls <= 0) {
+    throw new Error('trace analyst limits produce an invalid model request budget')
+  }
+  return calls
+}
+
+/**
+ * Spend ceiling for every model call in one investigation, input included.
+ *
+ * Each call reserves its completion and reasoning caps plus an input
+ * allowance. A ceiling of one call's output plus a single dollar refuses the
+ * investigation once input from several calls arrives.
+ */
+export function traceAnalystInvestigationCostCeiling(args: {
+  pricing: CustomTokenPricing
+  maxOutputTokens: number
+  maxReasoningTokens: number
+  maxModelRequests: number
+  inputUsdPerCall?: number
+}): number {
+  if (!Number.isSafeInteger(args.maxModelRequests) || args.maxModelRequests <= 0) {
+    throw new TypeError('trace analyst cost ceiling requires a positive model request budget')
+  }
+  if (
+    !Number.isFinite(args.pricing.outputUsdPerMillion) ||
+    args.pricing.outputUsdPerMillion < 0 ||
+    !Number.isSafeInteger(args.maxOutputTokens) ||
+    args.maxOutputTokens < 0 ||
+    !Number.isSafeInteger(args.maxReasoningTokens) ||
+    args.maxReasoningTokens < 0
+  ) {
+    throw new TypeError('trace analyst cost ceiling requires finite pricing and token caps')
+  }
+  const outputCost =
+    ((args.maxOutputTokens + args.maxReasoningTokens) * args.pricing.outputUsdPerMillion) /
+    1_000_000
+  const inputUsd = Math.max(
+    args.inputUsdPerCall ?? TRACE_ANALYST_INPUT_USD_PER_CALL,
+    outputCost * 0.25,
+  )
+  return Math.ceil((outputCost + inputUsd) * args.maxModelRequests * 1_000_000) / 1_000_000
+}
 
 export interface TraceAnalysisEngineRequest {
   analystId: string
