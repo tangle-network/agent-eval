@@ -23,6 +23,7 @@ import {
   traceAnalystInvestigationCostCeiling,
   traceAnalystModelRequestBudget,
 } from './engine'
+import { REPORT_JSON_SCHEMA } from './chat-trace-engine'
 import { decodeRawFindingArray } from './finding-codec'
 import { startTraceToolCallback, type TraceToolCallbackLimits } from './trace-tool-callback'
 
@@ -33,7 +34,7 @@ const DEFAULT_TRACE_TOOL_TIMEOUT_MS = 60_000
 const MAX_TIMER_DELAY_MS = 2_147_483_647
 const BRIDGE_MODULE = 'agent_eval_rpc.dspy_rlm_bridge'
 /** Bumped whenever this engine's execution behavior changes. */
-const DSPY_RLM_ENGINE_VERSION = '2.0.3'
+const DSPY_RLM_ENGINE_VERSION = '2.0.4'
 
 export interface DspyRlmTraceEngineOptions {
   /** Caller-owned execution path. Agent Eval never receives provider credentials. */
@@ -60,6 +61,12 @@ export interface DspyRlmTraceEngineOptions {
    * Code through CLI Bridge. The cost ceiling still bounds spend.
    */
   outputTokenCap?: 'enforced' | 'advisory'
+  /**
+   * When the investigation submits no findings, ask the model once more for
+   * the chat engine's report schema. A prose reply to that call stays empty
+   * findings. Default: off, so an explicit empty submission is the answer.
+   */
+  structuredReport?: boolean
   /** Controller response cap. Default: {@link DEFAULT_TRACE_ANALYST_OUTPUT_TOKENS}. */
   maxOutputTokens?: number
   /**
@@ -249,6 +256,7 @@ export function createDspyRlmTraceEngine(options: DspyRlmTraceEngineOptions): Tr
                 parameters,
               })),
               controlAdapter,
+              ...(options.structuredReport === true ? { reportSchema: REPORT_JSON_SCHEMA } : {}),
               limits: {
                 maxIterations: request.limits.maxIterations,
                 maxLlmCalls: request.limits.maxLlmCalls,
