@@ -14,6 +14,7 @@ import { runExternalOptimizerProcess } from '../campaign/external-optimizer-subp
 import type { CustomTokenPricing } from '../cost-ledger'
 import { isRecord } from '../llm-client/json'
 import { resolveModelPricing } from '../metrics'
+import { REPORT_JSON_SCHEMA } from './chat-trace-engine'
 import {
   DEFAULT_TRACE_ANALYST_OUTPUT_TOKENS,
   resolveTraceAnalystLimits,
@@ -23,7 +24,6 @@ import {
   traceAnalystInvestigationCostCeiling,
   traceAnalystModelRequestBudget,
 } from './engine'
-import { REPORT_JSON_SCHEMA } from './chat-trace-engine'
 import { decodeRawFindingArray } from './finding-codec'
 import { startTraceToolCallback, type TraceToolCallbackLimits } from './trace-tool-callback'
 
