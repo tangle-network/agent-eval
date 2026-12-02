@@ -118,12 +118,15 @@ type GateFormat = 'jest' | 'tap' | 'vitest' | 'pytest'
  * the test files, and `tests/conftest.mjs`, whose `report(name, status)` hook
  * may rewrite each result the way a pytest conftest can. With `binShim` the
  * build also installs the runner as `node_modules/.bin/fixture-vitest.mjs`.
+ * With `workspacePackage` the build also installs a workspace package's own
+ * `node_modules`, as pnpm does: a `.bin` shim naming the build directory's
+ * absolute path and a `.modules.yaml` stamped with the install time.
  */
 function writeGate(
   dir: string,
   name: string,
   format: GateFormat,
-  options: { binShim?: boolean } = {},
+  options: { binShim?: boolean; workspacePackage?: boolean } = {},
 ): void {
   write(
     dir,
@@ -269,6 +272,13 @@ ${
   options.binShim
     ? `mkdirSync('node_modules/.bin', { recursive: true })
 writeFileSync('node_modules/.bin/fixture-vitest.mjs', "await import('../../test/run.mjs')\\n")
+`
+    : ''
+}${
+  options.workspacePackage
+    ? `mkdirSync('packages/kit/node_modules/.bin', { recursive: true })
+writeFileSync('packages/kit/node_modules/.bin/kit-tool', '#!/bin/sh\\nexec node "' + process.cwd() + '/scripts/build.mjs" "$@"\\n')
+writeFileSync('packages/kit/node_modules/.modules.yaml', 'prunedAt: ' + new Date().toISOString() + ' ' + Math.random() + '\\n')
 `
     : ''
 }`,
@@ -691,7 +701,7 @@ export function widgetFollowUps(dir: string): void {
  */
 export function textKitRepo(root: string): { dir: string; name: string } {
   const dir = initRepo(root, 'text-kit', daysAgo(70))
-  writeGate(dir, 'text-kit', 'jest')
+  writeGate(dir, 'text-kit', 'jest', { workspacePackage: true })
   const readme = ['# text-kit', '', 'Invented text helpers.', '']
   const changelog = ['# Changelog', '']
   const text = ['export function upper(s) {\n  return s.toUpperCase()\n}']
