@@ -6,9 +6,9 @@
       {
         "id": "solo",
         "role": "control",
-        "policyDigest": "ccb5cdf71a4056eab04e111c82c37c948aae85d925f03a4ee5ddab12fe5fc74b",
+        "policyDigest": "61df06c5c4464dc39054157b6da86a592431a69074591086e2a0dff5969b0f28",
         "pins": {
-          "protocolSha256": "ccb5cdf71a4056eab04e111c82c37c948aae85d925f03a4ee5ddab12fe5fc74b",
+          "protocolSha256": "61df06c5c4464dc39054157b6da86a592431a69074591086e2a0dff5969b0f28",
           "rosterSha256": "1b460353168ae0abb5b945eb36d20c955a22c5a9f94291129d1763442e5ef1e6",
           "assignmentsSha256": "ab62ac9bc5b8e1f3f39b86341fc9e41bf2aa0dcbdb995e50cc23785664d4bbb3",
           "objectiveGraderSha256": "59299528483f931ced155579d92609cc69427545e021c76da05aa5da5e082ee2",
@@ -31,9 +31,9 @@
       {
         "id": "peers-4",
         "role": "treatment",
-        "policyDigest": "ccb5cdf71a4056eab04e111c82c37c948aae85d925f03a4ee5ddab12fe5fc74b",
+        "policyDigest": "61df06c5c4464dc39054157b6da86a592431a69074591086e2a0dff5969b0f28",
         "pins": {
-          "protocolSha256": "ccb5cdf71a4056eab04e111c82c37c948aae85d925f03a4ee5ddab12fe5fc74b",
+          "protocolSha256": "61df06c5c4464dc39054157b6da86a592431a69074591086e2a0dff5969b0f28",
           "rosterSha256": "1b460353168ae0abb5b945eb36d20c955a22c5a9f94291129d1763442e5ef1e6",
           "assignmentsSha256": "ab62ac9bc5b8e1f3f39b86341fc9e41bf2aa0dcbdb995e50cc23785664d4bbb3",
           "objectiveGraderSha256": "59299528483f931ced155579d92609cc69427545e021c76da05aa5da5e082ee2",
@@ -224,7 +224,7 @@
     },
     "seed": 20261202
   },
-  "digest": "04668a0e9bf9fe366f86a8e3537b470771da6bc9db8a39c19374a5a2a21c78c1",
+  "digest": "d17f6877d4af93e541ee92b1f132782c60d8fcfbaa434f6a834f552db91087be",
   "algo": "sha256-rfc8785",
   "sealedAt": "2026-12-02T22:54:13.617Z",
   "initialDigest": "f925117620e6525e1c88f65d70fd2d3d30345a2277ae243751b7f87c37e57199",
@@ -236,6 +236,14 @@
         "No prospective noise, solo, peer or third-arm outcome has been seen. Only public historical results, key and roster metadata, synthetic grading fixtures and constant-baseline controls were examined."
       ],
       "digest": "04668a0e9bf9fe366f86a8e3537b470771da6bc9db8a39c19374a5a2a21c78c1"
+    },
+    {
+      "at": "2026-12-02T23:41:41.886Z",
+      "reason": "Lead authorized pressing the all-eligible subscription pool now, retaining per-session seat identity, configured model and after-turn token usage.",
+      "blind": [
+        "No prospective cell has started and no prospective solver answer has been seen. Only historical replay, control fixtures, task metadata and seat availability were visible."
+      ],
+      "digest": "d17f6877d4af93e541ee92b1f132782c60d8fcfbaa434f6a834f552db91087be"
     }
   ]
 }

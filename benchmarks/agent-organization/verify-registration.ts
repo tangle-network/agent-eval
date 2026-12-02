@@ -11,10 +11,15 @@ async function verify() {
   const initial = JSON.parse(read('initial/protocol.json').toString())
   const current = JSON.parse(read('protocol.json').toString())
   const journal = read('protocol-amendments.jsonl').toString().trim().split('\n').map(line => JSON.parse(line))
-  assert.equal(journal.length, 2)
+  const pilot = JSON.parse(read('amendments/01/protocol.json').toString())
+  assert.equal(journal.length, 3)
   assert.equal(journal[0].digest, initial.digest)
   assert.equal(journal[1].previousDigest, initial.digest)
-  assert.equal(journal[1].digest, current.digest)
+  assert.equal(journal[1].digest, pilot.digest)
+  assert.equal(journal[2].previousDigest, pilot.digest)
+  assert.equal(journal[2].digest, current.digest)
+  assert.equal(await verifySealedExperiment(pilot), true)
+  assert.equal(createHash('sha256').update(read('amendments/01/protocol.md')).digest('hex'), pilot.spec.arms[0].pins.protocolSha256)
   assert.equal(current.initialDigest, initial.digest)
   for (const [prefix, protocol] of [['initial/', initial], ['', current]] as const) {
     assert.equal(await verifySealedExperiment(protocol), true)
@@ -44,7 +49,7 @@ async function verify() {
       assert.equal(pair[0].seed, pair[1].seed)
     }
   }
-  console.log('Verified both registrations, their amendment chain and the A/A and paired pilot schedule', current.digest)
+  console.log('Verified the original registration and both amendments, their amendment chain and the A/A and paired pilot schedule', current.digest)
 }
 verify().catch(error => {
   console.error(error)
