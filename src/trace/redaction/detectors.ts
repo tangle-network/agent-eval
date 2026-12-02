@@ -316,7 +316,9 @@ const QUOTED_CREDENTIAL_FIELD =
 export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
   {
     id: 'private-key',
-    pattern: /-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[^"'`]*?(?:-----END \1-----|(?=["'`]|$))/,
+    // A key with no END line (a truncated key in tool output) stops before the quote that closes its value, and before
+    // any backslashes escaping that quote, so serialized JSON or SQL text keeps its `\"` and still parses.
+    pattern: /-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[^"'`]*?(?:-----END \1-----|(?=\\*["'`]|$))/,
   },
   { id: 'jwt', pattern: /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/ },
   { id: 'bearer', pattern: /\bbearer\s+[A-Za-z0-9._~+/=-]{12,}/i },
