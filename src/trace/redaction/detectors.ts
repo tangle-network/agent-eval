@@ -488,7 +488,9 @@ const SPOKEN_NUMBER_WORDS: Readonly<Record<string, Readonly<Record<string, numbe
   },
   it: {
     ...ones('zero uno una due tre quattro cinque sei sette otto nove'),
-    ...twos('dieci undici dodici venti trenta quaranta cinquanta sessanta settanta ottanta novanta'),
+    ...twos(
+      'dieci undici dodici venti trenta quaranta cinquanta sessanta settanta ottanta novanta',
+    ),
   },
   pt: {
     // "meia" is six in Brazilian Portuguese phone reading.
@@ -500,7 +502,9 @@ const SPOKEN_NUMBER_WORDS: Readonly<Record<string, Readonly<Record<string, numbe
     ...twos('tien elf twaalf twintig dertig veertig vijftig zestig zeventig tachtig negentig'),
   },
   he: {
-    ...ones('אפס אחת אחד שתיים שתים שניים שנים שלוש שלושה ארבע ארבעה חמש חמישה שש שישה שבע שבעה שמונה תשע תשעה'),
+    ...ones(
+      'אפס אחת אחד שתיים שתים שניים שנים שלוש שלושה ארבע ארבעה חמש חמישה שש שישה שבע שבעה שמונה תשע תשעה',
+    ),
     ...twos('עשר עשרה עשרים שלושים ארבעים חמישים שישים שבעים שמונים תשעים'),
   },
 }
@@ -537,7 +541,7 @@ const SPOKEN_NUMBER = new RegExp(
 export function spokenDigitCount(run: string): number {
   let digits = 0
   let words = 0
-  for (const token of run.toLowerCase().split(/[\s,.;:\/–—-]+/u)) {
+  for (const token of run.toLowerCase().split(/[\s,.;:/–—-]+/u)) {
     if (token === '') continue
     if (/^\d+$/.test(token)) {
       digits += token.length
@@ -567,7 +571,7 @@ export function knownNumberPatterns(values: readonly string[] | undefined): RegE
   const forms = new Set<string>()
   for (const value of values ?? []) {
     const trimmed = value.trim()
-    if (!/^\+?[\d\s.()\/–—-]+$/u.test(trimmed)) continue
+    if (!/^\+?[\d\s.()/–—-]+$/u.test(trimmed)) continue
     const digits = trimmed.replace(/\D/g, '')
     if (digits.length < SPOKEN_NUMBER_MIN_DIGITS) continue
     forms.add(digits)
