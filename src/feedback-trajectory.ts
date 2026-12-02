@@ -703,12 +703,21 @@ export function summarizePreferenceMemory(
   return [...byInstruction.values()].sort((a, b) => b.weight - a.weight).slice(0, maxEntries)
 }
 
-export function renderPreferenceMemoryMarkdown(entries: PreferenceMemoryEntry[]): string {
+/**
+ * Renders preference memory as guidance text. `includeSources: false` leaves out the
+ * `Source: <trajectory id>` lines, for guidance that goes into an agent's instructions
+ * or a person's view, where the id is noise; the entries keep `sourceTrajectoryId`.
+ */
+export function renderPreferenceMemoryMarkdown(
+  entries: PreferenceMemoryEntry[],
+  options: { includeSources?: boolean } = {},
+): string {
+  const includeSources = options.includeSources ?? true
   const lines = ['# Preference Memory', '']
   for (const entry of entries) {
     lines.push(`- ${entry.instruction}`)
     lines.push(`  Rationale: ${entry.rationale}`)
-    lines.push(`  Source: ${entry.sourceTrajectoryId}`)
+    if (includeSources) lines.push(`  Source: ${entry.sourceTrajectoryId}`)
     lines.push('')
   }
   return `${lines.join('\n').trim()}\n`
