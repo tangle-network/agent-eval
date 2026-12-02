@@ -40,6 +40,12 @@ type ExternalOptimizerModelProxyArgs = {
   /** Deterministic ledger identity for a single-request proxy. */
   callId?: string
   /**
+   * `enforced` (default) refuses a completion past the requested cap.
+   * `advisory` accepts it and records the overrun, for a route that cannot
+   * honour max_tokens. Spend stays on the cost ceiling either way.
+   */
+  outputTokenCap?: 'enforced' | 'advisory'
+  /**
    * Also serve `POST /v1/messages` (Anthropic Messages API) for `claude` CLI
    * children. The route translates onto the same owner call and receipt
    * pipeline; without the flag it stays 404. Default: false.
@@ -240,6 +246,7 @@ function assertModelProxyConfig(args: {
   actor: string
   tags?: Record<string, string>
   callId?: string
+  outputTokenCap?: 'enforced' | 'advisory'
   initialUsage?: {
     requests: number
     costUsd?: number
@@ -282,6 +289,13 @@ function assertModelProxyConfig(args: {
     if (args.budget.maxRequests !== 1) {
       throw new Error('external optimizer model proxy: callId requires budget.maxRequests to be 1')
     }
+  }
+  if (
+    args.outputTokenCap !== undefined &&
+    args.outputTokenCap !== 'enforced' &&
+    args.outputTokenCap !== 'advisory'
+  ) {
+    throw new Error('external optimizer model proxy: outputTokenCap must be enforced or advisory')
   }
   assertExternalOptimizerModelBudget(args.budget, 'external optimizer model proxy: budget')
   if (args.tags !== undefined) {

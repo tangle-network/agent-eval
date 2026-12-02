@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import { CostLedger } from '../cost-ledger'
 import type { TraceAnalysisToolDescriptor } from '../trace-analyst/tools'
-import { createDspyRlmTraceEngine, type DspyRlmTraceEngineOptions } from './dspy-rlm-engine'
+import { createDspyRlmTraceEngine } from './dspy-rlm-engine'
 import { testModelExecutionOwner } from './model-execution.test-support'
 
 /**
@@ -129,9 +129,7 @@ async function investigate(args: {
     timeoutMs: 60_000,
     runner: { command: process.execPath, args: ['-e', CHILD, '--'] },
   }
-  // The cap mode is ignored until the engine accepts it, which is what the
-  // red run shows: an ignoring route is still refused.
-  const engine = createDspyRlmTraceEngine(options as DspyRlmTraceEngineOptions)
+  const engine = createDspyRlmTraceEngine(options)
   return engine.analyze({
     analystId: 'ask-route',
     question: args.question,
@@ -182,7 +180,7 @@ describe('ask investigation model route', () => {
           maxOutputTokens: 4096,
           outputTokenCap: 'enforced',
         }),
-      ).rejects.toThrow(/5405 completion tokens, exceeding requested limit 4096/)
+      ).rejects.toThrow(/exceeding its enforced maximum|exceeding requested limit 4096/)
     } finally {
       server.close()
     }

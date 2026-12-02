@@ -19,7 +19,11 @@ export interface ProviderProxyResponse {
   receipt: CostReceiptInput
   /** A Runtime-owned call failed after returning complete execution evidence. */
   modelCallFailed?: string
-  /** Set when the response violated the output or reasoning limit; forces a 502. */
+  /**
+   * Set when an enforcing route violated the output or reasoning limit.
+   * Forces a 502. An advisory route leaves this unset and records the overrun
+   * on the execution receipt instead.
+   */
   usageRejected?: string
 }
 

@@ -189,6 +189,20 @@ export type ExternalOptimizerModelExecutionObservation =
       readonly succeeded: true
       readonly responseStatus: number
       readonly execution: unknown
+      /**
+       * Set when the route returned more completion tokens than requested.
+       * An advisory cap records this and still returns the response. An
+       * enforcing cap records it and refuses the response.
+       */
+      readonly outputCapOverrun?: {
+        readonly completionTokens: number
+        readonly requestedLimit: number
+      }
+      /** Set when thinking tokens exceed the declared reasoning budget. */
+      readonly reasoningCapOverrun?: {
+        readonly reasoningTokens: number
+        readonly declaredBudget: number
+      }
     }
   | {
       readonly sequence: number

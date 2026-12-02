@@ -41,6 +41,11 @@ export async function forwardModelProxyRequest(args: {
   maxOutputTokens: number
   /** Enforced only when the caller declared a thinking budget. */
   maxReasoningTokens?: number
+  /**
+   * `enforced` refuses a response past the requested cap. `advisory` accepts
+   * it and records the overrun: the route cannot honour max_tokens.
+   */
+  outputTokenCap?: 'enforced' | 'advisory'
   maxResponseBytes: number
   signal: AbortSignal
 }): Promise<ProviderProxyResponse> {
@@ -97,6 +102,41 @@ export async function forwardModelProxyRequest(args: {
       })
       throw error
     }
+    // Output tokens include the reasoning subset. The child's requested
+    // completion limit governs visible completion tokens, while the separately
+    // declared reasoning budget governs thinking tokens. A route that cannot
+    // enforce the cap still records the overrun; only an enforcing route refuses.
+    const usageKnown = canonicalResponse.usage.captured !== false
+    const reasoningTokens = canonicalResponse.usage.reasoningTokens ?? 0
+    const completionTokens = canonicalResponse.usage.completionTokens - reasoningTokens
+    const outputCapOverrun =
+      usageKnown && completionTokens > args.maxOutputTokens
+        ? { completionTokens, requestedLimit: args.maxOutputTokens }
+        : undefined
+    const reasoningCapOverrun =
+      usageKnown &&
+      args.maxReasoningTokens !== undefined &&
+      reasoningTokens > args.maxReasoningTokens
+        ? { reasoningTokens, declaredBudget: args.maxReasoningTokens }
+        : undefined
+    const capEnforced = (args.outputTokenCap ?? 'enforced') !== 'advisory'
+    const usageRejected = !capEnforced
+      ? undefined
+      : outputCapOverrun
+        ? [
+            'optimizer model execution reported',
+            `${outputCapOverrun.completionTokens} completion tokens,`,
+            'exceeding requested limit',
+            String(outputCapOverrun.requestedLimit),
+          ].join(' ')
+        : reasoningCapOverrun
+          ? [
+              'optimizer model execution reported',
+              `${reasoningCapOverrun.reasoningTokens} reasoning tokens,`,
+              'exceeding the declared budget',
+              String(reasoningCapOverrun.declaredBudget),
+            ].join(' ')
+          : undefined
     args.recordExecutionReceipt({
       callId: args.callId,
       callRef: args.callRef,
@@ -105,21 +145,9 @@ export async function forwardModelProxyRequest(args: {
       succeeded: true,
       responseStatus: 200,
       execution,
+      ...(outputCapOverrun ? { outputCapOverrun } : {}),
+      ...(reasoningCapOverrun ? { reasoningCapOverrun } : {}),
     })
-    // Output tokens include the reasoning subset. The child's requested
-    // completion limit governs visible completion tokens, while the separately
-    // declared reasoning budget governs thinking tokens.
-    const usageKnown = canonicalResponse.usage.captured !== false
-    const reasoningTokens = canonicalResponse.usage.reasoningTokens ?? 0
-    const completionTokens = canonicalResponse.usage.completionTokens - reasoningTokens
-    const usageRejected =
-      usageKnown && completionTokens > args.maxOutputTokens
-        ? `optimizer model execution reported ${completionTokens} completion tokens, exceeding requested limit ${args.maxOutputTokens}`
-        : usageKnown &&
-            args.maxReasoningTokens !== undefined &&
-            reasoningTokens > args.maxReasoningTokens
-          ? `optimizer model execution reported ${reasoningTokens} reasoning tokens, exceeding the declared budget ${args.maxReasoningTokens}`
-          : undefined
     const encoded =
       args.path === '/v1/messages'
         ? encodeAnthropicResponseBody({

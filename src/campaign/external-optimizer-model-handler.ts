@@ -56,6 +56,8 @@ export async function handleModelProxyRequest(args: {
     tags?: Record<string, string>
     callId?: string
     anthropicEndpoint?: boolean
+    /** `advisory` when the route cannot enforce max_tokens. Default: enforced. */
+    outputTokenCap?: 'enforced' | 'advisory'
   }
   nextReservation: (
     maximumCostUsd: number | undefined,
@@ -166,10 +168,19 @@ export async function handleModelProxyRequest(args: {
         model: args.args.model,
         ...(args.args.budget.pricing
           ? {
-              maximumCharge: {
-                customTokenPricing: args.args.budget.pricing,
-                ...maximumUsage,
-              },
+              // An advisory cap cannot size the charge to the requested
+              // completion: the route may return more tokens than that, and
+              // the ledger would refuse the real bill before the overrun is
+              // recorded. Admit on the conservative reservation, and let the
+              // investigation ceiling be the charge the ledger will accept.
+              maximumCharge:
+                args.args.outputTokenCap === 'advisory' &&
+                args.args.budget.maxCostUsd !== undefined
+                  ? { externallyEnforcedMaximumUsd: args.args.budget.maxCostUsd }
+                  : {
+                      customTokenPricing: args.args.budget.pricing,
+                      ...maximumUsage,
+                    },
             }
           : {}),
         signal: controller.signal,
@@ -189,6 +200,9 @@ export async function handleModelProxyRequest(args: {
             ...(args.args.budget.maxReasoningTokensPerRequest === undefined
               ? {}
               : { maxReasoningTokens: args.args.budget.maxReasoningTokensPerRequest }),
+            ...(args.args.outputTokenCap === undefined
+              ? {}
+              : { outputTokenCap: args.args.outputTokenCap }),
             maxResponseBytes: args.args.budget.maxResponseBytes,
             signal: paidCallSignal,
           }),
@@ -234,10 +248,12 @@ export async function handleModelProxyRequest(args: {
       if (!paid.receipt.usageUnknown && !paid.receipt.costUnknown) {
         chargedForBudget = paid.receipt.costUsd
       }
-      // A response that violated the output or reasoning limit is rejected. A
-      // response the provider merely under-reported is forwarded with its cost
-      // charged at the reservation maximum, so the analysis keeps its usable
-      // completion and the ledger holds an honest upper-bound charge.
+      // An enforcing route rejects a response past the output or reasoning
+      // limit. An advisory route already recorded the overrun and returns the
+      // response; the cost ceiling bounds spend. A response the provider merely
+      // under-reported is forwarded with its cost charged at the reservation
+      // maximum, so the analysis keeps its usable completion and the ledger
+      // holds an honest upper-bound charge.
       if (paid.value.usageRejected) {
         respondError(502, paid.value.usageRejected)
         return

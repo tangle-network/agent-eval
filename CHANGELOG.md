@@ -4,6 +4,10 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [Unreleased]
+
+- An /ask route that cannot enforce max_tokens accepts the response and records the overrun. The default investigation ceiling covers every model call, input included. An enforcing route still refuses an overrun.
+
 ## [2.0.41] — 2026-12-01
 
 - Refuse invalid receipt owner names before starting work

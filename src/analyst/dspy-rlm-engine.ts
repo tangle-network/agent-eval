@@ -16,21 +16,24 @@ import { isRecord } from '../llm-client/json'
 import { resolveModelPricing } from '../metrics'
 import {
   DEFAULT_TRACE_ANALYST_OUTPUT_TOKENS,
+  resolveTraceAnalystLimits,
   type TraceAnalysisEngine,
   type TraceAnalysisEngineResult,
+  type TraceAnalystLimits,
+  traceAnalystInvestigationCostCeiling,
+  traceAnalystModelRequestBudget,
 } from './engine'
 import { decodeRawFindingArray } from './finding-codec'
 import { startTraceToolCallback, type TraceToolCallbackLimits } from './trace-tool-callback'
 
 const DEFAULT_TIMEOUT_MS = 10 * 60_000
-const DEFAULT_MAX_COST_USD = 1
 const DEFAULT_MAX_MODEL_REQUEST_BYTES = 16 * 1024 * 1024
 const DEFAULT_MAX_MODEL_RESPONSE_BYTES = 4 * 1024 * 1024
 const DEFAULT_TRACE_TOOL_TIMEOUT_MS = 60_000
 const MAX_TIMER_DELAY_MS = 2_147_483_647
 const BRIDGE_MODULE = 'agent_eval_rpc.dspy_rlm_bridge'
 /** Bumped whenever this engine's execution behavior changes. */
-const DSPY_RLM_ENGINE_VERSION = '2.0.2'
+const DSPY_RLM_ENGINE_VERSION = '2.0.3'
 
 export interface DspyRlmTraceEngineOptions {
   /** Caller-owned execution path. Agent Eval never receives provider credentials. */
@@ -42,8 +45,21 @@ export interface DspyRlmTraceEngineOptions {
   model: string
   /** Exact provider rates. Required when the model is absent from the pricing table. */
   pricing?: CustomTokenPricing
-  /** Maximum provider spend for one investigation. Default: 1 USD. */
+  /**
+   * Maximum provider spend for one investigation.
+   * Default: {@link traceAnalystInvestigationCostCeiling}, which covers every
+   * model call the investigation may make, input included.
+   */
   maxCostUsd?: number
+  /**
+   * Whether the model route enforces `max_tokens`.
+   *
+   * `enforced` (default) refuses a completion past the requested cap.
+   * `advisory` accepts it and records the overrun on the execution receipt.
+   * Use `advisory` for a route that cannot honour the cap, such as Claude
+   * Code through CLI Bridge. The cost ceiling still bounds spend.
+   */
+  outputTokenCap?: 'enforced' | 'advisory'
   /** Controller response cap. Default: {@link DEFAULT_TRACE_ANALYST_OUTPUT_TOKENS}. */
   maxOutputTokens?: number
   /**
@@ -94,11 +110,27 @@ export function createDspyRlmTraceEngine(options: DspyRlmTraceEngineOptions): Tr
   }
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   assertTimerDelay(timeoutMs, 'timeoutMs')
-  const maxCostUsd = options.maxCostUsd ?? DEFAULT_MAX_COST_USD
+  if (
+    options.outputTokenCap !== undefined &&
+    options.outputTokenCap !== 'enforced' &&
+    options.outputTokenCap !== 'advisory'
+  ) {
+    throw new TypeError('DSPy RLM outputTokenCap must be enforced or advisory')
+  }
+  const outputTokenCap = options.outputTokenCap ?? 'enforced'
+  const pricing = options.pricing ?? pricingForModel(options.model)
+  const costCeilingFor = (limits: Pick<TraceAnalystLimits, 'maxIterations' | 'maxLlmCalls'>) =>
+    options.maxCostUsd ??
+    traceAnalystInvestigationCostCeiling({
+      pricing,
+      maxOutputTokens,
+      maxReasoningTokens,
+      maxModelRequests: resolveMaxModelRequests(options.maxModelRequests, limits),
+    })
+  const maxCostUsd = costCeilingFor(resolveTraceAnalystLimits(undefined))
   if (!Number.isFinite(maxCostUsd) || maxCostUsd <= 0) {
     throw new TypeError('DSPy RLM maxCostUsd must be positive and finite')
   }
-  const pricing = options.pricing ?? pricingForModel(options.model)
   const maxModelRequestBytes = options.maxModelRequestBytes ?? DEFAULT_MAX_MODEL_REQUEST_BYTES
   const maxModelResponseBytes = options.maxModelResponseBytes ?? DEFAULT_MAX_MODEL_RESPONSE_BYTES
   const modelRequestTimeoutMs = options.modelRequestTimeoutMs ?? timeoutMs
@@ -132,8 +164,10 @@ export function createDspyRlmTraceEngine(options: DspyRlmTraceEngineOptions): Tr
       model: options.model,
       pricing: { ...pricing },
       max_cost_usd: maxCostUsd,
+      cost_ceiling: options.maxCostUsd === undefined ? 'investigation' : 'caller',
       max_output_tokens: maxOutputTokens,
       max_reasoning_tokens: maxReasoningTokens,
+      output_token_cap: outputTokenCap,
       control_adapter: controlAdapter,
       timeout_ms: timeoutMs,
       max_model_requests: options.maxModelRequests ?? null,
@@ -166,8 +200,9 @@ export function createDspyRlmTraceEngine(options: DspyRlmTraceEngineOptions): Tr
               options.recordExecution(observation)
             },
             model: options.model,
+            outputTokenCap,
             budget: {
-              maxCostUsd,
+              maxCostUsd: costCeilingFor(request.limits),
               maxRequests: resolveMaxModelRequests(options.maxModelRequests, request.limits),
               maxRequestBytes: maxModelRequestBytes,
               maxResponseBytes: maxModelResponseBytes,
@@ -355,11 +390,7 @@ function resolveMaxModelRequests(
   limits: { maxIterations: number; maxLlmCalls: number },
 ): number {
   if (configured !== undefined) return configured
-  const derived = limits.maxIterations + limits.maxLlmCalls + 1
-  if (!Number.isSafeInteger(derived) || derived <= 0) {
-    throw new Error('DSPy RLM analysis limits produce an invalid model request limit')
-  }
-  return derived
+  return traceAnalystModelRequestBudget(limits)
 }
 
 function assertTimerDelay(value: number, field: string): void {
