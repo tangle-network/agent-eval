@@ -461,14 +461,20 @@ describe('supervisor-run rollouts', () => {
       readNativeTranscript,
     } = await nativeRun()
     await appendAttempt('attempt-1', true)
-    const first = (await runtimeRunRolloutLines(runDir, { readNativeTranscript })).lines.find(
-      (line) => line.rollout_id === WORKER,
-    )!
+    const captureOptions = { readNativeTranscript, capturedAt: '2026-10-25T04:05:00.000Z' }
+    const firstRun = await runtimeRunRolloutLines(runDir, captureOptions)
+    const first = firstRun.lines.find((line) => line.rollout_id === WORKER)!
     expect(first.provenance.lossy_projection).toBeUndefined()
     expect(first.provenance.tool_definitions_gap).toContain('no complete recorded tool inventory')
     expect(first.provenance.native_captures).toMatchObject([
       { attempt_id: 'attempt-1', verified: true, native_session_ids: [session.nativeSessionId] },
     ])
+    const graph = await runtimeRunRolloutLines(runDir, {
+      ...captureOptions,
+      rootTranscript: 'not-applicable',
+    })
+    expect(graph.lines).toEqual(firstRun.lines)
+    expect(graph.gaps).toEqual(firstRun.gaps)
     expect(
       first.messages.some((message) =>
         message.content?.includes('TRACEPROOF-WORKER-REAP-FINAL-ANSWER'),
