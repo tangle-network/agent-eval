@@ -1439,7 +1439,8 @@ describe('HeldOutGate — shapes a {0,1}-only detector missed', () => {
 
     expect(d.promote).toBe(false)
     expect(d.rejectionCode).toBe('negative_delta')
-    expect(d.reason).toMatch(/McNemar exact p=/)
+    // The interval the gate decided on cleared 0; the reason says so, and that the exact test refused.
+    expect(d.reason).toMatch(/CI=\[0\.\d+, [\d.]+\] clears threshold [\d.]+, but McNemar exact p=6\.25e-2 does not reject/)
   })
 
   it('never promotes what McNemar refuses — over every (wins, losses) shape up to 8', () => {

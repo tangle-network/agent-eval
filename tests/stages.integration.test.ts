@@ -860,8 +860,9 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
     expect(fewer.judges[0]!.decision).toMatchObject({ clearsThreshold: false, exactTestVetoes: true, promote: false })
     expect(fewer.reasons).toEqual([
       expect.stringMatching(
-        /^book\.false_claim: the paired gain is 0\.08333, interval \[-0\.\d+, 0\.\d+\], which does not clear 0; McNemar's exact test does not reject$/,
+        /^book\.false_claim: the paired gain is 0\.08333, interval \[-0\.\d+, 0\.\d+\], which does not clear 0; McNemar's exact test does not reject \(p = 0\.5\)$/,
       ),
+      'book.false_claim is 0.125 ratio, above its floor of 0',
     ])
   })
 

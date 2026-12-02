@@ -566,15 +566,13 @@ export class HeldOutGate {
       )
     }
 
-    // The exact test is a VETO on the two-point path. Redundant by construction
-    // — `pairedRiskDifferenceExact`'s interval is dual to this p-value, so
-    // `low > 0` already implies `pValue < 1 − confidence` (verified over 8108
-    // (b, c, ties, confidence) shapes) — and kept anyway so that swapping the
-    // estimator for one without that duality (the Wald interval, which
-    // undercovers on a handful of discordant pairs) cannot silently reintroduce
-    // "promotes what the exact test refuses". Only applies at a non-negative
-    // threshold: a negative threshold is a non-inferiority question, which
-    // McNemar's test of "no difference" is not the right test for.
+    // The exact test is a VETO on the two-point path. The gate decides on the
+    // score interval, which can clear the threshold where McNemar's exact test
+    // does not reject (5 of 5 discordant pairs one way: the interval clears 0,
+    // p = 0.0625); the veto is what refuses those, and the reason then says the
+    // interval cleared. Only applies at a non-negative threshold: a negative
+    // threshold is a non-inferiority question, which McNemar's test of "no
+    // difference" is not the right test for.
     const exactTestVetoes = decision.exactTestVetoes
 
     // Negative-delta gate (the paired-delta evidence must clear the threshold).
@@ -587,7 +585,8 @@ export class HeldOutGate {
         evidence,
         'negative_delta',
         `negative_delta: paired holdout ${deltaLabel} Δ=${fmt(decidingDelta)} ` +
-          `CI=[${fmt(low)}, ${fmt(high)}] does not clear threshold ${fmt(this.pairedDeltaThreshold)}.${detail}`,
+          `CI=[${fmt(low)}, ${fmt(high)}] ${decision.clearsThreshold ? 'clears' : 'does not clear'} ` +
+          `threshold ${fmt(this.pairedDeltaThreshold)}${decision.clearsThreshold ? ', but' : '.'}${detail}`,
       )
     }
     return null
