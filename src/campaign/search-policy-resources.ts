@@ -57,11 +57,13 @@ export function measuredFrontier(
   })
   const axes: Objective<Member>[] = [
     { name: 'quality', direction: view.direction, value: (member) => member.quality },
-    ...resources.map((resource): Objective<Member> => ({
-      name: resource,
-      direction: 'minimize',
-      value: (member) => member.resourceEvidence[resource]!,
-    })),
+    ...resources.map(
+      (resource): Objective<Member> => ({
+        name: resource,
+        direction: 'minimize',
+        value: (member) => member.resourceEvidence[resource]!,
+      }),
+    ),
   ]
   // A constant axis cannot distinguish members. In particular, a fully free
   // cohort should not have arbitrary boundaries solely because of its cost.

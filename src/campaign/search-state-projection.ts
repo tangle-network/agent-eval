@@ -548,9 +548,7 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
     const cost = this.spend.book(event.accounting)
     const priorBilledUsd = cell.attempts === 0 ? 0 : cell.billedUsd
     cell.billedUsd =
-      priorBilledUsd !== null && cost.billedUsd !== null
-        ? priorBilledUsd + cost.billedUsd
-        : null
+      priorBilledUsd !== null && cost.billedUsd !== null ? priorBilledUsd + cost.billedUsd : null
     if (cell.attempts === 0) {
       this.audit.cells.settled += 1
       this.audit.cells.open -= 1
