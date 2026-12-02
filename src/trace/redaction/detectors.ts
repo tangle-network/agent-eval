@@ -553,10 +553,16 @@ const SPOKEN_NUMBER = new RegExp(
  * one two-digit number: a tens word before a ones word ("forty three", "vingt et un") or a teen ("soixante-dix"),
  * "quatre" before "vingt", and "dix" before a ones word ("dix-sept"). "double" and "triple" repeat the next digit.
  *
- * A run is a dictated number only when its digits come mostly from digit words and numerals, as a phone or member
- * number read digit by digit or in pairs does; times and prices read aloud ("two thirty, three fifteen and four
- * forty-five") come mostly from tens and teens and are left alone. It also needs a word other than a zero word, or two
- * tokens among those words and numerals, so a run of "null" or "oh" alone is not a number.
+ * A run is a dictated number when it opens on two digit words with no pause between them ("zéro six", "oh two",
+ * "seis seis"), as a national number read in pairs does, or else when its digits come mostly from digit words and
+ * numerals, as a number read digit by digit does. Times, years and prices read aloud ("two thirty, three fifteen and four
+ * forty-five", "nineteen eighty-five and nineteen ninety-nine") come mostly from tens and teens and are left alone; so is
+ * an English number read in pairs from its first digit ("twelve thirty-four fifty-six seventy-eight"), which reads the
+ * same as a list of times.
+ *
+ * It also needs two carriers: words other than a zero word, and numerals. A numeral of more than one digit (a year, a
+ * date's parts) carries only beside two such words, so "day one, 2026-12-01" is not a number; and "null", a code
+ * literal as often as a German zero, counts only beside another number word, so `[null, 1, 2, 3, 4, 5, 6]` is not one.
  */
 export function spokenDigitCount(run: string): number {
   // Tokens with the punctuation before each: words compose one number only across a space, a dash or a joining word,
@@ -580,12 +586,16 @@ export function spokenDigitCount(run: string): number {
   let digits = 0
   let unitDigits = 0
   let words = 0
-  let carriers = 0
+  let nullWords = 0
+  let carrierWords = 0
+  let digitNumerals = 0
+  let longNumerals = 0
   for (const [index, token] of tokens.entries()) {
     if (/^\d+$/.test(token)) {
       digits += token.length
       unitDigits += token.length
-      carriers += 1
+      if (token.length === 1) digitNumerals += 1
+      else longNumerals += 1
       continue
     }
     const kind = SPOKEN_CLASS.get(token)
@@ -593,7 +603,8 @@ export function spokenDigitCount(run: string): number {
     const next = pausedBefore[index + 1] ? undefined : tokens[index + 1]
     const nextKind = next === undefined ? undefined : SPOKEN_CLASS.get(next)
     words += 1
-    if (kind !== 'zero') carriers += 1
+    if (token === 'null') nullWords += 1
+    if (kind !== 'zero') carrierWords += 1
     if (kind === 'zero' || kind === 'one') {
       // "quatre-vingt" is eighty: the "quatre" is part of the tens word.
       if (token === 'quatre' && (next === 'vingt' || next === 'vingts')) continue
@@ -612,7 +623,13 @@ export function spokenDigitCount(run: string): number {
       digits += 2
     }
   }
-  if (words === 0 || carriers < 2 || unitDigits * 2 < digits) return 0
+  const carriers = carrierWords + digitNumerals + (carrierWords >= 2 ? longNumerals : 0)
+  const isDigitWord = (index: number) => {
+    const kind = SPOKEN_CLASS.get(tokens[index] ?? '')
+    return kind === 'zero' || kind === 'one'
+  }
+  const opensDictated = isDigitWord(0) && isDigitWord(1) && !pausedBefore[1]
+  if (words === nullWords || carriers < 2 || (!opensDictated && unitDigits * 2 < digits)) return 0
   return digits
 }
 

@@ -503,6 +503,34 @@
           "my number is 2 0 2 5 5 5 oh ",
           "1 4 3"
         ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "c'est le zéro six, douze, quatre-vingt-cinq, soixante, ",
+          "soixante et un"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "appelez le zéro sept, seize, vingt, trente, ",
+          "quarante"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "mi número es seis seis seis, doce, treinta, ",
+          "cuarenta"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "it's oh seven seven, twenty, thirty, ",
+          "forty"
+        ]
       }
     ],
     "mustNotFlag": [
@@ -550,7 +578,14 @@
       "entre soixante-dix-sept et quatre-vingt-neuf ans",
       "scores were ninety-five, eighty-seven and seventy-two",
       "slots: two thirty, three fifteen and four forty-five",
-      "oh oh oh oh oh oh oh oh"
+      "oh oh oh oh oh oh oh oh",
+      "Day one, 2026-12-01: kicked off",
+      "step one 2026-12-01T10:30:00Z",
+      "ein 2026-12-01 Termin",
+      "una 01/12/2026",
+      "args: [null, 1, 2, 3, 4, 5, 6]",
+      "between nineteen eighty-five and nineteen ninety-nine",
+      "one one-hour slot at two thirty, three fifteen"
     ]
   },
   "knownSecrets": {
