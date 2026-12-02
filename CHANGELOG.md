@@ -4,6 +4,12 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.44] — 2026-12-02
+
+- Emit the change-outcome entry from the package build.
+- Publish the change-outcome join for consumers.
+- feat(real-work): build each environment at its snapshot's own lockfile (#1488)
+
 ## [2.0.43] — 2026-12-02
 
 - fix(analyst): pin the benchmark implementation with the rate-ratio interval (#1486)
