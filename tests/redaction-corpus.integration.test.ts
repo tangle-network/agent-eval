@@ -42,3 +42,26 @@ it("removes a caller's number from a call record however the call wrote it, befo
     'the price was nineteen ninety-nine',
   )
 })
+
+it('removes a truncated private key from a serialized record and leaves the record parseable', () => {
+  // A tool output quoting a key cut off before its END line, stored the way archives keep it: a JSON event serialized
+  // inside another JSON line, so its quotes arrive escaped as \" and its line breaks as \\n.
+  const event = {
+    tool: 'shell',
+    output: 'cat deploy.pem\n-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAzTRUNCATED',
+  }
+  const line = JSON.stringify({ event: JSON.stringify(event), next: 'kept' })
+  const redacted = redactText(line)
+  expect(redacted).not.toContain('MIIEow')
+  const outer = JSON.parse(redacted) as { event: string; next: string }
+  expect(outer.next).toBe('kept')
+  const inner = JSON.parse(outer.event) as { tool: string; output: string }
+  expect(inner.tool).toBe('shell')
+  expect(inner.output.startsWith('cat deploy.pem\n')).toBe(true)
+  // A complete key is still removed through its END line, and the text after it survives.
+  const complete = 'before -----BEGIN EC PRIVATE KEY-----\nAAAA\n-----END EC PRIVATE KEY----- after'
+  const out = redactText(complete)
+  expect(out).not.toContain('AAAA')
+  expect(out.startsWith('before ')).toBe(true)
+  expect(out.endsWith(' after')).toBe(true)
+})
