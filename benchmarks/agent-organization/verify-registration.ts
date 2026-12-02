@@ -8,20 +8,43 @@ import { verifySealedExperiment } from '../../src/experiment/define'
 async function verify() {
   const dir = new URL('./', import.meta.url)
   const read = (file: string) => readFileSync(new URL(file, dir))
-  const protocol = JSON.parse(read('protocol.json').toString())
-  assert.equal(await verifySealedExperiment(protocol), true)
-  const [entry] = read('protocol-amendments.jsonl').toString().trim().split('\n').map(line => JSON.parse(line))
-  assert.equal(entry.digest, protocol.digest)
-  assert.equal(entry.at, protocol.sealedAt)
-  const pins = protocol.spec.arms[0].pins
-  for (const [file, digest] of Object.entries({
-    'protocol.md': pins.protocolSha256, 'assignments.jsonl': pins.assignmentsSha256, 'roster.json': pins.rosterSha256,
-  })) {
-    assert.equal(createHash('sha256').update(read(file)).digest('hex'), digest, file)
+  const initial = JSON.parse(read('initial/protocol.json').toString())
+  const current = JSON.parse(read('protocol.json').toString())
+  const journal = read('protocol-amendments.jsonl').toString().trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(journal.length, 2)
+  assert.equal(journal[0].digest, initial.digest)
+  assert.equal(journal[1].previousDigest, initial.digest)
+  assert.equal(journal[1].digest, current.digest)
+  assert.equal(current.initialDigest, initial.digest)
+  for (const [prefix, protocol] of [['initial/', initial], ['', current]] as const) {
+    assert.equal(await verifySealedExperiment(protocol), true)
+    const pins = protocol.spec.arms[0].pins
+    for (const [file, digest] of Object.entries({
+      'protocol.md': pins.protocolSha256, 'assignments.jsonl': pins.assignmentsSha256, 'roster.json': pins.rosterSha256,
+    })) {
+      assert.equal(createHash('sha256').update(read(prefix + file)).digest('hex'), digest, prefix + file)
+    }
   }
-  const replay = execFileSync('python3', ['prepare-assignments.py'], { cwd: fileURLToPath(dir) })
-  assert.deepEqual(replay, read('assignments.jsonl'))
-  console.log('Verified sealed study, source hashes and assignment replay', protocol.digest)
+  assert.equal(createHash('sha256').update(read('objective.py')).digest('hex'), current.spec.arms[0].pins.objectiveGraderSha256)
+  const originalReplay = execFileSync('python3', ['prepare-assignments.py'], { cwd: fileURLToPath(new URL('initial/', dir)) })
+  assert.deepEqual(originalReplay, read('initial/assignments.jsonl'))
+  const schedule = read('assignments.jsonl').toString().trim().split('\n').map(line => JSON.parse(line))
+  const roster = JSON.parse(read('roster.json').toString())
+  const noise = schedule.filter(row => row.phase === 'noise')
+  assert.equal(noise.length, 2)
+  assert.equal(noise[0].case, noise[1].case)
+  assert.notEqual(noise[0].seed, noise[1].seed)
+  assert.ok(noise.every(row => row.arm === 'solo'))
+  assert.equal(schedule.length, noise.length + roster.length * 3 * 2)
+  for (const problem of roster) {
+    for (const repeat of [1, 2, 3]) {
+      const pair = schedule.filter(row => row.phase === 'paired' && row.case === problem.case && row.repeat === repeat)
+      assert.deepEqual(pair.map(row => row.arm).sort(), ['peers-4', 'solo'])
+      assert.deepEqual(pair.map(row => row.order), [1, 2])
+      assert.equal(pair[0].seed, pair[1].seed)
+    }
+  }
+  console.log('Verified both registrations, their amendment chain and the A/A and paired pilot schedule', current.digest)
 }
 verify().catch(error => {
   console.error(error)

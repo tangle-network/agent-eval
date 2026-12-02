@@ -1,1212 +1,140 @@
-{"arm":"lone","case":"arxivmath-0926/26","family":"math","seed":"da7253b6fe99e8f2","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/26","family":"math","seed":"da7253b6fe99e8f2","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0926/26","family":"math","seed":"da7253b6fe99e8f2","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/36","family":"math","seed":"c1591b169614a809","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/36","family":"math","seed":"c1591b169614a809","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/36","family":"math","seed":"c1591b169614a809","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/27","family":"math","seed":"71e29886f92bb904","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/27","family":"math","seed":"71e29886f92bb904","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/27","family":"math","seed":"71e29886f92bb904","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0826/45","family":"math","seed":"ba64f725de0554b2","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/45","family":"math","seed":"ba64f725de0554b2","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/45","family":"math","seed":"ba64f725de0554b2","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0926/28","family":"math","seed":"6df710a2e13ba10c","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/28","family":"math","seed":"6df710a2e13ba10c","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/28","family":"math","seed":"6df710a2e13ba10c","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/43","family":"math","seed":"71ef884e56395add","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-1026/43","family":"math","seed":"71ef884e56395add","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/43","family":"math","seed":"71ef884e56395add","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/57","family":"math","seed":"b5d9a20ed6e60c65","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/57","family":"math","seed":"b5d9a20ed6e60c65","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/57","family":"math","seed":"b5d9a20ed6e60c65","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-1026/21","family":"math","seed":"ddd5c969728aa098","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/21","family":"math","seed":"ddd5c969728aa098","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/21","family":"math","seed":"ddd5c969728aa098","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0926/18","family":"math","seed":"2d247c0a751958ec","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/18","family":"math","seed":"2d247c0a751958ec","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/18","family":"math","seed":"2d247c0a751958ec","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/22","family":"math","seed":"521bbf67c2ab539c","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/22","family":"math","seed":"521bbf67c2ab539c","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/22","family":"math","seed":"521bbf67c2ab539c","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/16","family":"math","seed":"46847b58505c8b18","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0926/16","family":"math","seed":"46847b58505c8b18","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/16","family":"math","seed":"46847b58505c8b18","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/19","family":"math","seed":"0431a4f04ed3dfdc","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-1026/19","family":"math","seed":"0431a4f04ed3dfdc","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/19","family":"math","seed":"0431a4f04ed3dfdc","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/3","family":"math","seed":"bbbc6f41228dbc64","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/3","family":"math","seed":"bbbc6f41228dbc64","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-1026/3","family":"math","seed":"bbbc6f41228dbc64","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0826/19","family":"math","seed":"ae836fd52df3ae6f","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/19","family":"math","seed":"ae836fd52df3ae6f","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/19","family":"math","seed":"ae836fd52df3ae6f","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0826/56","family":"math","seed":"8e66ae86f899aa75","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/56","family":"math","seed":"8e66ae86f899aa75","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/56","family":"math","seed":"8e66ae86f899aa75","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/46","family":"math","seed":"aa4fc6ff44e2176a","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/46","family":"math","seed":"aa4fc6ff44e2176a","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-1026/46","family":"math","seed":"aa4fc6ff44e2176a","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/1","family":"math","seed":"a3f7be6a0172c593","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/1","family":"math","seed":"a3f7be6a0172c593","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/1","family":"math","seed":"a3f7be6a0172c593","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/4","family":"math","seed":"3907885bad3aefcf","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0926/4","family":"math","seed":"3907885bad3aefcf","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/4","family":"math","seed":"3907885bad3aefcf","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0926/19","family":"math","seed":"6d25ca0ef1ef8934","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/19","family":"math","seed":"6d25ca0ef1ef8934","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/19","family":"math","seed":"6d25ca0ef1ef8934","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/7","family":"math","seed":"d92770ef573efc41","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/7","family":"math","seed":"d92770ef573efc41","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/7","family":"math","seed":"d92770ef573efc41","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/31","family":"math","seed":"8a078ca57092eb68","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/31","family":"math","seed":"8a078ca57092eb68","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0926/31","family":"math","seed":"8a078ca57092eb68","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0826/2","family":"math","seed":"56b041e1bf6cdbc7","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/2","family":"math","seed":"56b041e1bf6cdbc7","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/2","family":"math","seed":"56b041e1bf6cdbc7","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/54","family":"math","seed":"ee8df0c938637b2f","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/54","family":"math","seed":"ee8df0c938637b2f","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/54","family":"math","seed":"ee8df0c938637b2f","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/17","family":"math","seed":"9bfff9f2cab9d673","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-1026/17","family":"math","seed":"9bfff9f2cab9d673","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/17","family":"math","seed":"9bfff9f2cab9d673","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/17","family":"math","seed":"34755dc28e53aaae","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/17","family":"math","seed":"34755dc28e53aaae","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/17","family":"math","seed":"34755dc28e53aaae","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/6","family":"math","seed":"066a91d775956918","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/6","family":"math","seed":"066a91d775956918","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/6","family":"math","seed":"066a91d775956918","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0926/50","family":"math","seed":"44a81d1a21400dab","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/50","family":"math","seed":"44a81d1a21400dab","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/50","family":"math","seed":"44a81d1a21400dab","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0826/28","family":"math","seed":"5195bc13d9d960dc","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/28","family":"math","seed":"5195bc13d9d960dc","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/28","family":"math","seed":"5195bc13d9d960dc","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/26","family":"math","seed":"b7d446ca7e11c296","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/26","family":"math","seed":"b7d446ca7e11c296","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/26","family":"math","seed":"b7d446ca7e11c296","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/34","family":"math","seed":"b586ba189225a8b4","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/34","family":"math","seed":"b586ba189225a8b4","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/34","family":"math","seed":"b586ba189225a8b4","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0926/45","family":"math","seed":"5c0a17c7bc1c110b","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/45","family":"math","seed":"5c0a17c7bc1c110b","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/45","family":"math","seed":"5c0a17c7bc1c110b","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/42","family":"math","seed":"c34eb1cf4adfe5ad","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0926/42","family":"math","seed":"c34eb1cf4adfe5ad","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/42","family":"math","seed":"c34eb1cf4adfe5ad","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0826/40","family":"math","seed":"a8c8ae198997c80c","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/40","family":"math","seed":"a8c8ae198997c80c","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/40","family":"math","seed":"a8c8ae198997c80c","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/22","family":"math","seed":"eae6d50c4751d904","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0926/22","family":"math","seed":"eae6d50c4751d904","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/22","family":"math","seed":"eae6d50c4751d904","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/8","family":"math","seed":"27096890a4191603","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/8","family":"math","seed":"27096890a4191603","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/8","family":"math","seed":"27096890a4191603","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/23","family":"math","seed":"c5fb54ba4e77ee67","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/23","family":"math","seed":"c5fb54ba4e77ee67","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/23","family":"math","seed":"c5fb54ba4e77ee67","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/8","family":"math","seed":"eb31af6da37c1c97","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-1026/8","family":"math","seed":"eb31af6da37c1c97","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/8","family":"math","seed":"eb31af6da37c1c97","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0926/21","family":"math","seed":"83267ecedf369f57","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/21","family":"math","seed":"83267ecedf369f57","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/21","family":"math","seed":"83267ecedf369f57","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/16","family":"math","seed":"4eaf513cf580c096","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/16","family":"math","seed":"4eaf513cf580c096","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-1026/16","family":"math","seed":"4eaf513cf580c096","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-1026/23","family":"math","seed":"1bf05d128df1380d","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/23","family":"math","seed":"1bf05d128df1380d","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/23","family":"math","seed":"1bf05d128df1380d","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/49","family":"math","seed":"e3cc1d6f82f5c6be","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/49","family":"math","seed":"e3cc1d6f82f5c6be","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0926/49","family":"math","seed":"e3cc1d6f82f5c6be","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/24","family":"math","seed":"b09c69e0847901bb","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/24","family":"math","seed":"b09c69e0847901bb","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/24","family":"math","seed":"b09c69e0847901bb","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/41","family":"math","seed":"0e0b27f2d6567da2","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/41","family":"math","seed":"0e0b27f2d6567da2","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/41","family":"math","seed":"0e0b27f2d6567da2","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/51","family":"math","seed":"bb8720a515edd5c5","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/51","family":"math","seed":"bb8720a515edd5c5","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/51","family":"math","seed":"bb8720a515edd5c5","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0926/5","family":"math","seed":"41715a1d82dc9c95","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/5","family":"math","seed":"41715a1d82dc9c95","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/5","family":"math","seed":"41715a1d82dc9c95","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/38","family":"math","seed":"56932e43ba102e1c","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0926/38","family":"math","seed":"56932e43ba102e1c","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/38","family":"math","seed":"56932e43ba102e1c","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-1026/6","family":"math","seed":"2e8deb86b864da44","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/6","family":"math","seed":"2e8deb86b864da44","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/6","family":"math","seed":"2e8deb86b864da44","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/25","family":"math","seed":"737b6d24343dac35","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/25","family":"math","seed":"737b6d24343dac35","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/25","family":"math","seed":"737b6d24343dac35","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0926/6","family":"math","seed":"e8a27218c5a97bdc","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/6","family":"math","seed":"e8a27218c5a97bdc","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/6","family":"math","seed":"e8a27218c5a97bdc","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/1","family":"math","seed":"88a35d7590fb4664","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/1","family":"math","seed":"88a35d7590fb4664","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-1026/1","family":"math","seed":"88a35d7590fb4664","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0926/36","family":"math","seed":"4247e488561e82d6","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/36","family":"math","seed":"4247e488561e82d6","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/36","family":"math","seed":"4247e488561e82d6","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/34","family":"math","seed":"123349d34a239ad0","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0926/34","family":"math","seed":"123349d34a239ad0","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/34","family":"math","seed":"123349d34a239ad0","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/9","family":"math","seed":"3786328b10855e96","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/9","family":"math","seed":"3786328b10855e96","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-1026/9","family":"math","seed":"3786328b10855e96","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/38","family":"math","seed":"56c33479e5be747d","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/38","family":"math","seed":"56c33479e5be747d","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/38","family":"math","seed":"56c33479e5be747d","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/13","family":"math","seed":"ce924b5a210f2772","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/13","family":"math","seed":"ce924b5a210f2772","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/13","family":"math","seed":"ce924b5a210f2772","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/8","family":"math","seed":"4ab0d39c046bedbb","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/8","family":"math","seed":"4ab0d39c046bedbb","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0926/8","family":"math","seed":"4ab0d39c046bedbb","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/29","family":"math","seed":"6fa5685d3991912d","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/29","family":"math","seed":"6fa5685d3991912d","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/29","family":"math","seed":"6fa5685d3991912d","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/30","family":"math","seed":"ed7b207ce4d236c0","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/30","family":"math","seed":"ed7b207ce4d236c0","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/30","family":"math","seed":"ed7b207ce4d236c0","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-1026/2","family":"math","seed":"0277d2963f659261","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/2","family":"math","seed":"0277d2963f659261","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/2","family":"math","seed":"0277d2963f659261","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0826/18","family":"math","seed":"df22b3cd22a61a7a","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/18","family":"math","seed":"df22b3cd22a61a7a","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/18","family":"math","seed":"df22b3cd22a61a7a","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/15","family":"math","seed":"aba6d57afdc2a093","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/15","family":"math","seed":"aba6d57afdc2a093","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0926/15","family":"math","seed":"aba6d57afdc2a093","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0926/33","family":"math","seed":"180b72d932adf802","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/33","family":"math","seed":"180b72d932adf802","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/33","family":"math","seed":"180b72d932adf802","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/11","family":"math","seed":"27665a8967e6e0eb","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/11","family":"math","seed":"27665a8967e6e0eb","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0926/11","family":"math","seed":"27665a8967e6e0eb","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/47","family":"math","seed":"76ffd3a4729629d1","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/47","family":"math","seed":"76ffd3a4729629d1","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/47","family":"math","seed":"76ffd3a4729629d1","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/13","family":"math","seed":"c2395b81044e1d35","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0926/13","family":"math","seed":"c2395b81044e1d35","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/13","family":"math","seed":"c2395b81044e1d35","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-1026/47","family":"math","seed":"d97714a31f646464","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/47","family":"math","seed":"d97714a31f646464","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/47","family":"math","seed":"d97714a31f646464","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-1026/5","family":"math","seed":"84b7ed70a9f120df","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/5","family":"math","seed":"84b7ed70a9f120df","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/5","family":"math","seed":"84b7ed70a9f120df","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/52","family":"math","seed":"4eee73bef34dceba","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/52","family":"math","seed":"4eee73bef34dceba","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/52","family":"math","seed":"4eee73bef34dceba","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/32","family":"math","seed":"abfced0f6665f1cb","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/32","family":"math","seed":"abfced0f6665f1cb","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/32","family":"math","seed":"abfced0f6665f1cb","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0926/39","family":"math","seed":"5567ef7ca1833e2c","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/39","family":"math","seed":"5567ef7ca1833e2c","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/39","family":"math","seed":"5567ef7ca1833e2c","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/44","family":"math","seed":"64ac5770df4ca7fe","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/44","family":"math","seed":"64ac5770df4ca7fe","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/44","family":"math","seed":"64ac5770df4ca7fe","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/3","family":"math","seed":"92b777b3136e9217","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0926/3","family":"math","seed":"92b777b3136e9217","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/3","family":"math","seed":"92b777b3136e9217","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-1026/25","family":"math","seed":"18b7b61ec9887f2d","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/25","family":"math","seed":"18b7b61ec9887f2d","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/25","family":"math","seed":"18b7b61ec9887f2d","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/39","family":"math","seed":"b98d9e2366841355","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/39","family":"math","seed":"b98d9e2366841355","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/39","family":"math","seed":"b98d9e2366841355","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/34","family":"math","seed":"f25fad255e2c70d9","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/34","family":"math","seed":"f25fad255e2c70d9","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-1026/34","family":"math","seed":"f25fad255e2c70d9","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-1026/32","family":"math","seed":"7313477bee43f197","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/32","family":"math","seed":"7313477bee43f197","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/32","family":"math","seed":"7313477bee43f197","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/16","family":"math","seed":"8f15aa0116c39e69","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/16","family":"math","seed":"8f15aa0116c39e69","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/16","family":"math","seed":"8f15aa0116c39e69","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/35","family":"math","seed":"08ad6c3aae9c6030","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/35","family":"math","seed":"08ad6c3aae9c6030","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/35","family":"math","seed":"08ad6c3aae9c6030","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/14","family":"math","seed":"289b65149de20568","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/14","family":"math","seed":"289b65149de20568","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/14","family":"math","seed":"289b65149de20568","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/7","family":"math","seed":"887e80ca03e49e7b","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0926/7","family":"math","seed":"887e80ca03e49e7b","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/7","family":"math","seed":"887e80ca03e49e7b","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/32","family":"math","seed":"a260f1b7d4b5640d","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0926/32","family":"math","seed":"a260f1b7d4b5640d","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/32","family":"math","seed":"a260f1b7d4b5640d","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/18","family":"math","seed":"518c1ddaf7baa354","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/18","family":"math","seed":"518c1ddaf7baa354","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-1026/18","family":"math","seed":"518c1ddaf7baa354","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0926/24","family":"math","seed":"14b4e617921f53bc","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/24","family":"math","seed":"14b4e617921f53bc","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/24","family":"math","seed":"14b4e617921f53bc","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-1026/7","family":"math","seed":"e299fd049c4ddf61","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/7","family":"math","seed":"e299fd049c4ddf61","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/7","family":"math","seed":"e299fd049c4ddf61","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0826/46","family":"math","seed":"164b8c42276a3372","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/46","family":"math","seed":"164b8c42276a3372","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/46","family":"math","seed":"164b8c42276a3372","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/21","family":"math","seed":"7c0b7ff280f38065","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/21","family":"math","seed":"7c0b7ff280f38065","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/21","family":"math","seed":"7c0b7ff280f38065","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/20","family":"math","seed":"877a624e1a08c1ae","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-1026/20","family":"math","seed":"877a624e1a08c1ae","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/20","family":"math","seed":"877a624e1a08c1ae","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/23","family":"math","seed":"0daf522f4ff6b55a","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/23","family":"math","seed":"0daf522f4ff6b55a","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0926/23","family":"math","seed":"0daf522f4ff6b55a","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0826/37","family":"math","seed":"77e0695df5ce3db1","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/37","family":"math","seed":"77e0695df5ce3db1","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/37","family":"math","seed":"77e0695df5ce3db1","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/20","family":"math","seed":"633b397f2b18e26b","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/20","family":"math","seed":"633b397f2b18e26b","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0926/20","family":"math","seed":"633b397f2b18e26b","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/26","family":"math","seed":"32a8ed0341ae86ed","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/26","family":"math","seed":"32a8ed0341ae86ed","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-1026/26","family":"math","seed":"32a8ed0341ae86ed","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-1026/30","family":"math","seed":"b03496161b2c7331","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/30","family":"math","seed":"b03496161b2c7331","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-1026/30","family":"math","seed":"b03496161b2c7331","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/35","family":"math","seed":"0ee6a1aa533e8b55","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0926/35","family":"math","seed":"0ee6a1aa533e8b55","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/35","family":"math","seed":"0ee6a1aa533e8b55","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/2","family":"math","seed":"80ae6f0e6a2862fd","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/2","family":"math","seed":"80ae6f0e6a2862fd","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0926/2","family":"math","seed":"80ae6f0e6a2862fd","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/17","family":"math","seed":"36d3656e7e81ef26","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0926/17","family":"math","seed":"36d3656e7e81ef26","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/17","family":"math","seed":"36d3656e7e81ef26","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0826/9","family":"math","seed":"734c6f04edbc4ccf","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/9","family":"math","seed":"734c6f04edbc4ccf","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/9","family":"math","seed":"734c6f04edbc4ccf","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/27","family":"math","seed":"3058b82b3acebd13","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0926/27","family":"math","seed":"3058b82b3acebd13","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/27","family":"math","seed":"3058b82b3acebd13","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/53","family":"math","seed":"1e47d0c9f7e22f11","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/53","family":"math","seed":"1e47d0c9f7e22f11","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0826/53","family":"math","seed":"1e47d0c9f7e22f11","slot":3,"wave":1}
-{"arm":"team","case":"arxivmath-0826/3","family":"math","seed":"54bc8294e6c33e94","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/3","family":"math","seed":"54bc8294e6c33e94","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/3","family":"math","seed":"54bc8294e6c33e94","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/29","family":"math","seed":"e7950fffcd56322c","slot":1,"wave":1}
-{"arm":"lone","case":"arxivmath-0926/29","family":"math","seed":"e7950fffcd56322c","slot":2,"wave":1}
-{"arm":"team","case":"arxivmath-0926/29","family":"math","seed":"e7950fffcd56322c","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/43","family":"math","seed":"d43fdcf167e067f2","slot":1,"wave":1}
-{"arm":"team","case":"arxivmath-0826/43","family":"math","seed":"d43fdcf167e067f2","slot":2,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/43","family":"math","seed":"d43fdcf167e067f2","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-963","family":"grading","seed":"09dfa428cdade546","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-963","family":"grading","seed":"09dfa428cdade546","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-963","family":"grading","seed":"09dfa428cdade546","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-697","family":"grading","seed":"ad9173f105e9b431","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-697","family":"grading","seed":"ad9173f105e9b431","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-697","family":"grading","seed":"ad9173f105e9b431","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-750","family":"grading","seed":"0c702c7a8b7263d1","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-750","family":"grading","seed":"0c702c7a8b7263d1","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-750","family":"grading","seed":"0c702c7a8b7263d1","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-784","family":"grading","seed":"31f50d28f1419463","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-784","family":"grading","seed":"31f50d28f1419463","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-784","family":"grading","seed":"31f50d28f1419463","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-680","family":"grading","seed":"7138f607a8dabc80","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-680","family":"grading","seed":"7138f607a8dabc80","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-680","family":"grading","seed":"7138f607a8dabc80","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-591","family":"grading","seed":"179dc9ef9f5a2a64","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-591","family":"grading","seed":"179dc9ef9f5a2a64","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-591","family":"grading","seed":"179dc9ef9f5a2a64","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-99","family":"grading","seed":"cf7eee0bca121962","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-99","family":"grading","seed":"cf7eee0bca121962","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-99","family":"grading","seed":"cf7eee0bca121962","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-352","family":"grading","seed":"a3eff32e124a933b","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-352","family":"grading","seed":"a3eff32e124a933b","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-352","family":"grading","seed":"a3eff32e124a933b","slot":3,"wave":1}
-{"arm":"lone","case":"omnimath-416","family":"grading","seed":"e6f4c2abad136845","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-416","family":"grading","seed":"e6f4c2abad136845","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-416","family":"grading","seed":"e6f4c2abad136845","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-943","family":"grading","seed":"68a3211983b1d753","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-943","family":"grading","seed":"68a3211983b1d753","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-943","family":"grading","seed":"68a3211983b1d753","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-826","family":"grading","seed":"b3a32a1d70078fb7","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-826","family":"grading","seed":"b3a32a1d70078fb7","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-826","family":"grading","seed":"b3a32a1d70078fb7","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-546","family":"grading","seed":"c2d1e2d9bf94f781","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-546","family":"grading","seed":"c2d1e2d9bf94f781","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-546","family":"grading","seed":"c2d1e2d9bf94f781","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-186","family":"grading","seed":"b20a1d712e06143a","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-186","family":"grading","seed":"b20a1d712e06143a","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-186","family":"grading","seed":"b20a1d712e06143a","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-785","family":"grading","seed":"082059ecf94a1e3c","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-785","family":"grading","seed":"082059ecf94a1e3c","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-785","family":"grading","seed":"082059ecf94a1e3c","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-249","family":"grading","seed":"17a118069ec9344a","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-249","family":"grading","seed":"17a118069ec9344a","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-249","family":"grading","seed":"17a118069ec9344a","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-865","family":"grading","seed":"634b164bff9f2fc0","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-865","family":"grading","seed":"634b164bff9f2fc0","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-865","family":"grading","seed":"634b164bff9f2fc0","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-103","family":"grading","seed":"460d745dfbf349d2","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-103","family":"grading","seed":"460d745dfbf349d2","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-103","family":"grading","seed":"460d745dfbf349d2","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-193","family":"grading","seed":"da86bf8107509d0e","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-193","family":"grading","seed":"da86bf8107509d0e","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-193","family":"grading","seed":"da86bf8107509d0e","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-732","family":"grading","seed":"97723e148e5ebc50","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-732","family":"grading","seed":"97723e148e5ebc50","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-732","family":"grading","seed":"97723e148e5ebc50","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-775","family":"grading","seed":"2b251438899709d3","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-775","family":"grading","seed":"2b251438899709d3","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-775","family":"grading","seed":"2b251438899709d3","slot":3,"wave":1}
-{"arm":"lone","case":"omnimath-395","family":"grading","seed":"bee71ae066c35c8d","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-395","family":"grading","seed":"bee71ae066c35c8d","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-395","family":"grading","seed":"bee71ae066c35c8d","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-329","family":"grading","seed":"3b0ae6c1f2089b03","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-329","family":"grading","seed":"3b0ae6c1f2089b03","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-329","family":"grading","seed":"3b0ae6c1f2089b03","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-22","family":"grading","seed":"cee361bc5f1d706b","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-22","family":"grading","seed":"cee361bc5f1d706b","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-22","family":"grading","seed":"cee361bc5f1d706b","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-412","family":"grading","seed":"4f305c32c914cdb0","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-412","family":"grading","seed":"4f305c32c914cdb0","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-412","family":"grading","seed":"4f305c32c914cdb0","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-202","family":"grading","seed":"a1042e4fa825dd3e","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-202","family":"grading","seed":"a1042e4fa825dd3e","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-202","family":"grading","seed":"a1042e4fa825dd3e","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-464","family":"grading","seed":"2c49cec4aa850e1a","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-464","family":"grading","seed":"2c49cec4aa850e1a","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-464","family":"grading","seed":"2c49cec4aa850e1a","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-250","family":"grading","seed":"3b52aa3e495867ec","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-250","family":"grading","seed":"3b52aa3e495867ec","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-250","family":"grading","seed":"3b52aa3e495867ec","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-873","family":"grading","seed":"64819a2e69073871","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-873","family":"grading","seed":"64819a2e69073871","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-873","family":"grading","seed":"64819a2e69073871","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-370","family":"grading","seed":"a0500c20bbcad9b7","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-370","family":"grading","seed":"a0500c20bbcad9b7","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-370","family":"grading","seed":"a0500c20bbcad9b7","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-766","family":"grading","seed":"d7b6ae1b20bbb75f","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-766","family":"grading","seed":"d7b6ae1b20bbb75f","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-766","family":"grading","seed":"d7b6ae1b20bbb75f","slot":3,"wave":1}
-{"arm":"lone","case":"omnimath-985","family":"grading","seed":"59b270d866cc6747","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-985","family":"grading","seed":"59b270d866cc6747","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-985","family":"grading","seed":"59b270d866cc6747","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-896","family":"grading","seed":"397e261f05a6b333","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-896","family":"grading","seed":"397e261f05a6b333","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-896","family":"grading","seed":"397e261f05a6b333","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-801","family":"grading","seed":"c47b22ba35a64215","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-801","family":"grading","seed":"c47b22ba35a64215","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-801","family":"grading","seed":"c47b22ba35a64215","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-990","family":"grading","seed":"71489e17e0546c07","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-990","family":"grading","seed":"71489e17e0546c07","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-990","family":"grading","seed":"71489e17e0546c07","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-987","family":"grading","seed":"0a53a025e28002cd","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-987","family":"grading","seed":"0a53a025e28002cd","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-987","family":"grading","seed":"0a53a025e28002cd","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-738","family":"grading","seed":"97419c3068a115d8","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-738","family":"grading","seed":"97419c3068a115d8","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-738","family":"grading","seed":"97419c3068a115d8","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-662","family":"grading","seed":"81dde38e1d95b594","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-662","family":"grading","seed":"81dde38e1d95b594","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-662","family":"grading","seed":"81dde38e1d95b594","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-32","family":"grading","seed":"ebd2b5e1363fcfb8","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-32","family":"grading","seed":"ebd2b5e1363fcfb8","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-32","family":"grading","seed":"ebd2b5e1363fcfb8","slot":3,"wave":1}
-{"arm":"lone","case":"omnimath-135","family":"grading","seed":"86b14078f98b7d26","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-135","family":"grading","seed":"86b14078f98b7d26","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-135","family":"grading","seed":"86b14078f98b7d26","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-650","family":"grading","seed":"6d603af35ffb6df8","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-650","family":"grading","seed":"6d603af35ffb6df8","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-650","family":"grading","seed":"6d603af35ffb6df8","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-940","family":"grading","seed":"4870e3ae652dbe6f","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-940","family":"grading","seed":"4870e3ae652dbe6f","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-940","family":"grading","seed":"4870e3ae652dbe6f","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-115","family":"grading","seed":"9679b25b3f01929c","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-115","family":"grading","seed":"9679b25b3f01929c","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-115","family":"grading","seed":"9679b25b3f01929c","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-947","family":"grading","seed":"2b54cff9c294b5d2","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-947","family":"grading","seed":"2b54cff9c294b5d2","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-947","family":"grading","seed":"2b54cff9c294b5d2","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-924","family":"grading","seed":"e6d4328d16556f2e","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-924","family":"grading","seed":"e6d4328d16556f2e","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-924","family":"grading","seed":"e6d4328d16556f2e","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-853","family":"grading","seed":"92ad7816d0be85e6","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-853","family":"grading","seed":"92ad7816d0be85e6","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-853","family":"grading","seed":"92ad7816d0be85e6","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-249","family":"grading","seed":"c61d5d75dc73661a","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-249","family":"grading","seed":"c61d5d75dc73661a","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-249","family":"grading","seed":"c61d5d75dc73661a","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-593","family":"grading","seed":"03c6d5f209913888","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-593","family":"grading","seed":"03c6d5f209913888","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-593","family":"grading","seed":"03c6d5f209913888","slot":3,"wave":1}
-{"arm":"lone","case":"omnimath-384","family":"grading","seed":"3234607885a15c8a","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-384","family":"grading","seed":"3234607885a15c8a","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-384","family":"grading","seed":"3234607885a15c8a","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-457","family":"grading","seed":"3ef63287e2dd192a","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-457","family":"grading","seed":"3ef63287e2dd192a","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-457","family":"grading","seed":"3ef63287e2dd192a","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-815","family":"grading","seed":"2836218ed1b130c7","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-815","family":"grading","seed":"2836218ed1b130c7","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-815","family":"grading","seed":"2836218ed1b130c7","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-147","family":"grading","seed":"e425586cf544e6fe","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-147","family":"grading","seed":"e425586cf544e6fe","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-147","family":"grading","seed":"e425586cf544e6fe","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-550","family":"grading","seed":"c2521547da16cb5b","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-550","family":"grading","seed":"c2521547da16cb5b","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-550","family":"grading","seed":"c2521547da16cb5b","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-447","family":"grading","seed":"048ea781d8661ae9","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-447","family":"grading","seed":"048ea781d8661ae9","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-447","family":"grading","seed":"048ea781d8661ae9","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-708","family":"grading","seed":"ee9a3d2ae405c399","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-708","family":"grading","seed":"ee9a3d2ae405c399","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-708","family":"grading","seed":"ee9a3d2ae405c399","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-231","family":"grading","seed":"e393c195d6a85024","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-231","family":"grading","seed":"e393c195d6a85024","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-231","family":"grading","seed":"e393c195d6a85024","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-206","family":"grading","seed":"0780cd93c9c6dc2c","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-206","family":"grading","seed":"0780cd93c9c6dc2c","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-206","family":"grading","seed":"0780cd93c9c6dc2c","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-895","family":"grading","seed":"22f7e100f48432f7","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-895","family":"grading","seed":"22f7e100f48432f7","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-895","family":"grading","seed":"22f7e100f48432f7","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-59","family":"grading","seed":"40f2d244cd29deb0","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-59","family":"grading","seed":"40f2d244cd29deb0","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-59","family":"grading","seed":"40f2d244cd29deb0","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-613","family":"grading","seed":"cb99bcb2581dacd2","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-613","family":"grading","seed":"cb99bcb2581dacd2","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-613","family":"grading","seed":"cb99bcb2581dacd2","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-790","family":"grading","seed":"fbd3194dc31f8793","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-790","family":"grading","seed":"fbd3194dc31f8793","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-790","family":"grading","seed":"fbd3194dc31f8793","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-796","family":"grading","seed":"b9c10d38a7fe7f95","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-796","family":"grading","seed":"b9c10d38a7fe7f95","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-796","family":"grading","seed":"b9c10d38a7fe7f95","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-455","family":"grading","seed":"4fb03e4037e2f408","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-455","family":"grading","seed":"4fb03e4037e2f408","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-455","family":"grading","seed":"4fb03e4037e2f408","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-955","family":"grading","seed":"04790b67923a07bd","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-955","family":"grading","seed":"04790b67923a07bd","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-955","family":"grading","seed":"04790b67923a07bd","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-214","family":"grading","seed":"22aa9d50fd266e4e","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-214","family":"grading","seed":"22aa9d50fd266e4e","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-214","family":"grading","seed":"22aa9d50fd266e4e","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-63","family":"grading","seed":"e1cead841a4df2d5","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-63","family":"grading","seed":"e1cead841a4df2d5","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-63","family":"grading","seed":"e1cead841a4df2d5","slot":3,"wave":1}
-{"arm":"lone","case":"omnimath-865","family":"grading","seed":"dcc657d89f6ccb1f","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-865","family":"grading","seed":"dcc657d89f6ccb1f","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-865","family":"grading","seed":"dcc657d89f6ccb1f","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-812","family":"grading","seed":"6889802fa802e7d4","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-812","family":"grading","seed":"6889802fa802e7d4","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-812","family":"grading","seed":"6889802fa802e7d4","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-394","family":"grading","seed":"bd3c592c80567fe6","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-394","family":"grading","seed":"bd3c592c80567fe6","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-394","family":"grading","seed":"bd3c592c80567fe6","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-545","family":"grading","seed":"7d654bfc8796a400","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-545","family":"grading","seed":"7d654bfc8796a400","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-545","family":"grading","seed":"7d654bfc8796a400","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-628","family":"grading","seed":"35dc6908ea0b74e9","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-628","family":"grading","seed":"35dc6908ea0b74e9","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-628","family":"grading","seed":"35dc6908ea0b74e9","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-436","family":"grading","seed":"f5d04172151805fe","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-436","family":"grading","seed":"f5d04172151805fe","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-436","family":"grading","seed":"f5d04172151805fe","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-517","family":"grading","seed":"33ff26c76179a471","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-517","family":"grading","seed":"33ff26c76179a471","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-517","family":"grading","seed":"33ff26c76179a471","slot":3,"wave":1}
-{"arm":"lone","case":"omnimath-620","family":"grading","seed":"5ae15ce9678957b2","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-620","family":"grading","seed":"5ae15ce9678957b2","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-620","family":"grading","seed":"5ae15ce9678957b2","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-63","family":"grading","seed":"8c6c6fd3f40d5085","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-63","family":"grading","seed":"8c6c6fd3f40d5085","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-63","family":"grading","seed":"8c6c6fd3f40d5085","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-870","family":"grading","seed":"2c3fc6547f2f2110","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-870","family":"grading","seed":"2c3fc6547f2f2110","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-870","family":"grading","seed":"2c3fc6547f2f2110","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-470","family":"grading","seed":"13d39b59494bb3a6","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-470","family":"grading","seed":"13d39b59494bb3a6","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-470","family":"grading","seed":"13d39b59494bb3a6","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-302","family":"grading","seed":"bd250118301ba21c","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-302","family":"grading","seed":"bd250118301ba21c","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-302","family":"grading","seed":"bd250118301ba21c","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-546","family":"grading","seed":"a381c989dd119a93","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-546","family":"grading","seed":"a381c989dd119a93","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-546","family":"grading","seed":"a381c989dd119a93","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-613","family":"grading","seed":"5cce2b2fc81e377a","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-613","family":"grading","seed":"5cce2b2fc81e377a","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-613","family":"grading","seed":"5cce2b2fc81e377a","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-640","family":"grading","seed":"9dfcf7774df285a7","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-640","family":"grading","seed":"9dfcf7774df285a7","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-640","family":"grading","seed":"9dfcf7774df285a7","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-307","family":"grading","seed":"059cd689b9a88c88","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-307","family":"grading","seed":"059cd689b9a88c88","slot":2,"wave":1}
-{"arm":"lone","case":"omnimath-307","family":"grading","seed":"059cd689b9a88c88","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-807","family":"grading","seed":"ec04c355bef99ec5","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-807","family":"grading","seed":"ec04c355bef99ec5","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-807","family":"grading","seed":"ec04c355bef99ec5","slot":3,"wave":1}
-{"arm":"lone","case":"omnimath-269","family":"grading","seed":"6b90d801ce066f8f","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-269","family":"grading","seed":"6b90d801ce066f8f","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-269","family":"grading","seed":"6b90d801ce066f8f","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-970","family":"grading","seed":"b200e7dedef1bdbf","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-970","family":"grading","seed":"b200e7dedef1bdbf","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-970","family":"grading","seed":"b200e7dedef1bdbf","slot":3,"wave":1}
-{"arm":"lone","case":"omnimath-120","family":"grading","seed":"e667f07235dcd942","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-120","family":"grading","seed":"e667f07235dcd942","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-120","family":"grading","seed":"e667f07235dcd942","slot":3,"wave":1}
-{"arm":"team","case":"omnimath-559","family":"grading","seed":"e6a6f5607cab3309","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-559","family":"grading","seed":"e6a6f5607cab3309","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-559","family":"grading","seed":"e6a6f5607cab3309","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-402","family":"grading","seed":"e3e5a7a5c507ffc2","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-402","family":"grading","seed":"e3e5a7a5c507ffc2","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-402","family":"grading","seed":"e3e5a7a5c507ffc2","slot":3,"wave":1}
-{"arm":"lone","case":"omnimath-984","family":"grading","seed":"a4db56b645cdc6ae","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-984","family":"grading","seed":"a4db56b645cdc6ae","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-984","family":"grading","seed":"a4db56b645cdc6ae","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-114","family":"grading","seed":"6804f2bb44a813d8","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-114","family":"grading","seed":"6804f2bb44a813d8","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-114","family":"grading","seed":"6804f2bb44a813d8","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-501","family":"grading","seed":"4e3c7189178129c4","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-501","family":"grading","seed":"4e3c7189178129c4","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-501","family":"grading","seed":"4e3c7189178129c4","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-362","family":"grading","seed":"6fdff451c6422b2c","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-362","family":"grading","seed":"6fdff451c6422b2c","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-362","family":"grading","seed":"6fdff451c6422b2c","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-969","family":"grading","seed":"771ded02aede4c24","slot":1,"wave":1}
-{"arm":"lone","case":"omnimath-969","family":"grading","seed":"771ded02aede4c24","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-969","family":"grading","seed":"771ded02aede4c24","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-138","family":"grading","seed":"c62c7914569fe234","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-138","family":"grading","seed":"c62c7914569fe234","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-138","family":"grading","seed":"c62c7914569fe234","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-172","family":"grading","seed":"624403fbb2f072ab","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-172","family":"grading","seed":"624403fbb2f072ab","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-172","family":"grading","seed":"624403fbb2f072ab","slot":3,"wave":1}
-{"arm":"lone","case":"omnimath-129","family":"grading","seed":"cdcdcdb6c0405ec3","slot":1,"wave":1}
-{"arm":"team","case":"omnimath-129","family":"grading","seed":"cdcdcdb6c0405ec3","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-129","family":"grading","seed":"cdcdcdb6c0405ec3","slot":3,"wave":1}
-{"arm":"lone","case":"omnimath-543","family":"grading","seed":"304a6f6550090ce3","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-543","family":"grading","seed":"304a6f6550090ce3","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-543","family":"grading","seed":"304a6f6550090ce3","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-785","family":"grading","seed":"fe722d0043cfd387","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-785","family":"grading","seed":"fe722d0043cfd387","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-785","family":"grading","seed":"fe722d0043cfd387","slot":3,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-957","family":"grading","seed":"4432454de9db62f9","slot":1,"wave":1}
-{"arm":"lone","case":"olympiadbench-957","family":"grading","seed":"4432454de9db62f9","slot":2,"wave":1}
-{"arm":"team","case":"olympiadbench-957","family":"grading","seed":"4432454de9db62f9","slot":3,"wave":1}
-{"arm":"lone","case":"olympiadbench-446","family":"grading","seed":"24ffe9a6beddcd06","slot":1,"wave":1}
-{"arm":"team","case":"olympiadbench-446","family":"grading","seed":"24ffe9a6beddcd06","slot":2,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-446","family":"grading","seed":"24ffe9a6beddcd06","slot":3,"wave":1}
-{"arm":"team","case":"olympiadbench-659","family":"grading","seed":"126dc60dcfc1e734","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-659","family":"grading","seed":"126dc60dcfc1e734","slot":2,"wave":1}
-{"arm":"lone","case":"olympiadbench-659","family":"grading","seed":"126dc60dcfc1e734","slot":3,"wave":1}
-{"arm":"lone","case":"omnimath-929","family":"grading","seed":"3f35632b0f078f45","slot":1,"wave":1}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-929","family":"grading","seed":"3f35632b0f078f45","slot":2,"wave":1}
-{"arm":"team","case":"omnimath-929","family":"grading","seed":"3f35632b0f078f45","slot":3,"wave":1}
-{"arm":"lone","case":"arxivmath-0826/41","family":"math","seed":"7bd8a97408d55e6f","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/41","family":"math","seed":"7bd8a97408d55e6f","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/41","family":"math","seed":"7bd8a97408d55e6f","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0926/27","family":"math","seed":"7042f09c827bea45","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/27","family":"math","seed":"7042f09c827bea45","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/27","family":"math","seed":"7042f09c827bea45","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/17","family":"math","seed":"d6a799b66c6344b7","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/17","family":"math","seed":"d6a799b66c6344b7","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-1026/17","family":"math","seed":"d6a799b66c6344b7","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/3","family":"math","seed":"e35b08c5ad2ee083","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/3","family":"math","seed":"e35b08c5ad2ee083","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/3","family":"math","seed":"e35b08c5ad2ee083","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/6","family":"math","seed":"ea8e0295f592d6cf","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/6","family":"math","seed":"ea8e0295f592d6cf","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0926/6","family":"math","seed":"ea8e0295f592d6cf","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0926/35","family":"math","seed":"a76c4c1d812e6ea1","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/35","family":"math","seed":"a76c4c1d812e6ea1","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/35","family":"math","seed":"a76c4c1d812e6ea1","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/40","family":"math","seed":"d7fb00ecbd781b6b","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/40","family":"math","seed":"d7fb00ecbd781b6b","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/40","family":"math","seed":"d7fb00ecbd781b6b","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/34","family":"math","seed":"8bd1ad43bfff8cca","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/34","family":"math","seed":"8bd1ad43bfff8cca","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/34","family":"math","seed":"8bd1ad43bfff8cca","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/17","family":"math","seed":"e193dc1c7541937c","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/17","family":"math","seed":"e193dc1c7541937c","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0926/17","family":"math","seed":"e193dc1c7541937c","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0826/43","family":"math","seed":"c215b57dda95ae23","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/43","family":"math","seed":"c215b57dda95ae23","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/43","family":"math","seed":"c215b57dda95ae23","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/24","family":"math","seed":"578236b9a7392d81","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/24","family":"math","seed":"578236b9a7392d81","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/24","family":"math","seed":"578236b9a7392d81","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0826/19","family":"math","seed":"5aaf5edc0ac20a11","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/19","family":"math","seed":"5aaf5edc0ac20a11","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/19","family":"math","seed":"5aaf5edc0ac20a11","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/23","family":"math","seed":"a31c2bc18aaa8d16","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/23","family":"math","seed":"a31c2bc18aaa8d16","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0926/23","family":"math","seed":"a31c2bc18aaa8d16","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/9","family":"math","seed":"53ea543b30a7318c","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/9","family":"math","seed":"53ea543b30a7318c","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/9","family":"math","seed":"53ea543b30a7318c","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/3","family":"math","seed":"c61b2b5af15c49e7","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-1026/3","family":"math","seed":"c61b2b5af15c49e7","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/3","family":"math","seed":"c61b2b5af15c49e7","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0926/31","family":"math","seed":"93d25620ce7922d1","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/31","family":"math","seed":"93d25620ce7922d1","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/31","family":"math","seed":"93d25620ce7922d1","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/34","family":"math","seed":"7a36dfc0743e519f","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0926/34","family":"math","seed":"7a36dfc0743e519f","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/34","family":"math","seed":"7a36dfc0743e519f","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0926/5","family":"math","seed":"42c208d0f4f96851","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/5","family":"math","seed":"42c208d0f4f96851","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/5","family":"math","seed":"42c208d0f4f96851","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/1","family":"math","seed":"b61f36f2d5f53458","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/1","family":"math","seed":"b61f36f2d5f53458","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-1026/1","family":"math","seed":"b61f36f2d5f53458","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/19","family":"math","seed":"0dca6f5392bdad15","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/19","family":"math","seed":"0dca6f5392bdad15","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0926/19","family":"math","seed":"0dca6f5392bdad15","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-1026/7","family":"math","seed":"c692448795320967","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/7","family":"math","seed":"c692448795320967","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/7","family":"math","seed":"c692448795320967","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0926/20","family":"math","seed":"48f30d7664399799","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/20","family":"math","seed":"48f30d7664399799","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/20","family":"math","seed":"48f30d7664399799","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/25","family":"math","seed":"ea65a423dd0132c8","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/25","family":"math","seed":"ea65a423dd0132c8","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/25","family":"math","seed":"ea65a423dd0132c8","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/49","family":"math","seed":"842e84c6eb7de78d","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0926/49","family":"math","seed":"842e84c6eb7de78d","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/49","family":"math","seed":"842e84c6eb7de78d","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/5","family":"math","seed":"cf6d77135b6779df","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-1026/5","family":"math","seed":"cf6d77135b6779df","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/5","family":"math","seed":"cf6d77135b6779df","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0826/36","family":"math","seed":"fa233a2fa921e0ca","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/36","family":"math","seed":"fa233a2fa921e0ca","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/36","family":"math","seed":"fa233a2fa921e0ca","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/38","family":"math","seed":"e6eb411e2f0f0bc5","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/38","family":"math","seed":"e6eb411e2f0f0bc5","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/38","family":"math","seed":"e6eb411e2f0f0bc5","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0926/21","family":"math","seed":"fa210455ad7e7762","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/21","family":"math","seed":"fa210455ad7e7762","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/21","family":"math","seed":"fa210455ad7e7762","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/46","family":"math","seed":"a89e522f85c607d1","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/46","family":"math","seed":"a89e522f85c607d1","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-1026/46","family":"math","seed":"a89e522f85c607d1","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/42","family":"math","seed":"26db9848d5fcf4d5","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0926/42","family":"math","seed":"26db9848d5fcf4d5","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/42","family":"math","seed":"26db9848d5fcf4d5","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/47","family":"math","seed":"83164b3f08f5e2a2","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/47","family":"math","seed":"83164b3f08f5e2a2","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/47","family":"math","seed":"83164b3f08f5e2a2","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/23","family":"math","seed":"c5911097bc105177","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/23","family":"math","seed":"c5911097bc105177","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/23","family":"math","seed":"c5911097bc105177","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/18","family":"math","seed":"ac96c9c2904fb2ad","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/18","family":"math","seed":"ac96c9c2904fb2ad","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0926/18","family":"math","seed":"ac96c9c2904fb2ad","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-1026/25","family":"math","seed":"d0aa424813741c74","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/25","family":"math","seed":"d0aa424813741c74","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/25","family":"math","seed":"d0aa424813741c74","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/52","family":"math","seed":"0bb2ad37db11fff9","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/52","family":"math","seed":"0bb2ad37db11fff9","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/52","family":"math","seed":"0bb2ad37db11fff9","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0926/32","family":"math","seed":"0c1b3de6f883f09e","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/32","family":"math","seed":"0c1b3de6f883f09e","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/32","family":"math","seed":"0c1b3de6f883f09e","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/8","family":"math","seed":"3743b6542e44a227","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/8","family":"math","seed":"3743b6542e44a227","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-1026/8","family":"math","seed":"3743b6542e44a227","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-1026/21","family":"math","seed":"d51bb1a43c7aeb44","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/21","family":"math","seed":"d51bb1a43c7aeb44","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/21","family":"math","seed":"d51bb1a43c7aeb44","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/15","family":"math","seed":"3b071d7bd772d77f","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/15","family":"math","seed":"3b071d7bd772d77f","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0926/15","family":"math","seed":"3b071d7bd772d77f","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-1026/34","family":"math","seed":"9024622b97a1d3eb","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/34","family":"math","seed":"9024622b97a1d3eb","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/34","family":"math","seed":"9024622b97a1d3eb","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/26","family":"math","seed":"c7b768d3a7fdb28e","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-1026/26","family":"math","seed":"c7b768d3a7fdb28e","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/26","family":"math","seed":"c7b768d3a7fdb28e","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/45","family":"math","seed":"f51394593668d0a8","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/45","family":"math","seed":"f51394593668d0a8","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/45","family":"math","seed":"f51394593668d0a8","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/45","family":"math","seed":"42e0cb012523eef0","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0926/45","family":"math","seed":"42e0cb012523eef0","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/45","family":"math","seed":"42e0cb012523eef0","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/47","family":"math","seed":"3da78e5be1ad6386","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/47","family":"math","seed":"3da78e5be1ad6386","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-1026/47","family":"math","seed":"3da78e5be1ad6386","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0826/57","family":"math","seed":"bae9a7613833d100","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/57","family":"math","seed":"bae9a7613833d100","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/57","family":"math","seed":"bae9a7613833d100","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/7","family":"math","seed":"9aedd3ae9fecba51","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/7","family":"math","seed":"9aedd3ae9fecba51","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/7","family":"math","seed":"9aedd3ae9fecba51","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0826/18","family":"math","seed":"20ae7dbe0ec918d9","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/18","family":"math","seed":"20ae7dbe0ec918d9","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/18","family":"math","seed":"20ae7dbe0ec918d9","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/3","family":"math","seed":"9c0d56710ef10357","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0926/3","family":"math","seed":"9c0d56710ef10357","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/3","family":"math","seed":"9c0d56710ef10357","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0826/32","family":"math","seed":"5e103670e13bf000","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/32","family":"math","seed":"5e103670e13bf000","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/32","family":"math","seed":"5e103670e13bf000","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/38","family":"math","seed":"8729cef0f05bc6b9","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0926/38","family":"math","seed":"8729cef0f05bc6b9","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/38","family":"math","seed":"8729cef0f05bc6b9","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/36","family":"math","seed":"e0223acf5b2a7933","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0926/36","family":"math","seed":"e0223acf5b2a7933","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/36","family":"math","seed":"e0223acf5b2a7933","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0926/7","family":"math","seed":"5039452d6b42e1e2","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/7","family":"math","seed":"5039452d6b42e1e2","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/7","family":"math","seed":"5039452d6b42e1e2","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/39","family":"math","seed":"a9e10ffd20fdfb8b","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/39","family":"math","seed":"a9e10ffd20fdfb8b","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/39","family":"math","seed":"a9e10ffd20fdfb8b","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/51","family":"math","seed":"917f4b9d094e0269","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/51","family":"math","seed":"917f4b9d094e0269","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/51","family":"math","seed":"917f4b9d094e0269","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/24","family":"math","seed":"ae2b737f561dddaf","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0926/24","family":"math","seed":"ae2b737f561dddaf","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/24","family":"math","seed":"ae2b737f561dddaf","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/29","family":"math","seed":"91958dc847600259","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/29","family":"math","seed":"91958dc847600259","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/29","family":"math","seed":"91958dc847600259","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0826/54","family":"math","seed":"da6e77c648f0bcb9","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/54","family":"math","seed":"da6e77c648f0bcb9","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/54","family":"math","seed":"da6e77c648f0bcb9","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/22","family":"math","seed":"d3a045f8a4236bdf","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/22","family":"math","seed":"d3a045f8a4236bdf","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/22","family":"math","seed":"d3a045f8a4236bdf","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/16","family":"math","seed":"94e9e42085b0cd02","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/16","family":"math","seed":"94e9e42085b0cd02","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/16","family":"math","seed":"94e9e42085b0cd02","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0926/39","family":"math","seed":"6eb51c572fdf3e91","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/39","family":"math","seed":"6eb51c572fdf3e91","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/39","family":"math","seed":"6eb51c572fdf3e91","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0826/13","family":"math","seed":"43e78afff2fad2bb","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/13","family":"math","seed":"43e78afff2fad2bb","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/13","family":"math","seed":"43e78afff2fad2bb","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-1026/23","family":"math","seed":"e008837828eac292","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/23","family":"math","seed":"e008837828eac292","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/23","family":"math","seed":"e008837828eac292","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/16","family":"math","seed":"ba511abd060eaf44","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/16","family":"math","seed":"ba511abd060eaf44","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0926/16","family":"math","seed":"ba511abd060eaf44","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/1","family":"math","seed":"37205aedf7da1599","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/1","family":"math","seed":"37205aedf7da1599","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/1","family":"math","seed":"37205aedf7da1599","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/13","family":"math","seed":"e4e4dd39c96b5118","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0926/13","family":"math","seed":"e4e4dd39c96b5118","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/13","family":"math","seed":"e4e4dd39c96b5118","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/21","family":"math","seed":"5d7cf9c9f126a20c","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/21","family":"math","seed":"5d7cf9c9f126a20c","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/21","family":"math","seed":"5d7cf9c9f126a20c","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/26","family":"math","seed":"df7b8fa06bfed442","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/26","family":"math","seed":"df7b8fa06bfed442","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/26","family":"math","seed":"df7b8fa06bfed442","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/30","family":"math","seed":"b4086d367ab22708","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/30","family":"math","seed":"b4086d367ab22708","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/30","family":"math","seed":"b4086d367ab22708","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/50","family":"math","seed":"77bfcd71e74f0fc0","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0926/50","family":"math","seed":"77bfcd71e74f0fc0","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/50","family":"math","seed":"77bfcd71e74f0fc0","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/18","family":"math","seed":"bfb04b1a409891c4","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/18","family":"math","seed":"bfb04b1a409891c4","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-1026/18","family":"math","seed":"bfb04b1a409891c4","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0926/8","family":"math","seed":"73f6c3daa0bde810","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/8","family":"math","seed":"73f6c3daa0bde810","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/8","family":"math","seed":"73f6c3daa0bde810","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0826/53","family":"math","seed":"0d83c2d69be7205a","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/53","family":"math","seed":"0d83c2d69be7205a","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/53","family":"math","seed":"0d83c2d69be7205a","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0926/26","family":"math","seed":"b983a1f1a14abc63","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/26","family":"math","seed":"b983a1f1a14abc63","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/26","family":"math","seed":"b983a1f1a14abc63","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/37","family":"math","seed":"bb9a1c1832050939","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/37","family":"math","seed":"bb9a1c1832050939","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/37","family":"math","seed":"bb9a1c1832050939","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/6","family":"math","seed":"37522785ac1af16a","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-1026/6","family":"math","seed":"37522785ac1af16a","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/6","family":"math","seed":"37522785ac1af16a","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0926/4","family":"math","seed":"4420c0fcc4240e31","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/4","family":"math","seed":"4420c0fcc4240e31","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/4","family":"math","seed":"4420c0fcc4240e31","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/27","family":"math","seed":"3bdf078a9d489da5","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/27","family":"math","seed":"3bdf078a9d489da5","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/27","family":"math","seed":"3bdf078a9d489da5","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/2","family":"math","seed":"e6aac06f4c88bd33","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/2","family":"math","seed":"e6aac06f4c88bd33","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/2","family":"math","seed":"e6aac06f4c88bd33","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/6","family":"math","seed":"3b40acabd23aa8e9","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/6","family":"math","seed":"3b40acabd23aa8e9","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/6","family":"math","seed":"3b40acabd23aa8e9","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/28","family":"math","seed":"d9672363f5fb22e9","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0926/28","family":"math","seed":"d9672363f5fb22e9","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/28","family":"math","seed":"d9672363f5fb22e9","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/35","family":"math","seed":"c5384421cec9a14c","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/35","family":"math","seed":"c5384421cec9a14c","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/35","family":"math","seed":"c5384421cec9a14c","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/17","family":"math","seed":"fe25af75ccd2646d","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/17","family":"math","seed":"fe25af75ccd2646d","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/17","family":"math","seed":"fe25af75ccd2646d","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0826/8","family":"math","seed":"19dd9d2732a77831","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/8","family":"math","seed":"19dd9d2732a77831","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/8","family":"math","seed":"19dd9d2732a77831","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-1026/32","family":"math","seed":"abfefe2af50f268d","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/32","family":"math","seed":"abfefe2af50f268d","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/32","family":"math","seed":"abfefe2af50f268d","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-1026/2","family":"math","seed":"3c428d3ecb95ccb1","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/2","family":"math","seed":"3c428d3ecb95ccb1","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/2","family":"math","seed":"3c428d3ecb95ccb1","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/16","family":"math","seed":"0f6db5fcf4660d16","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-1026/16","family":"math","seed":"0f6db5fcf4660d16","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/16","family":"math","seed":"0f6db5fcf4660d16","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/46","family":"math","seed":"aafb989b6e4075b6","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0826/46","family":"math","seed":"aafb989b6e4075b6","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/46","family":"math","seed":"aafb989b6e4075b6","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/44","family":"math","seed":"695b07f281c7588a","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/44","family":"math","seed":"695b07f281c7588a","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0826/44","family":"math","seed":"695b07f281c7588a","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/43","family":"math","seed":"cccdbb80dc213d19","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/43","family":"math","seed":"cccdbb80dc213d19","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-1026/43","family":"math","seed":"cccdbb80dc213d19","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0826/56","family":"math","seed":"4c1acf627e7eb3b7","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/56","family":"math","seed":"4c1acf627e7eb3b7","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/56","family":"math","seed":"4c1acf627e7eb3b7","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/11","family":"math","seed":"cdd5cdea2c7c181b","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0926/11","family":"math","seed":"cdd5cdea2c7c181b","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/11","family":"math","seed":"cdd5cdea2c7c181b","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/2","family":"math","seed":"5b9c892d18a9f6bf","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/2","family":"math","seed":"5b9c892d18a9f6bf","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0926/2","family":"math","seed":"5b9c892d18a9f6bf","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/30","family":"math","seed":"8478ae489c107e22","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/30","family":"math","seed":"8478ae489c107e22","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-1026/30","family":"math","seed":"8478ae489c107e22","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/20","family":"math","seed":"7d759a1b64864055","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-1026/20","family":"math","seed":"7d759a1b64864055","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/20","family":"math","seed":"7d759a1b64864055","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0826/14","family":"math","seed":"53401c581d4eb3e5","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/14","family":"math","seed":"53401c581d4eb3e5","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/14","family":"math","seed":"53401c581d4eb3e5","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0826/28","family":"math","seed":"5c0b1c49da2d4904","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0826/28","family":"math","seed":"5c0b1c49da2d4904","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0826/28","family":"math","seed":"5c0b1c49da2d4904","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/33","family":"math","seed":"79ab09cd610ebe21","slot":1,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/33","family":"math","seed":"79ab09cd610ebe21","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-0926/33","family":"math","seed":"79ab09cd610ebe21","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/19","family":"math","seed":"18145badf6851929","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/19","family":"math","seed":"18145badf6851929","slot":2,"wave":2}
-{"arm":"team","case":"arxivmath-1026/19","family":"math","seed":"18145badf6851929","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/22","family":"math","seed":"cb664c0d73c4f162","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-0926/22","family":"math","seed":"cb664c0d73c4f162","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/22","family":"math","seed":"cb664c0d73c4f162","slot":3,"wave":2}
-{"arm":"team","case":"arxivmath-0926/29","family":"math","seed":"be4ef880e261a34d","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-0926/29","family":"math","seed":"be4ef880e261a34d","slot":2,"wave":2}
-{"arm":"lone","case":"arxivmath-0926/29","family":"math","seed":"be4ef880e261a34d","slot":3,"wave":2}
-{"arm":"lone","case":"arxivmath-1026/9","family":"math","seed":"3a7ee25a6410e630","slot":1,"wave":2}
-{"arm":"team","case":"arxivmath-1026/9","family":"math","seed":"3a7ee25a6410e630","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"arxivmath-1026/9","family":"math","seed":"3a7ee25a6410e630","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-412","family":"grading","seed":"37d7980bf32e5837","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-412","family":"grading","seed":"37d7980bf32e5837","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-412","family":"grading","seed":"37d7980bf32e5837","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-135","family":"grading","seed":"085a3a961af84f45","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-135","family":"grading","seed":"085a3a961af84f45","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-135","family":"grading","seed":"085a3a961af84f45","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-957","family":"grading","seed":"668ce0a7775ed625","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-957","family":"grading","seed":"668ce0a7775ed625","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-957","family":"grading","seed":"668ce0a7775ed625","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-662","family":"grading","seed":"2e101e447063243d","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-662","family":"grading","seed":"2e101e447063243d","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-662","family":"grading","seed":"2e101e447063243d","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-302","family":"grading","seed":"6667bb4e107d67e3","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-302","family":"grading","seed":"6667bb4e107d67e3","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-302","family":"grading","seed":"6667bb4e107d67e3","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-969","family":"grading","seed":"a6e5cb76884ce12b","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-969","family":"grading","seed":"a6e5cb76884ce12b","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-969","family":"grading","seed":"a6e5cb76884ce12b","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-873","family":"grading","seed":"dd8beb798eaeb000","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-873","family":"grading","seed":"dd8beb798eaeb000","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-873","family":"grading","seed":"dd8beb798eaeb000","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-790","family":"grading","seed":"98b998092a187b98","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-790","family":"grading","seed":"98b998092a187b98","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-790","family":"grading","seed":"98b998092a187b98","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-640","family":"grading","seed":"e076b48724ff1795","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-640","family":"grading","seed":"e076b48724ff1795","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-640","family":"grading","seed":"e076b48724ff1795","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-362","family":"grading","seed":"2ef4352aeb9ac8b2","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-362","family":"grading","seed":"2ef4352aeb9ac8b2","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-362","family":"grading","seed":"2ef4352aeb9ac8b2","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-517","family":"grading","seed":"7cd1bf80c98606a2","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-517","family":"grading","seed":"7cd1bf80c98606a2","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-517","family":"grading","seed":"7cd1bf80c98606a2","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-546","family":"grading","seed":"d50bdf8a789f52f4","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-546","family":"grading","seed":"d50bdf8a789f52f4","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-546","family":"grading","seed":"d50bdf8a789f52f4","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-147","family":"grading","seed":"9f81441afd22d931","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-147","family":"grading","seed":"9f81441afd22d931","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-147","family":"grading","seed":"9f81441afd22d931","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-307","family":"grading","seed":"b53c29e13110da64","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-307","family":"grading","seed":"b53c29e13110da64","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-307","family":"grading","seed":"b53c29e13110da64","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-784","family":"grading","seed":"96cc02f68b4f3dcc","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-784","family":"grading","seed":"96cc02f68b4f3dcc","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-784","family":"grading","seed":"96cc02f68b4f3dcc","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-114","family":"grading","seed":"79c52fa98c9a0df5","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-114","family":"grading","seed":"79c52fa98c9a0df5","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-114","family":"grading","seed":"79c52fa98c9a0df5","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-738","family":"grading","seed":"de3b4d6af3de8ab5","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-738","family":"grading","seed":"de3b4d6af3de8ab5","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-738","family":"grading","seed":"de3b4d6af3de8ab5","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-895","family":"grading","seed":"eb122a16f86a1315","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-895","family":"grading","seed":"eb122a16f86a1315","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-895","family":"grading","seed":"eb122a16f86a1315","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-970","family":"grading","seed":"0957764eed9d8628","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-970","family":"grading","seed":"0957764eed9d8628","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-970","family":"grading","seed":"0957764eed9d8628","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-394","family":"grading","seed":"fc6ca021e860923c","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-394","family":"grading","seed":"fc6ca021e860923c","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-394","family":"grading","seed":"fc6ca021e860923c","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-766","family":"grading","seed":"52ae4778c9415ad2","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-766","family":"grading","seed":"52ae4778c9415ad2","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-766","family":"grading","seed":"52ae4778c9415ad2","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-750","family":"grading","seed":"60769ca7581cb2a0","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-750","family":"grading","seed":"60769ca7581cb2a0","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-750","family":"grading","seed":"60769ca7581cb2a0","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-545","family":"grading","seed":"b1dc154063f076e5","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-545","family":"grading","seed":"b1dc154063f076e5","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-545","family":"grading","seed":"b1dc154063f076e5","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-801","family":"grading","seed":"d27c509b4e32f19d","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-801","family":"grading","seed":"d27c509b4e32f19d","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-801","family":"grading","seed":"d27c509b4e32f19d","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-896","family":"grading","seed":"754d58dcd673be41","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-896","family":"grading","seed":"754d58dcd673be41","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-896","family":"grading","seed":"754d58dcd673be41","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-550","family":"grading","seed":"634b7df94c23ed7d","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-550","family":"grading","seed":"634b7df94c23ed7d","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-550","family":"grading","seed":"634b7df94c23ed7d","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-329","family":"grading","seed":"f1cf28a8faad9e10","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-329","family":"grading","seed":"f1cf28a8faad9e10","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-329","family":"grading","seed":"f1cf28a8faad9e10","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-138","family":"grading","seed":"ef8b5bd918dc913d","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-138","family":"grading","seed":"ef8b5bd918dc913d","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-138","family":"grading","seed":"ef8b5bd918dc913d","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-812","family":"grading","seed":"8e97958e79b2c1d6","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-812","family":"grading","seed":"8e97958e79b2c1d6","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-812","family":"grading","seed":"8e97958e79b2c1d6","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-559","family":"grading","seed":"7418ca0c3c193b38","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-559","family":"grading","seed":"7418ca0c3c193b38","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-559","family":"grading","seed":"7418ca0c3c193b38","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-99","family":"grading","seed":"70d95bea558f5115","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-99","family":"grading","seed":"70d95bea558f5115","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-99","family":"grading","seed":"70d95bea558f5115","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-455","family":"grading","seed":"f4ff840139a83e6d","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-455","family":"grading","seed":"f4ff840139a83e6d","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-455","family":"grading","seed":"f4ff840139a83e6d","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-186","family":"grading","seed":"03bbc99e61893c7a","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-186","family":"grading","seed":"03bbc99e61893c7a","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-186","family":"grading","seed":"03bbc99e61893c7a","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-63","family":"grading","seed":"dc7bb266c60abb26","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-63","family":"grading","seed":"dc7bb266c60abb26","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-63","family":"grading","seed":"dc7bb266c60abb26","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-129","family":"grading","seed":"515c0fdb32c6cac0","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-129","family":"grading","seed":"515c0fdb32c6cac0","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-129","family":"grading","seed":"515c0fdb32c6cac0","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-708","family":"grading","seed":"2054070c2dab83cb","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-708","family":"grading","seed":"2054070c2dab83cb","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-708","family":"grading","seed":"2054070c2dab83cb","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-947","family":"grading","seed":"698a75521be61fe3","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-947","family":"grading","seed":"698a75521be61fe3","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-947","family":"grading","seed":"698a75521be61fe3","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-115","family":"grading","seed":"2449abdc49202596","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-115","family":"grading","seed":"2449abdc49202596","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-115","family":"grading","seed":"2449abdc49202596","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-63","family":"grading","seed":"1b441638d0a2496e","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-63","family":"grading","seed":"1b441638d0a2496e","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-63","family":"grading","seed":"1b441638d0a2496e","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-613","family":"grading","seed":"97bdbdac5db6a777","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-613","family":"grading","seed":"97bdbdac5db6a777","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-613","family":"grading","seed":"97bdbdac5db6a777","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-870","family":"grading","seed":"e891dc22165c5c69","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-870","family":"grading","seed":"e891dc22165c5c69","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-870","family":"grading","seed":"e891dc22165c5c69","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-402","family":"grading","seed":"f4a69b23ca7335fd","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-402","family":"grading","seed":"f4a69b23ca7335fd","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-402","family":"grading","seed":"f4a69b23ca7335fd","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-984","family":"grading","seed":"212be18aefab7dc2","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-984","family":"grading","seed":"212be18aefab7dc2","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-984","family":"grading","seed":"212be18aefab7dc2","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-929","family":"grading","seed":"b673bb441916fdbd","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-929","family":"grading","seed":"b673bb441916fdbd","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-929","family":"grading","seed":"b673bb441916fdbd","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-650","family":"grading","seed":"feab98f2e685f6ad","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-650","family":"grading","seed":"feab98f2e685f6ad","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-650","family":"grading","seed":"feab98f2e685f6ad","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-172","family":"grading","seed":"1a0f5fd9a4a9305e","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-172","family":"grading","seed":"1a0f5fd9a4a9305e","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-172","family":"grading","seed":"1a0f5fd9a4a9305e","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-659","family":"grading","seed":"2e1632a87edb8e62","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-659","family":"grading","seed":"2e1632a87edb8e62","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-659","family":"grading","seed":"2e1632a87edb8e62","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-613","family":"grading","seed":"11eb8d81f6935932","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-613","family":"grading","seed":"11eb8d81f6935932","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-613","family":"grading","seed":"11eb8d81f6935932","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-249","family":"grading","seed":"ecef77ea11947f0d","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-249","family":"grading","seed":"ecef77ea11947f0d","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-249","family":"grading","seed":"ecef77ea11947f0d","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-22","family":"grading","seed":"a9d62ee9c337867c","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-22","family":"grading","seed":"a9d62ee9c337867c","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-22","family":"grading","seed":"a9d62ee9c337867c","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-593","family":"grading","seed":"10fd9a46e7ea4101","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-593","family":"grading","seed":"10fd9a46e7ea4101","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-593","family":"grading","seed":"10fd9a46e7ea4101","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-865","family":"grading","seed":"bfd3c9ea7ca5ef65","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-865","family":"grading","seed":"bfd3c9ea7ca5ef65","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-865","family":"grading","seed":"bfd3c9ea7ca5ef65","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-416","family":"grading","seed":"e2704f4a6004e13f","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-416","family":"grading","seed":"e2704f4a6004e13f","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-416","family":"grading","seed":"e2704f4a6004e13f","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-955","family":"grading","seed":"73d23b5550403053","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-955","family":"grading","seed":"73d23b5550403053","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-955","family":"grading","seed":"73d23b5550403053","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-924","family":"grading","seed":"3d704d0f97cba8b3","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-924","family":"grading","seed":"3d704d0f97cba8b3","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-924","family":"grading","seed":"3d704d0f97cba8b3","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-826","family":"grading","seed":"483c403087bcb0a4","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-826","family":"grading","seed":"483c403087bcb0a4","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-826","family":"grading","seed":"483c403087bcb0a4","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-807","family":"grading","seed":"3f236198b355d31f","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-807","family":"grading","seed":"3f236198b355d31f","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-807","family":"grading","seed":"3f236198b355d31f","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-202","family":"grading","seed":"6d7a6d3dfc5ea4e0","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-202","family":"grading","seed":"6d7a6d3dfc5ea4e0","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-202","family":"grading","seed":"6d7a6d3dfc5ea4e0","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-853","family":"grading","seed":"082f8bf8bb662ab8","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-853","family":"grading","seed":"082f8bf8bb662ab8","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-853","family":"grading","seed":"082f8bf8bb662ab8","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-943","family":"grading","seed":"d91445ddb8c41cf1","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-943","family":"grading","seed":"d91445ddb8c41cf1","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-943","family":"grading","seed":"d91445ddb8c41cf1","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-985","family":"grading","seed":"660fb3138736614e","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-985","family":"grading","seed":"660fb3138736614e","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-985","family":"grading","seed":"660fb3138736614e","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-987","family":"grading","seed":"5a84495457572cd0","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-987","family":"grading","seed":"5a84495457572cd0","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-987","family":"grading","seed":"5a84495457572cd0","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-269","family":"grading","seed":"7685086324931434","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-269","family":"grading","seed":"7685086324931434","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-269","family":"grading","seed":"7685086324931434","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-697","family":"grading","seed":"ad4d027fd92cc421","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-697","family":"grading","seed":"ad4d027fd92cc421","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-697","family":"grading","seed":"ad4d027fd92cc421","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-457","family":"grading","seed":"e41c16511f9eab77","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-457","family":"grading","seed":"e41c16511f9eab77","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-457","family":"grading","seed":"e41c16511f9eab77","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-732","family":"grading","seed":"74abaa0926d8d3df","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-732","family":"grading","seed":"74abaa0926d8d3df","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-732","family":"grading","seed":"74abaa0926d8d3df","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-543","family":"grading","seed":"7452dd6dc6521258","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-543","family":"grading","seed":"7452dd6dc6521258","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-543","family":"grading","seed":"7452dd6dc6521258","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-620","family":"grading","seed":"f0275dfc5db4d227","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-620","family":"grading","seed":"f0275dfc5db4d227","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-620","family":"grading","seed":"f0275dfc5db4d227","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-963","family":"grading","seed":"5cd12c56750b8b26","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-963","family":"grading","seed":"5cd12c56750b8b26","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-963","family":"grading","seed":"5cd12c56750b8b26","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-436","family":"grading","seed":"dc1bd30a2b69535f","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-436","family":"grading","seed":"dc1bd30a2b69535f","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-436","family":"grading","seed":"dc1bd30a2b69535f","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-59","family":"grading","seed":"4d56a759e1ffa006","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-59","family":"grading","seed":"4d56a759e1ffa006","slot":2,"wave":2}
-{"arm":"team","case":"olympiadbench-59","family":"grading","seed":"4d56a759e1ffa006","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-193","family":"grading","seed":"79a00b3c0ecadc3f","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-193","family":"grading","seed":"79a00b3c0ecadc3f","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-193","family":"grading","seed":"79a00b3c0ecadc3f","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-447","family":"grading","seed":"900b77a50be1e84c","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-447","family":"grading","seed":"900b77a50be1e84c","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-447","family":"grading","seed":"900b77a50be1e84c","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-680","family":"grading","seed":"135d7189de76c32d","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-680","family":"grading","seed":"135d7189de76c32d","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-680","family":"grading","seed":"135d7189de76c32d","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-796","family":"grading","seed":"083bfb10b974264c","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-796","family":"grading","seed":"083bfb10b974264c","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-796","family":"grading","seed":"083bfb10b974264c","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-352","family":"grading","seed":"103a0cc6e80bb785","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-352","family":"grading","seed":"103a0cc6e80bb785","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-352","family":"grading","seed":"103a0cc6e80bb785","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-231","family":"grading","seed":"4dca9aac241ad82d","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-231","family":"grading","seed":"4dca9aac241ad82d","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-231","family":"grading","seed":"4dca9aac241ad82d","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-32","family":"grading","seed":"1c464ffe39be126e","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-32","family":"grading","seed":"1c464ffe39be126e","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-32","family":"grading","seed":"1c464ffe39be126e","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-628","family":"grading","seed":"8eb241308a97458d","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-628","family":"grading","seed":"8eb241308a97458d","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-628","family":"grading","seed":"8eb241308a97458d","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-815","family":"grading","seed":"c3624821edbfc43b","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-815","family":"grading","seed":"c3624821edbfc43b","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-815","family":"grading","seed":"c3624821edbfc43b","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-501","family":"grading","seed":"a9418833e75737fc","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-501","family":"grading","seed":"a9418833e75737fc","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-501","family":"grading","seed":"a9418833e75737fc","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-464","family":"grading","seed":"a5f3680f0ee1f6d3","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-464","family":"grading","seed":"a5f3680f0ee1f6d3","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-464","family":"grading","seed":"a5f3680f0ee1f6d3","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-865","family":"grading","seed":"7b3b5d35e57900f5","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-865","family":"grading","seed":"7b3b5d35e57900f5","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-865","family":"grading","seed":"7b3b5d35e57900f5","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-395","family":"grading","seed":"46df57653be853fa","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-395","family":"grading","seed":"46df57653be853fa","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-395","family":"grading","seed":"46df57653be853fa","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-370","family":"grading","seed":"1287c5396365865a","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-370","family":"grading","seed":"1287c5396365865a","slot":2,"wave":2}
-{"arm":"lone","case":"omnimath-370","family":"grading","seed":"1287c5396365865a","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-591","family":"grading","seed":"0ab420f5ef577e88","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-591","family":"grading","seed":"0ab420f5ef577e88","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-591","family":"grading","seed":"0ab420f5ef577e88","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-785","family":"grading","seed":"67954d1e07b08a61","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-785","family":"grading","seed":"67954d1e07b08a61","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-785","family":"grading","seed":"67954d1e07b08a61","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-384","family":"grading","seed":"edbb1f1cfeb49cd6","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-384","family":"grading","seed":"edbb1f1cfeb49cd6","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-384","family":"grading","seed":"edbb1f1cfeb49cd6","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-785","family":"grading","seed":"1f6adc2b716021ee","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-785","family":"grading","seed":"1f6adc2b716021ee","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-785","family":"grading","seed":"1f6adc2b716021ee","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-446","family":"grading","seed":"3366322d360ac386","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-446","family":"grading","seed":"3366322d360ac386","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-446","family":"grading","seed":"3366322d360ac386","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-990","family":"grading","seed":"ea74005bcba4bb8e","slot":1,"wave":2}
-{"arm":"lone","case":"olympiadbench-990","family":"grading","seed":"ea74005bcba4bb8e","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-990","family":"grading","seed":"ea74005bcba4bb8e","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-250","family":"grading","seed":"28201f8cea01ddad","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-250","family":"grading","seed":"28201f8cea01ddad","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-250","family":"grading","seed":"28201f8cea01ddad","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-249","family":"grading","seed":"f8c20da5aa1012ae","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-249","family":"grading","seed":"f8c20da5aa1012ae","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-249","family":"grading","seed":"f8c20da5aa1012ae","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-940","family":"grading","seed":"7b4cca097c1377c0","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-940","family":"grading","seed":"7b4cca097c1377c0","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-940","family":"grading","seed":"7b4cca097c1377c0","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-120","family":"grading","seed":"bf74da613d2e1384","slot":1,"wave":2}
-{"arm":"team","case":"omnimath-120","family":"grading","seed":"bf74da613d2e1384","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-120","family":"grading","seed":"bf74da613d2e1384","slot":3,"wave":2}
-{"arm":"lone","case":"omnimath-775","family":"grading","seed":"3e35588c908b967b","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-775","family":"grading","seed":"3e35588c908b967b","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-775","family":"grading","seed":"3e35588c908b967b","slot":3,"wave":2}
-{"arm":"team","case":"omnimath-546","family":"grading","seed":"0f3cb41ada4602db","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-546","family":"grading","seed":"0f3cb41ada4602db","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-546","family":"grading","seed":"0f3cb41ada4602db","slot":3,"wave":2}
-{"arm":"team","case":"olympiadbench-206","family":"grading","seed":"760d4994d83438af","slot":1,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-206","family":"grading","seed":"760d4994d83438af","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-206","family":"grading","seed":"760d4994d83438af","slot":3,"wave":2}
-{"arm":"lone","case":"olympiadbench-470","family":"grading","seed":"412fdc3550e99382","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-470","family":"grading","seed":"412fdc3550e99382","slot":2,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-470","family":"grading","seed":"412fdc3550e99382","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"omnimath-214","family":"grading","seed":"d748163685c5d4c6","slot":1,"wave":2}
-{"arm":"lone","case":"omnimath-214","family":"grading","seed":"d748163685c5d4c6","slot":2,"wave":2}
-{"arm":"team","case":"omnimath-214","family":"grading","seed":"d748163685c5d4c6","slot":3,"wave":2}
-{"arm":"explore-prove-judge-backtrack","case":"olympiadbench-103","family":"grading","seed":"221c1e5ab2e67117","slot":1,"wave":2}
-{"arm":"team","case":"olympiadbench-103","family":"grading","seed":"221c1e5ab2e67117","slot":2,"wave":2}
-{"arm":"lone","case":"olympiadbench-103","family":"grading","seed":"221c1e5ab2e67117","slot":3,"wave":2}
+{"arm": "solo", "case": "october/p33", "order": 1, "phase": "noise", "repeat": 1, "seed": "6dc1d15b5a158f3d"}
+{"arm": "solo", "case": "october/p33", "order": 1, "phase": "noise", "repeat": 2, "seed": "40aac6dafa2db14f"}
+{"arm": "solo", "case": "september/p9", "order": 1, "phase": "paired", "repeat": 1, "seed": "4c3dd50244cd5100"}
+{"arm": "peers-4", "case": "september/p9", "order": 2, "phase": "paired", "repeat": 1, "seed": "4c3dd50244cd5100"}
+{"arm": "peers-4", "case": "october/p28", "order": 1, "phase": "paired", "repeat": 1, "seed": "7366b80376184cc7"}
+{"arm": "solo", "case": "october/p28", "order": 2, "phase": "paired", "repeat": 1, "seed": "7366b80376184cc7"}
+{"arm": "solo", "case": "october/p13", "order": 1, "phase": "paired", "repeat": 1, "seed": "d4e1a3c55cd4aeed"}
+{"arm": "peers-4", "case": "october/p13", "order": 2, "phase": "paired", "repeat": 1, "seed": "d4e1a3c55cd4aeed"}
+{"arm": "solo", "case": "september/p48", "order": 1, "phase": "paired", "repeat": 1, "seed": "d75cadf00e113b8c"}
+{"arm": "peers-4", "case": "september/p48", "order": 2, "phase": "paired", "repeat": 1, "seed": "d75cadf00e113b8c"}
+{"arm": "peers-4", "case": "september/p41", "order": 1, "phase": "paired", "repeat": 1, "seed": "0058924d70974f80"}
+{"arm": "solo", "case": "september/p41", "order": 2, "phase": "paired", "repeat": 1, "seed": "0058924d70974f80"}
+{"arm": "peers-4", "case": "october/p45", "order": 1, "phase": "paired", "repeat": 1, "seed": "e53207371a249c26"}
+{"arm": "solo", "case": "october/p45", "order": 2, "phase": "paired", "repeat": 1, "seed": "e53207371a249c26"}
+{"arm": "peers-4", "case": "october/p41", "order": 1, "phase": "paired", "repeat": 1, "seed": "2764e3461647da84"}
+{"arm": "solo", "case": "october/p41", "order": 2, "phase": "paired", "repeat": 1, "seed": "2764e3461647da84"}
+{"arm": "solo", "case": "september/p12", "order": 1, "phase": "paired", "repeat": 1, "seed": "6c724fd957642ac5"}
+{"arm": "peers-4", "case": "september/p12", "order": 2, "phase": "paired", "repeat": 1, "seed": "6c724fd957642ac5"}
+{"arm": "peers-4", "case": "october/p39", "order": 1, "phase": "paired", "repeat": 1, "seed": "42c9d080a4f2a82c"}
+{"arm": "solo", "case": "october/p39", "order": 2, "phase": "paired", "repeat": 1, "seed": "42c9d080a4f2a82c"}
+{"arm": "solo", "case": "september/p1", "order": 1, "phase": "paired", "repeat": 1, "seed": "9d83ee08fb450666"}
+{"arm": "peers-4", "case": "september/p1", "order": 2, "phase": "paired", "repeat": 1, "seed": "9d83ee08fb450666"}
+{"arm": "solo", "case": "september/p37", "order": 1, "phase": "paired", "repeat": 1, "seed": "c07ad6c1ac21a738"}
+{"arm": "peers-4", "case": "september/p37", "order": 2, "phase": "paired", "repeat": 1, "seed": "c07ad6c1ac21a738"}
+{"arm": "solo", "case": "october/p42", "order": 1, "phase": "paired", "repeat": 1, "seed": "cc6bf5de148b037c"}
+{"arm": "peers-4", "case": "october/p42", "order": 2, "phase": "paired", "repeat": 1, "seed": "cc6bf5de148b037c"}
+{"arm": "peers-4", "case": "october/p29", "order": 1, "phase": "paired", "repeat": 1, "seed": "e9a58efbe9e056fe"}
+{"arm": "solo", "case": "october/p29", "order": 2, "phase": "paired", "repeat": 1, "seed": "e9a58efbe9e056fe"}
+{"arm": "solo", "case": "october/p11", "order": 1, "phase": "paired", "repeat": 1, "seed": "e9345690b662057c"}
+{"arm": "peers-4", "case": "october/p11", "order": 2, "phase": "paired", "repeat": 1, "seed": "e9345690b662057c"}
+{"arm": "solo", "case": "october/p24", "order": 1, "phase": "paired", "repeat": 1, "seed": "a16116e53c3c0362"}
+{"arm": "peers-4", "case": "october/p24", "order": 2, "phase": "paired", "repeat": 1, "seed": "a16116e53c3c0362"}
+{"arm": "peers-4", "case": "october/p40", "order": 1, "phase": "paired", "repeat": 1, "seed": "6fcf081f4f4bf578"}
+{"arm": "solo", "case": "october/p40", "order": 2, "phase": "paired", "repeat": 1, "seed": "6fcf081f4f4bf578"}
+{"arm": "solo", "case": "october/p38", "order": 1, "phase": "paired", "repeat": 1, "seed": "e0d8379d0a6eba88"}
+{"arm": "peers-4", "case": "october/p38", "order": 2, "phase": "paired", "repeat": 1, "seed": "e0d8379d0a6eba88"}
+{"arm": "solo", "case": "september/p30", "order": 1, "phase": "paired", "repeat": 1, "seed": "ef8a0bcca56f0480"}
+{"arm": "peers-4", "case": "september/p30", "order": 2, "phase": "paired", "repeat": 1, "seed": "ef8a0bcca56f0480"}
+{"arm": "solo", "case": "september/p43", "order": 1, "phase": "paired", "repeat": 1, "seed": "3ab59ae2cb797df8"}
+{"arm": "peers-4", "case": "september/p43", "order": 2, "phase": "paired", "repeat": 1, "seed": "3ab59ae2cb797df8"}
+{"arm": "solo", "case": "october/p15", "order": 1, "phase": "paired", "repeat": 1, "seed": "ea7602e18b965306"}
+{"arm": "peers-4", "case": "october/p15", "order": 2, "phase": "paired", "repeat": 1, "seed": "ea7602e18b965306"}
+{"arm": "peers-4", "case": "september/p25", "order": 1, "phase": "paired", "repeat": 1, "seed": "b4982ff8bb61c74c"}
+{"arm": "solo", "case": "september/p25", "order": 2, "phase": "paired", "repeat": 1, "seed": "b4982ff8bb61c74c"}
+{"arm": "solo", "case": "october/p33", "order": 1, "phase": "paired", "repeat": 1, "seed": "a7313ff755d8be80"}
+{"arm": "peers-4", "case": "october/p33", "order": 2, "phase": "paired", "repeat": 1, "seed": "a7313ff755d8be80"}
+{"arm": "peers-4", "case": "october/p22", "order": 1, "phase": "paired", "repeat": 1, "seed": "183371c42c549665"}
+{"arm": "solo", "case": "october/p22", "order": 2, "phase": "paired", "repeat": 1, "seed": "183371c42c549665"}
+{"arm": "solo", "case": "september/p9", "order": 1, "phase": "paired", "repeat": 2, "seed": "da52c57db4f1243e"}
+{"arm": "peers-4", "case": "september/p9", "order": 2, "phase": "paired", "repeat": 2, "seed": "da52c57db4f1243e"}
+{"arm": "peers-4", "case": "october/p29", "order": 1, "phase": "paired", "repeat": 2, "seed": "f95eb600f1e14a7e"}
+{"arm": "solo", "case": "october/p29", "order": 2, "phase": "paired", "repeat": 2, "seed": "f95eb600f1e14a7e"}
+{"arm": "peers-4", "case": "september/p48", "order": 1, "phase": "paired", "repeat": 2, "seed": "d021bd765c57b2bc"}
+{"arm": "solo", "case": "september/p48", "order": 2, "phase": "paired", "repeat": 2, "seed": "d021bd765c57b2bc"}
+{"arm": "peers-4", "case": "september/p1", "order": 1, "phase": "paired", "repeat": 2, "seed": "c337be8034fa6cbe"}
+{"arm": "solo", "case": "september/p1", "order": 2, "phase": "paired", "repeat": 2, "seed": "c337be8034fa6cbe"}
+{"arm": "peers-4", "case": "october/p41", "order": 1, "phase": "paired", "repeat": 2, "seed": "d4c79acb2631c636"}
+{"arm": "solo", "case": "october/p41", "order": 2, "phase": "paired", "repeat": 2, "seed": "d4c79acb2631c636"}
+{"arm": "peers-4", "case": "october/p38", "order": 1, "phase": "paired", "repeat": 2, "seed": "fdf7433c970e9439"}
+{"arm": "solo", "case": "october/p38", "order": 2, "phase": "paired", "repeat": 2, "seed": "fdf7433c970e9439"}
+{"arm": "peers-4", "case": "september/p37", "order": 1, "phase": "paired", "repeat": 2, "seed": "07922eeab2dcf1c4"}
+{"arm": "solo", "case": "september/p37", "order": 2, "phase": "paired", "repeat": 2, "seed": "07922eeab2dcf1c4"}
+{"arm": "peers-4", "case": "october/p11", "order": 1, "phase": "paired", "repeat": 2, "seed": "41fbb4cc686b900c"}
+{"arm": "solo", "case": "october/p11", "order": 2, "phase": "paired", "repeat": 2, "seed": "41fbb4cc686b900c"}
+{"arm": "peers-4", "case": "october/p45", "order": 1, "phase": "paired", "repeat": 2, "seed": "2a6e2ff8572843bd"}
+{"arm": "solo", "case": "october/p45", "order": 2, "phase": "paired", "repeat": 2, "seed": "2a6e2ff8572843bd"}
+{"arm": "peers-4", "case": "september/p43", "order": 1, "phase": "paired", "repeat": 2, "seed": "3f0efb4db6a7cbd2"}
+{"arm": "solo", "case": "september/p43", "order": 2, "phase": "paired", "repeat": 2, "seed": "3f0efb4db6a7cbd2"}
+{"arm": "peers-4", "case": "october/p22", "order": 1, "phase": "paired", "repeat": 2, "seed": "606de8c24e3bdef7"}
+{"arm": "solo", "case": "october/p22", "order": 2, "phase": "paired", "repeat": 2, "seed": "606de8c24e3bdef7"}
+{"arm": "peers-4", "case": "october/p28", "order": 1, "phase": "paired", "repeat": 2, "seed": "9698bb3d47ec4f53"}
+{"arm": "solo", "case": "october/p28", "order": 2, "phase": "paired", "repeat": 2, "seed": "9698bb3d47ec4f53"}
+{"arm": "peers-4", "case": "october/p24", "order": 1, "phase": "paired", "repeat": 2, "seed": "bdcc4a2b78934685"}
+{"arm": "solo", "case": "october/p24", "order": 2, "phase": "paired", "repeat": 2, "seed": "bdcc4a2b78934685"}
+{"arm": "peers-4", "case": "september/p41", "order": 1, "phase": "paired", "repeat": 2, "seed": "948facc2997db329"}
+{"arm": "solo", "case": "september/p41", "order": 2, "phase": "paired", "repeat": 2, "seed": "948facc2997db329"}
+{"arm": "solo", "case": "october/p39", "order": 1, "phase": "paired", "repeat": 2, "seed": "0f469bba4d2a1c73"}
+{"arm": "peers-4", "case": "october/p39", "order": 2, "phase": "paired", "repeat": 2, "seed": "0f469bba4d2a1c73"}
+{"arm": "peers-4", "case": "september/p25", "order": 1, "phase": "paired", "repeat": 2, "seed": "e9b6b166190eb478"}
+{"arm": "solo", "case": "september/p25", "order": 2, "phase": "paired", "repeat": 2, "seed": "e9b6b166190eb478"}
+{"arm": "peers-4", "case": "september/p30", "order": 1, "phase": "paired", "repeat": 2, "seed": "1f965bfbab50caa6"}
+{"arm": "solo", "case": "september/p30", "order": 2, "phase": "paired", "repeat": 2, "seed": "1f965bfbab50caa6"}
+{"arm": "solo", "case": "october/p40", "order": 1, "phase": "paired", "repeat": 2, "seed": "5f936cba911c8edd"}
+{"arm": "peers-4", "case": "october/p40", "order": 2, "phase": "paired", "repeat": 2, "seed": "5f936cba911c8edd"}
+{"arm": "solo", "case": "october/p42", "order": 1, "phase": "paired", "repeat": 2, "seed": "9baa38581877d0bd"}
+{"arm": "peers-4", "case": "october/p42", "order": 2, "phase": "paired", "repeat": 2, "seed": "9baa38581877d0bd"}
+{"arm": "peers-4", "case": "october/p13", "order": 1, "phase": "paired", "repeat": 2, "seed": "dbcdaa69a008e948"}
+{"arm": "solo", "case": "october/p13", "order": 2, "phase": "paired", "repeat": 2, "seed": "dbcdaa69a008e948"}
+{"arm": "solo", "case": "october/p15", "order": 1, "phase": "paired", "repeat": 2, "seed": "84f1bcc279ae0de1"}
+{"arm": "peers-4", "case": "october/p15", "order": 2, "phase": "paired", "repeat": 2, "seed": "84f1bcc279ae0de1"}
+{"arm": "solo", "case": "september/p12", "order": 1, "phase": "paired", "repeat": 2, "seed": "b3ab4b216c4e927d"}
+{"arm": "peers-4", "case": "september/p12", "order": 2, "phase": "paired", "repeat": 2, "seed": "b3ab4b216c4e927d"}
+{"arm": "solo", "case": "october/p33", "order": 1, "phase": "paired", "repeat": 2, "seed": "e872db8554f06e3c"}
+{"arm": "peers-4", "case": "october/p33", "order": 2, "phase": "paired", "repeat": 2, "seed": "e872db8554f06e3c"}
+{"arm": "solo", "case": "october/p29", "order": 1, "phase": "paired", "repeat": 3, "seed": "414b5e1c4d7d4f71"}
+{"arm": "peers-4", "case": "october/p29", "order": 2, "phase": "paired", "repeat": 3, "seed": "414b5e1c4d7d4f71"}
+{"arm": "solo", "case": "october/p33", "order": 1, "phase": "paired", "repeat": 3, "seed": "bee2547ba95b2d6b"}
+{"arm": "peers-4", "case": "october/p33", "order": 2, "phase": "paired", "repeat": 3, "seed": "bee2547ba95b2d6b"}
+{"arm": "solo", "case": "september/p37", "order": 1, "phase": "paired", "repeat": 3, "seed": "634a8c745300d004"}
+{"arm": "peers-4", "case": "september/p37", "order": 2, "phase": "paired", "repeat": 3, "seed": "634a8c745300d004"}
+{"arm": "solo", "case": "october/p24", "order": 1, "phase": "paired", "repeat": 3, "seed": "19a3fdf1017835b7"}
+{"arm": "peers-4", "case": "october/p24", "order": 2, "phase": "paired", "repeat": 3, "seed": "19a3fdf1017835b7"}
+{"arm": "solo", "case": "october/p42", "order": 1, "phase": "paired", "repeat": 3, "seed": "20062c7943bb68e6"}
+{"arm": "peers-4", "case": "october/p42", "order": 2, "phase": "paired", "repeat": 3, "seed": "20062c7943bb68e6"}
+{"arm": "solo", "case": "october/p11", "order": 1, "phase": "paired", "repeat": 3, "seed": "6c7430dbc46ee2f1"}
+{"arm": "peers-4", "case": "october/p11", "order": 2, "phase": "paired", "repeat": 3, "seed": "6c7430dbc46ee2f1"}
+{"arm": "solo", "case": "october/p41", "order": 1, "phase": "paired", "repeat": 3, "seed": "e189ab4d0bdffdf6"}
+{"arm": "peers-4", "case": "october/p41", "order": 2, "phase": "paired", "repeat": 3, "seed": "e189ab4d0bdffdf6"}
+{"arm": "peers-4", "case": "october/p13", "order": 1, "phase": "paired", "repeat": 3, "seed": "315dffa0541f36eb"}
+{"arm": "solo", "case": "october/p13", "order": 2, "phase": "paired", "repeat": 3, "seed": "315dffa0541f36eb"}
+{"arm": "peers-4", "case": "october/p40", "order": 1, "phase": "paired", "repeat": 3, "seed": "d6c6dc465f5d5bb1"}
+{"arm": "solo", "case": "october/p40", "order": 2, "phase": "paired", "repeat": 3, "seed": "d6c6dc465f5d5bb1"}
+{"arm": "solo", "case": "october/p39", "order": 1, "phase": "paired", "repeat": 3, "seed": "041ce1e9c466e484"}
+{"arm": "peers-4", "case": "october/p39", "order": 2, "phase": "paired", "repeat": 3, "seed": "041ce1e9c466e484"}
+{"arm": "peers-4", "case": "september/p30", "order": 1, "phase": "paired", "repeat": 3, "seed": "47e5600a9fe42a49"}
+{"arm": "solo", "case": "september/p30", "order": 2, "phase": "paired", "repeat": 3, "seed": "47e5600a9fe42a49"}
+{"arm": "peers-4", "case": "october/p28", "order": 1, "phase": "paired", "repeat": 3, "seed": "95278e29473d31d2"}
+{"arm": "solo", "case": "october/p28", "order": 2, "phase": "paired", "repeat": 3, "seed": "95278e29473d31d2"}
+{"arm": "solo", "case": "september/p25", "order": 1, "phase": "paired", "repeat": 3, "seed": "a990b5a8f808f960"}
+{"arm": "peers-4", "case": "september/p25", "order": 2, "phase": "paired", "repeat": 3, "seed": "a990b5a8f808f960"}
+{"arm": "peers-4", "case": "october/p22", "order": 1, "phase": "paired", "repeat": 3, "seed": "e2dc2fd910c3a5e3"}
+{"arm": "solo", "case": "october/p22", "order": 2, "phase": "paired", "repeat": 3, "seed": "e2dc2fd910c3a5e3"}
+{"arm": "peers-4", "case": "september/p9", "order": 1, "phase": "paired", "repeat": 3, "seed": "ce55fad082ba4e56"}
+{"arm": "solo", "case": "september/p9", "order": 2, "phase": "paired", "repeat": 3, "seed": "ce55fad082ba4e56"}
+{"arm": "peers-4", "case": "september/p1", "order": 1, "phase": "paired", "repeat": 3, "seed": "687f8b72608767da"}
+{"arm": "solo", "case": "september/p1", "order": 2, "phase": "paired", "repeat": 3, "seed": "687f8b72608767da"}
+{"arm": "peers-4", "case": "september/p43", "order": 1, "phase": "paired", "repeat": 3, "seed": "8e7df35967926801"}
+{"arm": "solo", "case": "september/p43", "order": 2, "phase": "paired", "repeat": 3, "seed": "8e7df35967926801"}
+{"arm": "solo", "case": "september/p41", "order": 1, "phase": "paired", "repeat": 3, "seed": "244da6676b4acf99"}
+{"arm": "peers-4", "case": "september/p41", "order": 2, "phase": "paired", "repeat": 3, "seed": "244da6676b4acf99"}
+{"arm": "solo", "case": "october/p38", "order": 1, "phase": "paired", "repeat": 3, "seed": "7127b0eb157c6992"}
+{"arm": "peers-4", "case": "october/p38", "order": 2, "phase": "paired", "repeat": 3, "seed": "7127b0eb157c6992"}
+{"arm": "peers-4", "case": "september/p48", "order": 1, "phase": "paired", "repeat": 3, "seed": "15b9e2f98d21babc"}
+{"arm": "solo", "case": "september/p48", "order": 2, "phase": "paired", "repeat": 3, "seed": "15b9e2f98d21babc"}
+{"arm": "solo", "case": "october/p45", "order": 1, "phase": "paired", "repeat": 3, "seed": "c7ca39389649bdbc"}
+{"arm": "peers-4", "case": "october/p45", "order": 2, "phase": "paired", "repeat": 3, "seed": "c7ca39389649bdbc"}
+{"arm": "peers-4", "case": "october/p15", "order": 1, "phase": "paired", "repeat": 3, "seed": "f8368e53f46d62c8"}
+{"arm": "solo", "case": "october/p15", "order": 2, "phase": "paired", "repeat": 3, "seed": "f8368e53f46d62c8"}
+{"arm": "solo", "case": "september/p12", "order": 1, "phase": "paired", "repeat": 3, "seed": "6bc11469e0cdb256"}
+{"arm": "peers-4", "case": "september/p12", "order": 2, "phase": "paired", "repeat": 3, "seed": "6bc11469e0cdb256"}
