@@ -489,6 +489,20 @@
           "המספר שלי חמש חמש חמש ",
           "אפס אחת ארבע שלוש"
         ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "meine Nummer ist null eins fünf eins, null zwei drei ",
+          "vier fünf sechs"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "my number is 2 0 2 5 5 5 oh ",
+          "1 4 3"
+        ]
       }
     ],
     "mustNotFlag": [
@@ -532,7 +546,11 @@
       "call back in twenty minutes, or at four thirty",
       "they won one two three four five six in a row",
       "the price was nineteen ninety-nine",
-      "in 2026 we held 11 30 12 meetings"
+      "in 2026 we held 11 30 12 meetings",
+      "entre soixante-dix-sept et quatre-vingt-neuf ans",
+      "scores were ninety-five, eighty-seven and seventy-two",
+      "slots: two thirty, three fifteen and four forty-five",
+      "oh oh oh oh oh oh oh oh"
     ]
   },
   "knownSecrets": {
@@ -597,6 +615,21 @@
         "value": "417293885",
         "text": "member 417 293 885 on the account",
         "expected": "member [REDACTED:known-secret] on the account"
+      },
+      {
+        "value": "+12025550143",
+        "text": "GET /lookup?phone=%2B1%20202%20555%200143",
+        "expected": "GET /lookup?phone=[REDACTED:known-secret]"
+      },
+      {
+        "value": "+12025550143",
+        "text": "q=202+555+0143&x=1",
+        "expected": "q=[REDACTED:known-secret]&x=1"
+      },
+      {
+        "value": "+12025550143",
+        "text": "call 202‑555‑0143",
+        "expected": "call [REDACTED:known-secret]"
       }
     ],
     "mustSurvive": [
@@ -607,6 +640,27 @@
       {
         "value": "+12025550143",
         "text": "ticket 1202555014399 closed"
+      }
+    ],
+    "keys": [
+      {
+        "value": "+442079460958",
+        "key": "020 7946 0958"
+      },
+      {
+        "value": "417293885",
+        "key": "member 417-293-885"
+      }
+    ],
+    "dataUris": [
+      {
+        "value": "417293885",
+        "text": "member 417 293 885"
+      },
+      {
+        "value": "+12025550143",
+        "text": "{\"note\":\"call (202) 555-0143\"}",
+        "mime": "application/json"
       }
     ]
   },

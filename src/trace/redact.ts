@@ -38,11 +38,10 @@ import { createHmac, randomBytes } from 'node:crypto'
 import {
   classifyKey,
   classifyKeyName,
-  containsKnownNumber,
   credentialIn,
   detectPersonalData,
-  knownNumberPatterns,
-  knownSecretForms,
+  type KnownValues,
+  knownValues,
   PERSONAL_DATA_DETECTORS,
 } from './redaction/detectors'
 
@@ -234,34 +233,30 @@ const DECODABLE_TEXT_MIME = /^text\/|^application\/json$/
 
 /** Whether a decoded data: URI payload holds a credential or personal data,
  *  by key name (for application/json) or by value shape (for any text). */
-function decodedPayloadIsUnsafe(
-  decoded: string,
-  mime: string,
-  knownSecrets: readonly string[],
-): boolean {
+function decodedPayloadIsUnsafe(decoded: string, mime: string, known: KnownValues): boolean {
   if (mime === 'application/json') {
     try {
-      return jsonValueIsUnsafe(JSON.parse(decoded), knownSecrets)
+      return jsonValueIsUnsafe(JSON.parse(decoded), known)
     } catch {
       // Not actually valid JSON despite the mime type — fall through to plain text.
     }
   }
-  if (credentialIn(decoded, knownSecrets)) return true
+  if (credentialIn(decoded, known)) return true
   return detectPersonalData(decoded).length > 0
 }
 
-function jsonValueIsUnsafe(value: unknown, knownSecrets: readonly string[]): boolean {
+function jsonValueIsUnsafe(value: unknown, known: KnownValues): boolean {
   if (value === null || value === undefined) return false
   if (typeof value === 'string')
-    return credentialIn(value, knownSecrets) !== undefined || detectPersonalData(value).length > 0
+    return credentialIn(value, known) !== undefined || detectPersonalData(value).length > 0
   if (typeof value !== 'object') return false
-  if (Array.isArray(value)) return value.some((item) => jsonValueIsUnsafe(item, knownSecrets))
+  if (Array.isArray(value)) return value.some((item) => jsonValueIsUnsafe(item, known))
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
     const category = classifyKey(key)
     if (category === 'credential') return true
     if (category === 'personal-data' && (typeof item === 'string' || typeof item === 'number'))
       return true
-    if (jsonValueIsUnsafe(item, knownSecrets)) return true
+    if (jsonValueIsUnsafe(item, known)) return true
   }
   return false
 }
@@ -273,9 +268,7 @@ const MAX_DEPTH = 64
 interface WalkState {
   rules: ProfileRules
   maxStringBytes: number
-  knownSecrets: string[]
-  /** Known values that are numbers, matched across separators. */
-  knownNumbers: RegExp[]
+  known: KnownValues
   report: RedactionReport
   /** Created on first use: most calls pseudonymize nothing. */
   pseudonymKey?: Buffer
@@ -315,12 +308,12 @@ function redactStringAt(text: string, path: string, state: WalkState): string {
   // A known secret is an exact value, so it is cut out where it stands and the
   // text around it survives: an error message keeps its diagnosis.
   let output = text
-  for (const form of state.knownSecrets) {
+  for (const form of state.known.forms) {
     if (!output.includes(form)) continue
     output = output.split(form).join(marker('known-secret'))
     record(state, path, 'credential', 'known-secret', 'redacted')
   }
-  for (const pattern of state.knownNumbers) {
+  for (const pattern of state.known.numbers) {
     if (output.search(pattern) === -1) continue
     output = output.replace(pattern, marker('known-secret'))
     record(state, path, 'credential', 'known-secret', 'redacted')
@@ -335,7 +328,7 @@ function redactStringAt(text: string, path: string, state: WalkState): string {
         record(state, path, 'credential', 'data-uri-payload', 'redacted')
         return marker('data-uri-payload')
       }
-      if (decodedPayloadIsUnsafe(decoded, dataUri.mime, state.knownSecrets)) {
+      if (decodedPayloadIsUnsafe(decoded, dataUri.mime, state.known)) {
         record(state, path, 'credential', 'data-uri-payload', 'redacted')
         return marker('data-uri-payload')
       }
@@ -357,7 +350,7 @@ function redactStringAt(text: string, path: string, state: WalkState): string {
   const boundLen = Math.min(output.length, state.maxStringBytes)
   let scanTarget = output.slice(0, boundLen)
   const tail = output.slice(boundLen)
-  const credential = credentialIn(scanTarget, state.knownSecrets)
+  const credential = credentialIn(scanTarget, state.known)
   if (credential) {
     record(state, path, 'credential', credential, 'redacted')
     return marker(credential)
@@ -451,7 +444,7 @@ function walk(value: unknown, path: string, depth: number, state: WalkState): un
     let renamed = 0
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
       let outKey = key
-      const keyCredential = credentialIn(key, state.knownSecrets)
+      const keyCredential = credentialIn(key, state.known)
       // A personal-data value used AS a key (an email or card number mapping
       // to something) is just as reachable as one in a value — walk() only
       // ever inspects keys for a credential shape, so `{'alice@x.com': 3}`
@@ -498,8 +491,7 @@ function newState(options: RedactOptions, report?: RedactionReport): WalkState {
   return {
     rules,
     maxStringBytes,
-    knownSecrets: knownSecretForms(options.knownSecrets),
-    knownNumbers: knownNumberPatterns(options.knownSecrets),
+    known: knownValues(options.knownSecrets),
     report: report ?? emptyRedactionReport(profile),
     seen: new WeakSet(),
   }
@@ -533,8 +525,7 @@ export function redactText(text: string, options: RedactOptions = {}): string {
 interface ScanState {
   profile: RedactionProfile
   rules: ProfileRules
-  knownSecrets: string[]
-  knownNumbers: RegExp[]
+  known: KnownValues
   findings: Map<string, ShareSafetyFinding>
   unreadable: string[]
   seen: WeakSet<object>
@@ -560,9 +551,7 @@ function scanString(text: string, path: string, state: ScanState): void {
     scanDataUri(dataUri, path, state)
     return
   }
-  const credential = containsKnownNumber(text, state.knownNumbers)
-    ? 'known-secret'
-    : credentialIn(text, state.knownSecrets)
+  const credential = credentialIn(text, state.known)
   if (credential) {
     flag(state, path, 'credential', credential)
     return
@@ -666,7 +655,7 @@ function scan(value: unknown, path: string, depth: number, state: ScanState): vo
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
       // A credential or personal-data value used as a key must not reach the
       // finding paths.
-      const keyCredential = credentialIn(key, state.knownSecrets)
+      const keyCredential = credentialIn(key, state.known)
       const keyPersonalData = keyCredential ? undefined : detectPersonalData(key)[0]
       const keyDetector = keyCredential ?? keyPersonalData
       const segment = keyDetector ? marker(keyDetector) : key
@@ -693,8 +682,7 @@ export function assessShareSafety(value: unknown, options: AssessOptions = {}): 
   const state: ScanState = {
     profile,
     rules,
-    knownSecrets: knownSecretForms(options.knownSecrets),
-    knownNumbers: knownNumberPatterns(options.knownSecrets),
+    known: knownValues(options.knownSecrets),
     findings: new Map(),
     unreadable: [],
     seen: new WeakSet(),

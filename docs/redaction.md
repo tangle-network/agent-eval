@@ -28,7 +28,8 @@ The report lists the JSON Pointer, category and detector of each change, never t
 A string that holds a credential shape is replaced whole with `[REDACTED:<detector>]`.
 Personal data inside prose is replaced in place.
 Pass `knownSecrets` to remove exact values in any form: as written, base64, base64url or URL-encoded.
-A known value that is a number of seven or more digits (a caller's phone number, a member number) is also removed with any spaces, dashes, dots or parentheses between its digits; written with a leading `+`, it is also found without its country code and with a national trunk `0`.
+A known value that is a number of seven or more digits (a caller's phone number, a member number) is also removed with any spaces, dashes, dots, parentheses or URL-encoded separators between its digits, in strings, keys and decoded data URIs; written with a leading `+`, it is also found without its country code and with a national trunk `0`.
+A number read aloud is redacted when its digits come mostly from digit words and numerals, as a dictated number's do; times and prices read aloud ("two thirty, three fifteen") are left alone. `pnpm redaction:corpus` and `tests/redaction-corpus.integration.test.ts` hold the cases.
 Each occurrence is cut out where it stands, so an error message that contains the key keeps the rest of its text.
 A whole-string base64 payload that holds a known secret at any byte offset is replaced whole.
 
