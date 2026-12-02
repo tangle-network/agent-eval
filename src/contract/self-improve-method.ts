@@ -438,8 +438,7 @@ function analyzeMethodHoldout<TScenario extends Scenario, TArtifact>(
         runDir,
         baselineSurface,
         'holdout',
-        opts.model,
-        opts.allowMixedServedModels,
+        opts,
       ),
       ...(comparison.winnerOnHoldout === comparison.baselineOnHoldout
         ? []
@@ -449,8 +448,7 @@ function analyzeMethodHoldout<TScenario extends Scenario, TArtifact>(
             runDir,
             selected.winnerSurface,
             'holdout',
-            opts.model,
-            opts.allowMixedServedModels,
+            opts,
           )),
     ],
     baselineCandidateId: 'baseline',

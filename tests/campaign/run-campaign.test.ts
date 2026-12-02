@@ -209,7 +209,9 @@ describe('runCampaign — core primitive', () => {
     })
     expect(cell!.costCallIds).toHaveLength(1)
     expect(cell!.resolvedModel).toBeUndefined()
-    const records = cellsToRunRecords([cell!], 'baseline', 'graph-run', 'instructions', 'holdout')
+    const records = cellsToRunRecords([cell!], 'baseline', 'graph-run', 'instructions', 'holdout', {
+      allowMixedServedModels: true,
+    })
     expect(records[0]).toMatchObject({ model: MIXED_MODELS, servedModels, costUsd: 0.002 })
     const source = { uri: 'file:///graph', revision: 'a'.repeat(40) }
     const search = campaignCellSearchResult(cell!, {

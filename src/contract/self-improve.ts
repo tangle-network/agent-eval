@@ -948,8 +948,7 @@ async function runSelfImprove<TScenario extends Scenario, TArtifact>(
               runDir,
               opts.baselineSurface,
               reportSplit,
-              opts.model,
-              opts.allowMixedServedModels,
+              opts,
             ),
             ...(reportWinnerCampaign === reportBaselineCampaign
               ? []
@@ -959,8 +958,7 @@ async function runSelfImprove<TScenario extends Scenario, TArtifact>(
                   runDir,
                   result.winnerSurface,
                   reportSplit,
-                  opts.model,
-                  opts.allowMixedServedModels,
+                  opts,
                 )),
           ],
           baselineCandidateId: 'baseline',

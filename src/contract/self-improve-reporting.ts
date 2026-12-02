@@ -64,9 +64,9 @@ export function cellsToRunRecords<TArtifact>(
   runId: string,
   surface: MutableSurface,
   splitTag: RunSplitTag,
-  fallbackModel?: string,
-  allowMixedServedModels = false,
+  options: { model?: string; allowMixedServedModels?: boolean },
 ): RunRecord[] {
+  const { model: fallbackModel, allowMixedServedModels } = options
   const promptHash = surfaceContentHash(surface)
   const configHash = surfaceContentHash(candidateId)
   return cells.map((cell) => {
