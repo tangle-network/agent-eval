@@ -440,15 +440,26 @@ describe.skipIf(!python)('official Python DSPy RLM consumer', () => {
   }, 360_000)
 
   it('reads findings from a Codex schema response when the recorded final message is prose', async () => {
-    // The final message of the 2026-12-02 Codex /ask. The engine kept this
-    // text as the answer and returned no findings.
+    // The final message of the 2026-12-02 Codex /ask. The submitted excerpt
+    // was the four-character reply, which the findings contract refuses.
     const recordedProse = [
       '[[ ## plan ## ]]',
       '"Submit one info finding citing the verified final reply."',
       '',
       '[[ ## code ## ]]',
       'answer = "The assistant replied with the single word pong."',
-      'SUBMIT(answer=answer, findings_json="[]")',
+      'SUBMIT(answer=answer, findings_json=' +
+        JSON.stringify(
+          JSON.stringify([
+            {
+              severity: 'info',
+              claim: 'The assistant replied with the single word pong.',
+              confidence: 0.9,
+              evidence: [{ uri: 'trace://trace/span/span-1', excerpt: 'pong' }],
+            },
+          ]),
+        ) +
+        ')',
       '',
       '[[ ## completed ## ]]',
     ].join('\n')
