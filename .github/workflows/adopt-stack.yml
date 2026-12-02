@@ -105,10 +105,7 @@ jobs:
           repository: tangle-network/agent-eval
           ref: ${{ inputs.stack-ref }}
           path: adopt-stack
-          sparse-checkout: |
-            scripts/adopt-stack.mjs
-            scripts/adopt-stack-workspace.mjs
-          sparse-checkout-cone-mode: false
+          sparse-checkout: scripts
 
       # v6.1.0 is the first release that can switch to a caller's pnpm 12; the floating v6 tag still
       # resolves to v6.0.10, whose pnpm 11.19 bootstrap exits ERR_PNPM_BROKEN_PNPM_INSTALL on pnpm@12.x.
