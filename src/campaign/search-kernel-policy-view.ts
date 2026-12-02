@@ -53,6 +53,18 @@ export function searchPolicyView(
       return scored
     },
     unitScores: (nodeId) => state.unitScores(nodeId, split),
+    trials: (nodeId) =>
+      state
+        .cells({ nodeId })
+        .filter((cell) => cell.split === split)
+        .map((cell) => ({
+          taskId: cell.taskId,
+          rep: cell.rep,
+          lane: cell.lane,
+          score: cell.score,
+          billedUsd: cell.billedUsd,
+          attemptWallMs: cell.attempts > 0 && cell.wallKnown ? cell.wallMs : null,
+        })),
     estimate: (nodeId, against) => estimateNode(state, nodeId, { against, split }),
     nodes: () => {
       nodes ??= policyNodes(state)

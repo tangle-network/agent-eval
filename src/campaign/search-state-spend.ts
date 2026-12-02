@@ -36,6 +36,7 @@ export class SearchSpendBook {
     usd: number
     unknown: boolean
     subscription: boolean
+    billedUsd: number | null
   } {
     const { tokens, cost } = accounting
     if (tokens.status === 'known') {
@@ -53,6 +54,10 @@ export class SearchSpendBook {
       usd,
       unknown: cost.status === 'unknown',
       subscription: cost.status === 'known' && cost.source === 'subscription',
+      billedUsd:
+        cost.status === 'known' && (cost.source === 'provider' || cost.source === 'free')
+          ? cost.usd
+          : null,
     }
   }
 
