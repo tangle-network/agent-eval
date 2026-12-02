@@ -4,6 +4,18 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.48] — 2026-12-02
+
+- fix(lint): sort the findings-schema import and format its test, then re-pin
+- fix(analyst): pin the benchmark manifest to the findings-schema engine and check it in lint
+- fix: ask for the findings schema when the only excerpt is too short
+- test: a four-character Codex excerpt does not request the findings schema
+- fix: accept the findings report schema on the DSPy analyze input
+- fix: ask Codex for the findings schema when a run submits none
+- test: Codex prose final message yields no findings schema request
+- fix(procedure-registry): satisfy the strict type check on blame
+- feat(procedure-registry): record a blame-confirmed later fix
+
 ## [2.0.47] — 2026-12-02
 
 - Format the resource policy projection
