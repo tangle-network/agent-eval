@@ -486,8 +486,7 @@ describe.skipIf(!python)('official Python DSPy RLM consumer', () => {
       const payload = JSON.parse(body) as Record<string, unknown>
       bodies.push(payload)
       const format = payload.response_format as { json_schema?: { name?: string } } | undefined
-      const schemaNamed =
-        format?.json_schema?.name === 'trace_analysis_report'
+      const schemaNamed = format?.json_schema?.name === 'trace_analysis_report'
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(
         JSON.stringify({
@@ -548,9 +547,7 @@ describe.skipIf(!python)('official Python DSPy RLM consumer', () => {
       expect(result.findings).toEqual([
         expect.objectContaining({
           claim: 'The assistant replied with the single word pong.',
-          evidence: [
-            expect.objectContaining({ excerpt: 'Reply with the single word pong.' }),
-          ],
+          evidence: [expect.objectContaining({ excerpt: 'Reply with the single word pong.' })],
         }),
       ])
     } finally {
