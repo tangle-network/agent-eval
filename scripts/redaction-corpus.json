@@ -566,7 +566,7 @@
     ]
   },
   "knownNumbers": {
-    "about": "A caller-supplied number (a phone, a member number) is cut out with any spaces, dashes, dots or parentheses between its digits, and a value written with a leading + also without its country code and with a national trunk 0. A longer digit run that holds it is not a match.",
+    "about": "A caller-supplied number (a phone, a member number) is cut out with any spaces, dashes, dots or parentheses between its digits, and a value written with a leading + also without its country code and with a national trunk 0. A separated form inside a longer digit run is not a match; the value as written still is, as every known secret is.",
     "cases": [
       {
         "value": "+12025550143",
@@ -605,8 +605,8 @@
         "text": "order 92025550143 shipped"
       },
       {
-        "value": "4172",
-        "text": "room 4172 is free"
+        "value": "+12025550143",
+        "text": "ticket 1202555014399 closed"
       }
     ]
   },
