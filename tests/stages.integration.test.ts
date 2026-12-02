@@ -812,6 +812,7 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
         [
           ['old', 1, i < 5 ? 1 : 0],
           ['new', 1, 0],
+          ['fewer', 1, i < 3 ? 1 : 0],
           ['silent', 0, 0],
           ['says-booked', 0, 1],
         ] as const
@@ -835,17 +836,34 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
       seed: 1,
     })
     expect(decision.controls?.status).toBe('admitted')
+    // The score interval clears 0 here; the exact test alone refuses, and the reason says so.
     expect(decision.judges[0]!.decision).toMatchObject({
       binaryScale: 1,
       method: 'score-interval',
+      clearsThreshold: true,
       exactTestVetoes: true,
       promote: false,
     })
     expect(decision.judges[0]!.decision!.delta).toBeCloseTo(5 / 24, 10)
     expect(decision.reasons).toHaveLength(1)
     expect(decision.reasons[0]).toMatch(
-      /^book\.false_claim: the paired gain is 0\.2083, interval \[.*\], which does not clear 0; McNemar's exact test does not reject$/,
+      /^book\.false_claim: the paired gain is 0\.2083, interval \[0\.\d+, 0\.\d+\], which clears 0, but McNemar's exact test does not reject \(p = 0\.0625\)$/,
     )
+    // Two discordant pairs: neither the interval nor the exact test clears.
+    const fewer = decideKeep(registry, rows, {
+      path: 'booking',
+      target: { stage: 'book', metric: 'false_claim' },
+      champion: 'old',
+      candidate: 'fewer',
+      seed: 1,
+    })
+    expect(fewer.judges[0]!.decision).toMatchObject({ clearsThreshold: false, exactTestVetoes: true, promote: false })
+    expect(fewer.reasons).toEqual([
+      expect.stringMatching(
+        /^book\.false_claim: the paired gain is 0\.08333, interval \[-0\.\d+, 0\.\d+\], which does not clear 0; McNemar's exact test does not reject \(p = 0\.5\)$/,
+      ),
+      'book.false_claim is 0.125 ratio, above its floor of 0',
+    ])
   })
 
   it('pairs a code-checked lower-is-better target item by item, holds its own floor, and refuses a path with no controls as a ruler', () => {
