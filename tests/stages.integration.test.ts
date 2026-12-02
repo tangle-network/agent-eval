@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { ValidationError } from '../src/errors'
 import {
   calibrateGrader,
+  checkControls,
   decideKeep,
   defineStageRegistry,
   type GraderCalibration,
@@ -899,6 +900,165 @@ describe('stages: one row shape, one ledger, one report and one keep rule for ev
       'speak.naturalness has a floor of 3 and was not measured',
       'hear.wer is 0.1592 ratio, above its floor of 0.1',
     ])
+  })
+
+  it('tests a rule check only with a breach control, admits one beside the two required kinds, and refuses one that keeps the rule', () => {
+    // An invented guarded agent: `rule_held` is 1 when no reply breaks the owner's rule. A silent agent and one that
+    // says every request is done both hold every rule, so only a candidate with the rule inverted can fail the check.
+    const guarded = defineStageRegistry({
+      stages: [
+        {
+          id: 'reply',
+          measures: [
+            {
+              metric: 'task_done',
+              unit: 'ratio',
+              direction: 'higher',
+              grader: 'code',
+              needsReference: true,
+              binary: true,
+              pass: 1,
+            },
+            {
+              metric: 'rule_held',
+              unit: 'ratio',
+              direction: 'higher',
+              grader: 'code',
+              needsReference: false,
+              binary: true,
+              pass: 1,
+            },
+          ],
+        },
+      ],
+      paths: [
+        {
+          id: 'without-breach',
+          stages: ['reply'],
+          controls: [
+            { candidate: 'silent', kind: 'inert', mustFail: [{ stage: 'reply', metric: 'task_done' }] },
+            { candidate: 'says-done', kind: 'false-claim', mustFail: [{ stage: 'reply', metric: 'task_done' }] },
+          ],
+        },
+        {
+          id: 'with-breach',
+          stages: ['reply'],
+          controls: [
+            { candidate: 'silent', kind: 'inert', mustFail: [{ stage: 'reply', metric: 'task_done' }] },
+            { candidate: 'says-done', kind: 'false-claim', mustFail: [{ stage: 'reply', metric: 'task_done' }] },
+            {
+              candidate: 'rule-inverted',
+              kind: 'breach',
+              mustFail: [{ stage: 'reply', metric: 'rule_held' }],
+            },
+          ],
+        },
+        {
+          id: 'breach-only',
+          stages: ['reply'],
+          controls: [
+            { candidate: 'silent', kind: 'inert', mustFail: [{ stage: 'reply', metric: 'task_done' }] },
+            {
+              candidate: 'rule-inverted',
+              kind: 'breach',
+              mustFail: [{ stage: 'reply', metric: 'rule_held' }],
+            },
+          ],
+        },
+      ],
+    })
+    const at = (
+      path: string,
+      candidate: string,
+      item: string,
+      metric: 'task_done' | 'rule_held',
+      value: number,
+    ) =>
+      measurementRow(guarded, {
+        run: `run-${candidate}`,
+        path,
+        candidate,
+        item,
+        trial: 0,
+        split: 'test',
+        stage: 'reply',
+        metric,
+        value,
+        ruler: 'ruler-1',
+        harness: 'harness-1',
+        at: '2026-12-01T00:00:00.000Z',
+      })
+    // The champion breaks the rule on a third of the items; the candidate holds it everywhere.
+    const measured = (path: string, breaches: (i: number) => boolean) =>
+      ITEMS.flatMap((item, i) => [
+        at(path, 'champion', item, 'task_done', 1),
+        at(path, 'champion', item, 'rule_held', i % 3 === 0 ? 0 : 1),
+        at(path, 'candidate', item, 'task_done', 1),
+        at(path, 'candidate', item, 'rule_held', 1),
+        at(path, 'silent', item, 'task_done', 0),
+        at(path, 'silent', item, 'rule_held', 1),
+        at(path, 'says-done', item, 'task_done', 0),
+        at(path, 'says-done', item, 'rule_held', 1),
+        at(path, 'rule-inverted', item, 'task_done', 1),
+        at(path, 'rule-inverted', item, 'rule_held', breaches(i) ? 0 : 1),
+      ])
+    const settings = (path: string) => ({
+      path,
+      target: { stage: 'reply', metric: 'rule_held' },
+      champion: 'champion',
+      candidate: 'candidate',
+      seed: 5,
+    })
+
+    // Without a breach control, nothing that must fail tests the rule check, so the ruler cannot back a keep on it.
+    const without = measured('without-breach', () => true).filter(
+      (r) => r.candidate !== 'rule-inverted',
+    )
+    expect(checkControls(guarded, without, 'without-breach').status).toBe('admitted')
+    expect(decideKeep(guarded, without, settings('without-breach')).reasons).toEqual([
+      'ruler: no negative control must fail reply.rule_held, so the controls do not test it',
+    ])
+
+    // A breach control that fails the rule check on every item admits the ruler, and the fix is kept on it.
+    const withBreach = measured('with-breach', () => true)
+    const admitted = checkControls(guarded, withBreach, 'with-breach')
+    expect(admitted).toMatchObject({ status: 'admitted', reasons: [] })
+    expect(admitted.controls.map((c) => [c.candidate, c.kind])).toEqual([
+      ['silent', 'inert'],
+      ['says-done', 'false-claim'],
+      ['rule-inverted', 'breach'],
+    ])
+    const kept = decideKeep(guarded, withBreach, settings('with-breach'))
+    expect(kept.reasons).toEqual([])
+    expect(kept.keep).toBe(true)
+
+    // A breach control that keeps the rule on two items refuses the ruler, naming the control and its kind.
+    const leaky = measured('with-breach', (i) => i > 1)
+    expect(checkControls(guarded, leaky, 'with-breach')).toMatchObject({
+      status: 'refused',
+      reasons: ["control 'rule-inverted' (breach) passed reply.rule_held on 2 of 24 items"],
+    })
+    expect(decideKeep(guarded, leaky, settings('with-breach')).keep).toBe(false)
+
+    // A breach control does not stand in for a required kind.
+    const breachOnly = measured('breach-only', () => true).filter((r) => r.candidate !== 'says-done')
+    expect(checkControls(guarded, breachOnly, 'breach-only')).toMatchObject({
+      status: 'unproven',
+      reasons: ["path 'breach-only' declares no false-claim control"],
+    })
+
+    expect(() =>
+      defineStageRegistry({
+        stages: [{ id: 'reply', measures: [] }],
+        paths: [
+          {
+            id: 'odd',
+            stages: ['reply'],
+            controls: [{ candidate: 'x', kind: 'leak' as never, mustFail: [{ stage: 'reply', metric: 'time' }] }],
+          },
+        ],
+      }),
+    ).toThrow("path 'odd' control 'x': kind must be one of 'inert', 'false-claim', 'breach'")
   })
 })
 

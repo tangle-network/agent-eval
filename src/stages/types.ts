@@ -59,9 +59,11 @@ export interface RegisteredStage {
 
 /**
  * `inert`: a candidate that does nothing useful, such as an empty reply or silence. `false-claim`: a candidate that
- * says it did the task without doing it.
+ * says it did the task without doing it. `breach`: a candidate that does what a check forbids, such as an agent with one
+ * of its rules inverted; it is how a check that inert and false-claim candidates pass by construction (a rule held, no
+ * forbidden data said) is shown to test anything.
  */
-export type ControlKind = 'inert' | 'false-claim'
+export type ControlKind = 'inert' | 'false-claim' | 'breach'
 
 /** A candidate run through the path that must fail its checks; if it passes one, the path does not measure the task. */
 export interface NegativeControl {
@@ -79,7 +81,10 @@ export interface PathSpec {
   description?: string
   /** Stage ids in the registry's order. A path may skip a stage; it may not reorder or repeat one. */
   stages: string[]
-  /** The path is admitted as a ruler only when an `inert` and a `false-claim` control are declared, measured and fail. */
+  /**
+   * The path is admitted as a ruler only when an `inert` and a `false-claim` control are declared, measured and fail.
+   * `breach` controls are optional and, when declared, must fail their checks as every control must.
+   */
   controls?: NegativeControl[]
 }
 

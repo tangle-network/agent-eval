@@ -31,6 +31,7 @@ Where a stage changes state that can be read back, such as a booking on a stand-
 
 A path declares `controls`: candidates run through it that must fail named checks.
 An `inert` control does nothing useful (an empty reply, silence); a `false-claim` control says it did the task without doing it.
+A `breach` control does what a check forbids, such as the agent with one of its rules inverted. Inert and false-claim controls pass a check like "the rule held" by construction (a refusal holds every rule), so such a check is tested only when a breach control must fail it. Breach controls are optional; admission still requires the other two kinds.
 `checkControls(registry, rows, path)` reads their rows on one split, ruler and harness.
 The path is `admitted` as a ruler only when both kinds are declared and every control fails every check it names on every item, under every judge, with no row passing, and has rows on every item (and judge) the real candidates were measured on.
 One passing row makes the path `refused`; the reason names the control, the check and the judges that passed it. Judges are never averaged into a control's pass.

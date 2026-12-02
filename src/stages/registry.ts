@@ -34,7 +34,7 @@ const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
 const METRIC = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/
 const UNIT = /^[a-z][a-z0-9_/-]*$/
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/
-const CONTROL_KINDS = ['inert', 'false-claim'] as const
+const CONTROL_KINDS = ['inert', 'false-claim', 'breach'] as const
 
 /** Registries built by `defineStageRegistry`: only a validated registry is read. */
 const DEFINED = new WeakSet<StageRegistry>()
@@ -110,7 +110,7 @@ export function defineStageRegistry(input: {
       candidates.add(control.candidate)
       if (!CONTROL_KINDS.includes(control.kind)) {
         throw new ValidationError(
-          `${where}: kind must be ${CONTROL_KINDS.map((kind) => `'${kind}'`).join(' or ')}`,
+          `${where}: kind must be one of ${CONTROL_KINDS.map((kind) => `'${kind}'`).join(', ')}`,
         )
       }
       if (control.mustFail.length === 0)
