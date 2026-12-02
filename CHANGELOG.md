@@ -4,6 +4,16 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.43] — 2026-12-02
+
+- fix(analyst): pin the benchmark implementation with the rate-ratio interval (#1486)
+- feat(redaction): numbers read aloud and known numbers across separators (#1485)
+- docs(context): the glossary names the breach control kind
+- refactor(statistics): one inverse incomplete beta, shared by the paired and rate-ratio intervals
+- style(statistics): biome format
+- feat(statistics): rateRatioInterval, the exact conditional rate-ratio interval and test
+- feat(stages): a breach control kind, so a rule-held check can be tested
+
 ## [2.0.42] — 2026-12-02
 
 - fix(real-work): count squash-merged pull requests as merged changes (#1481)
