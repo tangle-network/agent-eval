@@ -126,8 +126,8 @@ function cites(text: string, number: string, sha: string): boolean {
 
 /** A revert of this merge. A short sha is enough here; a citation asks for more. */
 function revertsThis(text: string, sha: string): boolean {
-  const match = /This reverts commit ([0-9a-fA-F]{7,40})/i.exec(text)
-  return match !== null && sha.toLowerCase().startsWith(match[1].toLowerCase())
+  const token = /This reverts commit ([0-9a-fA-F]{7,40})/i.exec(text)?.[1]
+  return token !== undefined && sha.toLowerCase().startsWith(token.toLowerCase())
 }
 
 function marksFix(later: BlameFixChange, earlier: BlameFixChange): boolean {
@@ -189,7 +189,9 @@ function blameRemoved(
     args.push('--', path)
     for (const raw of git(cwd, args).split('\n')) {
       const header = /^([0-9a-f]{40}) \d+ (\d+)/.exec(raw)
-      if (header) map.set(Number(header[2]), header[1])
+      const blamed = header?.[1]
+      const lineNo = header?.[2]
+      if (blamed !== undefined && lineNo !== undefined) map.set(Number(lineNo), blamed)
     }
   }
   return map
@@ -274,7 +276,7 @@ export function confirmFixesByBlame(
     return false
   }
   const pairs: BlameConfirmedPair[] = []
-  const outcomes = changes.map((change) => {
+  const outcomes = changes.map((change): BlameConfirmedRow => {
     const mergedAt = Date.parse(change.mergedAt)
     if (Number.isNaN(mergedAt)) throw new Error(`mergedAt is not a time for ${change.ref}`)
     const windowEnd = mergedAt + windowDays * DAY_MS
