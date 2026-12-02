@@ -65,13 +65,19 @@ export function cellsToRunRecords<TArtifact>(
   surface: MutableSurface,
   splitTag: RunSplitTag,
   fallbackModel?: string,
+  allowMixedServedModels = false,
 ): RunRecord[] {
   const promptHash = surfaceContentHash(surface)
   const configHash = surfaceContentHash(candidateId)
   return cells.map((cell) => {
     const receiptModels = cellReceiptModels(cell)
     const mixed = receiptModels.length > 1
-    const model = mixed ? MIXED_MODELS : (receiptModels[0] ?? fallbackModel)
+    if (mixed && !allowMixedServedModels) {
+      throw new ValidationError(`selfImprove cell ${cell.cellId} used multiple agent models`)
+    }
+    const model = mixed
+      ? MIXED_MODELS
+      : (receiptModels[0] ?? (allowMixedServedModels ? undefined : fallbackModel))
     if (!model) {
       throw new ValidationError(
         `selfImprove.model is required when cell ${cell.cellId} has no paid-call model receipt`,

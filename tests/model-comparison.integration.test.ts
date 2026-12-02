@@ -33,7 +33,7 @@ async function measuredComparison(
   modelTreatment?: ModelTreatment,
   neutralizedModel?: string,
   // An executor adds a second paid call to every cell of both arms.
-  extra: { executor?: string; observed?: Observed } = {},
+  extra: { executor?: string; observed?: Observed; allowMixedServedModels?: boolean } = {},
 ) {
   const observed: Observed = extra.observed ?? { gateCalls: 0, decided: [] }
   const result = await selfImprove({
@@ -42,6 +42,7 @@ async function measuredComparison(
     // A fallback must never overwrite a concrete receipt from the candidate.
     model: baselineModel,
     modelTreatment,
+    allowMixedServedModels: extra.allowMixedServedModels,
     storage: inMemoryCampaignStorage(),
     runDir: 'mem://served-model-comparison',
     budget: {
@@ -111,7 +112,12 @@ type PaidCall = { requested?: string; served?: string }
 
 async function improvementLoop(
   callsFor: (surface: string) => PaidCall[],
-  options: { model?: string; modelTreatment?: ModelTreatment; requireReportedModel?: boolean } = {},
+  options: {
+    model?: string
+    modelTreatment?: ModelTreatment
+    requireReportedModel?: boolean
+    allowMixedServedModels?: boolean
+  } = {},
 ) {
   let gateCalls = 0
   const result = await runImprovementLoop({
@@ -287,8 +293,7 @@ describe('served snapshots through public comparison boundaries', () => {
   it.each(['method', 'proposer'] as const)(
     'holds a %s cell that calls several models before a custom gate',
     async (mode) => {
-      // Both arms call the same planner and executor; selfImprove records one model per cell,
-      // so a second spelling of the planner's snapshot also counts as a second model.
+      // Single-model mode counts each observed spelling, even when it resolves to the same snapshot.
       for (const executor of ['gpt-4.1-mini-2025-04-14', 'gpt-4.1-2025-04-14']) {
         const observed: Observed = { gateCalls: 0, decided: [] }
         await expect(
@@ -297,6 +302,27 @@ describe('served snapshots through public comparison boundaries', () => {
         expect(observed.gateCalls).toBe(0)
         expect(observed.decided).toEqual(mode === 'proposer' ? ['hold'] : [])
       }
+    },
+  )
+
+  it.each(['method', 'proposer'] as const)(
+    'compares the full pinned worker roster when %s mode opts in',
+    async (mode) => {
+      const options = { executor: 'gpt-4.1-mini-2025-04-14', allowMixedServedModels: true }
+      const matched = await measuredComparison(mode, baselineModel, undefined, undefined, options)
+      expect(matched.gateCalls).toBe(1)
+      expect(matched.result.raw.modelComparison).toMatchObject({ eligible: true, checkedPairs: 2 })
+      expect(matched.result.insight?.lift).toMatchObject({ n: 2, decisionEligible: true })
+      expect(matched.result.raw.winnerOnHoldout.cells[0]?.resolvedModels).toEqual([
+        options.executor,
+        baselineModel,
+      ])
+
+      const changed = await measuredComparison(mode, candidateModel, undefined, undefined, options)
+      expect(changed.gateCalls).toBe(0)
+      expect(changed.result.gateDecision).toBe('hold')
+      expect(changed.result.raw.modelComparison.issues).toHaveLength(2)
+      expect(changed.result.insight?.lift).toMatchObject({ n: 2, decisionEligible: false })
     },
   )
 
@@ -514,6 +540,14 @@ describe('served snapshots through public comparison boundaries', () => {
     const declared = await improvementLoop(winnerTimesOut('gpt-4.1'), { model: pinned })
     expect.soft(declared.result.modelComparison).toMatchObject({ eligible: true, issues: [] })
     expect.soft(declared.gateCalls).toBe(1)
+    const roster = await improvementLoop(winnerTimesOut('gpt-4.1'), {
+      model: pinned,
+      allowMixedServedModels: true,
+    })
+    expect.soft(roster.gateCalls).toBe(0)
+    expect
+      .soft(roster.result.modelComparison.issues.map((issue) => issue.reason))
+      .toEqual(['each arm needs a reported served model', 'each arm needs a reported served model'])
 
     // A failed profile-matrix row keeps its absence marker, not the alias it requested.
     const matrix = await runProfileMatrix({

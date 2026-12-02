@@ -37,6 +37,7 @@ interface FinalComparisonOptions<TScenario extends Scenario, TArtifact>
   model?: string
   modelTreatment?: ModelTreatment
   requireReportedModel?: boolean
+  allowMixedServedModels?: boolean
   /** A predeclared harness change between the arms, read from `ctx.observeHarness` receipts. */
   harnessTreatment?: HarnessTreatment
   holdout?: 'measured' | 'deferred'
@@ -194,7 +195,9 @@ export async function runFinalComparison<TScenario extends Scenario, TArtifact>(
   // Keep every measurement; a confounded pair makes the comparison ineligible.
   const models = (cell: (typeof baselineOnHoldout.cells)[number]) => {
     const reported = cellReceiptModels(cell)
-    return reported.length > 0 || !opts.model ? reported : [opts.model]
+    return reported.length > 0 || !opts.model || opts.allowMixedServedModels
+      ? reported
+      : [opts.model]
   }
   const baselineCells = new Map(baselineOnHoldout.cells.map((cell) => [cell.cellId, cell]))
   const comparisonPairs = (campaign: typeof winnerOnHoldout, arm: string) =>
@@ -209,7 +212,7 @@ export async function runFinalComparison<TScenario extends Scenario, TArtifact>(
       ...(neutralizedOnHoldout ? comparisonPairs(neutralizedOnHoldout, 'neutralized') : []),
     ],
     opts.modelTreatment,
-    opts.requireReportedModel,
+    opts.allowMixedServedModels ? 'roster' : opts.requireReportedModel,
   )
   // The harness each paired cell's runtime reported; a cell that reported none is unreported.
   const harnessPairs = (campaign: typeof winnerOnHoldout, arm: string) =>
