@@ -174,8 +174,7 @@ export async function handleModelProxyRequest(args: {
               // recorded. Admit on the conservative reservation, and let the
               // investigation ceiling be the charge the ledger will accept.
               maximumCharge:
-                args.args.outputTokenCap === 'advisory' &&
-                args.args.budget.maxCostUsd !== undefined
+                args.args.outputTokenCap === 'advisory' && args.args.budget.maxCostUsd !== undefined
                   ? { externallyEnforcedMaximumUsd: args.args.budget.maxCostUsd }
                   : {
                       customTokenPricing: args.args.budget.pricing,
