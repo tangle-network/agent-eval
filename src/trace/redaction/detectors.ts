@@ -549,9 +549,9 @@ const SPOKEN_NUMBER = new RegExp(
 /**
  * The digits a run of number words and numerals stands for when it reads as a number someone dictated, else 0.
  *
- * A digit word or a numeral's digit counts once, a teen twice and a tens word twice, except where words compose one
- * two-digit number: a tens word before a ones word ("forty three", "vingt et un") or a teen ("soixante-dix"), "quatre"
- * before "vingt", and "dix" before a ones word ("dix-sept"). "double" and "triple" repeat the next digit.
+ * A digit word or a numeral's digit counts once, a teen twice and a tens word twice, except where adjacent words compose
+ * one two-digit number: a tens word before a ones word ("forty three", "vingt et un") or a teen ("soixante-dix"),
+ * "quatre" before "vingt", and "dix" before a ones word ("dix-sept"). "double" and "triple" repeat the next digit.
  *
  * A run is a dictated number only when its digits come mostly from digit words and numerals, as a phone or member
  * number read digit by digit or in pairs does; times and prices read aloud ("two thirty, three fifteen and four
@@ -559,10 +559,24 @@ const SPOKEN_NUMBER = new RegExp(
  * tokens among those words and numerals, so a run of "null" or "oh" alone is not a number.
  */
 export function spokenDigitCount(run: string): number {
-  const tokens = run
+  // Tokens with the punctuation before each: words compose one number only across a space, a dash or a joining word,
+  // never across a comma or a stop ("two thirty, three fifteen" is two times, not "thirty-three").
+  const tokens: string[] = []
+  const pausedBefore: boolean[] = []
+  let paused = false
+  for (const [index, part] of run
     .toLowerCase()
-    .split(/[\s,.;:/–—-]+/u)
-    .filter((token) => token !== '' && !SPOKEN_JOINERS.has(token))
+    .split(/([\s,.;:/–—-]+)/u)
+    .entries()) {
+    if (index % 2 === 1) {
+      paused ||= /[,.;:/]/u.test(part)
+      continue
+    }
+    if (part === '' || SPOKEN_JOINERS.has(part)) continue
+    tokens.push(part)
+    pausedBefore.push(paused)
+    paused = false
+  }
   let digits = 0
   let unitDigits = 0
   let words = 0
@@ -576,7 +590,7 @@ export function spokenDigitCount(run: string): number {
     }
     const kind = SPOKEN_CLASS.get(token)
     if (kind === undefined) continue
-    const next = tokens[index + 1]
+    const next = pausedBefore[index + 1] ? undefined : tokens[index + 1]
     const nextKind = next === undefined ? undefined : SPOKEN_CLASS.get(next)
     words += 1
     if (kind !== 'zero') carriers += 1
