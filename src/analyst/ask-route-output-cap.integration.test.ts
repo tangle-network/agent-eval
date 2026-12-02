@@ -128,8 +128,10 @@ async function investigate(args: {
     ...(args.outputTokenCap === undefined ? {} : { outputTokenCap: args.outputTokenCap }),
     timeoutMs: 60_000,
     runner: { command: process.execPath, args: ['-e', CHILD, '--'] },
-  } satisfies DspyRlmTraceEngineOptions
-  const engine = createDspyRlmTraceEngine(options)
+  }
+  // The cap mode is ignored until the engine accepts it, which is what the
+  // red run shows: an ignoring route is still refused.
+  const engine = createDspyRlmTraceEngine(options as DspyRlmTraceEngineOptions)
   return engine.analyze({
     analystId: 'ask-route',
     question: args.question,
