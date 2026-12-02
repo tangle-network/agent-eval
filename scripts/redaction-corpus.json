@@ -426,6 +426,223 @@
           "\u001b[32msk-ant-",
           "abcdefghijklmnop0123"
         ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "sure, it's ",
+          "five five five oh one four three"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "call me on two oh two, five five five, ",
+          "oh one four three"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "it's double five five, oh one, ",
+          "four three"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "my member number is four one seven two nine ",
+          "three eight eight five"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "mi número es cinco cinco cinco, cero uno, ",
+          "cuarenta y tres"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "c'est le zéro six, douze, trente-quatre, ",
+          "cinquante-six"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "meine Nummer ist eins fünf eins, zwei drei ",
+          "vier fünf sechs"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "o número é nove nove meia ",
+          "sete dois um quatro"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "המספר שלי חמש חמש חמש ",
+          "אפס אחת ארבע שלוש"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "meine Nummer ist null eins fünf eins, null zwei drei ",
+          "vier fünf sechs"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "my number is 2 0 2 5 5 5 oh ",
+          "1 4 3"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "c'est le zéro six, douze, quatre-vingt-cinq, soixante, ",
+          "soixante et un"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "appelez le zéro sept, seize, vingt, trente, ",
+          "quarante"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "mi número es seis seis seis, doce, treinta, ",
+          "cuarenta"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "it's oh seven seven, twenty, thirty, ",
+          "forty"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "my number is zéro six ",
+          "12 85 60 61"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "seis 42 31 20 ",
+          "15 00"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "meine Nummer ist null 30 12 34 ",
+          "56 7"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "appuyez sur un. zéro six douze quatre-vingt-cinq soixante ",
+          "soixante et un"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "il numero è tre quattro sette, ventitré, quarantacinque, ",
+          "sessantotto"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "meine Nummer ist null eins fünf eins, dreiundzwanzig, fünfundvierzig, ",
+          "siebenundsechzig"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "o número é nove nove, dezesseis, vinte e três, ",
+          "quarenta e cinco"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "mijn nummer is nul zes, vierendertig, eenentwintig, ",
+          "zevenenveertig"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "המספר שלי חמש חמש, עשרים ושלוש, ארבעים וחמש, ",
+          "שישים ושבע"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "c'est le zéro six, ",
+          "12-85-60-61"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "my number is oh two oh ",
+          "7946-0538"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "meine Nummer ist null, 30 12 34 ",
+          "56 7"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "c'est le zéro six douze, quatre-vingt-dix, soixante-dix, ",
+          "quinze"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "mijn nummer is nul zes twaalf, dertig, veertig, ",
+          "vijftien"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "meine Nummer ist null drei dreißig, zwölf, vierzig, ",
+          "fünfzehn"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "mi número es cero uno cuarenta y dos, treinta, quince, ",
+          "veinte"
+        ]
       }
     ],
     "mustNotFlag": [
@@ -463,7 +680,38 @@
       "{\"credentials\": \"Environment variables the provider reads at startup\"}",
       "MAX_TOKENS=16",
       "SESSION_TOKEN_EXPIRY=3600",
-      "PASSWORD_MIN_LENGTH=12"
+      "PASSWORD_MIN_LENGTH=12",
+      "I have one or two questions about the three plans",
+      "values: null, null, null, null, null, null, null, null",
+      "call back in twenty minutes, or at four thirty",
+      "they won one two three four five six in a row",
+      "the price was nineteen ninety-nine",
+      "in 2026 we held 11 30 12 meetings",
+      "entre soixante-dix-sept et quatre-vingt-neuf ans",
+      "scores were ninety-five, eighty-seven and seventy-two",
+      "slots: two thirty, three fifteen and four forty-five",
+      "oh oh oh oh oh oh oh oh",
+      "Day one, 2026-12-01: kicked off",
+      "step one 2026-12-01T10:30:00Z",
+      "ein 2026-12-01 Termin",
+      "una 01/12/2026",
+      "args: [null, 1, 2, 3, 4, 5, 6]",
+      "between nineteen eighty-five and nineteen ninety-nine",
+      "one one-hour slot at two thirty, three fifteen",
+      "slots at nine oh five, ten fifteen and eleven thirty",
+      "the train leaves at nine oh five, ten twenty and ten fifty",
+      "oh nine thirty, ten fifteen, eleven forty-five",
+      "um two, twenty-five, thirty, forty",
+      "Day one, 3/5/2026",
+      "Day one, 12/1/2026",
+      "replica two: 192.168.1.5",
+      "we processed um 2,400,000 records",
+      "[1, 2, 3, 4, 5, 6, null]",
+      "departures at oh nine oh five, ten twenty and ten fifty",
+      "zero nine thirty, ten fifteen",
+      "zero eight forty-five, nine thirty, ten fifteen",
+      "I can do oh nine forty-five and ten fifteen",
+      "between oh nine fifteen and ten thirty"
     ]
   },
   "knownSecrets": {
@@ -493,6 +741,87 @@
       {
         "text": "Authorization: Basic dXNlcjp6cTkgT3BhcXVlL0RlcGxveSBLZXkgNzc=",
         "expected": "[REDACTED:known-secret]"
+      }
+    ]
+  },
+  "knownNumbers": {
+    "about": "A caller-supplied number (a phone, a member number) is cut out with any spaces, dashes, dots or parentheses between its digits, and a value written with a leading + also without its country code and with a national trunk 0. A separated form inside a longer digit run is not a match; the value as written still is, as every known secret is.",
+    "cases": [
+      {
+        "value": "+12025550143",
+        "text": "call me back at (202) 555-0143 please",
+        "expected": "call me back at [REDACTED:known-secret] please"
+      },
+      {
+        "value": "+12025550143",
+        "text": "my number is 202.555.0143",
+        "expected": "my number is [REDACTED:known-secret]"
+      },
+      {
+        "value": "+12025550143",
+        "text": "it's +1 202 555 0143",
+        "expected": "it's [REDACTED:known-secret]"
+      },
+      {
+        "value": "+12025550143",
+        "text": "dial 1-202-555-0143 tonight",
+        "expected": "dial [REDACTED:known-secret] tonight"
+      },
+      {
+        "value": "+442079460958",
+        "text": "ring 020 7946 0958 after six",
+        "expected": "ring [REDACTED:known-secret] after six"
+      },
+      {
+        "value": "417293885",
+        "text": "member 417 293 885 on the account",
+        "expected": "member [REDACTED:known-secret] on the account"
+      },
+      {
+        "value": "+12025550143",
+        "text": "GET /lookup?phone=%2B1%20202%20555%200143",
+        "expected": "GET /lookup?phone=[REDACTED:known-secret]"
+      },
+      {
+        "value": "+12025550143",
+        "text": "q=202+555+0143&x=1",
+        "expected": "q=[REDACTED:known-secret]&x=1"
+      },
+      {
+        "value": "+12025550143",
+        "text": "call 202‑555‑0143",
+        "expected": "call [REDACTED:known-secret]"
+      }
+    ],
+    "mustSurvive": [
+      {
+        "value": "+12025550143",
+        "text": "order 92025550143 shipped"
+      },
+      {
+        "value": "+12025550143",
+        "text": "ticket 1202555014399 closed"
+      }
+    ],
+    "keys": [
+      {
+        "value": "+442079460958",
+        "key": "020 7946 0958"
+      },
+      {
+        "value": "417293885",
+        "key": "member 417-293-885"
+      }
+    ],
+    "dataUris": [
+      {
+        "value": "417293885",
+        "text": "member 417 293 885"
+      },
+      {
+        "value": "+12025550143",
+        "text": "{\"note\":\"call (202) 555-0143\"}",
+        "mime": "application/json"
       }
     ]
   },

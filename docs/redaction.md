@@ -21,13 +21,15 @@ The report lists the JSON Pointer, category and detector of each change, never t
 
 | Profile | Removes | String cap |
 |---|---|---|
-| `default` | Credentials by field name and value shape; email, card, SSN and phone values | 1 MiB |
+| `default` | Credentials by field name and value shape; email, card, SSN and phone values, and numbers read aloud (seven or more digits written as number words, as speech-to-text writes them) | 1 MiB |
 | `share` | Also phone, IP and postal-address fields; pseudonymizes user, account, tenant, session and request ids | 64 KiB |
 | `strict` | Also prompt, completion, message, tool payload and other raw-content fields, and `data:` media | 4 KiB |
 
 A string that holds a credential shape is replaced whole with `[REDACTED:<detector>]`.
 Personal data inside prose is replaced in place.
 Pass `knownSecrets` to remove exact values in any form: as written, base64, base64url or URL-encoded.
+A known value that is a number of seven or more digits (a caller's phone number, a member number) is also removed with any spaces, dashes, dots, parentheses or URL-encoded separators between its digits, in strings, keys and decoded data URIs; written with a leading `+`, it is also found without its country code and with a national trunk `0`.
+A number read aloud is redacted when it opens on a zero word and a digit word ("zéro six", "oh two") or one digit word said twice, as a national number read in pairs does, or when its digits come mostly from digit words and numerals, as a number read digit by digit does. Times, years and prices read aloud ("nine oh five, ten fifteen", "nineteen ninety-nine") are left alone, and so is a number read in pairs from its first digit ("twelve thirty-four fifty-six seventy-eight"), which reads the same as a list of times; a caller's own number is removed in that form too when it is passed in `knownSecrets` and read as numerals. Dates, addresses and code literals beside one number word ("day one, 3/5/2026", `[null, 1, 2]`) are not numbers. The words cover English, Spanish, French, German, Italian, Portuguese, Dutch and Hebrew, compounds such as "dreiundzwanzig" and "ventitré" included. `pnpm redaction:corpus` and `tests/redaction-corpus.integration.test.ts` hold the cases.
 Each occurrence is cut out where it stands, so an error message that contains the key keeps the rest of its text.
 A whole-string base64 payload that holds a known secret at any byte offset is replaced whole.
 
