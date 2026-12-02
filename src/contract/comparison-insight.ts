@@ -196,6 +196,11 @@ export function computeLift(
   const intake = (model: string) =>
     model !== UNKNOWN_MODEL && (unknown(model) || /@(?:observed-local|otlp|unknown)$/u.test(model))
   const comparedPairs = pairing.pairs.flatMap(({ pairKey, baseline, treatment }) => {
+    if (baseline.servedModels || treatment.servedModels) {
+      const modelsFor = (run: RunRecord) =>
+        run.servedModels ?? (unknown(run.model) || intake(run.model) ? [] : [run.model])
+      return [{ id: pairKey, baseline: modelsFor(baseline), candidate: modelsFor(treatment) }]
+    }
     const models = [baseline.model, treatment.model]
     const oneName = normalizeModelId(models[0]!) === normalizeModelId(models[1]!)
     if (models.some(unknown) || (!modelTreatment && models.some(intake) && oneName)) return []

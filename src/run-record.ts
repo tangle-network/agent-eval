@@ -49,6 +49,17 @@ export type RunTerminalOutcome = 'succeeded' | 'failed' | 'cancelled' | 'incompl
 
 /** Explicit model value for a row that never produced a served model snapshot. */
 export const UNKNOWN_MODEL = 'unknown'
+/** A metered run whose provider evidence names two or more served snapshots. */
+export const MIXED_MODELS = 'mixed'
+
+export function isMixedModelList(models: unknown): models is string[] {
+  return (
+    Array.isArray(models) &&
+    models.length > 1 &&
+    models.every((model) => typeof model === 'string' && modelHasSnapshot(model)) &&
+    new Set(models).size === models.length
+  )
+}
 
 export interface RunTokenUsage {
   input: number
@@ -226,8 +237,10 @@ export interface RunRecord {
   /** RNG seed for the run. Always recorded — silent re-seeding is
    *  the most common cause of non-reproducible numbers. */
   seed: number
-  /** Model identifier WITH snapshot version. */
+  /** Model identifier with snapshot version, or the mixed/unknown marker. */
   model: string
+  /** Exact provider snapshots when the run used more than one model. */
+  servedModels?: string[]
   /** sha256 of the effective prompt (post-steering). */
   promptHash: string
   /** sha256 of the effective config. */
@@ -397,7 +410,14 @@ export function validateRunRecord(input: unknown): RunRecord {
   // Snapshot discipline: successful rows require a served model snapshot.
   // Non-success rows may carry the explicit absence marker when execution
   // stopped before a model identity was observed.
-  if (
+  if (obj.model === MIXED_MODELS || obj.servedModels !== undefined) {
+    if (obj.model !== MIXED_MODELS || !isMixedModelList(obj.servedModels)) {
+      throw new RunRecordValidationError(
+        'expected distinct immutable served models',
+        'servedModels',
+      )
+    }
+  } else if (
     !modelHasSnapshot(obj.model as string) &&
     !(obj.model === UNKNOWN_MODEL && obj.terminalOutcome !== 'succeeded')
   ) {

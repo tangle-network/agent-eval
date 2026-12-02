@@ -75,6 +75,7 @@ export {
 } from './feedback-trajectory'
 export {
   isRunRecord,
+  MIXED_MODELS,
   modelHasSnapshot,
   parseRunRecordSafe,
   RunRecordValidationError,

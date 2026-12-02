@@ -10,7 +10,8 @@
  */
 
 import type { CostReceipt } from '../cost-ledger'
-import { modelHasSnapshot } from '../run-record'
+import { isMixedModelList, MIXED_MODELS, modelHasSnapshot } from '../run-record'
+import { cellReceiptModels } from './cell-cache'
 import { projectCampaignCellQuality } from './run-record'
 import type { SearchCellResult } from './search-kernel'
 import type {
@@ -43,6 +44,8 @@ export interface CampaignCellMeasurement {
   accounting: SearchAttemptAccounting
   /** The model every agent receipt in the cell reported; absent for none or several. */
   resolvedModel?: string
+  /** The separately reported snapshots when that attempt used multiple models. */
+  resolvedModels?: string[]
   durationMs: number
   /** The trace the measuring attempt's spans went to, or unknown with the
    *  reason. Absent in observation logs written before cells carried it. */
@@ -71,6 +74,9 @@ export function campaignCellMeasurement<TArtifact>(
     outcome: campaignCellOutcome(cell),
     accounting: campaignCellAccounting(cell),
     ...(cell.resolvedModel === undefined ? {} : { resolvedModel: cell.resolvedModel }),
+    ...(cell.resolvedModels && cell.resolvedModels.length > 1
+      ? { resolvedModels: [...cell.resolvedModels] }
+      : {}),
     durationMs: cell.durationMs,
   }
   return { ...measurement, traceRef: cell.traceRef ?? campaignCellTraceUnknown(measurement) }
@@ -89,15 +95,25 @@ export function campaignCellSearchResult<TArtifact>(
   input: { execution: SearchExecutionIdentity; lane: string },
 ): SearchCellResult {
   const measurement = 'outcome' in cell ? cell : campaignCellMeasurement(cell)
+  const models = cellReceiptModels(measurement)
+  const { model, servedModels: _declaredRoster, ...source } = input.execution
+  const provider = model.provider
   return {
     outcome: measurement.outcome,
     accounting: measurement.accounting,
     identity: {
-      ...input.execution,
+      ...source,
       model:
-        measurement.resolvedModel === undefined
-          ? input.execution.model
-          : searchModelIdentity(measurement.resolvedModel, input.execution.model.provider),
+        models.length > 1
+          ? {
+              provider,
+              alias: MIXED_MODELS,
+              unknown: 'no single snapshot represents this attempt',
+            }
+          : models[0] === undefined
+            ? model
+            : searchModelIdentity(models[0], provider),
+      ...(isMixedModelList(models) ? { servedModels: models } : {}),
     },
     wallMs: measurement.durationMs,
     placement: { lane: input.lane, boxId: null },

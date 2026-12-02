@@ -416,6 +416,9 @@ function assertMeasurement(value: unknown, line: number): void {
         typeof cell.cached === 'boolean' &&
         typeof cell.durationMs === 'number' &&
         (cell.resolvedModel === undefined || typeof cell.resolvedModel === 'string') &&
+        (cell.resolvedModels === undefined ||
+          (Array.isArray(cell.resolvedModels) &&
+            cell.resolvedModels.every((model) => typeof model === 'string'))) &&
         // Absent in logs written before cells carried their trace.
         (cell.traceRef === undefined ||
           (isPlainRecord(cell.traceRef) &&
@@ -446,6 +449,7 @@ const MEASUREMENT_CELL_KEYS = [
   'outcome',
   'rep',
   'resolvedModel',
+  'resolvedModels',
   'scenarioId',
   'traceRef',
 ] as const

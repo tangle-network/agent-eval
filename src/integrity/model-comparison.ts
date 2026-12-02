@@ -57,11 +57,9 @@ export function compareModelIdentities(
     }
     const baseline = [...new Set(pair.baseline.map(modelSnapshotIdentity))]
     const candidate = [...new Set(pair.candidate.map(modelSnapshotIdentity))]
-    // A matched cell may call several models. A declared treatment needs one model per arm;
-    // selfImprove's one-model run records (requireReported) count each reported spelling.
-    const counted = requireReported ? [pair.baseline, pair.candidate] : [baseline, candidate]
+    // A matched cell may call several models. A declared treatment names one snapshot per arm.
     const reason =
-      (treatment !== undefined || requireReported) && counted.some((arm) => arm.length !== 1)
+      treatment !== undefined && (baseline.length !== 1 || candidate.length !== 1)
         ? 'each arm needs one unambiguous served model'
         : baseline.length === 0 || candidate.length === 0
           ? 'each arm needs a reported served model'

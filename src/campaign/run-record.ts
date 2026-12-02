@@ -20,6 +20,7 @@ interface CampaignCellRunRecordOptions {
   experimentId: string
   candidateId: string
   model: string
+  servedModels?: string[]
   promptHash: string
   configHash: string
   commitSha: string
@@ -142,6 +143,7 @@ export function campaignCellToRunRecord<TArtifact>(
     candidateId: options.candidateId,
     seed: options.seed ?? cell.seed,
     model: options.model,
+    ...(options.servedModels === undefined ? {} : { servedModels: [...options.servedModels] }),
     promptHash: options.promptHash,
     configHash: options.configHash,
     commitSha: options.commitSha,
