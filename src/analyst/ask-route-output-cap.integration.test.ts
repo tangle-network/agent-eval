@@ -188,7 +188,7 @@ describe('ask investigation model route', () => {
     }
   })
 
-  it("the default ceiling admits an investigation whose input spans several calls", async () => {
+  it('the default ceiling admits an investigation whose input spans several calls', async () => {
     const server = provider({ prompt_tokens: 250_000, completion_tokens: 10 })
     const port = await listen(server)
     try {
