@@ -115,6 +115,12 @@ async function journalFacts(runDir: string): Promise<Map<string, NodeFacts>> {
         const to = record(event.to)
         const model = text(to?.model)
         if (model) node(id).model = [text(to?.harness), text(to?.provider), model].join('/')
+      } else if (event.kind === 'admission-granted') {
+        // An interrupted invocation may retain its transcript before writing an execution binding.
+        const fact = node(id)
+        const root = text(entry.root)
+        const attemptId = text(event.attemptId)
+        if (root && attemptId && fact.roots.has(root)) fact.attemptId = attemptId
       } else if (event.kind === 'execution-bound') {
         node(id).attemptId = text(record(event.binding)?.attemptId)
       } else if (event.kind === 'settled' && text(event.outRef)) {

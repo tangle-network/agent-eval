@@ -364,6 +364,7 @@ describe('supervisor-run rollouts', () => {
         recordAttemptId?: string | null
         /** The attempt on the `execution-evidence` row, as Runtime 87073a4c writes. */
         rowAttemptId?: string
+        interrupted?: boolean
       } = {},
     ) => {
       const recorded = overrides.recordAttemptId
@@ -394,9 +395,11 @@ describe('supervisor-run rollouts', () => {
       const evidenceRef = await put(wrapper)
       rows.push(
         ...[
-          { kind: 'execution-bound', binding: { attemptId } },
+          overrides.interrupted
+            ? { kind: 'admission-granted', attemptId, deadlineArmedAt: '2026-10-25T04:00:00Z' }
+            : { kind: 'execution-bound', binding: { attemptId } },
           { kind: 'execution-input', taskRef: TASK },
-          { kind: 'execution-result', outRef: ANSWER },
+          ...(overrides.interrupted ? [] : [{ kind: 'execution-result', outRef: ANSWER }]),
           { kind: 'execution-evidence', attemptId: overrides.rowAttemptId, outRef: evidenceRef },
         ].map((event, seq) => ({
           kind: 'event',
@@ -446,6 +449,32 @@ describe('supervisor-run rollouts', () => {
       readNativeTranscript,
     }
   }
+
+  it('retains a transcript after admission when the attempt stops before binding or producing a result', async () => {
+    const { runDir, path, rows, appendAttempt, readNativeTranscript } = await nativeRun()
+    const attempt = 'interrupted-attempt'
+    await appendAttempt(attempt, true, {
+      interrupted: true,
+      resultRef: null,
+      recordAttemptId: null,
+      rowAttemptId: attempt,
+    })
+    const readWorker = async () =>
+      (await runtimeRunRolloutLines(runDir, { readNativeTranscript })).lines.find(
+        (line) => line.rollout_id === WORKER,
+      )!
+    const interrupted = await readWorker()
+    expect(interrupted.messages.length).toBeGreaterThan(1)
+    expect(interrupted.provenance.gap).toContain('execution result unavailable')
+    expect(interrupted.provenance.native_captures).toMatchObject([
+      { attempt_id: attempt, result_ref: null, verified: true },
+    ])
+    rows.find((row) => row.event?.kind === 'admission-granted').event.attemptId = 'another-attempt'
+    await writeFile(path, jsonl(rows))
+    expect((await readWorker()).provenance.native_captures).toMatchObject([
+      { attempt_id: attempt, result_ref: null, verified: false },
+    ])
+  })
 
   it('joins verified native capture by execution attempt and retains a later unavailable capture', async () => {
     const {
