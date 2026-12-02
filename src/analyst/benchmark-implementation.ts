@@ -155,6 +155,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
   'src/statistics/power-and-mde.ts',
   'src/statistics/random.ts',
   'src/statistics/rank-tests.ts',
+  'src/statistics/rate-ratio.ts',
   'src/statistics/repeat-counts.ts',
   'src/statistics/samples.ts',
   'src/statistics/score-forms.ts',
@@ -183,7 +184,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
 ])
 
 export const ANALYST_BENCHMARK_IMPLEMENTATION_SHA256 =
-  'a148d3b2a0dc81ee8015ecf1eab775dee357886b6457cb0dbdbe99e65b188a44'
+  'fe88cbc1aa64f626298121f6aaa5da6bc7bd5c5caada0ffcef2b36603654ea4f'
 
 export function analystBenchmarkImplementationDigest() {
   return ANALYST_BENCHMARK_IMPLEMENTATION_SHA256
