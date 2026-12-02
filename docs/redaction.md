@@ -21,13 +21,14 @@ The report lists the JSON Pointer, category and detector of each change, never t
 
 | Profile | Removes | String cap |
 |---|---|---|
-| `default` | Credentials by field name and value shape; email, card, SSN and phone values | 1 MiB |
+| `default` | Credentials by field name and value shape; email, card, SSN and phone values, and numbers read aloud (seven or more digits written as number words, as speech-to-text writes them) | 1 MiB |
 | `share` | Also phone, IP and postal-address fields; pseudonymizes user, account, tenant, session and request ids | 64 KiB |
 | `strict` | Also prompt, completion, message, tool payload and other raw-content fields, and `data:` media | 4 KiB |
 
 A string that holds a credential shape is replaced whole with `[REDACTED:<detector>]`.
 Personal data inside prose is replaced in place.
 Pass `knownSecrets` to remove exact values in any form: as written, base64, base64url or URL-encoded.
+A known value that is a number of seven or more digits (a caller's phone number, a member number) is also removed with any spaces, dashes, dots or parentheses between its digits; written with a leading `+`, it is also found without its country code and with a national trunk `0`.
 Each occurrence is cut out where it stands, so an error message that contains the key keeps the rest of its text.
 A whole-string base64 payload that holds a known secret at any byte offset is replaced whole.
 

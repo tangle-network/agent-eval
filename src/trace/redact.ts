@@ -38,8 +38,10 @@ import { createHmac, randomBytes } from 'node:crypto'
 import {
   classifyKey,
   classifyKeyName,
+  containsKnownNumber,
   credentialIn,
   detectPersonalData,
+  knownNumberPatterns,
   knownSecretForms,
   PERSONAL_DATA_DETECTORS,
 } from './redaction/detectors'
@@ -64,7 +66,7 @@ export type SafetyCategory = 'credential' | 'personal-data' | 'identifier' | 'ra
  * redaction behavior (saved optimizer inputs, per-span redaction stamps) keys
  * on it, so bump it whenever a detector, key list, cap or marker changes.
  */
-export const REDACTION_VERSION = '2.5.0'
+export const REDACTION_VERSION = '2.6.0'
 
 export interface RedactionFinding {
   /** JSON Pointer (RFC 6901) to the value or key that was changed. */
@@ -91,11 +93,14 @@ export interface RedactOptions {
   maxStringBytes?: number
   /**
    * Exact values the caller knows are secret (an API key the run was given, a
-   * password from the environment), whatever shape they have. Each occurrence
-   * in a string, as written or base64, base64url or URL-encoded, becomes
-   * `[REDACTED:known-secret]` and the text around it is kept. A key that
-   * contains one, and a whole-string base64 payload that holds one at any byte
-   * offset, is replaced whole.
+   * password from the environment, a caller's phone number), whatever shape
+   * they have. Each occurrence in a string, as written or base64, base64url or
+   * URL-encoded, becomes `[REDACTED:known-secret]` and the text around it is
+   * kept. A value that is a number of 7 or more digits is also found with any
+   * spaces, dashes, dots or parentheses between its digits, and, when written
+   * with a leading `+`, without its country code. A key that contains one, and
+   * a whole-string base64 payload that holds one at any byte offset, is
+   * replaced whole.
    */
   knownSecrets?: readonly string[]
   /** Add this call's findings to an existing report instead of a new one. */
@@ -269,6 +274,8 @@ interface WalkState {
   rules: ProfileRules
   maxStringBytes: number
   knownSecrets: string[]
+  /** Known values that are numbers, matched across separators. */
+  knownNumbers: RegExp[]
   report: RedactionReport
   /** Created on first use: most calls pseudonymize nothing. */
   pseudonymKey?: Buffer
@@ -311,6 +318,11 @@ function redactStringAt(text: string, path: string, state: WalkState): string {
   for (const form of state.knownSecrets) {
     if (!output.includes(form)) continue
     output = output.split(form).join(marker('known-secret'))
+    record(state, path, 'credential', 'known-secret', 'redacted')
+  }
+  for (const pattern of state.knownNumbers) {
+    if (output.search(pattern) === -1) continue
+    output = output.replace(pattern, marker('known-secret'))
     record(state, path, 'credential', 'known-secret', 'redacted')
   }
   const dataUri = matchDataUri(output)
@@ -487,6 +499,7 @@ function newState(options: RedactOptions, report?: RedactionReport): WalkState {
     rules,
     maxStringBytes,
     knownSecrets: knownSecretForms(options.knownSecrets),
+    knownNumbers: knownNumberPatterns(options.knownSecrets),
     report: report ?? emptyRedactionReport(profile),
     seen: new WeakSet(),
   }
@@ -521,6 +534,7 @@ interface ScanState {
   profile: RedactionProfile
   rules: ProfileRules
   knownSecrets: string[]
+  knownNumbers: RegExp[]
   findings: Map<string, ShareSafetyFinding>
   unreadable: string[]
   seen: WeakSet<object>
@@ -546,7 +560,9 @@ function scanString(text: string, path: string, state: ScanState): void {
     scanDataUri(dataUri, path, state)
     return
   }
-  const credential = credentialIn(text, state.knownSecrets)
+  const credential = containsKnownNumber(text, state.knownNumbers)
+    ? 'known-secret'
+    : credentialIn(text, state.knownSecrets)
   if (credential) {
     flag(state, path, 'credential', credential)
     return
@@ -678,6 +694,7 @@ export function assessShareSafety(value: unknown, options: AssessOptions = {}): 
     profile,
     rules,
     knownSecrets: knownSecretForms(options.knownSecrets),
+    knownNumbers: knownNumberPatterns(options.knownSecrets),
     findings: new Map(),
     unreadable: [],
     seen: new WeakSet(),

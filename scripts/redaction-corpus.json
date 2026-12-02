@@ -426,6 +426,69 @@
           "\u001b[32msk-ant-",
           "abcdefghijklmnop0123"
         ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "sure, it's ",
+          "five five five oh one four three"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "call me on two oh two, five five five, ",
+          "oh one four three"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "it's double five five, oh one, ",
+          "four three"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "my member number is four one seven two nine ",
+          "three eight eight five"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "mi número es cinco cinco cinco, cero uno, ",
+          "cuarenta y tres"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "c'est le zéro six, douze, trente-quatre, ",
+          "cinquante-six"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "meine Nummer ist eins fünf eins, zwei drei ",
+          "vier fünf sechs"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "o número é nove nove meia ",
+          "sete dois um quatro"
+        ]
+      },
+      {
+        "detector": "spoken-number",
+        "parts": [
+          "המספר שלי חמש חמש חמש ",
+          "אפס אחת ארבע שלוש"
+        ]
       }
     ],
     "mustNotFlag": [
@@ -463,7 +526,13 @@
       "{\"credentials\": \"Environment variables the provider reads at startup\"}",
       "MAX_TOKENS=16",
       "SESSION_TOKEN_EXPIRY=3600",
-      "PASSWORD_MIN_LENGTH=12"
+      "PASSWORD_MIN_LENGTH=12",
+      "I have one or two questions about the three plans",
+      "values: null, null, null, null, null, null, null, null",
+      "call back in twenty minutes, or at four thirty",
+      "they won one two three four five six in a row",
+      "the price was nineteen ninety-nine",
+      "in 2026 we held 11 30 12 meetings"
     ]
   },
   "knownSecrets": {
@@ -493,6 +562,51 @@
       {
         "text": "Authorization: Basic dXNlcjp6cTkgT3BhcXVlL0RlcGxveSBLZXkgNzc=",
         "expected": "[REDACTED:known-secret]"
+      }
+    ]
+  },
+  "knownNumbers": {
+    "about": "A caller-supplied number (a phone, a member number) is cut out with any spaces, dashes, dots or parentheses between its digits, and a value written with a leading + also without its country code and with a national trunk 0. A longer digit run that holds it is not a match.",
+    "cases": [
+      {
+        "value": "+12025550143",
+        "text": "call me back at (202) 555-0143 please",
+        "expected": "call me back at [REDACTED:known-secret] please"
+      },
+      {
+        "value": "+12025550143",
+        "text": "my number is 202.555.0143",
+        "expected": "my number is [REDACTED:known-secret]"
+      },
+      {
+        "value": "+12025550143",
+        "text": "it's +1 202 555 0143",
+        "expected": "it's [REDACTED:known-secret]"
+      },
+      {
+        "value": "+12025550143",
+        "text": "dial 1-202-555-0143 tonight",
+        "expected": "dial [REDACTED:known-secret] tonight"
+      },
+      {
+        "value": "+442079460958",
+        "text": "ring 020 7946 0958 after six",
+        "expected": "ring [REDACTED:known-secret] after six"
+      },
+      {
+        "value": "417293885",
+        "text": "member 417 293 885 on the account",
+        "expected": "member [REDACTED:known-secret] on the account"
+      }
+    ],
+    "mustSurvive": [
+      {
+        "value": "+12025550143",
+        "text": "order 92025550143 shipped"
+      },
+      {
+        "value": "4172",
+        "text": "room 4172 is free"
       }
     ]
   },

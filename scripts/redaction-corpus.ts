@@ -72,6 +72,24 @@ for (const { text, expected } of texts) {
   expect(verdict.status === 'UNSAFE', `known secret must make the verdict UNSAFE: ${text}`)
 }
 
+for (const { value, text, expected } of corpus.knownNumbers.cases) {
+  const out = redactText(text, { knownSecrets: [value] })
+  expect(out === expected, `known number: expected ${expected}, got ${out}`)
+  for (const profile of REDACTION_PROFILES) {
+    const verdict = assessShareSafety({ text }, { profile, knownSecrets: [value] })
+    expect(verdict.status === 'UNSAFE', `known number must make the ${profile} verdict UNSAFE: ${text}`)
+    const shared = redactForShare({ text }, { profile, knownSecrets: [value] })
+    expect(
+      shared.verdict.status !== 'UNSAFE',
+      `known number still UNSAFE after ${profile} redaction: ${text}`,
+    )
+  }
+}
+for (const { value, text } of corpus.knownNumbers.mustSurvive) {
+  const out = redactText(text, { knownSecrets: [value] })
+  expect(out === text, `known number must not match: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`)
+}
+
 /** Checks one object-shaped case (from agentInspect or objectCases) against every profile. */
 function checkObjectCase(item: ObjectCase): void {
   for (const profile of REDACTION_PROFILES) {

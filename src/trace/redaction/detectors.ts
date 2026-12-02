@@ -454,6 +454,145 @@ function numericPrivacyKind(
   if (digits.length >= 10 && digits.length <= 15) return 'phone'
 }
 
+/**
+ * Number words as speech-to-text writes a number read aloud ("five five five oh one four three"), by language, with the
+ * digits each stands for: a digit word is one, a teen or a tens word is two, and "double" or "triple" repeats the next
+ * digit once or twice. The languages are the ones voice agents commonly serve; a language missing here is covered only
+ * by its numerals and by known values.
+ */
+const SPOKEN_NUMBER_WORDS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  en: {
+    ...ones('zero oh one two three four five six seven eight nine'),
+    ...twos(
+      'ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety',
+    ),
+    double: 1,
+    triple: 2,
+  },
+  es: {
+    ...ones('cero uno una dos tres cuatro cinco seis siete ocho nueve'),
+    ...twos(
+      'diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve veinte treinta cuarenta cincuenta sesenta setenta ochenta noventa',
+    ),
+    doble: 1,
+    triple: 2,
+  },
+  fr: {
+    ...ones('zéro un une deux trois quatre cinq six sept huit neuf'),
+    ...twos('dix onze douze treize quatorze quinze seize vingt trente quarante cinquante soixante'),
+  },
+  de: {
+    // German zero, "null", is left out: runs of it are common in data text.
+    ...ones('eins ein zwei zwo drei vier fünf sechs sieben acht neun'),
+    ...twos('zehn elf zwölf zwanzig dreißig vierzig fünfzig sechzig siebzig achtzig neunzig'),
+  },
+  it: {
+    ...ones('zero uno una due tre quattro cinque sei sette otto nove'),
+    ...twos('dieci undici dodici venti trenta quaranta cinquanta sessanta settanta ottanta novanta'),
+  },
+  pt: {
+    // "meia" is six in Brazilian Portuguese phone reading.
+    ...ones('zero um uma dois duas três quatro cinco seis meia sete oito nove'),
+    ...twos('dez onze doze vinte trinta quarenta cinquenta sessenta setenta oitenta noventa'),
+  },
+  nl: {
+    ...ones('nul een één twee drie vier vijf zes zeven acht negen'),
+    ...twos('tien elf twaalf twintig dertig veertig vijftig zestig zeventig tachtig negentig'),
+  },
+  he: {
+    ...ones('אפס אחת אחד שתיים שתים שניים שנים שלוש שלושה ארבע ארבעה חמש חמישה שש שישה שבע שבעה שמונה תשע תשעה'),
+    ...twos('עשר עשרה עשרים שלושים ארבעים חמישים שישים שבעים שמונים תשעים'),
+  },
+}
+
+function ones(words: string): Record<string, number> {
+  return Object.fromEntries(words.split(' ').map((word) => [word, 1]))
+}
+
+function twos(words: string): Record<string, number> {
+  return Object.fromEntries(words.split(' ').map((word) => [word, 2]))
+}
+
+const SPOKEN_DIGITS: ReadonlyMap<string, number> = new Map(
+  Object.values(SPOKEN_NUMBER_WORDS).flatMap((words) => Object.entries(words)),
+)
+
+/** Fewest digits a spoken run must stand for to be redacted: a local phone number without its area code. */
+const SPOKEN_NUMBER_MIN_DIGITS = 7
+
+const SPOKEN_TOKEN = `(?:${[...SPOKEN_DIGITS.keys()]
+  .sort((left, right) => right.length - left.length)
+  .join('|')}|\\d+)`
+// Between two tokens: punctuation or space, and at most one "and" ("cuarenta y tres").
+const SPOKEN_SEPARATOR = '(?:[\\s,.;:/–—-]+(?:(?:and|y|e|et|und)[\\s,]+)?)'
+const SPOKEN_NUMBER = new RegExp(
+  `(?<![\\p{L}\\p{N}])${SPOKEN_TOKEN}(?:${SPOKEN_SEPARATOR}${SPOKEN_TOKEN}){2,}(?![\\p{L}\\p{N}])`,
+  'giu',
+)
+
+/**
+ * The digits a run of number words and numerals stands for, or 0 unless at least two of its tokens are words: a run of
+ * numerals alone is the phone and card detectors' to judge.
+ */
+export function spokenDigitCount(run: string): number {
+  let digits = 0
+  let words = 0
+  for (const token of run.toLowerCase().split(/[\s,.;:\/–—-]+/u)) {
+    if (token === '') continue
+    if (/^\d+$/.test(token)) {
+      digits += token.length
+      continue
+    }
+    const weight = SPOKEN_DIGITS.get(token)
+    if (weight === undefined) continue
+    words += 1
+    digits += weight
+  }
+  return words >= 2 ? digits : 0
+}
+
+/**
+ * Separators people and speech-to-text write inside a number: spaces, dots, dashes, slashes and parentheses.
+ */
+const NUMBER_SEPARATORS = '[\\s.()/–—-]*'
+
+/**
+ * Patterns for known values that are numbers (a caller's phone number, a member number): each matches the value's
+ * digits with any separators between them, so "+1 202-555-0143" is found as "(202) 555 0143" or "202.555.0143". A value
+ * written with a leading `+` is also matched without its country code (one to three digits) and with a national trunk
+ * `0`. Values with fewer than 7 digits, or with characters other than digits, separators and `+`, are left to exact
+ * matching.
+ */
+export function knownNumberPatterns(values: readonly string[] | undefined): RegExp[] {
+  const forms = new Set<string>()
+  for (const value of values ?? []) {
+    const trimmed = value.trim()
+    if (!/^\+?[\d\s.()\/–—-]+$/u.test(trimmed)) continue
+    const digits = trimmed.replace(/\D/g, '')
+    if (digits.length < SPOKEN_NUMBER_MIN_DIGITS) continue
+    forms.add(digits)
+    if (trimmed.startsWith('+')) {
+      for (let code = 1; code <= 3 && digits.length - code >= SPOKEN_NUMBER_MIN_DIGITS; code += 1) {
+        forms.add(digits.slice(code))
+      }
+    }
+  }
+  return [...forms]
+    .sort((left, right) => right.length - left.length)
+    .map(
+      (form) =>
+        new RegExp(
+          `(?<!\\d)(?:\\+${NUMBER_SEPARATORS})?\\(?(?:0${NUMBER_SEPARATORS})?${[...form].join(NUMBER_SEPARATORS)}(?!\\d)`,
+          'gu',
+        ),
+    )
+}
+
+/** Whether `text` holds a known number in any separated form. */
+export function containsKnownNumber(text: string, patterns: readonly RegExp[]): boolean {
+  return patterns.some((pattern) => text.search(pattern) !== -1)
+}
+
 /** Ordered rules. Conservative numeric scanning is explicit; core patterns keep their existing defaults. */
 export const PERSONAL_DATA_DETECTORS: readonly ValueDetector[] = [
   {
@@ -474,6 +613,12 @@ export const PERSONAL_DATA_DETECTORS: readonly ValueDetector[] = [
     pattern: PHONE_NUMBER,
     conservativePattern: NUMERIC_PRIVACY,
     accept: (value, options) => numericPrivacyKind(value, options) === 'phone',
+  },
+  {
+    // A number read aloud: "five five five oh one four three", "cinco cinco cinco cero uno cuarenta y tres".
+    id: 'spoken-number',
+    pattern: SPOKEN_NUMBER,
+    accept: (value) => spokenDigitCount(value) >= SPOKEN_NUMBER_MIN_DIGITS,
   },
 ]
 
