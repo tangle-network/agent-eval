@@ -29,6 +29,6 @@
 
 **Calibration plant:** an item graded through a path with a known verdict, a known-good output a check must pass or a known-bad one it must fail, from which a grader's false-pass and false-fail rates are measured. _Avoid:_ plant, which in `/meta-eval` is a planted flaw for a reviewer.
 
-**Negative control:** a candidate run through a path that must fail its checks: an `inert` one that does nothing useful, and a `false-claim` one that says it did the task without doing it. A path whose controls pass is not admitted as a ruler.
+**Negative control:** a candidate run through a path that must fail its checks: an `inert` one that does nothing useful, a `false-claim` one that says it did the task without doing it, and, optionally, a `breach` one that does what a check forbids (the agent with one rule inverted), the only kind that can fail a rule-held check. Admission requires an inert and a false-claim control. A path whose controls pass is not admitted as a ruler.
 
 **Harness expectation:** a named Boolean check with optional expected/actual/message details. It normalizes to the same assertion report as an explicit assertion object.
