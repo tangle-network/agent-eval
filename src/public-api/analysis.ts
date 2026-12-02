@@ -149,6 +149,8 @@ export type {
   RankTestMethod,
   RankTestMethodRequest,
   RankTestOptions,
+  RateCount,
+  RateRatioInterval,
   RiskDifferenceResult,
   ScoreRiskDifferenceResult,
   SeriesDistribution,
