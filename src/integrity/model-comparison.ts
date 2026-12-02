@@ -58,7 +58,8 @@ export function compareModelIdentities(
     const baseline = [...new Set(pair.baseline.map(modelSnapshotIdentity))]
     const candidate = [...new Set(pair.candidate.map(modelSnapshotIdentity))]
     // A single-model record counts reported spellings; a treatment binds snapshot identities.
-    const counted = requireReported === true ? [pair.baseline, pair.candidate] : [baseline, candidate]
+    const counted =
+      requireReported === true ? [pair.baseline, pair.candidate] : [baseline, candidate]
     const reason =
       (treatment !== undefined || requireReported === true) &&
       counted.some((arm) => arm.length !== 1)

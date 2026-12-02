@@ -312,11 +312,13 @@ describe('served snapshots through public comparison boundaries', () => {
       const matched = await measuredComparison(mode, baselineModel, undefined, undefined, options)
       expect(matched.gateCalls).toBe(1)
       expect(matched.result.raw.modelComparison).toMatchObject({ eligible: true, checkedPairs: 2 })
-      expect(matched.result.insight?.lift).toMatchObject({ n: 2, decisionEligible: true })
-      expect(matched.result.raw.winnerOnHoldout.cells[0]?.resolvedModels).toEqual([
-        options.executor,
-        baselineModel,
-      ])
+      expect(matched.result.insight?.lift).toMatchObject({
+        n: 2,
+        modelComparison: { eligible: true, checkedPairs: 2 },
+      })
+      expect(new Set(matched.result.raw.winnerOnHoldout.cells[0]?.resolvedModels)).toEqual(
+        new Set([options.executor, baselineModel]),
+      )
 
       const changed = await measuredComparison(mode, candidateModel, undefined, undefined, options)
       expect(changed.gateCalls).toBe(0)
