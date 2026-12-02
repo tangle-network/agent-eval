@@ -54,13 +54,16 @@ export function rateRatioInterval(
   const x = current.events
   const n = current.events + baseline.events
   const scale = baseline.exposure / current.exposure
-  const toRatio = (share: number) => (share >= 1 ? Number.POSITIVE_INFINITY : (share / (1 - share)) * scale)
+  const toRatio = (share: number) =>
+    share >= 1 ? Number.POSITIVE_INFINITY : (share / (1 - share)) * scale
   const alpha = 1 - confidence
   const lowerShare = x === 0 ? 0 : betaQuantile(alpha / 2, x, n - x + 1)
   const upperShare = x === n ? 1 : betaQuantile(1 - alpha / 2, x + 1, n - x)
-  const nullShare = (nullRatio * current.exposure) / (nullRatio * current.exposure + baseline.exposure)
+  const nullShare =
+    (nullRatio * current.exposure) / (nullRatio * current.exposure + baseline.exposure)
   return {
-    estimate: baseline.events === 0 ? null : (x / current.exposure) / (baseline.events / baseline.exposure),
+    estimate:
+      baseline.events === 0 ? null : x / current.exposure / (baseline.events / baseline.exposure),
     lower: toRatio(lowerShare),
     upper: toRatio(upperShare),
     confidence,
@@ -72,10 +75,14 @@ export function rateRatioInterval(
 
 function checkCount(label: string, count: RateCount): void {
   if (!Number.isSafeInteger(count.events) || count.events < 0) {
-    throw new ValidationError(`rateRatioInterval: ${label}.events must be a finite nonnegative integer`)
+    throw new ValidationError(
+      `rateRatioInterval: ${label}.events must be a finite nonnegative integer`,
+    )
   }
   if (!Number.isFinite(count.exposure) || count.exposure <= 0) {
-    throw new ValidationError(`rateRatioInterval: ${label}.exposure must be a finite positive number`)
+    throw new ValidationError(
+      `rateRatioInterval: ${label}.exposure must be a finite positive number`,
+    )
   }
 }
 
