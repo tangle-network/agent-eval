@@ -116,7 +116,7 @@ function buildReportJsonSchema(): { name: string; schema: Record<string, unknown
   }
 }
 
-const REPORT_JSON_SCHEMA = buildReportJsonSchema()
+export const REPORT_JSON_SCHEMA = buildReportJsonSchema()
 
 /**
  * Run bounded recursive trace analysis in-process over a caller-owned chat

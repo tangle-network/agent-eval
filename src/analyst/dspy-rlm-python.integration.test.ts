@@ -514,6 +514,7 @@ describe.skipIf(!python)('official Python DSPy RLM consumer', () => {
         maxCostUsd: 1,
         maxOutputTokens: 2000,
         maxModelRequests: 4,
+        structuredReport: true,
         timeoutMs: 120_000,
         runner: { command: python, env: { OPENAI_API_KEY: 'must-not-reach-python' } },
       })

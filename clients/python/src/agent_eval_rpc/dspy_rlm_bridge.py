@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import platform
 import sys
@@ -396,6 +397,26 @@ def _analyze(input_value: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("DSPy RLM prediction trajectory must be an array")
     _require_finite_json(trajectory, "DSPy RLM prediction trajectory")
 
+    report_schema = input_value.get("reportSchema")
+    if (
+        typed_findings is None
+        and not findings
+        and isinstance(report_schema, dict)
+        and report_schema.get("name") == "trace_analysis_report"
+    ):
+        reported_findings, reported_answer, report_calls = _structured_report(
+            dspy,
+            input_value["modelProxy"],
+            report_schema,
+            input_value["question"],
+            answer,
+        )
+        model_calls += report_calls
+        if reported_findings:
+            findings = reported_findings
+            if reported_answer:
+                answer = reported_answer
+
     return {
         "answer": answer,
         "findings": findings,
@@ -413,6 +434,66 @@ def _analyze(input_value: dict[str, Any]) -> dict[str, Any]:
             **({"format_repair_error": repair_error} if repair_error is not None else {}),
         },
     }
+
+
+def _structured_report(
+    dspy: Any,
+    model_proxy: dict[str, Any],
+    schema: dict[str, Any],
+    question: str,
+    draft_answer: str,
+) -> tuple[list[dict[str, Any]], str | None, int]:
+    """One native schema call for the findings the chat engine already decodes.
+
+    A prose completion is not a finding. The caller keeps requireStructuredFindings.
+    """
+    lm = dspy.LM(
+        f"openai/{model_proxy['model']}",
+        model_type="chat",
+        engine="lm15",
+        api_base=model_proxy["baseUrl"],
+        api_key=model_proxy["apiKey"],
+        cache=False,
+        num_retries=0,
+        max_tokens=model_proxy["maxOutputTokens"],
+        reasoning_effort=None,
+        response_format={
+            "type": "json_schema",
+            "json_schema": {
+                "name": schema["name"],
+                "schema": schema["schema"],
+                "strict": True,
+            },
+        },
+    )
+    prompt = (
+        "Return one JSON object in the response schema named trace_analysis_report. "
+        "answer is a direct prose answer. findings is an array of cited findings. "
+        "Each excerpt must be an exact span string of at least 8 characters. "
+        "A prose-only reply is not a finding.\n"
+        f"Question: {question}\n"
+        f"Draft answer: {draft_answer}"
+    )
+    try:
+        completions = lm(prompt)
+    except Exception:
+        return [], None, _lm_history_length(lm)
+    calls = _lm_history_length(lm)
+    completion = completions[0] if isinstance(completions, list) and completions else completions
+    if not isinstance(completion, str):
+        return [], None, calls
+    try:
+        payload = json.loads(completion)
+    except (ValueError, TypeError):
+        return [], None, calls
+    if not isinstance(payload, dict):
+        return [], None, calls
+    try:
+        rows, _rejected = _parse_findings_json(payload.get("findings"))
+    except (TypeError, ValueError):
+        return [], None, calls
+    reported_answer = payload.get("answer")
+    return rows, reported_answer if isinstance(reported_answer, str) and reported_answer.strip() else None, calls
 
 
 def _uses_codetrace_contract(instructions: str) -> bool:
