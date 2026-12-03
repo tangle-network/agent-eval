@@ -73,6 +73,8 @@ jobs:
       - uses: astral-sh/setup-uv@v10.2.0
         with:
           enable-cache: true
+          # Publishing waits for this job, including setup-uv post-job hooks.
+          save-cache: false
           cache-dependency-glob: clients/python/uv.lock
 
       - name: Install JS deps
