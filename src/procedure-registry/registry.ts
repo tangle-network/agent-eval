@@ -466,7 +466,7 @@ function addSearch(
         tokens: cell.tokensKnown ? countedTokens : null,
         tokensUnknown: cell.tokensKnown ? null : cell.tokensUnknown,
         tokensFloor: cell.tokensKnown || countedTokens === 0 ? null : countedTokens,
-        usd: cell.costKnown && !onSeat ? cell.spentUsd : null,
+        usd: cell.costKnown && !onSeat ? cell.spentUsd - (cell.listPriceUsd ?? 0) : null,
         costBasis: !cell.costKnown ? 'unknown' : onSeat ? 'subscription' : 'measured',
         wallMs: cell.wallKnown ? cell.wallMs : null,
       })

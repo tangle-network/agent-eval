@@ -46,7 +46,8 @@ export class SearchSpendBook {
     } else {
       this.audit.tokens.unknownTokenAttempts += 1
     }
-    const usd = cost.status === 'known' ? cost.usd : cost.knownLowerBoundUsd
+    const charged = cost.status === 'known' ? cost.usd : cost.knownLowerBoundUsd
+    const usd = charged + (cost.listPrice?.usd ?? 0)
     if (cost.status === 'known') this.audit.spend.knownUsd += usd
     else this.audit.spend.floorUsd += usd
     this.audit.spend.committedUsd += usd

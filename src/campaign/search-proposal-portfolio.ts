@@ -323,6 +323,9 @@ function combinedAccounting(parts: readonly SearchAttemptAccounting[]): SearchAt
   let someTokens = false
   let partialCost = false
   let usd = 0
+  let seatUsd = 0
+  const basis = new Map<string, SearchSourceRef>()
+  let missingSeatPrice = false
   const costSources = new Set<Extract<SearchCostAccounting, { status: 'known' }>['source']>()
   for (const { tokens, cost } of parts) {
     const counts = tokens.status === 'known' ? tokens : tokens.lowerBound
@@ -332,6 +335,14 @@ function combinedAccounting(parts: readonly SearchAttemptAccounting[]): SearchAt
       totals.inputTokens += counts.inputTokens
       totals.outputTokens += counts.outputTokens
       totals.cachedTokens += counts.cachedTokens
+    }
+    if (cost.listPrice) {
+      seatUsd += cost.listPrice.usd
+      for (const source of cost.listPrice.basis) {
+        basis.set(JSON.stringify([source.uri, source.revision]), source)
+      }
+    } else if (cost.status === 'known' && cost.source === 'subscription') {
+      missingSeatPrice = true
     }
     if (cost.status === 'known') {
       usd += cost.usd
@@ -343,6 +354,9 @@ function combinedAccounting(parts: readonly SearchAttemptAccounting[]): SearchAt
   }
   usd = roundDecimal(usd, 9)
   const hasSubscription = costSources.has('subscription')
+  const valuation = basis.size
+    ? { listPrice: { usd: roundDecimal(seatUsd, 9), basis: [...basis.values()] } }
+    : {}
   return {
     tokens: partialTokens
       ? {
@@ -352,20 +366,23 @@ function combinedAccounting(parts: readonly SearchAttemptAccounting[]): SearchAt
         }
       : { status: 'known', ...totals },
     cost:
-      partialCost || (usd > 0 && hasSubscription)
+      partialCost || (missingSeatPrice && (usd > 0 || basis.size > 0))
         ? {
             status: 'unknown',
+            ...valuation,
             knownLowerBoundUsd: usd,
             reason: 'A method has no complete dollar amount.',
           }
         : {
             status: 'known',
             usd,
-            source: hasSubscription
-              ? 'subscription'
-              : costSources.size === 1
-                ? [...costSources][0]!
-                : 'combined',
+            ...valuation,
+            source:
+              hasSubscription && usd === 0
+                ? 'subscription'
+                : costSources.size === 1
+                  ? [...costSources][0]!
+                  : 'combined',
           },
   }
 }

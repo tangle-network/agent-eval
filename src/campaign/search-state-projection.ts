@@ -596,6 +596,8 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
         : event.outcome.status === 'errored'
           ? { code: event.outcome.error.code, message: event.outcome.error.message }
           : null
+    const listPrice = event.accounting.cost.listPrice
+    if (listPrice) cell.listPriceUsd = (cell.listPriceUsd ?? 0) + listPrice.usd
     cell.spentUsd += cost.usd
     cell.updatedSequence = index
     if ('traceId' in event.traceRef) cell.traceId = event.traceRef.traceId

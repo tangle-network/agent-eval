@@ -16,6 +16,7 @@ import type {
 } from './search-kernel-contract'
 import {
   DEFAULT_MAX_ATTEMPTS,
+  SearchLanePausedError,
   STAGE_PRIORITY,
   searchExpansionIndex,
   searchProposalStopped,
@@ -288,12 +289,14 @@ export class SearchKernel<TArtifact> {
       const blocked =
         this.stopReason === null && this.proposals.running === null ? await this.tryExpand() : null
       const busy = this.inFlight.size > 0 || this.proposals.running !== null
-      if (!busy) {
-        if (this.lanes.queuedCount() > 0) continue
+      if (!busy && this.lanes.queuedCount() === 0) {
         this.stopReason ??= blocked ?? 'converged'
         return
       }
-      await this.handle(await this.completions.next())
+      const wakeMs = this.lanes.nextWakeMs()
+      if (!busy && wakeMs === undefined) continue
+      if (this.options.signal?.aborted) continue
+      await this.handle(await this.completions.next(wakeMs))
     }
   }
 
@@ -323,6 +326,7 @@ export class SearchKernel<TArtifact> {
     const claimOnly = this.lanes.pastDeadline()
     const cap = this.state.header!.budget.maxConcurrency
     for (const lane of this.lanes.byName.values()) {
+      if (this.lanes.isPaused(lane)) continue
       while (lane.inFlight < lane.capacity && (cap === null || this.inFlight.size < cap)) {
         const queue = claimOnly
           ? lane.queues[STAGE_PRIORITY.claim]
@@ -370,6 +374,13 @@ export class SearchKernel<TArtifact> {
     const before = this.state.cell(cellId)!
     const lane = this.lanes.byName.get(before.lane!)!
     lane.inFlight -= 1
+    // A valid reset can pass while this completion waits behind other cells.
+    if (completion.error instanceof SearchLanePausedError) {
+      lane.resumeAt = Math.max(lane.resumeAt, completion.error.resumeAt)
+      this.adoptable.add(cellId)
+      this.lanes.enqueue(before)
+      return
+    }
     if (!completion.result) {
       this.failure ??= { error: completion.error }
       return

@@ -25,6 +25,16 @@ search-ledger.jsonl          canonical JSONL, SHA-256 hash chain, trusted-head p
   Repeats and sibling tasks of one unit average inside it before any statistic.
 - **Splits:** `train` is the proposer's feedback, `selection` is private to the policy and allocator, and `test` is sealed for the claim.
 
+A subscription attempt keeps its per-call charge at `usd: 0` and may record the seat work's
+API-equivalent value in `accounting.cost.listPrice`. Its `basis` names the immutable price
+schedules used. The search books that value against reservations and the dollar cap.
+Older seat records carry no list-price measurement.
+
+A lane can expose its provider's quota reset through `pausedUntil()` (epoch milliseconds).
+An executor that encounters a dated capacity refusal throws `SearchLanePausedError` and
+exposes that reset on reopening the lane. The kernel leaves the cell unsettled and continues
+other available lanes. After reset it offers the same run ID for adoption before dispatch.
+
 ## Events
 
 | Event | Records |
