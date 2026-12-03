@@ -1,13 +1,32 @@
 {
   "commit": "eb8cfd27c17e1cbc3e660d5de59fe287033e47c8",
   "fileSizes": "Git blob bytes",
-  "boundary": ["docs/**", "all README files", "root instructions and vocabulary", "repository skills and cursor rules"],
-  "excludedRoots": ["archive", "benchmarks"],
+  "boundary": [
+    "docs/**",
+    "all README files",
+    "root instructions and vocabulary",
+    "repository skills and cursor rules"
+  ],
+  "excludedRoots": [
+    "archive",
+    "benchmarks"
+  ],
   "files": 296,
   "proseFiles": 126,
   "proseBytes": 1237530,
   "supportingArtifacts": 170,
   "supportingBytes": 705348,
   "claimCoordinates": "inclusive 1-based lines in the pinned tree",
-  "claimReview": "Root instructions, repository skill, glossary and generated API census reviewed. Other prose pending."
+  "claimCounts": {
+    "enforceable": 652,
+    "judgment": 1315,
+    "restates": 2524
+  },
+  "classifiedPaths": 126,
+  "reviewNotes": [
+    "Each row names the pinned source range, category, proposition, owner and rationale. Overlapping ranges record different claims on the same lines.",
+    "Generated API export rows are grouped by subpath and share their named generator and evidence source.",
+    "Supporting data, code and proof logs are indexed by path, byte size and Git blob. They are evidence for prose claims.",
+    "The enforceable category includes proposed checks. A row alone does not establish that the check currently runs."
+  ]
 }
