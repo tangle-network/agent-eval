@@ -201,6 +201,35 @@ export interface PairedDecisionShape {
   tieFraction: number | null
 }
 
+/** Validate the declared support before grouping cells can conceal invalid values. */
+export function validatePairedBinaryScores(
+  before: number[],
+  after: number[],
+  binaryScale: number,
+  statistic: 'mean' | 'median',
+  cellIds?: readonly string[],
+): void {
+  if (!Number.isFinite(binaryScale) || binaryScale <= 0) {
+    throw new Error('pairedDecisionShape: binaryScale must be finite and positive')
+  }
+  if (statistic === 'median') {
+    throw new Error('pairedDecisionShape: binaryScale requires the mean statistic, not median')
+  }
+  for (const [name, arm] of [
+    ['before', before],
+    ['after', after],
+  ] as const) {
+    for (let i = 0; i < arm.length; i++) {
+      const value = arm[i]!
+      if (value !== 0 && value !== binaryScale) {
+        throw new Error(
+          `pairedDecisionShape: ${name}[${cellIds?.[i] ?? i}] must be 0 or binaryScale (${binaryScale}); got ${value}`,
+        )
+      }
+    }
+  }
+}
+
 /**
  * Which estimator {@link decidePairedPromotion} would use on this data, and the
  * shape facts behind it — for callers that must report the shape on a path
@@ -218,25 +247,7 @@ export function pairedDecisionShape(
     throw new Error('pairedDecisionShape: continuous cannot accompany binaryScale')
   }
   if (declaredBinaryScale !== undefined) {
-    if (!Number.isFinite(declaredBinaryScale) || declaredBinaryScale <= 0) {
-      throw new Error('pairedDecisionShape: binaryScale must be finite and positive')
-    }
-    if (statistic === 'median') {
-      throw new Error('pairedDecisionShape: binaryScale requires the mean statistic, not median')
-    }
-    for (const [name, arm] of [
-      ['before', before],
-      ['after', after],
-    ] as const) {
-      for (let i = 0; i < arm.length; i++) {
-        const value = arm[i]!
-        if (value !== 0 && value !== declaredBinaryScale) {
-          throw new Error(
-            `pairedDecisionShape: ${name}[${i}] must be 0 or binaryScale (${declaredBinaryScale}); got ${value}`,
-          )
-        }
-      }
-    }
+    validatePairedBinaryScores(before, after, declaredBinaryScale, statistic)
   }
   const tieFraction = before.length === 0 ? null : pairedDeltaTieFraction(before, after)
   if (statistic === 'median') {
