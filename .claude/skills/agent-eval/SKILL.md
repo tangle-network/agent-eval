@@ -77,7 +77,7 @@ Training pairs:
 
 ## Change patterns
 
-**Public primitive.** Define the reusable type and behavior in the owning module and export it from the narrowest public subpath. Regenerate `docs/public-api.md` with `pnpm api:census`. Update the nearest concept doc, and the changelog when users must act.
+**Public primitive.** Define the reusable type and behavior in the owning module and export it from the narrowest public subpath. Update the nearest concept doc, and the changelog when users must act.
 
 **Case or judge.** Name the user behavior and an independently observable success. Prove a known good fixture passes and a realistic bad fixture fails. Bound untrusted target output and keep scoring instructions away from the target. Record judge model, inputs, evidence, output and errors.
 

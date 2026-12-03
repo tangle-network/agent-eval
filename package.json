@@ -233,6 +233,7 @@
     "build": "node scripts/check-analyst-benchmark-implementation.mjs --source-only && tsdown && pnpm openapi",
     "dev": "tsdown --watch",
     "prepare": "husky",
+    "prepack": "node scripts/export-census.mjs",
     "prepublishOnly": "pnpm build",
     "test": "vitest run",
     "test:watch": "vitest",
