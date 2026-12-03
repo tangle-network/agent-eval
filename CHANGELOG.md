@@ -4,6 +4,19 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.49] — 2026-12-03
+
+- style(eval): format the retained capture coordinates
+- Price organization comparisons from native usage at a common retrospective cap
+- Keep earlier bound transcripts through recovery admission
+- Retain transcripts from admitted interrupted attempts
+- Record the all-eligible dispatch amendment and historical cutoff evidence
+- Amend the study for a repeated equal-token pilot with existing presets
+- Register the paired agent organization study before decision runs
+- test(redaction): prove the private-key span through the public span API, not whole-value redaction
+- fix(redaction): a truncated private key stops before the backslashes that escape its closing quote
+- test(redaction): a truncated private key in a serialized record leaves the record parseable
+
 ## [2.0.48] — 2026-12-02
 
 - fix(lint): sort the findings-schema import and format its test, then re-pin
