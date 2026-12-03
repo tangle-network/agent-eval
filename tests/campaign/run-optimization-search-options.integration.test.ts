@@ -223,7 +223,7 @@ it('selects a paired resource advance without rewarding a displaced task failure
         },
       },
     ],
-    search: { policy: crowdedFrontierParent(resourcePolicy) },
+    policy: crowdedFrontierParent(resourcePolicy),
   })
   expect(result.winnerSurface).toBe('CHEAPER')
   expect(result.searchClaim).toBeUndefined()
