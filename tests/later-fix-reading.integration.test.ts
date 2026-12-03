@@ -232,6 +232,11 @@ describe('read-confirmed later fix on recorded agent-eval pairs', () => {
     const rewrites: Array<[string, string, string]> = [
       ['fix: restore plans by default', 'restore = false) {', 'restore = true) {'],
       ['fix: join alternatives without spaces', "].join(' || ')", "].join('||')"],
+      [
+        'fix: show the bound message as written',
+        `\`cannot widen "\${range}": its lower bound is above \${latest}\``,
+        `'cannot widen "\${range}": its lower bound is above \${latest}'`,
+      ],
     ]
     for (const [title, from, to] of rewrites) {
       const commits = replayEarlier(pair)
