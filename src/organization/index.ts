@@ -8,7 +8,6 @@ export {
   ORGANIZATION_USAGE,
   type OrganizationRecordReport,
   type OrganizationReport,
-  organizationReportRows,
   runOrganizationCommand,
 } from './command'
 export {

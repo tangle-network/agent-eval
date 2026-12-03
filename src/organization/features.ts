@@ -95,7 +95,11 @@ export interface OrganizationTree {
   unplaced: readonly string[]
   /** Hops to a root; undefined for a member under an unplaced one. */
   depthOf(id: string): number | undefined
-  /** The child of a root the member is, or is under; null for a root or an unplaced chain. */
+  /**
+   * The team the member is in: the child of a root it is, or is under, when
+   * that child has children of its own. Null for a root, for a member that
+   * works alone under a root, and for an unplaced chain.
+   */
   teamOf(id: string): string | null
   isAncestor(ancestor: string, id: string): boolean
 }
@@ -137,7 +141,8 @@ export function organizationTree(record: OrganizationRecord): OrganizationTree {
     },
     teamOf: (id) => {
       const path = chain(id)
-      return path === undefined || path.length < 2 ? null : path[path.length - 2]!
+      const lead = path === undefined || path.length < 2 ? undefined : path[path.length - 2]
+      return lead !== undefined && children.has(lead) ? lead : null
     },
     isAncestor: (ancestor, id) => {
       const path = chain(id)

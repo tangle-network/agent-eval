@@ -263,6 +263,206 @@ describe('organization features read the run record', () => {
   })
 })
 
+/**
+ * A Runtime run directory written for one design: explorers, one team per
+ * candidate answer and a judge. No committed run record carries peer mail, a
+ * data edge or a continued session, so these rows are constructed; they are
+ * read through the same Runtime reader as a real run.
+ */
+async function designRun(dir: string, formed: boolean): Promise<OrganizationRecord> {
+  const root = 'design-run'
+  const started = Date.parse('2026-11-01T00:00:00.000Z')
+  const teams = [`${root}:s0`, `${root}:s1`]
+  let seq = 0
+  // Each member that delegates owns a journal tree; its children are recorded in it.
+  const event = (fields: Record<string, unknown>, tree = root) =>
+    JSON.stringify({
+      kind: 'event',
+      root: tree,
+      event: { ...fields, seq, at: new Date(started + 1000 * seq++).toISOString() },
+    })
+  const spawn = (id: string, label: string, parent?: string, more: Record<string, unknown> = {}) =>
+    event(
+      { kind: 'spawned', id, label, ...(parent === undefined ? {} : { parent }), ...more },
+      parent ?? root,
+    )
+  const settle = (id: string, outRef: string) =>
+    event({ kind: 'settled', id, status: 'done', outRef })
+  const data = (id: string, from: string, outcome = 'delivered') =>
+    event({ kind: 'edge', id, edge: { kind: 'data', from, to: id }, traversal: 1, outcome })
+  const explorers = formed ? ['a', 'b'] : ['a', 'b', 'c']
+  const journal = [
+    ...[root, ...teams].map((tree) =>
+      JSON.stringify({ kind: 'begin', root: tree, at: new Date(started).toISOString() }),
+    ),
+    spawn(root, 'root'),
+    ...explorers.map((name, index) => spawn(`${root}:e${index}`, `explorer-${name}`, root)),
+    ...explorers.map((name, index) => settle(`${root}:e${index}`, `sha256:answer-${name}`)),
+    spawn(teams[0]!, 'team-a', root),
+    spawn(teams[1]!, 'team-b', root),
+    spawn(`${teams[0]}:s0`, 'member', teams[0]),
+    spawn(`${teams[0]}:s1`, 'member', teams[0]),
+    spawn(`${teams[1]}:s0`, 'member', teams[1]),
+    data(teams[0]!, 'explorer-a'),
+    data(teams[1]!, 'explorer-b'),
+    // An edge that delivered nothing is not a read; a command edge is not one either.
+    data(`${teams[1]}:s0`, 'team-a', 'empty'),
+    event({
+      kind: 'edge',
+      id: `${teams[0]}:s0`,
+      edge: { kind: 'delegates', from: 'team-a', to: 'member' },
+      traversal: 1,
+      outcome: 'delivered',
+    }),
+    // In the run that did not form, a member of team b receives team a's state.
+    ...(formed ? [] : [data(`${teams[1]}:s0`, 'team-a')]),
+    // And its judge continues team a's session instead of starting its own.
+    spawn(
+      `${root}:j0`,
+      'judge',
+      root,
+      formed ? {} : { continues: { ofWorker: teams[0], environmentId: 'environment' } },
+    ),
+  ]
+  const mail = (from: string, to: string, index: number) =>
+    JSON.stringify({
+      runId: root,
+      seq: index,
+      at: new Date(started + 60_000 + index).toISOString(),
+      event: { type: 'mail', mail: { envelope: { from, to }, delivered: true } },
+    })
+  const coordination = [
+    mail(`${root}:s0:s0`, `${root}:s0:s1`, 0),
+    ...(formed ? [] : [mail(`${root}:s0:s0`, `${root}:s1:s0`, 1)]),
+  ]
+  await writeFile(join(dir, 'spawn-journal.jsonl'), `${journal.join('\n')}\n`)
+  await writeFile(join(dir, 'coordination-log.jsonl'), `${coordination.join('\n')}\n`)
+  return runtimeRecord(dir)
+}
+
+const DESIGN = invariants([
+  {
+    id: 'one-team-per-answer',
+    left: { count: { depth: 1, delegating: true } },
+    op: 'eq',
+    right: { count: { labelPrefix: 'explorer-' }, distinct: 'output' },
+  },
+  {
+    id: 'no-reads-across-teams',
+    left: { feature: 'reads.cross-team' },
+    op: 'eq',
+    right: { value: 0 },
+  },
+  {
+    id: 'judge-is-independent',
+    left: { sharedContexts: { a: { label: 'judge' }, b: { depth: 1, delegating: true } } },
+    op: 'eq',
+    right: { value: 0 },
+  },
+])
+
+describe('a design declares invariants and each cell records whether they formed', () => {
+  it('decides explorers, one team per answer and an independent judge from the run record', async () => {
+    const good = await mkdtemp(join(tmpdir(), 'organization-formed-'))
+    const bad = await mkdtemp(join(tmpdir(), 'organization-not-formed-'))
+    try {
+      const formed = await designRun(good, true)
+      const formedFeatures = organizationFeatures(formed)
+      expect(formedFeatures.values).toMatchObject({
+        members: 9,
+        depth: 2,
+        'fan-out.root': 5,
+        teams: 2,
+        'reads.total': 2,
+        'reads.cross-team': 0,
+        'messages.total': 1,
+        'messages.lateral-share': 1,
+        'messages.cross-team-share': 0,
+      })
+      expect(checkOrganizationInvariants(formed, formedFeatures, DESIGN)).toMatchObject({
+        formed: true,
+        invariants: {
+          'one-team-per-answer': 'formed',
+          'no-reads-across-teams': 'formed',
+          'judge-is-independent': 'formed',
+        },
+      })
+
+      const notFormed = await designRun(bad, false)
+      const notFormedFeatures = organizationFeatures(notFormed)
+      expect(notFormedFeatures.values).toMatchObject({
+        teams: 2,
+        'reads.total': 3,
+        'reads.cross-team': 1,
+        'messages.total': 2,
+        'messages.cross-team-share': 0.5,
+      })
+      const verdict = checkOrganizationInvariants(notFormed, notFormedFeatures, DESIGN)
+      expect(verdict.formed).toBe(false)
+      expect(verdict.invariants).toEqual({
+        'one-team-per-answer': 'not-formed',
+        'no-reads-across-teams': 'not-formed',
+        'judge-is-independent': 'not-formed',
+      })
+      expect(verdict.readings[0]).toMatchObject({ left: 2, right: 3 })
+    } finally {
+      await rm(good, { recursive: true, force: true })
+      await rm(bad, { recursive: true, force: true })
+    }
+  })
+
+  it('reads whether a judge span shared a conversation with the agent it judged', () => {
+    const span = (id: string, name: string, attributes: Record<string, unknown>) =>
+      JSON.stringify({
+        trace_id: 't1',
+        span_id: id,
+        parent_span_id: '',
+        name,
+        kind: 'SPAN_KIND_INTERNAL',
+        start_time: '2026-11-01T00:00:00.000000000Z',
+        end_time: '2026-11-01T00:00:05.000000000Z',
+        status: { code: 'STATUS_CODE_OK', message: '' },
+        resource: { attributes: { 'service.name': 'run' } },
+        attributes,
+      })
+    const trace = (judgeConversation: string) =>
+      [
+        span('s1', 'agent.solver', {
+          'openinference.span.kind': 'AGENT',
+          'agent.name': 'solver',
+          'gen_ai.conversation.id': 'solver-conversation',
+        }),
+        span('s2', 'grade', {
+          'openinference.span.kind': 'EVALUATOR',
+          'gen_ai.conversation.id': judgeConversation,
+        }),
+      ].join('\n')
+    const share = (judgeConversation: string) =>
+      organizationFeatures(ok(organizationRecordFromOtlpText('trace', trace(judgeConversation))))
+        .values
+    expect(share('judge-conversation')).toMatchObject({
+      'judge.count': 1,
+      'judge.shared-context-share': 0,
+    })
+    expect(share('solver-conversation')).toMatchObject({
+      'judge.count': 1,
+      'judge.shared-context-share': 1,
+    })
+  })
+
+  it('refuses a malformed invariant instead of reading it as unknown', () => {
+    const bad = parseOrganizationInvariants([
+      { id: 'x', left: { count: { depth: 1 } }, op: 'about', right: { value: 1 } },
+    ])
+    expect(bad.succeeded).toBe(false)
+    const duplicate = parseOrganizationInvariants([
+      { id: 'x', left: { value: 1 }, op: 'eq', right: { value: 1 } },
+      { id: 'x', left: { value: 1 }, op: 'eq', right: { value: 1 } },
+    ])
+    expect(duplicate.succeeded).toBe(false)
+  })
+})
+
 describe('cells are scored as assigned', () => {
   it('reports the populations: as assigned first, formation as an outcome, as formed second', async () => {
     const lone = (await sessionRecord()).record
@@ -635,6 +835,8 @@ describe('agent-eval supervisor-run organization', () => {
           ...[...ran].map(([runId, runDir]) => `${runId}=${runDir}`),
           '--sessions',
           `claude-code:${SESSION}`,
+          '--rollouts',
+          TREE_ROWS,
           '--spans',
           `trace=${SPANS}`,
           '--design',
@@ -679,6 +881,11 @@ describe('agent-eval supervisor-run organization', () => {
       expect(record('four').formation!.formed).toBe(true)
       expect(record('one').formation!.formed).toBe(false)
       expect(record('trace').features.values.members).toBeGreaterThanOrEqual(1)
+      expect(
+        report.records
+          .filter((row) => row.features.source === 'rollouts')
+          .map((row) => row.features.values.members),
+      ).toContain(53)
 
       expect(report.populations).toMatchObject({ primary: 'as-assigned', secondary: 'as-formed' })
       const team = report.populations!.readings.find((reading) => reading.arm === 'team')!

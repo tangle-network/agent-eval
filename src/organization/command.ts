@@ -45,7 +45,6 @@ import { readRuntimeSupervisorRun } from '../supervisor-run/runtime-reader'
 import {
   ORGANIZATION_FEATURE_SET_VERSION,
   type OrganizationFeatures,
-  observedFeatureValues,
   organizationFeatures,
 } from './features'
 import {
@@ -349,14 +348,4 @@ export async function runOrganizationCommand(
 
   io.stdout(`${JSON.stringify(report, null, 2)}\n`)
   return errors.length > 0 ? 1 : 0
-}
-
-/** The features of a report's records as plain numbers, one row per record. */
-export function organizationReportRows(
-  report: OrganizationReport,
-): Array<{ runRecordId: string; values: Record<string, number> }> {
-  return report.records.map((record) => ({
-    runRecordId: record.runRecordId,
-    values: observedFeatureValues(record.features),
-  }))
 }
