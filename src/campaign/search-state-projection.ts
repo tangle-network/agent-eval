@@ -118,6 +118,10 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
       if (index !== 0 || this.header) {
         throw integrity('search-opened must be the first and only opening event')
       }
+      if (event.objective.claim.requiredFinalUnits !== undefined && !event.finalEvidence)
+        throw integrity(
+          'a sealed claim with requiredFinalUnits needs its final evidence reservation',
+        )
       this.open(event)
     } else {
       if (!this.header) {
@@ -172,6 +176,12 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
         this.close(event)
         return
     }
+  }
+
+  /** Check an opening before an external, durable reservation can consume its units. */
+  static validateOpening(searchId: string, event: SearchOpenedEvent): void {
+    assertUnique(event.artifacts.map(artifactKey), 'artifact receipt', event.eventId)
+    new SearchState(searchId).open(event)
   }
 
   private open(event: SearchOpenedEvent): void {

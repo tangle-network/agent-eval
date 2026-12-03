@@ -12,7 +12,7 @@ import {
 import { cellReceiptModels } from '../cell-cache'
 import { assertCompleteCampaign } from '../coverage'
 import {
-  captureFinalEvidencePolicy,
+  captureClaimEvidencePolicy,
   exposeFinalEvidence,
   type FinalEvidencePolicy,
 } from '../final-evidence'
@@ -72,7 +72,7 @@ export async function runFinalComparison<TScenario extends Scenario, TArtifact>(
     modelTreatment: captureModelTreatment(opts.modelTreatment),
     harnessTreatment: captureHarnessTreatment(opts.harnessTreatment),
     claim: opts.claim && defineEvaluationClaim(opts.claim),
-    finalEvidence: opts.finalEvidence && captureFinalEvidencePolicy(opts.finalEvidence),
+    finalEvidence: captureClaimEvidencePolicy(opts.claim, opts.finalEvidence),
   }
   const storage = opts.storage ?? fsCampaignStorage()
   const costLedger =

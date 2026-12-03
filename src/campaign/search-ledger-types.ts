@@ -558,6 +558,8 @@ interface SearchLedgerEventBase {
 /** First event, once: what is searched, against what, on which tasks, under which budget. */
 export interface SearchOpenedEvent extends SearchLedgerEventBase {
   kind: 'search-opened'
+  /** The shared reservation that must be present on resume of a protected search. */
+  finalEvidence?: { requestId: string; reservationHash: SearchLedgerHash }
   /** What the search improves, for example `vb/coder`. */
   subject: string
   process: { name: string; executionRef: SearchSourceRef }

@@ -18,14 +18,17 @@
  */
 
 import { createHash } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { EvaluationClaim } from '../experiment/claim'
 import { canonicalString } from '../ledger-core/canonical'
 import { type RunRecord, searchCellRunId } from '../run-record'
 import { REDACTION_VERSION, redactText } from '../trace/redact'
+import { bindSearchFinalEvidence, type SearchFinalEvidenceInput } from './final-evidence'
 import { createSearchHistoryReceipt, type SearchHistoryReceipt } from './search-history-receipt'
-import { type SearchLedger, validateSearchLedgerEvent } from './search-ledger'
+import type { RunSearchOptions } from './search-kernel-contract'
+import { FileSearchLedger, type SearchLedger, validateSearchLedgerEvent } from './search-ledger'
 import { MAX_LABEL_CHARS } from './search-ledger-constraints'
 import type {
   NodeEstimate,
@@ -56,11 +59,13 @@ import type {
   SearchUnknown,
 } from './search-ledger-types'
 import {
+  SearchState,
   type SearchStateView,
   searchCellId,
   searchNodeId,
   searchTaskSetDigest,
 } from './search-state'
+import { acquireSingleRunLock, type SingleRunLock } from './single-run-lock'
 import { type CampaignStorage, fsCampaignStorage } from './storage'
 import { renderSurfaceDiff, surfaceContentHash } from './surface-identity'
 import type { MutableSurface } from './types'
@@ -104,7 +109,7 @@ export function developmentClaim(populationId: string): EvaluationClaim {
 /** The header of a search, with plain task lists; the recorder digests them. */
 export type SearchOpening = Omit<
   SearchOpenedEvent,
-  'kind' | 'eventId' | 'occurredAt' | 'artifacts' | 'splits'
+  'kind' | 'eventId' | 'occurredAt' | 'artifacts' | 'splits' | 'finalEvidence'
 > & {
   splits: {
     train: SearchTask[]
@@ -116,6 +121,8 @@ export type SearchOpening = Omit<
 
 export interface SearchRecorderOptions {
   ledger: SearchLedger
+  /** Admit this fixed test roster against the operator's shared final-evidence ledger. */
+  finalEvidence?: SearchFinalEvidenceInput
   /** Where content-addressed blobs are written. Default: `blobs/` beside the ledger. */
   blobDir?: string
   storage?: CampaignStorage
@@ -191,6 +198,8 @@ export class SearchRecorder {
   private readonly blobDir: string
   private readonly now: () => number
   private readonly tasks: ReadonlyMap<string, { split: SearchSplit; unitId: string }>
+  private boundEvidence?: Awaited<ReturnType<typeof bindSearchFinalEvidence>>
+  private finalExposed = false
   private lastStampMs: number
 
   private constructor(
@@ -221,7 +230,25 @@ export class SearchRecorder {
     opening: SearchOpening,
     artifacts: SearchArtifactRef[] = [],
   ): Promise<SearchRecorder> {
-    const state = await options.ledger.state()
+    // A protected opening spans two journals. Serialize openers of the same search
+    // while the final-evidence journal serializes different searches sharing units.
+    let lock: SingleRunLock | undefined
+    if (options.ledger instanceof FileSearchLedger) {
+      mkdirSync(dirname(options.ledger.path), { recursive: true })
+      lock = acquireSingleRunLock({ lockPath: `${options.ledger.path}.open.lock` })
+    }
+    try {
+      return await SearchRecorder.openRecorder(options, opening, artifacts)
+    } finally {
+      lock?.release()
+    }
+  }
+
+  private static async openRecorder(
+    options: SearchRecorderOptions,
+    opening: SearchOpening,
+    artifacts: SearchArtifactRef[],
+  ): Promise<SearchRecorder> {
     const event: SearchOpenedEvent = {
       ...opening,
       kind: 'search-opened',
@@ -244,18 +271,58 @@ export class SearchRecorder {
         heldOutUnits: opening.splits.heldOutUnits,
       },
     }
+    const normalized = canonicalHeader(event)
+    const requiredUnits = normalized.objective.claim.requiredFinalUnits
+    if (normalized.finalEvidence !== undefined)
+      throw new Error(
+        'supply the final evidence policy; the recorder creates its reservation reference',
+      )
+    if (requiredUnits !== undefined && !options.finalEvidence)
+      throw new Error('a claim with requiredFinalUnits needs the shared final evidence policy')
+    const state = await options.ledger.state()
+    if (
+      !state.header &&
+      options.ledger instanceof FileSearchLedger &&
+      !options.finalEvidence &&
+      normalized.objective.claim.use !== 'development' &&
+      normalized.splits.test.tasks.length > 0
+    ) {
+      throw new Error(
+        'a new sealed comparison or certification needs the shared final evidence policy',
+      )
+    }
+    const recorder = new SearchRecorder(options, normalized, state.lastOccurredAt)
+    const evidence = options.finalEvidence
+    const prior = state.header?.finalEvidence
     if (state.header) {
-      const stored = headerMaterial(state.header)
-      const requested = headerMaterial(canonicalHeader(event))
+      if (evidence?.policy.requestId !== prior?.requestId) {
+        throw new Error('resume requires the original final evidence policy and unit count')
+      }
+      const { finalEvidence: _binding, ...original } = state.header
+      const stored = headerMaterial(original)
+      const requested = headerMaterial(normalized)
       if (stored !== requested) {
         throw new Error(
           `search ledger ${options.ledger.path} already holds a different search-opened header for ${state.searchId}; a changed search is a derived search`,
         )
       }
-      return new SearchRecorder(options, state.header, state.lastOccurredAt)
     }
-    const recorder = new SearchRecorder(options, event, state.lastOccurredAt)
-    await recorder.append({ ...event, occurredAt: recorder.stamp() })
+    if (evidence) {
+      SearchState.validateOpening(recorder.searchId, normalized)
+      recorder.boundEvidence = await bindSearchFinalEvidence(
+        { ...evidence, recorder },
+        state,
+        normalized,
+        requiredUnits ?? new Set(normalized.splits.test.tasks.map((task) => task.unitId)).size,
+      )
+      const { record } = recorder.boundEvidence.receipt()
+      recorder.finalExposed = record.exposure !== null
+      normalized.finalEvidence = {
+        requestId: record.reservation.requestId,
+        reservationHash: record.reservationHash,
+      }
+    }
+    if (!state.header) await recorder.append({ ...normalized, occurredAt: recorder.stamp() })
     return recorder
   }
 
@@ -266,6 +333,16 @@ export class SearchRecorder {
   /** The ledger's verified state now. */
   state(): Promise<SearchStateView> {
     return this.ledger.state()
+  }
+
+  /** Record final exposure before a protected kernel dispatches the sealed plan. */
+  async exposeClaim(
+    descriptor: Parameters<NonNullable<RunSearchOptions<unknown>['beforeClaim']>>[0],
+  ): Promise<void> {
+    if (this.boundEvidence) {
+      await this.boundEvidence.beforeClaim(descriptor)
+      this.finalExposed = true
+    }
   }
 
   /** Store `body` as a canonical JSON blob and return its content address. */
@@ -407,6 +484,8 @@ export class SearchRecorder {
   async allocateCell(input: AllocateSearchCellInput): Promise<string> {
     const task = this.tasks.get(input.taskId)
     if (!task) throw new Error(`search ${this.searchId} declares no task ${input.taskId}`)
+    if (input.split === 'test' && this.boundEvidence && !this.finalExposed)
+      throw new Error('a sealed test cell needs its final exposure before allocation')
     const cellId = searchCellId(this.searchId, input.nodeId, input.taskId, input.split, input.rep)
     const state = await this.ledger.state()
     if (state.cell(cellId)) return cellId
