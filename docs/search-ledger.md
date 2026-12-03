@@ -391,8 +391,11 @@ The ports:
   The kernel asks once, after the root is registered and before it allocates any cell, and stores the output as an `intake` blob on an `intake-<n>` operation.
   Each child becomes a node with a `seed` edge: no parent, no proposer, and `intake-<n>:<position>` as its proposal key.
   The kernel orders the children itself, by a seeded permutation of their artifact digests, so the registration order does not depend on how the caller listed them.
-  `intakeChildren` declares how many the intake returns: the kernel refuses a `maxNodes` that cannot hold them, and a search with a test split refuses a cap that cannot screen them.
-  `searchPoolProposer({ candidates, digest, followOn })` is the port for a fixed pool; its revision covers the candidates' digests, and `followOn` names a proposer that derives further children once the pool is screened.
+  `intakeChildren` declares the most distinct children the intake returns: the kernel refuses a `maxNodes` that cannot hold them, a search with a test split refuses a cap that cannot screen them, and an intake that returns more is recorded failed and stops the search.
+  `intakeReservationUsd` (default 0) is the intake's own price: the operation starts under that reservation, the cap must admit it, and the claim's first-round check counts it.
+  The stored intake records how many children the intake returned and the digest of each one it dropped: a repeat, or the root returned again.
+  When the codec declares `digest(artifact)`, a child whose stored digest differs from it is refused.
+  `searchPoolProposer({ candidates, codec, followOn })` is the port for a fixed pool; it names each candidate by `codec.digest`, the same digest its node gets, its revision covers those digests, and `followOn` names a proposer that derives further children once the pool is screened.
 - **Codec:** `node(recorder, artifact)` content-addresses an artifact, `diff` stores the parent-to-child diff, and `load` reads a node's artifact back.
 - **Policy:** `expand(view)` returns parents and an operator, or null to wait; `leader(view)` names the node the search keeps.
   The view holds the policy split (selection, or train when a search has none) and no test cell: per-unit scores, paired estimates, every node's lineage, status and defect count (`nodes()`), and each node's posterior on its improvement over the root (`posterior`, from `searchPosterior`, computed once per ledger state).
@@ -479,14 +482,22 @@ It also rebuilds the policy's view from the ledger just before each proposal sta
 
 `openKernelSearch` is the one path from a preset's options to an opened ledger.
 Each part of the full path is an option that is off by default: `splits.selection` and `splits.test` are empty, every limit in `budget` is unset, and `reservedClaimUsd` is 0.
+On a ledger with no header it first runs the kernel's start on a copy of the opening held in memory, with the root, codec, lanes and proposer sizing the caller passes as `preflight`: a search the kernel would refuse before its first cell (an unpinned judge, a reserve or cap that cannot cover the claim and one screening round, an intake that `maxNodes` cannot hold, a seed above 32 bits) is refused before the ledger is written or a sealed unit is reserved.
 `heldOutUnits` is computed from the splits.
 `records` binds JSON records to the header by digest and stores them with the search's blobs; the header names each by `urn:sha256:<digest>`, with no path, so a ledger moved with its blobs opens to the same header.
 
 `runOptimization` opens through it.
 Its `search` option exposes what it used to fix: `allocation` (default `uniform({ reps })`), `selectionScenarios` and `testScenarios` (default none) and `reservedClaimUsd` (default 0).
 `search.finalEvidence` is the operator's shared final-evidence policy; the recorder reserves the test scenarios in it when the search opens, and refuses a new comparison or certification search with test scenarios that has none.
-A caller that sets none of them gets the header it always got.
-With a selection split the policy ranks on it and the proposer still reads only train cells; with a test split the search closes with its claim, which `RunOptimizationResult.searchClaim` returns.
+A caller that sets none of them gets the header it always got from this kernel revision.
+With a selection split the proposer reads only the train cells the allocator planned for each candidate, and the leader and the parents follow the policy's ranking on selection; each generation record then says `promotedOn: 'selection'`, its candidates' `composite` and coverage describe those train cells, and `emitLoopProvenance`, whose record is a chain of train-composite promotions, refuses it.
+The settled selection and test cells are returned as `heldOutCells` and counted in the run's cost.
+With a test split the search closes with its claim, which `RunOptimizationResult.searchClaim` returns; a pool of more than 3 candidates is claimed on its top 3 by selection rank.
+`runImprovementLoop` passes `search` through, refuses `testScenarios`, `reservedClaimUsd` and `finalEvidence` there (its holdout comparison is its one claim), refuses selection scenarios that are also holdout scenarios, and counts selection scenarios as development evidence for its claim.
+
+**Kernel revision.** `SEARCH_KERNEL_SOURCE.revision` digests the kernel's definition, and the header records it.
+A ledger opened under another revision is a different search and cannot be continued: since intake reservations entered the definition, a `runOptimization` run directory opened by an earlier release is refused with `a changed search is a derived search`.
+Start such a run in a new run directory, or pass a new `searchLedger`.
 
 ### Run a pool of designs: `runDesignSearch`
 
@@ -519,16 +530,18 @@ const result = await runDesignSearch({
 verifySearchClaim(result.state)  // { status: 'verified' }
 ```
 
-- **Task draw.** `drawSearchTasks` shuffles the dataset's units from the seed and takes the test units first, then selection, then train; every task of a unit goes with its unit, and a draw larger than the dataset is refused.
+- **Task draw.** `drawSearchTasks` shuffles the dataset's units from the seed and takes the test units first, then selection, then train; every task of a unit goes with its unit, and a draw larger than the dataset's open units is refused.
+  `exclude` names units no split may take, and the record keeps the excluded units the dataset holds.
+  A new `runDesignSearch` excludes every unit the shared final-evidence ledger holds for another search (`finalUnitsHeldElsewhere`), so a second search on the same dataset draws its test units from the rest; a resume takes the exclusions from its stored draw, so the splits do not move as the shared record grows.
   The header carries the draw before any cell exists: `identity.benchmark` is the dataset revision, `policy.seed` the seed, the splits the drawn tasks, and a `task-draw` record holds the dataset's tasks, the sizes and the drawn units.
   `verifySearchTaskDraw(header, record)` makes the draw again from the record and compares; the preset runs it on every open.
 - **Pool intake.** Every pool design is registered through the proposer port's intake, in the kernel's seeded order, before any cell is allocated.
   A pool design that repeats the control or another design is refused.
 - **Screen.** `asha(options.allocation)` screens on the selection split.
   Train cells are a proposer's feedback and never enter a rank, so `trainUnits` defaults to 0 unless a follow-on `proposer` is given.
-- **Claim.** The test units are run once, on the control and at most 3 finalists, and the search closes with the claim.
+- **Claim.** The test units are run once, on the control and at most 3 finalists, and the search closes with the claim: a pool larger than 3 is claimed only on its top 3 by selection rank, never on every design against the control.
 - **Sealed units.** `finalEvidence` is the operator's shared final-evidence policy, described under [Run a search: the kernel](#run-a-search-the-kernel).
-  The preset hands the recorder the drawn test tasks as the final roster and the train and selection tasks as development; each task is one scenario whose id is the task id and whose unit is written where the claim's `independentUnit` reads it.
+  The preset hands the recorder the drawn test tasks as the final roster and the train and selection tasks as development; each task is one scenario whose id is the task id and whose unit is written where the claim's `independentUnit` reads it, so that path may not start with `id` or `kind`.
   The recorder reserves the test units before it writes the opening, so a draw whose test units an earlier search reserved is refused, and a new comparison or certification search on a file ledger is refused without the policy.
 - **Dollar cap.** `budget.maxUsd` is required, and `reservedClaimUsd` defaults to the claim's full need at the dearest lane's cell price (`searchClaimReserveUsd`).
   `maxNodes` defaults to the control plus the pool, so the search closes with reason `max-nodes` once the pool is measured; with a follow-on `proposer` it is unset.
@@ -702,5 +715,8 @@ Those claims need the sealed test split, the claim's power check, and held-out e
 - `src/campaign/gepa-search-import.ts`: the GEPA population and evaluation importers.
 - `src/campaign/search-history-receipt.ts`: receipts and admission.
 - `src/search/lenses/meta-search.ts`: `metaSearch`, `metaSearchScore`, `searchPolicyGenome` and `renderMetaSearchText`.
-- `src/search/nested-search.ts`: `runNestedSearch`, `nestedSearchId` and `searchConfigCodec`.
+- `src/search/nested-search.ts`: `runNestedSearch` and `nestedSearchId`.
+- `src/campaign/search-design.ts`: `searchConfigCodec`, the JSON config codec, and `searchDesignCodec`, the design codec built on it.
+- `src/campaign/search-kernel-opening.ts`: `openKernelSearch` and its preflight.
+- `src/campaign/search-task-draw.ts` and `src/campaign/presets/run-design-search.ts`: the task draw and `runDesignSearch`.
 - `src/ledger-core/`: hashing, locking, durable appends, chain verification, and the trusted-head pin.

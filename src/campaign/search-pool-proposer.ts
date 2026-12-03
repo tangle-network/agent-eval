@@ -11,6 +11,7 @@
  */
 import { compareCodeUnits, hashCanonical } from '../ledger-core/canonical'
 import type {
+  SearchArtifactCodec,
   SearchProposalResult,
   SearchProposedChild,
   SearchProposerPort,
@@ -36,8 +37,9 @@ export interface SearchPoolCandidate<TArtifact> {
 
 export interface SearchPoolProposerOptions<TArtifact> {
   candidates: ReadonlyArray<SearchPoolCandidate<TArtifact>>
-  /** The digest the search's codec registers a candidate under. */
-  digest: (artifact: TArtifact) => string
+  /** The search's codec. Its `digest` names each candidate, so the pool's
+   * identity and its duplicate check use the digest the node is stored under. */
+  codec: Pick<SearchArtifactCodec<TArtifact>, 'digest'>
   /** Recorded as the proposer's name. Default `pool`. */
   name?: string
   /** Who wrote the candidates. Default `human`. */
@@ -55,8 +57,13 @@ const FREE: SearchAttemptAccounting = {
 export function searchPoolProposer<TArtifact>(
   options: SearchPoolProposerOptions<TArtifact>,
 ): SearchProposerPort<TArtifact> {
-  const { followOn } = options
-  const digests = options.candidates.map((candidate) => options.digest(candidate.artifact))
+  const { followOn, codec } = options
+  if (!codec.digest) {
+    throw new TypeError(
+      'searchPoolProposer: the codec has no digest, so the pool cannot name its candidates',
+    )
+  }
+  const digests = options.candidates.map((candidate) => codec.digest!(candidate.artifact))
   const seen = new Set<string>()
   for (const [index, digest] of digests.entries()) {
     if (seen.has(digest)) {
@@ -83,6 +90,7 @@ export function searchPoolProposer<TArtifact>(
     source,
     execution: { kind: 'deterministic', source },
     intakeChildren: options.candidates.length,
+    intakeReservationUsd: 0,
     ...(followOn?.reservationUsd === undefined ? {} : { reservationUsd: followOn.reservationUsd }),
     ...(followOn?.reservationFloorUsd === undefined
       ? {}

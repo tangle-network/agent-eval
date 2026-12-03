@@ -117,6 +117,7 @@ export {
   type SearchDesignFactors,
   type SearchIntakeBlob,
   type SearchIntakeRequest,
+  type SearchKernelPreflight,
   type SearchLaneBlockReport,
   type SearchLaneBlocks,
   type SearchPoolCandidate,
@@ -126,7 +127,6 @@ export {
   type SearchTaskDrawResult,
   type SearchTaskDrawVerification,
   searchDesignCodec,
-  searchDesignDigest,
   searchIntakeIndex,
   searchLaneBlockReport,
   searchLaneBlocks,
@@ -186,6 +186,7 @@ export {
   countUnusedFinalUnits,
   type FinalEvidencePolicy,
   type FinalEvidenceUse,
+  finalUnitsHeldElsewhere,
   prepareSearchFinalEvidence,
   withFinalEvidenceSources,
 } from './final-evidence'
@@ -488,6 +489,7 @@ export {
 export {
   type RunSearchOptions,
   runSearch,
+  SEARCH_KERNEL_SOURCE,
   type SearchArtifactCodec,
   type SearchCellResult,
   type SearchCellWork,

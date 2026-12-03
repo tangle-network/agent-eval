@@ -15,7 +15,6 @@ export {
   type SearchDesignFactor,
   type SearchDesignFactors,
   searchDesignCodec,
-  searchDesignDigest,
 } from './search-design'
 export {
   type SearchIntakeBlob,
@@ -26,6 +25,7 @@ export {
   type OpenKernelSearchOptions,
   openKernelSearch,
   readSearchHeaderRecord,
+  type SearchKernelPreflight,
 } from './search-kernel-opening'
 export {
   type SearchLaneBlockReport,

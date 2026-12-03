@@ -6,11 +6,15 @@ import type {
   SearchIntakeBlob,
   SearchProposalResult,
 } from './search-kernel-contract'
-import { searchIntakeIndex } from './search-kernel-contract'
-import { SEARCH_ORDER_SALT, searchSeededOrder } from './search-kernel-order'
+import { searchIntakeIndex, USD_TOLERANCE } from './search-kernel-contract'
+import { assertSearchOrderSeed, SEARCH_ORDER_SALT, searchSeededOrder } from './search-kernel-order'
 import { SearchProposalMethodSchema } from './search-ledger'
 import type { SearchRecorder } from './search-ledger-recording'
-import type { SearchAttemptAccounting } from './search-ledger-types'
+import type {
+  SearchAttemptAccounting,
+  SearchLedgerHash,
+  SearchReservation,
+} from './search-ledger-types'
 import type { SearchStateView } from './search-state'
 
 interface SearchIntakeHost<TArtifact> {
@@ -80,21 +84,13 @@ export class SearchKernelIntake<TArtifact> {
         `runSearch: search ${searchId} allocated cells before any intake was recorded, and its proposer now declares one; a changed pool is a derived search`,
       )
     }
-    const { maxNodes } = this.host.state.header!.budget
-    const room =
-      maxNodes === null ? Number.POSITIVE_INFINITY : maxNodes - this.host.state.audit.nodes
-    const declared = proposer.intakeChildren ?? 0
-    if (declared > room) {
-      throw new Error(
-        `runSearch: search ${searchId} declares an intake of ${declared} children, but its maxNodes ${String(maxNodes)} leaves room for ${room}`,
-      )
-    }
+    const reservation = this.assertAdmitted()
 
     const operationId = `intake-${next}`
     await this.host.recorder.startOperation({
       operationId,
       operationKind: 'candidate-generation',
-      reservation: null,
+      reservation,
     })
     await this.host.refresh()
     const root = this.host.state.rootNodeId!
@@ -129,11 +125,24 @@ export class SearchKernelIntake<TArtifact> {
     })
     const { codec, admit } = this.host.options
     const returned = outcome.status === 'failed' ? [] : result.children
+    const rootDigest = this.host.state.node(root)!.artifactDigest
     const byDigest = new Map<string, SearchIntakeBlob['children'][number]>()
+    const dropped: SearchLedgerHash[] = []
     for (const child of returned) {
       const node = codec.node(this.host.recorder, child.artifact)
-      // The same artifact twice is one node: the first return names it.
-      if (byDigest.has(node.artifactDigest)) continue
+      const named = codec.digest?.(child.artifact)
+      if (named !== undefined && named !== node.artifactDigest) {
+        return await this.refuse(
+          operationId,
+          `the codec names an intake child ${named} but stores it as ${node.artifactDigest}`,
+        )
+      }
+      // The root, or an artifact returned again, is not a new node; the
+      // record keeps its digest, so nothing the intake returned goes unseen.
+      if (node.artifactDigest === rootDigest || byDigest.has(node.artifactDigest)) {
+        dropped.push(node.artifactDigest)
+        continue
+      }
       byDigest.set(node.artifactDigest, {
         node,
         label: redactText(child.label, { profile: 'share' }),
@@ -143,13 +152,24 @@ export class SearchKernelIntake<TArtifact> {
       })
       this.host.hold(node.artifactDigest, child.artifact)
     }
+    const declared = proposer.intakeChildren ?? 0
+    if (byDigest.size > declared) {
+      // The node budget and the claim were sized from the declaration, so an
+      // intake that returns more would register nodes nothing priced.
+      return await this.refuse(
+        operationId,
+        `the intake returned ${byDigest.size} distinct children, but its proposer declares at most ${declared} (intakeChildren)`,
+      )
+    }
     const blob: SearchIntakeBlob = {
       kind: 'search-intake',
       proposer: method,
       seed,
-      children: searchSeededOrder([...byDigest.keys()], seed, SEARCH_ORDER_SALT.intake)
-        .slice(0, Math.max(0, room))
-        .map((digest) => byDigest.get(digest)!),
+      returned: returned.length,
+      dropped,
+      children: searchSeededOrder([...byDigest.keys()], seed, SEARCH_ORDER_SALT.intake).map(
+        (digest) => byDigest.get(digest)!,
+      ),
     }
     await this.host.recorder.recordOperation({
       operationId,
@@ -162,6 +182,46 @@ export class SearchKernelIntake<TArtifact> {
     await this.host.refresh()
     if (outcome.status === 'failed') throw new Error(outcome.failure.message)
     await this.finish(operationId)
+  }
+
+  /**
+   * Refuse an intake the search cannot hold, before it is asked: more declared
+   * children than `maxNodes` leaves room for, or an intake price the cap does
+   * not admit. Returns the reservation the intake runs under. A proposer with
+   * no intake, and a search whose intake is already recorded, pass.
+   */
+  assertAdmitted(): SearchReservation | null {
+    const { proposer } = this.host.options
+    if (!proposer.intake) return null
+    const state = this.host.state
+    for (let index = 0; ; index++) {
+      const operation = state.operation(`intake-${index}`)
+      if (!operation) break
+      if (operation.recorded && operation.outcome !== 'failed') return null
+    }
+    const searchId = this.host.recorder.searchId
+    // The registration order is drawn from the search seed.
+    assertSearchOrderSeed(state.header!.policy.seed, `runSearch: search ${searchId}'s intake`)
+    const { maxNodes } = state.header!.budget
+    const room = maxNodes === null ? Number.POSITIVE_INFINITY : maxNodes - state.audit.nodes
+    const declared = proposer.intakeChildren ?? 0
+    if (declared > room) {
+      throw new Error(
+        `runSearch: search ${searchId} declares an intake of ${declared} children, but its maxNodes ${String(maxNodes)} leaves room for ${room}`,
+      )
+    }
+    const usd = proposer.intakeReservationUsd ?? 0
+    if (!Number.isFinite(usd) || usd < 0) {
+      throw new TypeError('runSearch: intakeReservationUsd must be a finite non-negative number')
+    }
+    if (usd === 0) return null
+    const { headroomUsd } = state.budget
+    if (headroomUsd !== null && usd > headroomUsd + USD_TOLERANCE) {
+      throw new Error(
+        `runSearch: search ${searchId} prices its intake at $${usd}, but its cap leaves $${headroomUsd}`,
+      )
+    }
+    return { kind: 'estimate', usd }
   }
 
   /** Register every child a recorded intake holds, each once. */
@@ -201,8 +261,7 @@ export class SearchKernelIntake<TArtifact> {
       })
       await this.host.refresh()
       const node = this.host.state.node(nodeId)!
-      // The root or an earlier child returned again is a second edge into a
-      // node that is already measured or admitted.
+      // A node whose first edge is another one was decided by that edge.
       if (node.edgeIds[0] !== edgeId) continue
       if (child.invalid !== null && node.status !== 'invalid') {
         await this.host.recorder.decideNode({
@@ -214,6 +273,13 @@ export class SearchKernelIntake<TArtifact> {
         await this.host.refresh()
       }
     }
+  }
+
+  /** Record the intake failed with `why` and stop the search with it. */
+  private async refuse(operationId: string, why: string): Promise<never> {
+    const error = new Error(`runSearch: search ${this.host.recorder.searchId}: ${why}`)
+    await this.recordFailure(operationId, error)
+    throw error
   }
 
   private async recordFailure(operationId: string, error: unknown): Promise<void> {

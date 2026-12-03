@@ -48,6 +48,7 @@ import {
   runSearch,
   SEARCH_KERNEL_SOURCE,
   type SearchExecutor,
+  type SearchLane,
   type SearchProposerPort,
   type SearchRunResult,
 } from '../search-kernel'
@@ -71,6 +72,7 @@ import { renderSearchSummary, searchProposerView } from '../search-summary'
 import { type CampaignStorage, createRunCostLedger, fsCampaignStorage } from '../storage'
 import { surfaceDispatchRef, surfaceHash, surfaceHashMatches } from '../surface-identity'
 import {
+  type CampaignCellResult,
   type CampaignResult,
   type GenerationRecord,
   isProposedCandidate,
@@ -195,6 +197,12 @@ export async function runOptimization<TScenario extends Scenario, TArtifact>(
       reservedClaimUsd: opts.search?.reservedClaimUsd ?? 0,
     },
     identity: execution,
+    preflight: {
+      root: baselineSurface,
+      codec: surfaceCodec,
+      lanes: optimizationLanes(opts, candidateConcurrency),
+      proposer: { childrenPerProposal: opts.populationSize },
+    },
   })
 
   const nodes = new SurfaceNodes<TScenario, TArtifact>(
@@ -296,18 +304,26 @@ function optimizationExecutor<TScenario extends Scenario, TArtifact>(
   const { opts, nodes } = run
   const scenarioById = new Map(nodes.scenarios().map((scenario) => [scenario.id, scenario]))
   return {
-    lanes: () => [
-      {
-        name: 'campaign',
-        capacity: candidateConcurrency * (opts.maxConcurrency ?? 2),
-        costCap: 'estimate',
-        cellUsd: 0,
-      },
-    ],
+    lanes: () => optimizationLanes(opts, candidateConcurrency),
     place: () => 'campaign',
     run: (work) => nodes.runCell(work, scenarioById),
     adopt: (work) => nodes.adoptCell(work),
   }
+}
+
+/** The one lane every cell runs on: the campaign runner, priced by estimate from what settles. */
+function optimizationLanes<TScenario extends Scenario, TArtifact>(
+  opts: RunOptimizationOptions<TScenario, TArtifact>,
+  candidateConcurrency: number,
+): SearchLane[] {
+  return [
+    {
+      name: 'campaign',
+      capacity: candidateConcurrency * (opts.maxConcurrency ?? 2),
+      costCap: 'estimate',
+      cellUsd: 0,
+    },
+  ]
 }
 
 /** The proposer port: each proposal analyses the last generation, then asks the caller's proposer. */
@@ -333,12 +349,7 @@ function optimizationProposerPort<TScenario extends Scenario, TArtifact>(
       // While train is the ranked split the baseline is every scenario, as it
       // always was; with a selection split it is the train scenarios the
       // allocator gave the root as feedback.
-      const ranksOnTrain = earlier.header!.splits.selection.tasks.length === 0
-      assertBaselineComplete(
-        run,
-        rootCampaign,
-        ranksOnTrain ? opts.scenarios : nodes.trainScenarios(earlier, root),
-      )
+      assertBaselineComplete(run, rootCampaign, nodes.designedScenarios(earlier, root))
       // A generation is a proposal that registered a candidate; a proposal
       // lost to a crash or made only of re-proposals is not one.
       const generation = nodes.generations(earlier).length
@@ -532,6 +543,7 @@ function optimizationResult<TScenario extends Scenario, TArtifact>(
       }),
     }))
   const baselineCampaign = nodes.campaign(state, state.rootNodeId!)
+  const heldOutCells = nodes.heldOutCells(state)
   return {
     generations,
     baselineSurface,
@@ -540,25 +552,29 @@ function optimizationResult<TScenario extends Scenario, TArtifact>(
     ...(firstEdge.operator !== 'seed' && firstEdge.label ? { winnerLabel: firstEdge.label } : {}),
     ...(winnerRationale ? { winnerRationale } : {}),
     baselineCampaign,
-    cost: withUncapturedAgentSpend(costLedger.summary(), [
-      ...searchCampaigns({ baselineCampaign, generations }),
-      // Selection and test cells belong to no proposer-facing campaign, and
-      // their agent spend still counts.
-      { label: 'search.held-out', cells: nodes.heldOutCells(state) },
-    ]),
+    cost: withUncapturedAgentSpend(
+      costLedger.summary(),
+      searchCampaigns({ baselineCampaign, generations, heldOutCells }),
+    ),
     searchHistory: recorder.receipt({
       producerId: opts.historyProducerId ?? opts.proposer.kind,
       runId: runDir,
     }),
     paretoFrontier: nodes.frontier(state),
+    ...(heldOutCells.length > 0 ? { heldOutCells } : {}),
     ...(result.claim ? { searchClaim: result.claim } : {}),
     ...(result.claimVerification ? { searchClaimVerification: result.claimVerification } : {}),
   }
 }
 
-/** Each distinct campaign a search measured, labeled by its surface. */
+/** Each distinct campaign a search measured, labeled by its surface, and the
+ * selection and test cells, which belong to no proposer-facing campaign but
+ * whose agent spend still counts. */
 export function searchCampaigns<TArtifact, TScenario extends Scenario>(
-  search: Pick<RunOptimizationResult<TArtifact, TScenario>, 'baselineCampaign' | 'generations'>,
+  search: Pick<
+    RunOptimizationResult<TArtifact, TScenario>,
+    'baselineCampaign' | 'generations' | 'heldOutCells'
+  >,
 ) {
   const labeled = new Map<CampaignResult<TArtifact, TScenario>, string>([
     [search.baselineCampaign, 'search.baseline'],
@@ -568,7 +584,11 @@ export function searchCampaigns<TArtifact, TScenario extends Scenario>(
       if (!labeled.has(campaign)) labeled.set(campaign, `search.${hash.slice(0, 12)}`)
     }
   }
-  return [...labeled].map(([campaign, label]) => ({ label, cells: campaign.cells }))
+  const campaigns = [...labeled].map(([campaign, label]) => ({ label, cells: campaign.cells }))
+  const heldOut = search.heldOutCells ?? []
+  return heldOut.length === 0
+    ? campaigns
+    : [...campaigns, { label: 'search.held-out', cells: heldOut }]
 }
 
 /** The default ledger and identities when the caller binds none. Revisions are
@@ -714,8 +734,11 @@ export interface RunOptimizationSearchOptions<TScenario extends Scenario> {
   /** Scenarios sealed for the claim: run once, on the baseline and at most
    *  three finalists, when the search stops expanding. A test split needs
    *  `selectionScenarios`, and a `searchLedger` whose identity pins the judge
-   *  and whose claim declares a `minimumEffect`. Default: none, and the search
-   *  claims nothing. */
+   *  and whose claim declares a `minimumEffect`. A pool of more than three
+   *  candidates is claimed on its top three by selection rank. Default: none,
+   *  and the search claims nothing. `runImprovementLoop` refuses it, with
+   *  `reservedClaimUsd` and `finalEvidence`: its holdout comparison is its
+   *  claim, and its selection scenarios must be disjoint from that holdout. */
   testScenarios?: TScenario[]
   /** Dollars of `costCeiling` held for the claim's cells. Default 0. */
   reservedClaimUsd?: number
@@ -753,6 +776,9 @@ export interface RunOptimizationResult<TArtifact, TScenario extends Scenario> {
   searchHistory: SearchHistoryReceipt
   /** The non-dominated set of measured surfaces by per-scenario composite. */
   paretoFrontier: ParetoParent[]
+  /** The settled selection and test cells: measured, and read by no
+   *  proposer-facing campaign. Absent when the search declared neither split. */
+  heldOutCells?: CampaignCellResult<TArtifact>[]
   /** The claim on the sealed test scenarios; absent when the search declared none. */
   searchClaim?: SearchClaim
   /** The claim made again from the ledger alone; absent without a claim. */

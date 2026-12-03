@@ -1,15 +1,25 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import {
   asha,
+  campaignSplitDigest,
+  developmentClaim,
+  emitLoopProvenance,
+  type Gate,
+  inMemoryCampaignStorage,
   type JudgeConfig,
   openSearchLedger,
   type ProposeContext,
+  runImprovementLoop,
   runOptimization,
+  SEARCH_KERNEL_SOURCE,
   type Scenario,
   type SearchLedgerEvent,
+  type SearchTask,
+  searchTaskSetDigest,
   verifySearchClaim,
 } from '../../src/campaign'
 import { openFinalEvidenceLedger } from '../../src/experiment'
@@ -66,41 +76,101 @@ const ledgerEvents = (path: string): SearchLedgerEvent[] =>
     .filter((line) => line.trim().length > 0)
     .map((line) => (JSON.parse(line) as { event: SearchLedgerEvent }).event)
 
+/** runOptimization with no search option: one proposal of one candidate. */
+const defaults = {
+  scenarios: train,
+  baselineSurface: 'BASE',
+  dispatchWithSurface: async (surface: unknown) => ({ text: String(surface) }),
+  judges: [judge],
+  proposer: { kind: 'defaults-probe', propose: async () => ['WINNER'] },
+  populationSize: 1,
+  maxGenerations: 1,
+  expectUsage: 'off' as const,
+}
+
+/** The identity a search with a sealed claim records: the judge is pinned. */
+const sealedIdentity = {
+  agent: source('agent'),
+  proposer: { kind: 'deterministic' as const, source: source('proposer') },
+  search: source('search-kernel'),
+  model: { provider: 'fixture', alias: 'no-model', unknown: 'deterministic scoring' },
+  judge: source('judge'),
+  claim: {
+    use: 'comparison' as const,
+    population: { id: 'search-options', description: 'synthetic scenarios' },
+    samplingFrame: 'every synthetic scenario',
+    independentUnit: 'id',
+    generalization: 'new-units' as const,
+    minimumEffect: 0.2,
+  },
+}
+
 it('opens the search it always opened when no search option is set', async () => {
-  const result = await runOptimization<TestScenario, TestArtifact>({
-    scenarios: train,
-    baselineSurface: 'BASE',
-    dispatchWithSurface: async (surface) => ({ text: String(surface) }),
-    judges: [judge],
-    proposer: { kind: 'defaults-probe', propose: async () => ['WINNER'] },
-    populationSize: 1,
-    maxGenerations: 1,
-    expectUsage: 'off',
-    runDir,
-  })
+  const result = await runOptimization<TestScenario, TestArtifact>({ ...defaults, runDir })
   expect(result.winnerSurface).toBe('WINNER')
   expect(result.searchClaim).toBeUndefined()
   expect(result.searchClaimVerification).toBeUndefined()
+  expect(result.heldOutCells).toBeUndefined()
+  expect(result.generations[0]!.record.promotedOn).toBeUndefined()
 
   const events = ledgerEvents(join(runDir, 'search', 'ledger.jsonl'))
   const header = events[0]!
   if (header.kind !== 'search-opened') throw new Error('the ledger does not start with its header')
-  expect(header.process.name).toBe('runOptimization')
-  expect(header.process.executionRef.uri).toBe('npm:@tangle-network/agent-eval#runSearch')
-  expect(header.artifacts).toEqual([])
-  expect(header.policy.allocation).toBe('uniform')
-  expect(header.splits.train.tasks.map((task) => task.taskId)).toEqual(train.map(({ id }) => id))
-  expect(header.splits.selection.tasks).toEqual([])
-  expect(header.splits.test.tasks).toEqual([])
-  expect(header.splits.heldOutUnits).toBe(true)
-  expect(header.budget).toEqual({
-    maxUsd: null,
-    maxCells: null,
-    maxNodes: 2,
-    deadline: null,
-    maxConcurrency: null,
-    reservedClaimUsd: 0,
+  // The whole header, field by field: every value is what the run's options
+  // and defaults give, and only the clock is left out.
+  const trainTasks: SearchTask[] = train.map((scenario) => ({
+    taskId: scenario.id,
+    unitId: scenario.id,
+    source: { uri: `scenario://${scenario.id}`, revision: hashCanonical(scenario) },
+  }))
+  const splitDigest = campaignSplitDigest(train, 1)
+  const { occurredAt: _occurredAt, ...opened } = header
+  expect(opened).toEqual({
+    kind: 'search-opened',
+    eventId: 'search-opened',
+    artifacts: [],
+    subject: 'defaults-probe',
+    process: { name: 'runOptimization', executionRef: SEARCH_KERNEL_SOURCE },
+    artifactKind: 'prompt',
+    objective: {
+      metric: 'composite',
+      direction: 'maximize',
+      judge: {
+        unknown: 'runOptimization receives its judges as functions without a pinned source',
+      },
+      claim: developmentClaim(splitDigest),
+    },
+    splits: {
+      train: { taskSetDigest: searchTaskSetDigest(trainTasks), tasks: trainTasks },
+      selection: { taskSetDigest: searchTaskSetDigest([]), tasks: [] },
+      test: { taskSetDigest: searchTaskSetDigest([]), tasks: [] },
+      heldOutUnits: true,
+    },
+    policy: { expansion: 'incumbent', allocation: 'uniform', seed: 42 },
+    budget: {
+      maxUsd: null,
+      maxCells: null,
+      maxNodes: 2,
+      deadline: null,
+      maxConcurrency: null,
+      reservedClaimUsd: 0,
+    },
+    containment: null,
+    derivedFrom: null,
+    identity: {
+      model: {
+        provider: 'unspecified',
+        alias: 'unspecified',
+        unknown: 'runOptimization was not told which model the agent runs',
+      },
+      agent: {
+        uri: 'dispatch-ref:anonymous',
+        revision: hashCanonical({ dispatchRef: 'anonymous' }),
+      },
+      benchmark: { uri: 'campaign://scenarios', revision: splitDigest },
+    },
   })
+  expect(SEARCH_KERNEL_SOURCE.uri).toBe('npm:@tangle-network/agent-eval#runSearch')
   // Every node ran every scenario: the uniform plan.
   const allocated = events.flatMap((event) => (event.kind === 'cell-allocated' ? [event] : []))
   expect(allocated).toHaveLength(2 * train.length)
@@ -136,21 +206,7 @@ it('runs a selection split, asha and a sealed claim when the options turn them o
         path: join(dir, 'search', 'ledger.jsonl'),
         searchId: 'search-options',
       }),
-      identity: {
-        agent: source('agent'),
-        proposer: { kind: 'deterministic' as const, source: source('proposer') },
-        search: source('search-kernel'),
-        model: { provider: 'fixture', alias: 'no-model', unknown: 'deterministic scoring' },
-        judge: source('judge'),
-        claim: {
-          use: 'comparison' as const,
-          population: { id: 'search-options', description: 'synthetic scenarios' },
-          samplingFrame: 'every synthetic scenario',
-          independentUnit: 'id',
-          generalization: 'new-units' as const,
-          minimumEffect: 0.2,
-        },
-      },
+      identity: sealedIdentity,
     },
     search: {
       allocation: asha({ units: 4, eta: 2 }),
@@ -225,6 +281,12 @@ it('runs a selection split, asha and a sealed claim when the options turn them o
     .map((node) => state.unitScores(node.nodeId, 'selection').length)
     .sort((left, right) => left - right)
   expect(selectionUnits).toEqual([4, 8])
+
+  // The generation's promotion was decided on selection, which its record
+  // says; the selection and test cells are on the result for its cost.
+  expect(result.generations[0]!.record.promotedOn).toBe('selection')
+  const heldOut = state.cells().filter((cell) => cell.split !== 'train' && cell.attempts > 0)
+  expect(result.heldOutCells).toHaveLength(heldOut.length)
 })
 
 it('refuses an allocator whose repeats differ from the run and a scenario listed in two splits', async () => {
@@ -251,4 +313,141 @@ it('refuses an allocator whose repeats differ from the run and a scenario listed
       search: { selectionScenarios: [train[0]!] },
     }),
   ).rejects.toThrow('appears twice')
+})
+
+it('refuses a search the kernel would refuse before it writes a ledger or reserves a unit', async () => {
+  const ledgerPath = join(runDir, 'search', 'ledger.jsonl')
+  const finalEvidence = {
+    ledger: openFinalEvidenceLedger({ path: join(runDir, 'final-evidence.jsonl') }),
+    requestId: 'unpinned-judge',
+    evaluatorDigest: source('judge').revision,
+  }
+  const { judge: _pinned, ...unpinned } = sealedIdentity
+  await expect(
+    runOptimization<TestScenario, TestArtifact>({
+      ...defaults,
+      runDir,
+      costCeiling: 5,
+      searchLedger: {
+        ledger: openSearchLedger({ path: ledgerPath, searchId: 'unpinned-judge' }),
+        identity: unpinned,
+      },
+      search: {
+        selectionScenarios: selection,
+        testScenarios: test,
+        reservedClaimUsd: 1,
+        finalEvidence,
+      },
+    }),
+  ).rejects.toThrow('its judge is not pinned')
+  expect(existsSync(ledgerPath)).toBe(false)
+  const shared = await finalEvidence.ledger.read()
+  if (!shared.succeeded) throw new Error(shared.error.message)
+  expect(shared.value).toEqual([])
+})
+
+/** The revision of the kernel definition before intake reservations. */
+const EARLIER_KERNEL_REVISION =
+  'sha256:b3ba1d61ba0a372568c30db8951cbb0cfe1741c75c084af412634d498c44a990'
+
+it('refuses to continue a ledger that another kernel revision opened', async () => {
+  // A first run writes the header these options open with; it names no run directory.
+  const first = join(runDir, 'first')
+  mkdirSync(first)
+  await runOptimization<TestScenario, TestArtifact>({ ...defaults, runDir: first })
+  const header = ledgerEvents(join(first, 'search', 'ledger.jsonl'))[0]!
+  if (header.kind !== 'search-opened') throw new Error('the ledger does not start with its header')
+  /** A run directory whose default ledger holds that header under `revision`. */
+  const openedUnder = async (name: string, revision: string): Promise<string> => {
+    const dir = join(runDir, name)
+    mkdirSync(join(dir, 'search'), { recursive: true })
+    const digest = createHash('sha256').update(dir).digest('hex').slice(0, 16)
+    const ledger = openSearchLedger({
+      path: join(dir, 'search', 'ledger.jsonl'),
+      searchId: `optimization-${digest}`,
+    })
+    const executionRef = { ...header.process.executionRef, revision }
+    await ledger.append({ ...header, process: { ...header.process, executionRef } })
+    return dir
+  }
+  // Under this kernel's revision the header is the same search: it continues.
+  const same = await openedUnder('same', SEARCH_KERNEL_SOURCE.revision)
+  const continued = await runOptimization<TestScenario, TestArtifact>({ ...defaults, runDir: same })
+  expect(continued.winnerSurface).toBe('WINNER')
+  // Under the earlier revision it is refused before a cell runs.
+  expect(EARLIER_KERNEL_REVISION).not.toBe(SEARCH_KERNEL_SOURCE.revision)
+  const earlier = await openedUnder('earlier', EARLIER_KERNEL_REVISION)
+  await expect(
+    runOptimization<TestScenario, TestArtifact>({ ...defaults, runDir: earlier }),
+  ).rejects.toThrow('a changed search is a derived search')
+  expect(ledgerEvents(join(earlier, 'search', 'ledger.jsonl'))).toHaveLength(1)
+})
+
+it('runs a selection split inside runImprovementLoop, whose holdout stays its only claim', async () => {
+  const holdout = scenarios('holdout', 6, 40)
+  const ship: Gate<TestArtifact, TestScenario> = {
+    name: 'ship-probe',
+    async decide() {
+      return { decision: 'ship', reasons: ['probe'], contributingGates: [] }
+    },
+  }
+  const loop = {
+    ...defaults,
+    holdoutScenarios: holdout,
+    proposer: { kind: 'loop-probe', propose: async () => ['WINNER', 'LOSER'] },
+    populationSize: 2,
+    gate: ship,
+    autoOnPromote: 'none' as const,
+    runDir,
+  }
+  // A sealed search claim would be a second verdict in the same run.
+  await expect(
+    runImprovementLoop<TestScenario, TestArtifact>({
+      ...loop,
+      search: { selectionScenarios: selection, testScenarios: test },
+    }),
+  ).rejects.toThrow('must be unset')
+  // A selection scenario the gate also measures would pick the winner on the gate's units.
+  await expect(
+    runImprovementLoop<TestScenario, TestArtifact>({
+      ...loop,
+      search: { selectionScenarios: [...selection, holdout[0]!] },
+    }),
+  ).rejects.toThrow('search.selectionScenarios and holdoutScenarios must be disjoint')
+
+  const result = await runImprovementLoop<TestScenario, TestArtifact>({
+    ...loop,
+    search: { allocation: asha({ units: 4, eta: 2 }), selectionScenarios: selection },
+  })
+  expect(result.winnerSurface).toBe('WINNER')
+  expect(result.gateResult.decision).toBe('ship')
+  expect(result.generations[0]!.record.promotedOn).toBe('selection')
+  // The selection cells belong to no proposer-facing campaign, and the loop's
+  // cost reads them with every other cell it ran.
+  const heldOut = result.heldOutCells ?? []
+  expect(heldOut.length).toBeGreaterThan(0)
+  expect(heldOut.every((cell) => cell.scenarioId.startsWith('selection-'))).toBe(true)
+  expect(
+    result.cost.incompleteReasons.some((reason) => reason.startsWith('search.held-out: ')),
+  ).toBe(true)
+  // A loop provenance record is a chain of train-composite promotions, which
+  // this search did not make.
+  await expect(
+    emitLoopProvenance({
+      runId: 'selection-loop',
+      runDir,
+      timestamp: '2026-12-02T00:00:00.000Z',
+      baselineSurface: 'BASE',
+      winnerSurface: result.winnerSurface,
+      baselineSearchCampaign: result.baselineCampaign,
+      generations: result.generations.map(({ record, surfaces }) => ({ ...record, surfaces })),
+      gate: result.gateResult,
+      baselineOnHoldout: result.baselineOnHoldout,
+      winnerOnHoldout: result.winnerOnHoldout,
+      costReceipts: [],
+      totalCostUsd: 0,
+      totalDurationMs: 0,
+      storage: inMemoryCampaignStorage(),
+    }),
+  ).rejects.toThrow('promoted on its selection split')
 })

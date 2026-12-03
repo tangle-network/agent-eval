@@ -10,7 +10,7 @@
  * (`verifySearchTaskDraw`) and compares.
  */
 import { canonicalString, compareCodeUnits } from '../ledger-core/canonical'
-import { SEARCH_ORDER_SALT, searchSeededOrder } from './search-kernel-order'
+import { assertSearchOrderSeed, SEARCH_ORDER_SALT, searchSeededOrder } from './search-kernel-order'
 import type {
   SearchLedgerHash,
   SearchOpenedEvent,
@@ -24,7 +24,7 @@ import { searchTaskSetDigest } from './search-state-identity'
 export const SEARCH_TASK_DRAW_ROLE = 'task-draw'
 
 const TASK_DRAW_RULE =
-  'units are the distinct unitIds of the dataset tasks; in the seeded order of the units, the first units are the test split, the next the selection split, the next the train split, and the rest stay unused; every task of a unit goes with its unit'
+  'units are the distinct unitIds of the dataset tasks less the excluded units; in the seeded order of the units, the first units are the test split, the next the selection split, the next the train split, and the rest stay unused; every task of a unit goes with its unit'
 
 export interface SearchTaskDrawOptions {
   /** The dataset at a pinned revision. */
@@ -32,8 +32,13 @@ export interface SearchTaskDrawOptions {
   /** Every task the dataset offers this search. */
   tasks: readonly SearchTask[]
   seed: number
-  /** Units of each split. Their sum may not exceed the dataset's units. */
+  /** Units of each split. Their sum may not exceed the dataset's units less
+   * the excluded ones. */
   units: Readonly<Record<SearchSplit, number>>
+  /** Unit ids no split may take: for example the units another search holds
+   * as sealed evidence in the shared final-evidence ledger. Recorded with the
+   * draw, so it can be made again from its record. Default: none. */
+  exclude?: readonly string[]
 }
 
 /** The record the header binds: enough to make the draw again. */
@@ -46,6 +51,8 @@ export interface SearchTaskDraw {
   /** The dataset's tasks in taskId order. */
   tasks: SearchTask[]
   taskSetDigest: SearchLedgerHash
+  /** Dataset units the draw was not allowed to take, in code-unit order. */
+  excluded: string[]
   /** Unit ids of each split in drawn order, and the units no split took. */
   units: Record<SearchSplit, string[]> & { unused: string[] }
 }
@@ -58,9 +65,7 @@ export interface SearchTaskDrawResult {
 /** Draw the three splits from a dataset's tasks. */
 export function drawSearchTasks(options: SearchTaskDrawOptions): SearchTaskDrawResult {
   const { seed } = options
-  if (!Number.isSafeInteger(seed)) {
-    throw new TypeError(`drawSearchTasks: seed must be a safe integer, got ${String(seed)}`)
-  }
+  assertSearchOrderSeed(seed, 'drawSearchTasks')
   const sizes = { train: 0, selection: 0, test: 0 }
   for (const split of ['train', 'selection', 'test'] as const) {
     const size = options.units[split]
@@ -87,13 +92,20 @@ export function drawSearchTasks(options: SearchTaskDrawOptions): SearchTaskDrawR
     if (unit) unit.push(task)
     else byUnit.set(task.unitId, [task])
   }
+  // Only units the dataset holds are excluded, so the record names exactly
+  // the units the draw could not take.
+  const excluded = [...new Set(options.exclude ?? [])]
+    .filter((unitId) => byUnit.has(unitId))
+    .sort(compareCodeUnits)
+  const closed = new Set(excluded)
+  const open = [...byUnit.keys()].filter((unitId) => !closed.has(unitId))
   const wanted = sizes.train + sizes.selection + sizes.test
-  if (wanted > byUnit.size) {
+  if (wanted > open.length) {
     throw new Error(
-      `drawSearchTasks: the splits ask for ${wanted} units, but the dataset holds ${byUnit.size}; a search larger than its task pool is refused`,
+      `drawSearchTasks: the splits ask for ${wanted} units, but the dataset holds ${byUnit.size}, ${excluded.length} of them excluded; a search larger than its task pool is refused`,
     )
   }
-  const order = searchSeededOrder([...byUnit.keys()], seed, SEARCH_ORDER_SALT.taskDraw)
+  const order = searchSeededOrder(open, seed, SEARCH_ORDER_SALT.taskDraw)
   const test = order.slice(0, sizes.test)
   const selection = order.slice(sizes.test, sizes.test + sizes.selection)
   const train = order.slice(sizes.test + sizes.selection, wanted)
@@ -108,6 +120,7 @@ export function drawSearchTasks(options: SearchTaskDrawOptions): SearchTaskDrawR
       sizes,
       tasks: sorted,
       taskSetDigest: searchTaskSetDigest(sorted),
+      excluded,
       units: { train, selection, test, unused: order.slice(wanted) },
     },
     splits: { train: tasksOf(train), selection: tasksOf(selection), test: tasksOf(test) },
@@ -147,6 +160,7 @@ export function verifySearchTaskDraw(
       tasks: draw.tasks,
       seed: draw.seed,
       units: draw.sizes,
+      exclude: draw.excluded,
     })
   } catch (error) {
     return {

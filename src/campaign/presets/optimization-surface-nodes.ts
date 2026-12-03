@@ -120,6 +120,16 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     return this.opts.scenarios.filter((scenario) => planned.has(scenario.id))
   }
 
+  /**
+   * The train scenarios a node's coverage is read over. While train is the
+   * ranked split every node is designed to run every scenario, as it always
+   * was; with a selection split, a node runs the train scenarios the allocator
+   * planned for it as the proposer's feedback, which may be few or none.
+   */
+  designedScenarios(state: SearchStateView, nodeId: string): TScenario[] {
+    return rankedOnSelection(state) ? this.trainScenarios(state, nodeId) : this.opts.scenarios
+  }
+
   /** The settled selection and test cells of every node: measured, and read
    * by no proposer-facing campaign. */
   heldOutCells(state: SearchStateView): CampaignCellResult<TArtifact>[] {
@@ -254,7 +264,7 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     const reps = this.opts.reps ?? 1
     const coverage = campaignCoverage(
       campaign.cells,
-      this.opts.scenarios,
+      this.designedScenarios(state, nodeId),
       reps,
       (this.opts.judges?.length ?? 0) > 0,
     )
@@ -340,6 +350,9 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
         candidates,
         promoted:
           next !== leader && nodeIds.includes(next) ? [surfaceHash(this.surface(state, next))] : [],
+        // The policy ranks on selection when the search has that split; the
+        // record says so, since its candidates carry train evidence only.
+        ...(rankedOnSelection(state) ? { promotedOn: 'selection' as const } : {}),
       })
       leader = next
     }
@@ -352,12 +365,16 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     expansion: number,
   ): GenerationCandidate {
     const campaign = this.campaign(state, nodeId)
+    const designed = this.designedScenarios(state, nodeId)
     const coverage = campaignCoverage(
       campaign.cells,
-      this.opts.scenarios,
+      designed,
       this.opts.reps ?? 1,
       (this.opts.judges?.length ?? 0) > 0,
     )
+    // Under a selection split a node with no designed train cell has no train
+    // evidence to be eligible on.
+    const eligible = coverage.complete && (designed.length > 0 || !rankedOnSelection(state))
     const breakdown = campaignBreakdown(campaign, this.evidence())
     const child = this.proposal(state, expansion)!.children.find(
       (entry) => state.nodeIdForDigest(entry.node.artifactDigest) === nodeId,
@@ -365,7 +382,7 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     return {
       surfaceHash: surfaceHash(this.surface(state, nodeId)),
       composite: campaignMeanCompositeOrNull(campaign),
-      eligibleForPromotion: coverage.complete,
+      eligibleForPromotion: eligible,
       coverage: {
         expectedCells: coverage.expectedCellIds.length,
         scorableCells: coverage.scorableCellIds.length,
@@ -518,6 +535,11 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     cells.set(`${cell.scenarioId}:${cell.rep}`, cell)
     this.cells.set(nodeId, cells)
   }
+}
+
+/** Whether the search's policy ranks on a selection split rather than on train. */
+function rankedOnSelection(state: SearchStateView): boolean {
+  return state.header!.splits.selection.tasks.length > 0
 }
 
 /** A scored campaign as a frontier member: per-scenario composite objectives. */

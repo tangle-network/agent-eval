@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -238,15 +238,31 @@ it('runs a pool of designs to a sealed claim across a killed search process', as
   expect(new Set(reserved.exposure?.measurement.candidateDigests)).toEqual(
     new Set([...finalists].map((nodeId) => state.node(nodeId)!.artifactDigest)),
   )
-  // Another search that draws the same test units is refused before it opens.
-  const second = designSearchOptions(dir, runner)
-  await expect(
-    runDesignSearch({
-      ...second,
-      ledger: openSearchLedger({ path: join(dir, 'second.jsonl'), searchId: 'second-search' }),
-      finalEvidence: { ...second.finalEvidence!, requestId: 'second-search' },
-    }),
-  ).rejects.toThrow('final evidence requires 24 independent units; 0 unused in the fixed roster')
+  // A second search on the same dataset draws only units no other search
+  // holds. The first holds its 24 test units, which leaves 36 of the 60: a
+  // second search of the first one's size does not fit and is refused before
+  // it writes anything, and a smaller one draws its splits from the 36.
+  const second = designSearchOptions(dir, cellRunner(join(dir, 'second-attempts')))
+  const secondSearch = {
+    ...second,
+    ledger: openSearchLedger({ path: join(dir, 'second.jsonl'), searchId: 'second-search' }),
+    finalEvidence: { ...second.finalEvidence!, requestId: 'second-search' },
+  }
+  await expect(runDesignSearch(secondSearch)).rejects.toThrow(
+    'the splits ask for 40 units, but the dataset holds 60, 24 of them excluded',
+  )
+  expect(existsSync(join(dir, 'second.jsonl'))).toBe(false)
+  const smaller = await runDesignSearch({
+    ...secondSearch,
+    tasks: { ...second.tasks, units: { train: 0, selection: 12, test: 24 } },
+  })
+  expect(smaller.taskDraw.excluded).toEqual([...draw.units.test].sort())
+  const firstTest = new Set(draw.units.test)
+  expect(smaller.taskDraw.units.test.some((unitId) => firstTest.has(unitId))).toBe(false)
+  expect(verifySearchTaskDraw(smaller.state.header!, smaller.taskDraw)).toEqual({
+    status: 'verified',
+  })
+  expect(verifySearchClaim(smaller.state)).toEqual({ status: 'verified' })
 
   // The intake's stored output names the pool in the order it was registered.
   const intake = state.operation('intake-0')!
@@ -254,6 +270,8 @@ it('runs a pool of designs to a sealed claim across a killed search process', as
     intake.artifacts.find((artifact) => artifact.role === 'intake')!,
   ) as SearchIntakeBlob
   expect(intakeBlob.seed).toBe(SEED)
+  expect(intakeBlob.returned).toBe(POOL.length)
+  expect(intakeBlob.dropped).toEqual([])
   expect(intakeBlob.children.map((child) => child.node.artifactDigest)).toEqual(
     state
       .nodes()
@@ -301,4 +319,44 @@ it('refuses to continue a search with another pool', async () => {
   const reordered = await runDesignSearch({ ...resumed, pool: [...POOL].reverse() })
   expect(reordered.claim?.decision).toBe('ship')
   expect(verifySearchClaim(reordered.state)).toEqual({ status: 'verified' })
+})
+
+it('refuses a search the kernel would refuse before it writes or reserves anything', async () => {
+  const runner = cellRunner(join(dir, 'attempts'))
+  const options = designSearchOptions(dir, runner)
+  const sharedRecords = async (): Promise<unknown[]> => {
+    const shared = await openFinalEvidenceLedger({ path: finalEvidencePath(dir) }).read()
+    if (!shared.succeeded) throw new Error(shared.error.message)
+    return shared.value
+  }
+  const refusedUntouched = async (refused: Promise<unknown>, message: string): Promise<void> => {
+    await expect(refused).rejects.toThrow(message)
+    expect(existsSync(ledgerPath())).toBe(false)
+    expect(await sharedRecords()).toEqual([])
+    expect(runner.ran).toEqual([])
+  }
+  // A cap that holds the claim's reserve but not the control and one screen of the pool.
+  await refusedUntouched(
+    runDesignSearch({ ...options, budget: { maxUsd: 5 } }),
+    'does not cover the root and one screening round',
+  )
+  // A node budget smaller than the control and the pool.
+  await refusedUntouched(
+    runDesignSearch({ ...options, budget: { maxUsd: 10, maxNodes: 3 } }),
+    'declares an intake of 4 children, but its maxNodes 3 leaves room for 2',
+  )
+  // A unit path the task scenario's own id would answer.
+  const { claim } = options.objective
+  await refusedUntouched(
+    runDesignSearch({
+      ...options,
+      objective: { ...options.objective, claim: { ...claim, independentUnit: 'id' } },
+    }),
+    "would read the task scenario's own id",
+  )
+  // A seed the seeded orders cannot read whole: it differs from 0 only above bit 31.
+  await refusedUntouched(
+    runDesignSearch({ ...options, seed: 2 ** 32 }),
+    'seed must be an integer from 0 to 4294967295',
+  )
 })

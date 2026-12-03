@@ -326,12 +326,45 @@ async function readFinalHistory(ledger: FinalEvidenceLedger): Promise<FinalEvide
   return history.value
 }
 
+/**
+ * Independent units of `scenarios` the shared ledger holds for a request other
+ * than `policy.requestId`: reserved or exposed as final evidence, or, with
+ * source identities, sharing a source another request used. A search draws
+ * its sealed units from the rest. This read is advisory; the shared journal's
+ * locked reserve at search open enforces it.
+ */
+export async function finalUnitsHeldElsewhere<TScenario extends Scenario>(
+  policy: Pick<FinalEvidencePolicy, 'ledger' | 'requestId' | 'sourceDigestByScenarioId'>,
+  claim: EvaluationClaim,
+  scenarios: readonly TScenario[],
+): Promise<Set<string>> {
+  const units = evaluationUnitMap(claim, scenarios)
+  const sources = policy.sourceDigestByScenarioId && new Map(policy.sourceDigestByScenarioId)
+  if (sources) {
+    assertSourceIdentities(sources)
+    assertSourceUnitBindings(units, sources)
+  }
+  const records = await readFinalHistory(policy.ledger)
+  return unavailableUnits(records, units, sources, policy.requestId)
+}
+
 function unusedUnitCount(
   records: FinalEvidenceRecord[],
   units: ReadonlyMap<string, string>,
   sourceById: ReadonlyMap<string, LedgerHash> | undefined,
   resumeRequestId?: string,
 ): number {
+  const held = unavailableUnits(records, units, sourceById, resumeRequestId)
+  return new Set([...units.values()].filter((unit) => !held.has(unit))).size
+}
+
+/** The units of `units` an earlier request reserved, exposed or used by source. */
+function unavailableUnits(
+  records: FinalEvidenceRecord[],
+  units: ReadonlyMap<string, string>,
+  sourceById: ReadonlyMap<string, LedgerHash> | undefined,
+  resumeRequestId?: string,
+): Set<string> {
   const unavailable = new Set<string>()
   const sources = new Set<string>()
   for (const { reservation } of records) {
@@ -345,12 +378,12 @@ function unusedUnitCount(
     for (const source of reservation.sourceDigests ?? []) sources.add(source)
     for (const source of reservation.developmentSourceDigests ?? []) sources.add(source)
   }
-  const unused = new Set(units.values())
+  const held = new Set<string>()
   for (const [id, unit] of units) {
     const source = sourceById?.get(id)
-    if (unavailable.has(unit) || (source !== undefined && sources.has(source))) unused.delete(unit)
+    if (unavailable.has(unit) || (source !== undefined && sources.has(source))) held.add(unit)
   }
-  return unused.size
+  return held
 }
 
 async function assertUnusedCapacity(

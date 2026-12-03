@@ -144,18 +144,26 @@ export class SearchKernel<TArtifact> {
     }
   }
 
+  /**
+   * The refusals the kernel makes before its first cell, made on a search
+   * that exists nowhere else: an opened ledger with nothing in it but its
+   * header (a copy held in memory). It registers the root, then refuses what
+   * `run` would refuse before allocating a cell: a policy or allocator other
+   * than the header names, a claim the header cannot make or the cap cannot
+   * reserve, and an intake the node budget or the cap cannot hold. Nothing is
+   * run and no proposer is called.
+   */
+  async preflight(): Promise<void> {
+    await this.refresh()
+    this.assertOpenedAs()
+    await this.seedRoot()
+    this.claim.assertReady()
+    this.intake.assertAdmitted()
+  }
+
   private async runLocked(): Promise<SearchRunResult> {
     await this.refresh()
-    const header = this.state.header
-    if (!header) throw new Error(`runSearch: search ${this.recorder.searchId} has not been opened`)
-    if (
-      header.policy.expansion !== this.options.policy.name ||
-      header.policy.allocation !== this.options.allocation.name
-    ) {
-      throw new Error(
-        `runSearch: search ${this.recorder.searchId} was opened with policy ${header.policy.expansion} and allocation ${header.policy.allocation}, not ${this.options.policy.name} and ${this.options.allocation.name}`,
-      )
-    }
+    this.assertOpenedAs()
     if (this.state.closed) return closedSearchResult(this.state)
     await this.restore()
     const { signal } = this.options
@@ -182,7 +190,22 @@ export class SearchKernel<TArtifact> {
 
   // ── Start and resume ────────────────────────────────────────────────
 
-  private async restore(): Promise<void> {
+  /** Refuse a ledger opened under another policy or allocator. */
+  private assertOpenedAs(): void {
+    const header = this.state.header
+    if (!header) throw new Error(`runSearch: search ${this.recorder.searchId} has not been opened`)
+    if (
+      header.policy.expansion !== this.options.policy.name ||
+      header.policy.allocation !== this.options.allocation.name
+    ) {
+      throw new Error(
+        `runSearch: search ${this.recorder.searchId} was opened with policy ${header.policy.expansion} and allocation ${header.policy.allocation}, not ${this.options.policy.name} and ${this.options.allocation.name}`,
+      )
+    }
+  }
+
+  /** Register the root on a new ledger, or refuse a resumed one that started elsewhere. */
+  private async seedRoot(): Promise<void> {
     const rootInput = this.options.codec.node(this.recorder, this.options.root)
     const rootId = this.state.rootNodeId
     if (rootId === null) {
@@ -207,6 +230,10 @@ export class SearchKernel<TArtifact> {
     const root = this.state.rootNodeId!
     this.artifacts.seed(root, this.options.root)
     this.expansionOf.set(root, -1)
+  }
+
+  private async restore(): Promise<void> {
+    await this.seedRoot()
     if (this.state.audit.cells.allocated === 0) this.claim.assertReady()
     await this.claim.restore()
     // The intake's children are registered here, before the loops below admit

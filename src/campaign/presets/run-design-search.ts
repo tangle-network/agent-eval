@@ -7,13 +7,16 @@
  * preset turns every part of the path on:
  *
  * - the task draw (test, selection and train units) is made from the dataset
- *   and the seed and written to the ledger header before any cell;
+ *   and the seed, from the units no other search holds as sealed evidence in
+ *   the operator's shared final-evidence ledger, and written to the ledger
+ *   header before any cell;
  * - every pool design is registered through the proposer port's intake, in a
  *   seeded order, before any cell is allocated;
  * - `asha` screens the designs on the selection split and measures further the
  *   ones that rank; train units are run only for a follow-on proposer to read;
  * - the sealed test split is run once, on the control and at most three
- *   finalists, and the search closes with the claim made from it;
+ *   finalists, and the search closes with the claim made from it: a pool
+ *   larger than three is claimed only on its top three by screen rank;
  * - a dollar cap bounds the search, with the claim's cells reserved under it
  *   from the start;
  * - the drawn test units are reserved in the operator's shared final-evidence
@@ -21,19 +24,21 @@
  * - every cell of one task unit runs on one lane, so no comparison between
  *   arms on a unit mixes two lanes.
  *
+ * Everything the kernel would refuse before its first cell is refused before
+ * the ledger is written or a sealed unit reserved (`openKernelSearch`).
+ *
  * The ledger is the only checkpoint: calling again with the same options on
  * the same ledger continues an interrupted search.
  */
 import type { EvaluationClaim } from '../../experiment/claim'
 import { type AshaOptions, asha } from '../allocation'
-import { captureClaimEvidencePolicy, type FinalEvidencePolicy } from '../final-evidence'
-import { searchClaimReserveUsd } from '../search-claim'
 import {
-  type SearchDesign,
-  type SearchDesignFactors,
-  searchDesignCodec,
-  searchDesignDigest,
-} from '../search-design'
+  captureClaimEvidencePolicy,
+  type FinalEvidencePolicy,
+  finalUnitsHeldElsewhere,
+} from '../final-evidence'
+import { searchClaimReserveUsd } from '../search-claim'
+import { type SearchDesign, type SearchDesignFactors, searchDesignCodec } from '../search-design'
 import {
   type RunSearchOptions,
   runSearch,
@@ -50,6 +55,7 @@ import {
   searchLaneBlocks,
 } from '../search-lane-blocks'
 import type { SearchLedger } from '../search-ledger'
+import { readSearchBlob } from '../search-ledger-recording'
 import type {
   SearchExecutionIdentity,
   SearchNodeStatus,
@@ -81,7 +87,9 @@ export interface RunDesignSearchOptions<
   control: SearchDesign<TSpec, TFactors>
   /** Designs written before the search. Each is registered before any cell runs. */
   pool: ReadonlyArray<SearchDesign<TSpec, TFactors>>
-  /** The pinned dataset and how many of its units each split draws. */
+  /** The pinned dataset and how many of its units each split draws. Units the
+   * shared final-evidence ledger holds for another search are added to
+   * `exclude` when the search opens. */
   tasks: Omit<SearchTaskDrawOptions, 'seed'>
   /** Seeds the task draw, the registration order, the lane blocks and the allocator. */
   seed: number
@@ -99,7 +107,8 @@ export interface RunDesignSearchOptions<
    * a comparison or certification claim on a file ledger is refused without
    * it, and continuing a search needs the policy it was opened with. Each
    * task is one scenario of the policy: its id is the task id, and its unit
-   * is written where the claim's `independentUnit` reads it. */
+   * is written where the claim's `independentUnit` reads it, so that path may
+   * not start with `id` or `kind`. */
   finalEvidence?: FinalEvidencePolicy
   /** The agent and model the designs run on. */
   identity: Omit<SearchExecutionIdentity, 'benchmark'>
@@ -173,20 +182,27 @@ export async function runDesignSearch<
   if (!Number.isFinite(budget.maxUsd) || budget.maxUsd <= 0) {
     throw new TypeError('runDesignSearch: budget.maxUsd must be a positive dollar cap')
   }
-  const controlDigest = searchDesignDigest(control)
-  const repeat = pool.find((design) => searchDesignDigest(design) === controlDigest)
+  const { claim } = options.objective
+  const unitKey = claim.independentUnit.split('.')[0]
+  if (unitKey === 'id' || unitKey === 'kind') {
+    throw new TypeError(
+      `runDesignSearch: the claim's independentUnit ${claim.independentUnit} would read the task scenario's own ${unitKey}; name the unit under another key, such as unitId`,
+    )
+  }
+  const codec = searchDesignCodec<TSpec, TFactors>()
+  const controlDigest = codec.digest(control)
+  const repeat = pool.find((design) => codec.digest(design) === controlDigest)
   if (repeat) {
     throw new TypeError(`runDesignSearch: pool design ${repeat.label} is the control`)
   }
-  const { claim } = options.objective
   const finalEvidence = captureClaimEvidencePolicy(claim, options.finalEvidence)
-  const codec = searchDesignCodec<TSpec, TFactors>()
   const proposer = searchPoolProposer<SearchDesign<TSpec, TFactors>>({
     candidates: pool.map((design) => ({ artifact: design, label: design.label })),
-    digest: searchDesignDigest,
+    codec,
     followOn: options.proposer,
   })
-  const { draw, splits } = drawSearchTasks({ ...options.tasks, seed })
+  const exclude = await excludedUnits(options, finalEvidence)
+  const { draw, splits } = drawSearchTasks({ ...options.tasks, seed, exclude })
   if (splits.selection.length === 0 || splits.test.length === 0) {
     throw new TypeError(
       'runDesignSearch: the draw needs selection units to screen on and test units to claim on',
@@ -205,7 +221,7 @@ export async function runDesignSearch<
     finalScenarios: splits.test.map((task) => taskScenario(claim, task)),
     developmentScenarios: development.map((task) => taskScenario(claim, task)),
   }
-  const recorder = await openKernelSearch({
+  const recorder = await openKernelSearch<SearchDesign<TSpec, TFactors>>({
     recorder: {
       ledger: options.ledger,
       storage: options.storage,
@@ -236,6 +252,7 @@ export async function runDesignSearch<
     },
     identity: { ...options.identity, benchmark: options.tasks.dataset },
     records: [{ role: SEARCH_TASK_DRAW_ROLE, body: draw }],
+    preflight: { root: control, codec, lanes, proposer },
   })
   // The draw the ledger holds is made again from its stored record before any
   // cell runs on it, on a first open and on every resume.
@@ -284,6 +301,33 @@ export async function runDesignSearch<
     })),
     laneBlocks: searchLaneBlockReport(result.state),
   }
+}
+
+/**
+ * The units the draw may not take. A search the ledger already holds takes
+ * the ones its stored draw excluded, so a resume draws the same splits however
+ * the shared record has grown since. A new search takes the caller's
+ * exclusions and every unit the shared final-evidence ledger holds for another
+ * search.
+ */
+async function excludedUnits<TSpec, TFactors extends SearchDesignFactors>(
+  options: RunDesignSearchOptions<TSpec, TFactors>,
+  finalEvidence: FinalEvidencePolicy | undefined,
+): Promise<string[]> {
+  const own = options.tasks.exclude ?? []
+  const prior = (await options.ledger.state()).header
+  if (prior) {
+    const ref = prior.artifacts.find((artifact) => artifact.role === SEARCH_TASK_DRAW_ROLE)
+    // A header without a draw is another search; opening it is refused.
+    if (!ref) return [...own]
+    const stored = readSearchBlob({ ledger: options.ledger, storage: options.storage }, ref)
+    return [...((stored as Partial<SearchTaskDraw>).excluded ?? own)]
+  }
+  if (!finalEvidence) return [...own]
+  const { claim } = options.objective
+  const scenarios = options.tasks.tasks.map((task) => taskScenario(claim, task))
+  const held = await finalUnitsHeldElsewhere(finalEvidence, claim, scenarios)
+  return [...new Set([...own, ...held])]
 }
 
 /**

@@ -209,7 +209,7 @@ export class SearchRecorder {
   ) {
     this.ledger = options.ledger
     this.storage = options.storage ?? fsCampaignStorage()
-    this.blobDir = options.blobDir ?? join(dirname(options.ledger.path), 'blobs')
+    this.blobDir = searchBlobDir(options)
     this.now = options.now ?? Date.now
     this.lastStampMs = lastOccurredAt === null ? 0 : Date.parse(lastOccurredAt)
     const tasks = new Map<string, { split: SearchSplit; unitId: string }>()
@@ -369,20 +369,7 @@ export class SearchRecorder {
    * exactly what the ledger bound.
    */
   readBlob(ref: SearchArtifactRef): unknown {
-    const hex = ref.sha256.slice('sha256:'.length)
-    const path = join(this.blobDir, `${hex}.json`)
-    const text = this.storage.read(path)
-    if (text === undefined) {
-      throw new Error(
-        `search ${this.searchId}: blob ${ref.sha256} (${ref.role}) is missing at ${path}`,
-      )
-    }
-    const bytes = Buffer.from(text, 'utf8')
-    const actual = createHash('sha256').update(bytes).digest('hex')
-    if (actual !== hex || bytes.byteLength !== ref.byteLength) {
-      throw new Error(`search ${this.searchId}: blob at ${path} does not match ${ref.sha256}`)
-    }
-    return JSON.parse(text)
+    return readBlobAt(this.storage, this.blobDir, this.searchId, ref)
   }
 
   /** Register a node, or return the existing node with the same artifact digest. */
@@ -681,6 +668,48 @@ function headerMaterial(header: SearchOpenedEvent): string {
 }
 
 /** The header as the ledger would store it, so the comparison ignores ordering. */
+/** Where a recorder with these options stores its blobs. */
+function searchBlobDir(options: Pick<SearchRecorderOptions, 'ledger' | 'blobDir'>): string {
+  return options.blobDir ?? join(dirname(options.ledger.path), 'blobs')
+}
+
+/**
+ * Read a blob a search's recorder stored, before any recorder exists: for
+ * example a header record a preset reads to continue the search it opened.
+ * The bytes must hash to the reference's digest and length.
+ */
+export function readSearchBlob(
+  options: Pick<SearchRecorderOptions, 'ledger' | 'blobDir' | 'storage'>,
+  ref: SearchArtifactRef,
+): unknown {
+  return readBlobAt(
+    options.storage ?? fsCampaignStorage(),
+    searchBlobDir(options),
+    options.ledger.searchId,
+    ref,
+  )
+}
+
+function readBlobAt(
+  storage: CampaignStorage,
+  blobDir: string,
+  searchId: string,
+  ref: SearchArtifactRef,
+): unknown {
+  const hex = ref.sha256.slice('sha256:'.length)
+  const path = join(blobDir, `${hex}.json`)
+  const text = storage.read(path)
+  if (text === undefined) {
+    throw new Error(`search ${searchId}: blob ${ref.sha256} (${ref.role}) is missing at ${path}`)
+  }
+  const bytes = Buffer.from(text, 'utf8')
+  const actual = createHash('sha256').update(bytes).digest('hex')
+  if (actual !== hex || bytes.byteLength !== ref.byteLength) {
+    throw new Error(`search ${searchId}: blob at ${path} does not match ${ref.sha256}`)
+  }
+  return JSON.parse(text)
+}
+
 function canonicalHeader(header: SearchOpenedEvent): SearchOpenedEvent {
   return validateSearchLedgerEvent({
     ...header,
