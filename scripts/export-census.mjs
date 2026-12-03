@@ -13,8 +13,8 @@
  *     `--sweep` writes from the default branch of every repository that
  *     depends on this package.
  *
- * The sweep needs checkouts and the network, so this runs on demand
- * (`pnpm api:census`), never in CI. The document states the date and the
+ * The sweep needs checkouts and the network. Packing renders the census
+ * offline from the retained sweep and the local sources. The document states the date and the
  * commit of every repository it read, so a reader can see how old it is
  * instead of trusting a green check.
  *

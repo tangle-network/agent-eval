@@ -45,6 +45,11 @@ try {
 
   run('tar', ['-xzf', tarballs[0], '-C', unpackDir], repoRoot)
   const packageDir = join(unpackDir, 'package')
+  const packedCensus = readFileSync(join(packageDir, 'docs', 'public-api.md'), 'utf8')
+  const generatedCensus = readFileSync(join(repoRoot, 'docs', 'public-api.md'), 'utf8')
+  if (!packedCensus.includes('## Exports') || packedCensus !== generatedCensus) {
+    throw new Error('the consumer archive must contain the generated public API census')
+  }
   const packageJson = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'))
   if (packageJson.dependencies?.[removedSdkPackage]) {
     throw new Error(`packed package retains removed dependency ${removedSdkPackage}`)
