@@ -12,12 +12,12 @@
       {
         "id": "lone",
         "role": "treatment",
-        "policyDigest": "12fc18f4258ecd1a340c550ccbb2d7ff32aece8b49903d68e6ffd67492f94242",
+        "policyDigest": "68f2ce06f5ed09b079fdc91097a65312f3a28f9bdac13fe3782790634ec435fb",
         "pins": {
           "frameSha256": "a5f8a2ec123b7032899c820fb48bca7b811e5ecf2d28ecdf8d1439fdb92b1762",
           "controllerSha256": "ac864a53ee6f72289bc6239f3c46c3c04574df5a2480b2bb8de9bb2b3914c38c",
           "noiseTasksSha256": "b9d96c3b5d98ae8544796c9664e4b835a0662cb37a6b646d307a7596037cdf5b",
-          "rootProfileDigest": "sha256:b07a2a989c9c26aa9f64f44f020d3744a247df987cb2d1433b9e4167148432c4",
+          "rootProfileDigest": "sha256:81a9d89dd923ef90b2edb33f7db631ac575572f5777e81bb31998957015fe1b2",
           "cellCapUsd": 0.8,
           "campaignCapUsd": 36,
           "taskCount": 5,
@@ -25,19 +25,19 @@
           "repeats": 3,
           "concurrency": 1,
           "plannedCells": 45,
-          "protocolSha256": "12fc18f4258ecd1a340c550ccbb2d7ff32aece8b49903d68e6ffd67492f94242",
+          "protocolSha256": "68f2ce06f5ed09b079fdc91097a65312f3a28f9bdac13fe3782790634ec435fb",
           "budgetPolicySha256": "8bc6397984efef3db32dd79291061354304d6d3349a87d10a5772a88b7d92543"
         }
       },
       {
         "id": "lone-copy-1",
         "role": "treatment",
-        "policyDigest": "12fc18f4258ecd1a340c550ccbb2d7ff32aece8b49903d68e6ffd67492f94242",
+        "policyDigest": "68f2ce06f5ed09b079fdc91097a65312f3a28f9bdac13fe3782790634ec435fb",
         "pins": {
           "frameSha256": "a5f8a2ec123b7032899c820fb48bca7b811e5ecf2d28ecdf8d1439fdb92b1762",
           "controllerSha256": "ac864a53ee6f72289bc6239f3c46c3c04574df5a2480b2bb8de9bb2b3914c38c",
           "noiseTasksSha256": "b9d96c3b5d98ae8544796c9664e4b835a0662cb37a6b646d307a7596037cdf5b",
-          "rootProfileDigest": "sha256:b07a2a989c9c26aa9f64f44f020d3744a247df987cb2d1433b9e4167148432c4",
+          "rootProfileDigest": "sha256:81a9d89dd923ef90b2edb33f7db631ac575572f5777e81bb31998957015fe1b2",
           "cellCapUsd": 0.8,
           "campaignCapUsd": 36,
           "taskCount": 5,
@@ -45,19 +45,19 @@
           "repeats": 3,
           "concurrency": 1,
           "plannedCells": 45,
-          "protocolSha256": "12fc18f4258ecd1a340c550ccbb2d7ff32aece8b49903d68e6ffd67492f94242",
+          "protocolSha256": "68f2ce06f5ed09b079fdc91097a65312f3a28f9bdac13fe3782790634ec435fb",
           "budgetPolicySha256": "8bc6397984efef3db32dd79291061354304d6d3349a87d10a5772a88b7d92543"
         }
       },
       {
         "id": "lone-copy-2",
         "role": "treatment",
-        "policyDigest": "12fc18f4258ecd1a340c550ccbb2d7ff32aece8b49903d68e6ffd67492f94242",
+        "policyDigest": "68f2ce06f5ed09b079fdc91097a65312f3a28f9bdac13fe3782790634ec435fb",
         "pins": {
           "frameSha256": "a5f8a2ec123b7032899c820fb48bca7b811e5ecf2d28ecdf8d1439fdb92b1762",
           "controllerSha256": "ac864a53ee6f72289bc6239f3c46c3c04574df5a2480b2bb8de9bb2b3914c38c",
           "noiseTasksSha256": "b9d96c3b5d98ae8544796c9664e4b835a0662cb37a6b646d307a7596037cdf5b",
-          "rootProfileDigest": "sha256:b07a2a989c9c26aa9f64f44f020d3744a247df987cb2d1433b9e4167148432c4",
+          "rootProfileDigest": "sha256:81a9d89dd923ef90b2edb33f7db631ac575572f5777e81bb31998957015fe1b2",
           "cellCapUsd": 0.8,
           "campaignCapUsd": 36,
           "taskCount": 5,
@@ -65,7 +65,7 @@
           "repeats": 3,
           "concurrency": 1,
           "plannedCells": 45,
-          "protocolSha256": "12fc18f4258ecd1a340c550ccbb2d7ff32aece8b49903d68e6ffd67492f94242",
+          "protocolSha256": "68f2ce06f5ed09b079fdc91097a65312f3a28f9bdac13fe3782790634ec435fb",
           "budgetPolicySha256": "8bc6397984efef3db32dd79291061354304d6d3349a87d10a5772a88b7d92543"
         }
       }
@@ -108,11 +108,13 @@
         "unconfirmedSendIds",
         "unconfirmedBoundedUsd",
         "accountedModelListUsd",
-        "aggregateOvershootUsd"
+        "aggregateOvershootUsd",
+        "observedAgentMembership",
+        "graphTreatmentDeviation"
       ]
     }
   },
-  "digest": "e00119e11f796f2ee9693a4221f99bf3a7b03762874de2518d2cbc3f651ac672",
+  "digest": "914cceaa4c963b5a85c805f200fb6aeca6a1bc536320297e6fc6616a95f7b6a6",
   "algo": "sha256-rfc8785",
   "sealedAt": "2026-12-03T17:21:29.571Z",
   "initialDigest": "1f323027a91b38e9550b5f583bf5706f6b3ef2dfd2bb800b29298d07141fcbc4",
@@ -132,6 +134,14 @@
         "Zero of 45 development cells run. All selection and test units remain sealed."
       ],
       "digest": "e00119e11f796f2ee9693a4221f99bf3a7b03762874de2518d2cbc3f651ac672"
+    },
+    {
+      "at": "2026-12-03T17:37:15.117Z",
+      "reason": "Record the compliant successor to the historical root; preserve all three identical copies and the lead 601 budget policy.",
+      "blind": [
+        "No A/A model cells or held-out evaluations have run."
+      ],
+      "digest": "914cceaa4c963b5a85c805f200fb6aeca6a1bc536320297e6fc6616a95f7b6a6"
     }
   ]
 }

@@ -2,6 +2,10 @@
 
 This amendment applies to the 45 authorized development cells in ruling 546. The fixed seed-529 draw contains five maintenance tasks from three repositories. Each task has three identical lone designs and three repeats per design. Run one cell at a time. The twenty resolution-only development positions stay unexecuted. Selection and test stay sealed. One task appeared in the earlier price calibration. Its prior transcript, patch and outcome are excluded from solver and design-selection inputs.
 
+## Root profile
+
+All three copies use the same content-addressed OpenCode root. A pre-run profile review found the historical root disabled the native task tool. Its successor enables that tool alongside Runtime worker spawning, as the Disco profile contract requires. The registered task draw, strict egress, independent grading, budgets, and graph allocation are preserved. Record observed agent membership and any departure from the assigned graph in the native receipt. The development A/A measures variation in the assigned lone graph across its three identical copies.
+
 ## Campaign admission
 
 Lead 601 sets the campaign admission rule. At each review, read the cell threshold and campaign ceiling from budget-policy.json and obtain the per-request worst case from seat-meter’s December 3 17:15 UTC combined-context calculation. Keep the owner receipt with the review. Use one configured send for a lone arm. For a peers arm use the configured member count including the convener. The registered 45-cell A/A contains only lone copies.
