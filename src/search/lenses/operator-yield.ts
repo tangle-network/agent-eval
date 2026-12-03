@@ -50,7 +50,7 @@ import type {
   SearchEdgeRecordedEvent,
   SearchNodeStatus,
 } from '../../campaign/search-ledger-types'
-import type { SearchNode, SearchStateView } from '../../campaign/search-state'
+import type { SearchNode, SearchStateView, SearchUnitScore } from '../../campaign/search-state'
 import { type LensSampleSummary, rankingSplit, summarizeSamples } from './shared'
 
 /** The operators an expansion may choose (`SearchExpansion.operator` in
@@ -121,7 +121,9 @@ export interface ProposalMethodYieldRow {
   weight: number | null
 }
 
-/** The method is credited for new artifacts, using only train scores and costs. */
+/** The method is credited for new artifacts, using only train scores and costs:
+ * a child's gain on its first train rung when train is the ranked split, else
+ * on every train unit. */
 export function trainProposalMethodYield(state: SearchStateView): ProposalMethodYieldRow[] {
   return yieldBy(state, 'train', (edge) => edge.proposer?.name, true).map(
     ({ key, proposals, reproposals, excluded, gains, yield: summary }) => ({
@@ -228,7 +230,14 @@ function yieldBy<Key extends string>(
     }
     if (!trainOnly) bucket.outcomes[statusKey(child.status)] += 1
 
-    const gain = firstRungGain(state, child.nodeId, split, rootMeans, sign)
+    // The proposer's view reads train alone. When a selection split ranks, its
+    // decisions never touch train, and splitting train cells by them would
+    // carry selection into what a proposer reads: every train unit counts.
+    const units =
+      trainOnly && (state.header?.splits.selection.tasks.length ?? 0) > 0
+        ? state.unitScores(child.nodeId, 'train')
+        : searchNodeStages(state, child.nodeId, split)[0]!.units
+    const gain = meanGain(units, rootMeans, sign)
     if ((!trainOnly && child.status === 'invalid') || gain === null) {
       bucket.excluded += 1
       continue
@@ -256,20 +265,17 @@ function yieldBy<Key extends string>(
 }
 
 /**
- * Gain over the root, in the objective's direction, on the units the node ran
- * before its first promotion; null with fewer than 2 of them shared with the
- * root.
+ * Gain over the root, in the objective's direction, on `units`; null with
+ * fewer than 2 of them shared with the root.
  */
-function firstRungGain(
-  state: SearchStateView,
-  nodeId: string,
-  split: 'train' | 'selection',
+function meanGain(
+  units: readonly SearchUnitScore[],
   rootMeans: ReadonlyMap<string, number>,
   sign: number,
 ): number | null {
   let total = 0
   let pairs = 0
-  for (const unit of searchNodeStages(state, nodeId, split)[0]!.units) {
+  for (const unit of units) {
     const rootMean = rootMeans.get(unit.unitId)
     if (rootMean === undefined) continue
     total += sign * (unit.mean - rootMean)

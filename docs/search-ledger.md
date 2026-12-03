@@ -125,36 +125,51 @@ Each posterior therefore also carries `shrunkenMean`, the mean partially pooled 
 A node's deviation is its gain minus its peers' mean gain, unit by unit, over the units a peer also scored.
 That removes the unit's difficulty and the root's error, which every peer shares and pooling cannot reduce.
 The deviations go through `partialPooling` (`/statistics`): the between-node variance is estimated by the method of moments, and each deviation keeps the share of it that is not sampling error.
+A deviation from the mean of m peers keeps 1 - 1/m of a gain's variance, so units few peers shared carry less error than units many did.
 When the nodes differ by no more than their errors explain, every node is reported at its peers' mean; when they differ by much more, each keeps almost all of its own.
+Under `asha` a later rung's peers are the nodes the screen kept, so a survivor is pooled toward survivors there; `tests/campaign/search-pooled-estimates.integration.test.ts` measures the error of the kept node's pooled and raw means under `uniform` and under `asha`.
 The root and nodes decided invalid are outside the pool, and `pooling` is null when fewer than 2 nodes share a unit or their gains show no error.
 
 `searchReportedEstimates(state)` is what a report states for each node, beside the raw mean.
-A node that ran test cells is reported at its gain over the root on them (`retest`): those units were read by no rank, promotion or selection.
+A node that ran test cells is reported at its gain over the root on them (`retest`): no rank or promotion read those units.
+The claim does read them to decide, so the node it shipped carries `retest.conditioned`: its test gain had to clear 0 and, among several finalists, was the largest on the same units.
+For that node `conditioned.pooled` is its test gain partially pooled toward the other finalists' test gains, and `reported` is that value (`source: 'retest-pooled'`); with one finalist there is nothing to pool toward and the bias of the clearing step stays.
 Any other node is reported at `shrunken`.
 `source` says which one `reported` is.
-`searchNodeStages(state, nodeId, split)` splits a node's scored units by the `advanced` decision that opened them, so a reader can separate the units a promotion read from the units it bought.
+`renderSearchSummary` prints the pooled difference beside each leading node's raw one.
+`searchNodeStages(state, nodeId, split)` splits a node's scored units by the promotion that opened them, so a reader can separate the units a promotion read from the units it bought; a rank decision that confirms a rung a random promotion already opened opens no stage.
 
 ### The noise floor
 
 A difference between two nodes means something only above the path's own noise.
-`runNoiseFloor({ recorder, design, codec, executor, replicates })` (`/campaign`) measures that noise with an A/A search: one design runs as the root and as `replicates` further nodes through the kernel, on the executor, lanes and judge of the search it backs.
+`runNoiseFloor({ recorder, design, codec, executor })` (`/campaign`) measures that noise with an A/A search: one design runs as the root and as several copies through the kernel, on the executor, lanes and judge of the search it backs.
 Each copy is its own node under its own digest, the allocator is `uniform`, and the root keeps the lead.
-`noiseFloorOpening(opening, { replicates })` derives the A/A header from the backed search's header: same subject, objective, judge, identity, train and selection tasks, with no test split and without the claim's `requiredFinalUnits`, so the units a claim is sealed on stay unseen and the A/A reserves none of them.
+`noiseFloorOpening(opening, { replicates, reps, finalists, comparisonUnits, keepTrain })` derives the A/A header from the backed search's header: same subject, objective, judge, identity and selection tasks, with no test split and without the claim's `requiredFinalUnits`, so the units a claim is sealed on stay unseen and the A/A reserves none of them.
+It carries over what the claim decides with in the expansion policy's name, `noise-floor-replicates(units=…,confidence=…,estimator=…)`: the backed test unit count, the confidence `1 - 0.05 / finalists`, and `continuous` when the claim cannot use the two-point estimator.
+`replicates` defaults to 2 and may not be lower, because the root runs before every copy and is compared with none.
+Train is dropped when the backed search ranks on selection, unless `keepTrain`; `maxCells` is the A/A's exact cell count.
+The executor must run every copy: one that answers a repeated design from a cache measures no noise, and the record says so in `identicalCopies`.
 
-`noiseFloor(state)` reads the A/A ledger into a `NoiseFloorRecord`, and reading the same ledger again gives the same record.
+`noiseFloor(state)` reads the A/A ledger into a `NoiseFloorRecord` at the settings its header carries, so reading the ledger again, or `agent-eval search show <ledger> --noise-floor`, gives the same record.
+`--comparison-units=<n>` and `--confidence=<c>` read it at other settings.
 
 | Field | What it is |
 |---|---|
-| `pairedDifference.variance` | variance of the difference between two runs of the design on one unit: the mean over units of twice the variance of the arms' unit means, with a percentile-bootstrap interval over units |
-| `falseWin.win` | how often `decidePairedPromotion`, called as the search claim calls it, promotes the later copy over the earlier one, with a Wilson interval; its nominal rate is half of `1 - confidence` |
-| `falseWin.eitherDirection` | how often either copy is promoted over the other; nominal `1 - confidence`, with twice the events |
-| `falseWin.consistent` | false when a nominal rate lies outside its interval: the path promotes a copy of a design over itself at a rate the rule does not state |
+| `pairedDifference.variance` | per-unit variance of a difference between two runs, each run's own mean removed: twice the residual mean square of copies by units, with a percentile-bootstrap interval over units |
+| `pairedDifference.betweenRuns` | variance of a whole-run offset between two runs (a lane, the order, a judge drift), from 3 or more copies, with an interval from the F distribution; null with 2 |
+| `pairedDifference.meanDifference` | later minus earlier copy over the compared pairs, with an interval |
+| `rootOffset` | the root minus the copies, per unit: the root ran first, so this is how far order moves a run |
+| `falseWin.win` | how often `decidePairedPromotion`, called as the search claim calls it, promotes the later copy over the earlier one; nominal half of `1 - confidence` |
+| `falseWin.eitherDirection` | how often either copy is promoted over the other; nominal `1 - confidence` |
+| `falseWin.resampled` | the decision's one-sided false-win rate with units swapped between the copies at random (`signFlips` draws, default 500): exact for copies of one design, and precise from one run |
+| `excess`, `shortfall` | per rate: `above` or `below` when its Wilson interval excludes the nominal rate, `not-above` or `not-below` when it excludes `resolveMultiple` (default 2) times or over it, null when this run cannot tell; `decidedToResolve` says how many decided comparisons can |
+| `divergence` | copies the divergence rule decided invalid: false alarms between copies of one design, kept among the copies and counted |
+| `claimRule`, `pipeline` | the claim revision the decision mirrors, and `decision-only`: the record runs the claim's paired decision, not its finalist ranking or test cells |
 | `source` | the A/A search, its root and its ledger head: the triple a header's `derivedFrom` takes |
 
-Comparisons are independent: arms are paired in registration order, and each pair is compared on consecutive blocks of `comparisonUnits` units (default every unit).
-One pair on every unit is one comparison, so a rate needs more arms or smaller blocks; the record's intervals say how much the run can tell.
-`noiseFloorDifference(record, units)` is the half-width of a 95 % interval for a mean paired difference over `units` units at the floor's variance, and the same at the variance's upper bound, which is the figure a plan sizes a claim against.
-`agent-eval search show <ledger> --noise-floor` prints the record of an A/A ledger.
+Copies are paired in registration order, and each pair is compared on consecutive blocks of `comparisonUnits` units.
+A comparison the decision cannot make (too few units, an interval with no width) is undecided and outside every rate, which is null when nothing was decided.
+`noiseFloorDifference(record, units)` gives the smallest mean difference over `units` units that is more than noise: `withinRun` from the per-unit noise alone, `estimate` with the between-run variance added, which does not shrink as units grow, and `upper` at both intervals' upper bounds, the figure a plan sizes a claim against.
 
 ## The agent's view
 
@@ -202,7 +217,7 @@ Five of the ten feed a shipped consumer today: four (`operatorYield`, `landscape
 | `editCredit` | `--edit-credit` | `reusableHunks` | extract reusable edits as inline skills; stop re-proposing dead ones | **wired to SkillOpt, not a `SearchPolicy`** — `data.skillCandidates` feeds agent-runtime `improve({ surface: 'skills' })` directly (PR #868) |
 | `landscape` | `--landscape` | `plateau` | draft fresh from the root when the climb has plateaued | **wired, opt-in** — `draftOnPlateau(base)` wraps any policy (e.g. `draftOnPlateau(aide())`); off by default, no quality gain detected in simulation yet (PR #869) |
 | `skillManifold` | `--skill-manifold` | `nextUnit` | adaptive testing: measure the cell that best separates the leaders next | **wired, opt-in** — `asha({ extend: nextUnitExtension(skillCalibration(lens)) })`; off by default, saved ~9 of ~600 cells per search with no quality loss in simulation (PR #869) |
-| `reportedEstimates` | `--estimates` | `reportedEstimates.best` | report the best node at an estimate that does not carry the winner's curse | not wired — a view signal; the estimates come from `searchReportedEstimates` |
+| `reportedEstimates` | `--estimates` | `reportedEstimates.node` | report the node the search stands behind at an estimate that does not carry the winner's curse | not wired — a view signal; the estimates come from `searchReportedEstimates` |
 | `screenFalseDrop` | `--screen` | `screenFalseDrop.rate` | size the first rung and the random-promotion share from how often the screen drops a node it should have kept | not wired — a view signal; it has a sample only when the search ran `asha({ randomPromotion })` |
 | `metaSearch` | `--meta` | `metaSearch.bestPolicyConfiguration` | tune the climber itself: an outer search whose cells are inner searches, ranked by held-out lift per known dollar | **wired** — `runNestedSearch` scores each outer cell with this signal (PR #867) |
 
@@ -250,9 +265,9 @@ The two `--wired` behaviors above (`incumbentWithOperatorBandit`, `draftOnPlatea
 | Lens | Reports | Signal |
 |---|---|---|
 | `tree(state)` | a tidy tree of nodes and edges — the base view every other lens sits beside; a node with unknown-cost cells shows its known spend, its proven floor and how many cells are unknown, never a total | `tree.nodeCount` (drives no policy) |
-| `operatorYield(state, { split? })` | each edge operator's proposals, re-proposals, outcome counts and yield: a node's gain over the root on units it was not selected on, divided by the known cost of producing and screening it. While no node has been promoted the gain is `searchPosterior`'s mean over every shared unit; once the allocator has promoted a node, a rung's mean is what the promotion picked on, so the gain is read only from the units a node's first promotion opened (`data.evidence` says which), and a node never promoted gives no sample. The cost is — its even share of the proposal operation's cost over that operation's child edges, plus its cells allocated before its first decision (the first rung and the train feedback); cells of later rungs and the claim are the allocator's and the claim's choice, so they are not charged to the operator; a node counts once, under the operator of the edge that registered it, and a re-proposal adds a proposal but no outcome or sample; a node is excluded from yield when it was decided invalid, shares fewer than 2 of those units with the root, or its proposal or a screen cell has an unknown, unrecorded or zero cost | `operatorYield.weights`: an operator's yield mean once it has 6 or more yield-eligible nodes (`MIN_OUTCOMES_FOR_WEIGHT`), else `null` |
-| `reportedEstimates(state, { split? })` | every node's raw mean improvement over the root, the same mean partially pooled toward its peers with its shrinkage, its gain on test units where it ran them, and the estimate to report: the re-test where it exists, else the pooled mean | `reportedEstimates.best`: the node with the best raw mean and the estimate to state for it, or `null` |
-| `screenFalseDrop(state)` | per rung, from recorded decisions: the nodes rank promoted, the nodes the random-promotion share drew, the drawn nodes that scored below every rank-promoted node (the sample of what the screen dropped), and how many of those beat the kept nodes' median gain on the units their promotion opened, which the screen never read | `screenFalseDrop.rate`: false drops over sampled dropped nodes across rungs, with a Wilson interval in `data`; `null` without a sample |
+| `operatorYield(state, { split? })` | each edge operator's proposals, re-proposals, outcome counts and yield: a node's gain over the root on the units it ran before any promotion (its first rung; every unit under `uniform`), divided by the known cost of producing and screening it. Every child runs its first rung whatever the screen later does with it, so an operator's yield is the mean over all its children, and an operator whose children score below the root keeps a negative weight. The cost is its even share of the proposal operation's cost over that operation's child edges, plus its cells allocated before its first decision (the first rung and the train feedback); cells of later rungs and the claim are the allocator's and the claim's choice, so they are not charged to the operator; a node counts once, under the operator of the edge that registered it, and a re-proposal adds a proposal but no outcome or sample; a node is excluded from yield when it was decided invalid, shares fewer than 2 of those units with the root, or its proposal or a screen cell has an unknown, unrecorded or zero cost | `operatorYield.weights`: an operator's yield mean once it has 6 or more yield-eligible nodes (`MIN_OUTCOMES_FOR_WEIGHT`), else `null` |
+| `reportedEstimates(state, { split? })` | every node's raw mean improvement over the root, the same mean partially pooled toward its peers with its shrinkage, its gain on test units where it ran them, and the estimate to report; the selected node, the claim's finalists, and the best raw mean among the most-measured nodes | `reportedEstimates.node`: the selected node, else the best-measured node, with the estimate to state for it, or `null` |
+| `screenFalseDrop(state)` | per rung, from recorded decisions: the nodes the rank advanced, the nodes the random-promotion share moved, the moved nodes the rank never advanced (the sample of what the screen dropped), drawn nodes a limit kept on the rung, and how many sampled nodes beat the kept nodes' median gain on the units the next rung adds, which the screen never read | `screenFalseDrop.rate`: false drops over sampled dropped nodes across rungs, with a bootstrap interval over kept and sampled nodes in `data`; `null` without a sample |
 | `front(state, { split?, axes? })` | the Pareto frontier over per-unit mean score and known cost per attempted cell on the split (reusing `paretoFrontier`), with room for caller-declared extra axes; a node's total spend depends on how far the allocator measured it, so it is shown but is not an axis; a node decided invalid, scored on fewer than 2 units, with an unknown-cost cell on the split, or with a non-finite extra axis is excluded from every frontier pass, with the reason | `front.membership`: 1 for a node on the frontier, 0 otherwise (including an excluded node) |
 | `taskMatrix(state, { split? })` | at most 200 nodes, evenly sampled in registration order when the ledger is larger, and their observed units; each axis is single-linkage clustered on the root-mean-square difference over shared scores, cutoff at the sample's own median pairwise distance; sampled results report `data.sampling` counts and the cap in `data.method` | `taskMatrix.specialistGain`: per unit cluster, the best sampled node's mean minus the mean of sampled node means, in the objective's direction, among nodes not decided invalid that scored every unit of the cluster; `null` with the reason, and omitted from the signal, below 2 such nodes or 6 units |
 
@@ -462,7 +477,7 @@ The ports:
   There is no barrier: a node outside the top waits, and at close it is decided `pruned` with its rank.
   These are rank decisions: they spend budget and claim nothing.
   `asha` is a screen: it ranks raw means on a few units with no interval, so it drops some nodes that are better than the ones it keeps, at a rate nothing controls. Validity lives in the claim, on units the screen never read.
-  `asha({ randomPromotion })` (default 0, off) advances that share of each rung's finishers whatever their rank, under the rule `random-promotion` (`SEARCH_RANDOM_PROMOTION_RULE`). A node's draw is fixed by the search seed, the node and the rung and is taken before its rank is read, so the drawn nodes are an unbiased sample of the finishers and a replay draws the same ones. A drawn node keeps its place in the rung's ranks, so rank advances the same other nodes it would have without the share. The `screenFalseDrop` lens reads the drawn nodes to say how often the screen dropped a node it should have kept.
+  `asha({ randomPromotion })` (default 0, off) measures a share of each rung's finishers one rung further whatever their rank. A node's draw is fixed by the search seed, the node and the rung and is taken before its rank is read; a drawn node that finishes outside the top advances under the rule `random-promotion` (`SEARCH_RANDOM_PROMOTION_RULE`) without a rank on the next rung. If a later finisher moves it into the top, the rank advances it too, as a second `advanced` decision under the allocator's name; otherwise it is pruned at close. A rung ranks only the nodes the rank brought there, so the rank keeps the same nodes it would without the share, and the drawn nodes the rank never advanced are a random sample of the nodes the screen dropped. The `screenFalseDrop` lens reads them to say how often the screen dropped a node that, measured one rung further, beat the median node it kept.
   Without a selection split, `asha` ranks the train split, as the policy does.
 
 **Budget.**

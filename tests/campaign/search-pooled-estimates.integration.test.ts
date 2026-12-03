@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  asha,
   incumbent,
   runSearch,
+  type SearchAllocator,
   type SearchStateView,
   searchPosterior,
   searchReportedEstimates,
@@ -59,14 +61,17 @@ const UNITS = 8
 const CHILDREN = 12
 
 /**
- * One search under `uniform`: the root and `CHILDREN` children, every node on
- * every unit. A child's true gain over the root is `gains[child]`; a score adds
- * the unit's difficulty, which every node shares, and the cell's own noise, so
- * every child's measured gain carries the root's error as well as its own.
+ * One search of the root and `CHILDREN` children; under `uniform` every node
+ * runs every unit, under `asha` the screen decides how far each one runs. A
+ * child's true gain over the root is `gains[child]`; a score adds the unit's
+ * difficulty, which every node shares, and the cell's own noise, so every
+ * child's measured gain carries the root's error as well as its own.
  */
 async function pooledSearch(
   seed: number,
   gains: readonly number[],
+  allocation: SearchAllocator = uniform(),
+  units = UNITS,
 ): Promise<{ state: SearchStateView; gainOf: Map<string, number> }> {
   const labels = gains.map((_, index) => `child-${String(index).padStart(2, '0')}`)
   const truth = new Map(labels.map((label, index) => [label, gains[index]!]))
@@ -74,8 +79,8 @@ async function pooledSearch(
     `pooled-${seed}`,
     opening({
       subject: 'pooled',
-      selection: tasks('s', UNITS),
-      policy: { expansion: 'incumbent', allocation: 'uniform', seed },
+      selection: tasks('s', units),
+      policy: { expansion: 'incumbent', allocation: allocation.name, seed },
       maxNodes: 1 + gains.length,
     }),
   )
@@ -85,7 +90,7 @@ async function pooledSearch(
     root: 'root',
     codec: stringCodec,
     policy: incumbent(),
-    allocation: uniform(),
+    allocation,
     proposer: batchProposer(labels),
     executor: scoringExecutor((work) => {
       gainOf.set(work.nodeId, truth.get(work.artifact) ?? 0)
@@ -99,16 +104,18 @@ async function pooledSearch(
   return { state: result.state, gainOf }
 }
 
-/** Over many searches: the error of the raw and of the reported estimate of the best raw node. */
+/** Over many searches: the error of the raw and of the reported estimate of
+ * the node the search stands behind. */
 async function bestNodeErrors(
   searches: number,
   gainsFor: (seed: number) => number[],
+  search: (seed: number, gains: number[]) => ReturnType<typeof pooledSearch> = pooledSearch,
 ): Promise<{ raw: number[]; reported: number[] }> {
   const raw: number[] = []
   const reported: number[] = []
   for (let seed = 1; seed <= searches; seed++) {
-    const { state, gainOf } = await pooledSearch(seed, gainsFor(seed))
-    const best = reportedEstimates(state).signal.value!
+    const { state, gainOf } = await search(seed, gainsFor(seed))
+    const best = reportedEstimates(state).signal.value!.node
     expect(best.source).toBe('shrunken')
     raw.push(best.raw! - gainOf.get(best.nodeId)!)
     reported.push(best.reported! - gainOf.get(best.nodeId)!)
@@ -175,6 +182,33 @@ describe('reported estimates of a search', () => {
     expect(mean(raw)).toBeGreaterThan(mean(reported))
     expect(meanSquare(reported)).toBeLessThan(meanSquare(raw))
   })
+
+  it('report the node an asha search stands behind with lower error than its raw mean', async () => {
+    // Under asha the node a search keeps ran every unit, and its raw mean
+    // includes the two rungs that picked it; its peers on later units are the
+    // nodes the screen kept, so pooling there is toward survivors.
+    const underAsha = (seed: number, gains: number[]) =>
+      pooledSearch(seed, gains, asha(), 24)
+    const equal = await bestNodeErrors(
+      80,
+      () => Array.from({ length: CHILDREN * 2 }, () => 0.05),
+      underAsha,
+    )
+    expect(mean(equal.raw)).toBeGreaterThan(0)
+    expect(mean(equal.reported)).toBeLessThan(mean(equal.raw))
+    expect(meanSquare(equal.reported)).toBeLessThan(meanSquare(equal.raw))
+    const differing = await bestNodeErrors(
+      120,
+      (seed) =>
+        Array.from(
+          { length: CHILDREN * 2 },
+          (_, index) => 0.05 + 0.08 * normal(seeded(seed, 'gain', index)),
+        ),
+      underAsha,
+    )
+    expect(mean(differing.raw)).toBeGreaterThan(mean(differing.reported))
+    expect(meanSquare(differing.reported)).toBeLessThan(meanSquare(differing.raw))
+  }, 300_000)
 
   it('keep the raw mean beside the pooled one and leave the root and the posterior mean alone', async () => {
     const gains = Array.from({ length: CHILDREN }, (_, index) => 0.1 * index)
@@ -262,6 +296,10 @@ describe('reported estimates of a search', () => {
     expect(child.retest!.mean).toBeCloseTo(0.525, 9)
     expect(child.source).toBe('retest')
     expect(child.reported).toBe(child.retest!.mean)
+    // The claim shipped it on those units: the gain is conditioned on them,
+    // and with one finalist there is no peer to pool it toward.
+    expect(result.claim!.decision).toBe('ship')
+    expect(child.retest!.conditioned).toEqual({ finalists: 1, pooled: null })
     // The ranked split's posterior never reads a test unit.
     expect(searchPosterior(result.state, { split: 'selection' }).nodes[1]!.pairs).toBe(8)
   })

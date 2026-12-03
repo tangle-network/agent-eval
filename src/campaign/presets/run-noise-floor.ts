@@ -70,7 +70,8 @@ export interface NoiseFloorOpeningOptions {
   keepTrain?: boolean
 }
 
-export interface RunNoiseFloorOptions<TDesign> extends Omit<NoiseFloorOptions, 'comparisonUnits' | 'confidence'> {
+export interface RunNoiseFloorOptions<TDesign>
+  extends Omit<NoiseFloorOptions, 'comparisonUnits' | 'confidence'> {
   /** A recorder opened on an A/A header (`noiseFloorOpening`). */
   recorder: SearchRecorder
   /** The design measured against itself. */
@@ -164,13 +165,15 @@ export async function runNoiseFloor<TDesign>(
   const header = (await recorder.state()).header
   if (!header) throw new Error(`runNoiseFloor: search ${recorder.searchId} has not been opened`)
   const fail = (why: string) =>
-    new TypeError(`runNoiseFloor: search ${recorder.searchId} ${why}; open it with noiseFloorOpening`)
+    new TypeError(
+      `runNoiseFloor: search ${recorder.searchId} ${why}; open it with noiseFloorOpening`,
+    )
   if (noiseFloorSettings(header.policy.expansion) === null) {
     throw fail(`has expansion policy ${header.policy.expansion}, not an A/A`)
   }
   if (header.splits.test.tasks.length > 0) {
     throw fail(
-      'declares test tasks; an A/A measures noise on train and selection units and leaves a claim\'s test units unseen',
+"declares test tasks; an A/A measures noise on train and selection units and leaves a claim's test units unseen",
     )
   }
   const maxNodes = header.budget.maxNodes

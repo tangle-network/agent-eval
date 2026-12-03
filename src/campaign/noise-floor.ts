@@ -122,8 +122,10 @@ const NOISE_FLOOR_DEFINITION = {
     resampled:
       'per draw, a block of the compared pairs in turn with each unit swapped between the copies at probability 1/2, decided forward; seeded from the blocks seeds',
     interval: 'Wilson',
-    excess: 'above when the lower bound exceeds nominal; not-above when the upper bound is below resolveMultiple times nominal',
-    shortfall: 'below when the upper bound is under nominal; not-below when the lower bound exceeds nominal over resolveMultiple',
+    excess:
+      'above when the lower bound exceeds nominal; not-above when the upper bound is below resolveMultiple times nominal',
+    shortfall:
+      'below when the upper bound is under nominal; not-below when the lower bound exceeds nominal over resolveMultiple',
   },
   claimMirrored: { familyConfidence: CLAIM_FAMILY_CONFIDENCE, resamples: CLAIM_RESAMPLES },
 } as const
@@ -236,8 +238,9 @@ export interface NoiseFloorComparison {
   units: [string, string]
   /** Sufficient and not indeterminate. */
   decided: boolean
-  /** Later minus earlier in the objective's direction: the decision's point
-   * estimate and interval, in the metric's units. */
+  /** Later minus earlier in the metric's own units, as the claim records a
+   * finalist's test (`SearchClaimTest.delta`): the decision's point estimate
+   * and interval. */
   delta: number
   interval: [number, number]
   /** The decision promoted the later copy over the earlier one. */
@@ -567,7 +570,11 @@ export function measureNoiseFloor(
     pairs.length === 0
       ? []
       : unitIds.map((_, unit) =>
-          mean(pairs.map(([earlier, later]) => sign * (matrix[later]![unit]! - matrix[earlier]![unit]!))),
+          mean(
+            pairs.map(
+              ([earlier, later]) => sign * (matrix[later]![unit]! - matrix[earlier]![unit]!),
+            ),
+          ),
         )
   const meanDifference =
     pairDifferences.length === 0
@@ -579,15 +586,24 @@ export function measureNoiseFloor(
     const root = index(input.root)
     const offsets = unitIds.flatMap((unitId, unit) => {
       const rootMean = root.means.get(unitId)
-      return rootMean === undefined ? [] : [sign * (rootMean - mean(matrix.map((row) => row[unit]!)))]
+      return rootMean === undefined
+        ? []
+        : [sign * (rootMean - mean(matrix.map((row) => row[unit]!)))]
     })
     if (offsets.length > 0) {
-      rootOffset = { mean: plain(mean(offsets)), interval: interval(offsets), units: offsets.length }
+      rootOffset = {
+        mean: plain(mean(offsets)),
+        interval: interval(offsets),
+        units: offsets.length,
+      }
     }
   }
 
   const estimator = options.estimator ?? pairedEstimator(input.copies)
-  const comparisonUnits = positiveInteger('comparisonUnits', options.comparisonUnits ?? Math.max(1, n))
+  const comparisonUnits = positiveInteger(
+    'comparisonUnits',
+    options.comparisonUnits ?? Math.max(1, n),
+  )
   const maximize = input.direction === 'maximize'
   const decide = (from: number[], to: number[], seed: number) =>
     // `to - from` is the improvement in either direction.
@@ -677,7 +693,9 @@ export function measureNoiseFloor(
     incompleteUnits: everyUnit.size - n,
     cellsPerUnit,
     identicalCopies:
-      m >= 2 && n > 0 && matrix.every((row) => row.every((value, unit) => value === matrix[0]![unit])),
+      m >= 2 &&
+      n > 0 &&
+      matrix.every((row) => row.every((value, unit) => value === matrix[0]![unit])),
     pairedDifference: {
       variance,
       interval: varianceInterval,
@@ -796,7 +814,11 @@ function rate(
           ? 'not-above'
           : null,
     shortfall:
-      bounds.upper < nominal ? 'below' : bounds.lower > nominal / resolveMultiple ? 'not-below' : null,
+      bounds.upper < nominal
+        ? 'below'
+        : bounds.lower > nominal / resolveMultiple
+          ? 'not-below'
+          : null,
     decidedToResolve,
   }
 }
