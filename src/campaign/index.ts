@@ -696,3 +696,35 @@ export {
   type Worktree,
   type WorktreeAdapter,
 } from './worktree'
+
+// ── Noise floor, pooled estimates and the screen's random-promotion share ──
+
+export { SEARCH_RANDOM_PROMOTION_RULE } from './allocation'
+export {
+  type SearchNodeStage,
+  type SearchPooling,
+  type SearchReportedEstimate,
+  type SearchReportedEstimates,
+  searchNodeStages,
+  searchReportedEstimates,
+} from './estimate-node'
+export {
+  formatNoiseFloor,
+  isNoiseFloorSearch,
+  measureNoiseFloor,
+  NOISE_FLOOR_EXPANSION,
+  NOISE_FLOOR_RULE,
+  type NoiseFloorArm,
+  type NoiseFloorMeasure,
+  type NoiseFloorOptions,
+  type NoiseFloorRate,
+  type NoiseFloorRecord,
+  noiseFloor,
+  noiseFloorDifference,
+} from './noise-floor'
+export {
+  type NoiseFloorRun,
+  noiseFloorOpening,
+  type RunNoiseFloorOptions,
+  runNoiseFloor,
+} from './presets/run-noise-floor'

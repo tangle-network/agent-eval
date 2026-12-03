@@ -118,6 +118,44 @@ Its variance is the search's pooled between-unit variance of those improvements 
 The root sits at exactly 0, and the pooled variance stays null until some node shares 2 units with the root.
 Posterior numbers steer spend and claim nothing; a claim comes from the sealed test split.
 
+### Reporting a node that was picked for its score
+
+The best of N nodes by mean overstates its node: it was picked partly for its error.
+Each posterior therefore also carries `shrunkenMean`, the mean partially pooled toward the node's peers, and `shrinkage`, the share of its deviation that pooling removed.
+A node's deviation is its gain minus its peers' mean gain, unit by unit, over the units a peer also scored.
+That removes the unit's difficulty and the root's error, which every peer shares and pooling cannot reduce.
+The deviations go through `partialPooling` (`/statistics`): the between-node variance is estimated by the method of moments, and each deviation keeps the share of it that is not sampling error.
+When the nodes differ by no more than their errors explain, every node is reported at its peers' mean; when they differ by much more, each keeps almost all of its own.
+The root and nodes decided invalid are outside the pool, and `pooling` is null when fewer than 2 nodes share a unit or their gains show no error.
+
+`searchReportedEstimates(state)` is what a report states for each node, beside the raw mean.
+A node that ran test cells is reported at its gain over the root on them (`retest`): those units were read by no rank, promotion or selection.
+Any other node is reported at `shrunken`.
+`source` says which one `reported` is.
+`searchNodeStages(state, nodeId, split)` splits a node's scored units by the `advanced` decision that opened them, so a reader can separate the units a promotion read from the units it bought.
+
+### The noise floor
+
+A difference between two nodes means something only above the path's own noise.
+`runNoiseFloor({ recorder, design, codec, executor, replicates })` (`/campaign`) measures that noise with an A/A search: one design runs as the root and as `replicates` further nodes through the kernel, on the executor, lanes and judge of the search it backs.
+Each copy is its own node under its own digest, the allocator is `uniform`, and the root keeps the lead.
+`noiseFloorOpening(opening, { replicates })` derives the A/A header from the backed search's header: same subject, objective, judge, identity, train and selection tasks, with no test split, so the units a claim is sealed on stay unseen.
+
+`noiseFloor(state)` reads the A/A ledger into a `NoiseFloorRecord`, and reading the same ledger again gives the same record.
+
+| Field | What it is |
+|---|---|
+| `pairedDifference.variance` | variance of the difference between two runs of the design on one unit: the mean over units of twice the variance of the arms' unit means, with a percentile-bootstrap interval over units |
+| `falseWin.win` | how often `decidePairedPromotion`, called as the search claim calls it, promotes the later copy over the earlier one, with a Wilson interval; its nominal rate is half of `1 - confidence` |
+| `falseWin.eitherDirection` | how often either copy is promoted over the other; nominal `1 - confidence`, with twice the events |
+| `falseWin.consistent` | false when a nominal rate lies outside its interval: the path promotes a copy of a design over itself at a rate the rule does not state |
+| `source` | the A/A search, its root and its ledger head: the triple a header's `derivedFrom` takes |
+
+Comparisons are independent: arms are paired in registration order, and each pair is compared on consecutive blocks of `comparisonUnits` units (default every unit).
+One pair on every unit is one comparison, so a rate needs more arms or smaller blocks; the record's intervals say how much the run can tell.
+`noiseFloorDifference(record, units)` is the half-width of a 95 % interval for a mean paired difference over `units` units at the floor's variance, and the same at the variance's upper bound, which is the figure a plan sizes a claim against.
+`agent-eval search show <ledger> --noise-floor` prints the record of an A/A ledger.
+
 ## The agent's view
 
 `renderSearchSummary(state, { split, limit? })` turns a `SearchStateView` into compact text: the leading nodes against the root with their estimates, the most recently discarded nodes with the measurement that discarded them, and a log of recent proposals — as AIDE's journal summary does.
@@ -150,10 +188,10 @@ No lens imputes a value below the design's honesty thresholds: an unknown cost o
 Every sample a lens summarizes is staged by `estimateNode`'s own `searchEstimateMethod`: `none` below 2 (no mean; one observation is no estimate), `insufficient` below 6 (a mean, no interval), `descriptive` below 20 and `bootstrap` from 20, each interval naming its method and n.
 Every order a lens reports, such as a cluster id, sorts by UTF-16 code unit, so a fixed ledger gives the same JSON on every host.
 
-### All eight lenses, one page
+### All ten lenses, one page
 
-`src/search/lenses/` holds eight lenses total; the table below is every one of them, the signal a `SearchPolicy` can read from it, and the one-line methodology it motivates (search-tree-design §12).
-Five of the eight feed a shipped consumer today: four (`operatorYield`, `landscape`, `skillManifold`, `metaSearch`) into a `SearchPolicy` or allocator, one (`editCredit`) into agent-runtime SkillOpt rather than a `SearchPolicy`. `tree`, `front` and `taskMatrix` expose their signal to `agent-eval search show`, Intelligence, discovery lab and VerticalBench with no built-in policy consumer yet — the design names their intended use, and the Wiring column says which are still only that.
+`src/search/lenses/` holds ten lenses total; the table below is every one of them, the signal a `SearchPolicy` can read from it, and the one-line methodology it motivates (search-tree-design §12).
+Five of the ten feed a shipped consumer today: four (`operatorYield`, `landscape`, `skillManifold`, `metaSearch`) into a `SearchPolicy` or allocator, one (`editCredit`) into agent-runtime SkillOpt rather than a `SearchPolicy`. `tree`, `front`, `taskMatrix`, `reportedEstimates` and `screenFalseDrop` expose their signal to `agent-eval search show`, Intelligence, discovery lab and VerticalBench with no built-in policy consumer yet — the design names their intended use, and the Wiring column says which are still only that.
 
 | Lens | `search show` flag | Signal | Motivates | Wiring |
 |---|---|---|---|---|
@@ -164,10 +202,12 @@ Five of the eight feed a shipped consumer today: four (`operatorYield`, `landsca
 | `editCredit` | `--edit-credit` | `reusableHunks` | extract reusable edits as inline skills; stop re-proposing dead ones | **wired to SkillOpt, not a `SearchPolicy`** — `data.skillCandidates` feeds agent-runtime `improve({ surface: 'skills' })` directly (PR #868) |
 | `landscape` | `--landscape` | `plateau` | draft fresh from the root when the climb has plateaued | **wired, opt-in** — `draftOnPlateau(base)` wraps any policy (e.g. `draftOnPlateau(aide())`); off by default, no quality gain detected in simulation yet (PR #869) |
 | `skillManifold` | `--skill-manifold` | `nextUnit` | adaptive testing: measure the cell that best separates the leaders next | **wired, opt-in** — `asha({ extend: nextUnitExtension(skillCalibration(lens)) })`; off by default, saved ~9 of ~600 cells per search with no quality loss in simulation (PR #869) |
+| `reportedEstimates` | `--estimates` | `reportedEstimates.best` | report the best node at an estimate that does not carry the winner's curse | not wired — a view signal; the estimates come from `searchReportedEstimates` |
+| `screenFalseDrop` | `--screen` | `screenFalseDrop.rate` | size the first rung and the random-promotion share from how often the screen drops a node it should have kept | not wired — a view signal; it has a sample only when the search ran `asha({ randomPromotion })` |
 | `metaSearch` | `--meta` | `metaSearch.bestPolicyConfiguration` | tune the climber itself: an outer search whose cells are inner searches, ranked by held-out lift per known dollar | **wired** — `runNestedSearch` scores each outer cell with this signal (PR #867) |
 
 Every lens is a pure function of `SearchStateView` — no clock, no `Math.random`, no record type but the ledger's own (`editCredit` also reads content blobs, and the caller verifies them against their digest).
-`agent-eval search show <ledger>` takes any combination of the first seven flags in one call; `--meta` takes one or more ledger paths in place of a single lens flag, because a meta-search score compares searches, not nodes within one.
+`agent-eval search show <ledger>` takes any combination of the first nine flags in one call; `--meta` takes one or more ledger paths in place of a single lens flag, because a meta-search score compares searches, not nodes within one.
 
 **Verified on a real ledger** (`scripts/import-vb-climb.ts` import of `climb-gen1-20260924T151217Z`, a real VerticalBench GEPA climb — 2 nodes, 4 settled cells, every cell's cost unknown because that climb's observation log predates per-cell measurements):
 
@@ -210,11 +250,13 @@ The two `--wired` behaviors above (`incumbentWithOperatorBandit`, `draftOnPlatea
 | Lens | Reports | Signal |
 |---|---|---|
 | `tree(state)` | a tidy tree of nodes and edges — the base view every other lens sits beside; a node with unknown-cost cells shows its known spend, its proven floor and how many cells are unknown, never a total | `tree.nodeCount` (drives no policy) |
-| `operatorYield(state, { split? })` | each edge operator's proposals, re-proposals, outcome counts and yield: a node's gain over the root from `searchPosterior` (`estimateNode`'s tree-wide contrast) divided by the known cost of producing and screening it — its even share of the proposal operation's cost over that operation's child edges, plus its cells allocated before its first decision (the first rung and the train feedback); cells of later rungs and the claim are the allocator's and the claim's choice, so they are not charged to the operator; a node counts once, under the operator of the edge that registered it, and a re-proposal adds a proposal but no outcome or sample; a node is excluded from yield when it was decided invalid, shares fewer than 2 units with the root, or its proposal or a screen cell has an unknown, unrecorded or zero cost | `operatorYield.weights`: an operator's yield mean once it has 6 or more yield-eligible nodes (`MIN_OUTCOMES_FOR_WEIGHT`), else `null` |
+| `operatorYield(state, { split? })` | each edge operator's proposals, re-proposals, outcome counts and yield: a node's gain over the root on units it was not selected on, divided by the known cost of producing and screening it. While no node has been promoted the gain is `searchPosterior`'s mean over every shared unit; once the allocator has promoted a node, a rung's mean is what the promotion picked on, so the gain is read only from the units a node's first promotion opened (`data.evidence` says which), and a node never promoted gives no sample. The cost is — its even share of the proposal operation's cost over that operation's child edges, plus its cells allocated before its first decision (the first rung and the train feedback); cells of later rungs and the claim are the allocator's and the claim's choice, so they are not charged to the operator; a node counts once, under the operator of the edge that registered it, and a re-proposal adds a proposal but no outcome or sample; a node is excluded from yield when it was decided invalid, shares fewer than 2 of those units with the root, or its proposal or a screen cell has an unknown, unrecorded or zero cost | `operatorYield.weights`: an operator's yield mean once it has 6 or more yield-eligible nodes (`MIN_OUTCOMES_FOR_WEIGHT`), else `null` |
+| `reportedEstimates(state, { split? })` | every node's raw mean improvement over the root, the same mean partially pooled toward its peers with its shrinkage, its gain on test units where it ran them, and the estimate to report: the re-test where it exists, else the pooled mean | `reportedEstimates.best`: the node with the best raw mean and the estimate to state for it, or `null` |
+| `screenFalseDrop(state)` | per rung, from recorded decisions: the nodes rank promoted, the nodes the random-promotion share drew, the drawn nodes that scored below every rank-promoted node (the sample of what the screen dropped), and how many of those beat the kept nodes' median gain on the units their promotion opened, which the screen never read | `screenFalseDrop.rate`: false drops over sampled dropped nodes across rungs, with a Wilson interval in `data`; `null` without a sample |
 | `front(state, { split?, axes? })` | the Pareto frontier over per-unit mean score and known cost per attempted cell on the split (reusing `paretoFrontier`), with room for caller-declared extra axes; a node's total spend depends on how far the allocator measured it, so it is shown but is not an axis; a node decided invalid, scored on fewer than 2 units, with an unknown-cost cell on the split, or with a non-finite extra axis is excluded from every frontier pass, with the reason | `front.membership`: 1 for a node on the frontier, 0 otherwise (including an excluded node) |
 | `taskMatrix(state, { split? })` | at most 200 nodes, evenly sampled in registration order when the ledger is larger, and their observed units; each axis is single-linkage clustered on the root-mean-square difference over shared scores, cutoff at the sample's own median pairwise distance; sampled results report `data.sampling` counts and the cap in `data.method` | `taskMatrix.specialistGain`: per unit cluster, the best sampled node's mean minus the mean of sampled node means, in the objective's direction, among nodes not decided invalid that scored every unit of the cluster; `null` with the reason, and omitted from the signal, below 2 such nodes or 6 units |
 
-`agent-eval search show <ledger> [--tree] [--operator-yield] [--front] [--task-matrix]` prints each lens's text form below the search summary, so an agent reading the CLI sees the same numbers Intelligence, discovery lab, VerticalBench and agent-runtime `improve()` would render from the same JSON.
+`agent-eval search show <ledger> [--tree] [--operator-yield] [--front] [--task-matrix] [--estimates] [--screen]` prints each lens's text form below the search summary, so an agent reading the CLI sees the same numbers Intelligence, discovery lab, VerticalBench and agent-runtime `improve()` would render from the same JSON.
 
 The task matrix evaluates each node pair and each unit pair at most twice.
 Its 200-node cap bounds node-distance calls to 39,800, under 1% of the 3,998,000 calls for 2,000 nodes.
@@ -395,6 +437,8 @@ The ports:
   A node with an unscored unit ranks last and never advances.
   There is no barrier: a node outside the top waits, and at close it is decided `pruned` with its rank.
   These are rank decisions: they spend budget and claim nothing.
+  `asha` is a screen: it ranks raw means on a few units with no interval, so it drops some nodes that are better than the ones it keeps, at a rate nothing controls. Validity lives in the claim, on units the screen never read.
+  `asha({ randomPromotion })` (default 0, off) advances that share of each rung's finishers whatever their rank, under the rule `random-promotion` (`SEARCH_RANDOM_PROMOTION_RULE`). A node's draw is fixed by the search seed, the node and the rung and is taken before its rank is read, so the drawn nodes are an unbiased sample of the finishers and a replay draws the same ones. A drawn node keeps its place in the rung's ranks, so rank advances the same other nodes it would have without the share. The `screenFalseDrop` lens reads the drawn nodes to say how often the screen dropped a node it should have kept.
   Without a selection split, `asha` ranks the train split, as the policy does.
 
 **Budget.**
@@ -588,7 +632,11 @@ Those claims need the sealed test split, the claim's power check, and held-out e
 - `src/campaign/search-ledger-types.ts`: the event and audit types.
 - `src/campaign/search-ledger.ts`: schemas, canonical ordering, the codec, and `FileSearchLedger`.
 - `src/campaign/search-state.ts`: `SearchState`, the invariants and read model, and the id functions.
-- `src/campaign/estimate-node.ts`: `estimateNode`, `estimateNodeFromCells` and `searchPosterior`.
+- `src/campaign/estimate-node.ts`: `estimateNode`, `estimateNodeFromCells`, `searchPosterior`, `searchReportedEstimates` and `searchNodeStages`.
+- `src/statistics/partial-pooling.ts`: `partialPooling`, the pooling `searchPosterior` shrinks with.
+- `src/campaign/noise-floor.ts`: `noiseFloor`, `measureNoiseFloor`, `noiseFloorDifference` and the `NoiseFloorRecord`.
+- `src/campaign/presets/run-noise-floor.ts`: `runNoiseFloor`, the A/A search, and `noiseFloorOpening`.
+- `src/search/lenses/reported-estimates.ts` and `screen-false-drop.ts`: the `reportedEstimates` and `screenFalseDrop` lenses.
 - `src/campaign/search-summary.ts`: `renderSearchSummary` and `searchProposerView`.
 - `src/search/lenses/edit-credit.ts`: `editCredit` and `editCreditText`.
 - `src/campaign/search-ledger-recording.ts`: `SearchRecorder` and the surface helpers.
@@ -596,7 +644,7 @@ Those claims need the sealed test split, the claim's power check, and held-out e
 - `src/campaign/search-claim.ts`: `planSearchClaim`, `decideSearchClaim`, `verifySearchClaim`, `searchClaimDecision` and `searchClaimReserveUsd`.
 - `src/search/lenses/landscape.ts`, `plateau.ts` and `skill-manifold.ts`: the geometry lenses, the plateau score and the unit extension.
 - `src/campaign/search-policy.ts`: `SearchPolicy`, `incumbent`, `incumbentWithOperatorBandit`, `crowdedFrontierParent`, `aide` and `beam`.
-- `src/campaign/allocation.ts`: `SearchAllocator`, `uniform` and `asha`.
+- `src/campaign/allocation.ts`: `SearchAllocator`, `uniform`, `asha` and `SEARCH_RANDOM_PROMOTION_RULE`.
 - `src/campaign/presets/run-optimization.ts`: `runOptimization` as a search on the kernel.
 - `src/campaign/gepa-search-import.ts`: the GEPA population and evaluation importers.
 - `src/campaign/search-history-receipt.ts`: receipts and admission.

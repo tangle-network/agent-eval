@@ -13,7 +13,10 @@
  * `editCredit` (reusable hunks), `metaSearch` (the best policy
  * configuration), `landscape` (`plateau`, which `draftOnPlateau` reads) and
  * `skillManifold` (`nextUnit`, which
- * `asha({ extend: nextUnitExtension(calibration) })` reads).
+ * `asha({ extend: nextUnitExtension(calibration) })` reads),
+ * `reportedEstimates` (the best node and the estimate to state for it) and
+ * `screenFalseDrop` (the screen's false-drop rate, from the nodes
+ * `asha({ randomPromotion })` advanced).
  */
 
 export {
@@ -113,3 +116,18 @@ export type {
 export { taskMatrix } from './task-matrix'
 export type { TreeData, TreeNode } from './tree'
 export { tree } from './tree'
+
+// Lenses on how far to believe a search's numbers: what to report for a node,
+// and how often the screen dropped a node it should have kept.
+
+export {
+  formatReportedEstimates,
+  type ReportedEstimatesSignal,
+  reportedEstimates,
+} from './reported-estimates'
+export {
+  formatScreenFalseDrop,
+  type ScreenFalseDropData,
+  type ScreenFalseDropRung,
+  screenFalseDrop,
+} from './screen-false-drop'

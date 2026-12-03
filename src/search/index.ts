@@ -102,3 +102,15 @@ export {
   runNestedSearch,
   searchConfigCodec,
 } from './nested-search'
+
+// Lenses on how far to believe a search's numbers.
+
+export {
+  formatReportedEstimates,
+  formatScreenFalseDrop,
+  type ReportedEstimatesSignal,
+  reportedEstimates,
+  type ScreenFalseDropData,
+  type ScreenFalseDropRung,
+  screenFalseDrop,
+} from './lenses'

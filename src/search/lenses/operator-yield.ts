@@ -9,12 +9,22 @@
  * counting its node again would repeat one measurement as independent
  * evidence.
  *
- * "Yield" reuses `searchPosterior` (E3, `../../campaign/estimate-node`): its
- * per-node mean is already the node's improvement over the root, oriented so
- * larger is always better regardless of the objective's direction — this
- * lens adds no second orientation rule of its own. A child's sample is
- * `posteriorMean / screenCostUsd`: the gain over the known cost of producing
- * and screening the node, which is the operator's doing. That cost is the
+ * "Yield" is a child's gain over the root per known dollar, oriented so larger
+ * is always better regardless of the objective's direction. The gain is read
+ * from units the node was not selected on. While no node of the search has
+ * been promoted nothing was selected, and the gain is `searchPosterior`'s
+ * mean over every unit the node shares with the root. Once the allocator has
+ * promoted a node, a rung's mean is what the promotion picked on: it
+ * overstates the nodes the screen kept and understates the ones it left, so
+ * a mean that mixes it in is biased. The gain is then read only from the
+ * units a node's first promotion opened (`searchNodeStages`), which that
+ * promotion never saw and which every promoted node runs whatever happens to
+ * it later. A node never promoted has no such unit and gives no sample; the
+ * sample is the nodes the screen kept and, with a random-promotion share, the
+ * nodes that share drew.
+ *
+ * A child's sample is `gain / screenCostUsd`: the gain over the known cost of
+ * producing and screening the node, which is the operator's doing. That cost is the
  * node's share of its proposal (the candidate-generation operation's cost
  * split evenly over every child edge the operation recorded, re-proposals
  * included) plus its cells allocated before its first decision: the first
@@ -26,9 +36,9 @@
  * proposed nothing, so the root's cost is its cells alone.
  *
  * A child enters the sample only when both numbers are known: the node
- * shares 2 or more units with the root (one shared unit is no estimate,
- * §6.4); the edge names a recorded proposal operation whose cost is known;
- * every screen cell has run and has a known cost (an unpriced or unrecorded
+ * shares 2 or more of those units with the root (one shared unit is no
+ * estimate, §6.4); the edge names a recorded proposal operation whose cost is
+ * known; every screen cell has run and has a known cost (an unpriced or unrecorded
  * part never floors a node to an artificially cheap, inflated yield); and it
  * was not decided `invalid` (a judge integrity or admission failure: its
  * score is not evidence of improvement, and `editCredit` excludes such nodes
@@ -36,7 +46,7 @@
  * zero is not a yield), not treated as free.
  */
 
-import { searchPosterior } from '../../campaign/estimate-node'
+import { searchNodeStages, searchPosterior } from '../../campaign/estimate-node'
 import type {
   SearchEdgeOperator,
   SearchEdgeRecordedEvent,
@@ -57,8 +67,12 @@ export type ExpansionOperator = (typeof EXPANSION_OPERATORS)[number]
  * `insufficient` (`minimumPairsForPairedDeltaTest(0.95)` = 6). */
 export const MIN_OUTCOMES_FOR_WEIGHT = 6
 
-const YIELD_METHOD =
-  "per registered node, searchPosterior's mean gain over the root divided by the known cost of producing and screening the node: its even share of the proposal operation's cost over the operation's child edges, plus its cells allocated before its first decision (first rung and train feedback; later rungs and the claim excluded); no sample when the node was decided invalid, shares fewer than 2 units with the root, or any part of that cost is unknown, unrecorded or zero"
+const YIELD_COST =
+  "the known cost of producing and screening the node: its even share of the proposal operation's cost over the operation's child edges, plus its cells allocated before its first decision (first rung and train feedback; later rungs and the claim excluded)"
+const YIELD_METHOD: Record<OperatorYieldData['evidence'], string> = {
+  'every-unit': `per registered node, searchPosterior's mean gain over the root divided by ${YIELD_COST}; no sample when the node was decided invalid, shares fewer than 2 units with the root, or any part of that cost is unknown, unrecorded or zero`,
+  'units-after-first-promotion': `per registered node, its mean gain over the root on the units its first promotion opened, divided by ${YIELD_COST}; no sample when the node was never promoted, was decided invalid, shares fewer than 2 of those units with the root, or any part of that cost is unknown, unrecorded or zero`,
+}
 
 export interface OperatorOutcomeCounts {
   advanced: number
@@ -79,14 +93,21 @@ export interface OperatorYieldRow {
   /** Nodes this operator registered, by their latest status: one per node. */
   outcomes: OperatorOutcomeCounts
   /** Registered nodes excluded from `yield`: decided invalid, fewer than 2
-   * units shared with the root, or a proposal or screen cost that is
-   * unknown, unrecorded or zero. Never imputed into `yield`. */
+   * units of `evidence` shared with the root (a node never promoted has none
+   * once the search promotes), or a proposal or screen cost that is unknown,
+   * unrecorded or zero. Never imputed into `yield`. */
   excluded: number
   yield: LensSampleSummary
 }
 
 export interface OperatorYieldData {
   split: 'train' | 'selection'
+  /**
+   * The units a sample's gain reads. `every-unit` while no node of the search
+   * has been promoted; `units-after-first-promotion` once one has, because a
+   * promotion picked on the units before it.
+   */
+  evidence: 'every-unit' | 'units-after-first-promotion'
   /** How a yield sample is computed. */
   method: string
   rows: OperatorYieldRow[]
@@ -133,7 +154,8 @@ export function operatorYield(
   options: OperatorYieldOptions = {},
 ): { data: OperatorYieldData; signal: { name: string; value: OperatorYieldSignal } } {
   const split = options.split ?? rankingSplit(state)
-  const rows = yieldBy(state, split, (edge) => edge.operator).map(
+  const evidence = state.nodes().some(promoted) ? 'units-after-first-promotion' : 'every-unit'
+  const rows = yieldBy(state, split, (edge) => edge.operator, false, evidence).map(
     ({ key, gains: _gains, ...row }) => ({ ...row, operator: key }),
   )
   const signalValue = {} as OperatorYieldSignal
@@ -141,9 +163,37 @@ export function operatorYield(
     signalValue[operator] = yieldWeight(rows.find((row) => row.operator === operator)?.yield)
   }
   return {
-    data: { split, method: YIELD_METHOD, rows },
+    data: { split, evidence, method: YIELD_METHOD[evidence], rows },
     signal: { name: 'operatorYield.weights', value: signalValue },
   }
+}
+
+function promoted(node: SearchNode): boolean {
+  return node.decisions.some((record) => record.decision.status === 'advanced')
+}
+
+/**
+ * Gain over the root, in the objective's direction, on the units the node's
+ * first promotion opened; null with fewer than 2 such units shared with the
+ * root.
+ */
+function gainAfterFirstPromotion(
+  state: SearchStateView,
+  nodeId: string,
+  split: 'train' | 'selection',
+  rootMeans: ReadonlyMap<string, number>,
+): number | null {
+  const opened = searchNodeStages(state, nodeId, split)[1]?.units ?? []
+  const sign = state.header?.objective.direction === 'minimize' ? -1 : 1
+  let total = 0
+  let pairs = 0
+  for (const unit of opened) {
+    const rootMean = rootMeans.get(unit.unitId)
+    if (rootMean === undefined) continue
+    total += sign * (unit.mean - rootMean)
+    pairs += 1
+  }
+  return pairs >= 2 ? total / pairs : null
 }
 
 function yieldWeight(summary?: LensSampleSummary): number | null {
@@ -155,12 +205,18 @@ function yieldBy<Key extends string>(
   split: 'train' | 'selection',
   keyOf: (edge: SearchEdgeRecordedEvent) => Key | undefined,
   trainOnly = false,
+  evidence: OperatorYieldData['evidence'] = 'every-unit',
 ) {
   // `searchPosterior` needs an opened search with a root; before that there
   // is no edge to count either.
   const posteriorByNode = new Map(
     state.header && state.rootNodeId !== null
       ? searchPosterior(state, { split }).nodes.map((node) => [node.nodeId, node])
+      : [],
+  )
+  const rootMeans = new Map(
+    evidence === 'units-after-first-promotion' && state.rootNodeId !== null
+      ? state.unitScores(state.rootNodeId, split).map((unit) => [unit.unitId, unit.mean])
       : [],
   )
 
@@ -231,12 +287,16 @@ function yieldBy<Key extends string>(
       continue
     }
     if (trainOnly) bucket.gains.push(posterior.mean)
+    const gain =
+      evidence === 'every-unit'
+        ? posterior.mean
+        : gainAfterFirstPromotion(state, child.nodeId, split, rootMeans)
     const costUsd = screenCostUsd(state, child, edge, childEdges, trainOnly)
-    if (costUsd === null || costUsd <= 0) {
+    if (gain === null || costUsd === null || costUsd <= 0) {
       bucket.excluded += 1
       continue
     }
-    bucket.samples.push(posterior.mean / costUsd)
+    bucket.samples.push(gain / costUsd)
   }
 
   return [...grouped.entries()]

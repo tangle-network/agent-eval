@@ -10,14 +10,20 @@
  * cells report the same bits.
  *
  * `searchPosterior` gives every node a normal posterior on its improvement over
- * the root, which expansion policies sample parents from. Its numbers steer
- * spend and claim nothing.
+ * the root, which expansion policies sample parents from, and the same mean
+ * partially pooled toward the node's peers. `searchReportedEstimates` is what a
+ * report states for a node: its gain on test units where it has them, else the
+ * pooled mean, with the raw mean beside it. `searchNodeStages` splits a node's
+ * evidence by the promotion that opened it, which separates the units a
+ * promotion read from the units it bought. These numbers steer spend and
+ * describe a search; they claim nothing.
  */
 
 import { compareCodeUnits, hashCanonical } from '../ledger-core/canonical'
 import { minimumPairsForPairedDeltaTest, pairedDeltaTest } from '../paired-delta-test'
 import { BOOTSTRAP_GATE_MIN_N, DECISION_PAIRED_DELTA_STATISTIC } from '../statistics'
 import { normalizeSignedZero as plain } from '../statistics/normalize-signed-zero'
+import { partialPooling } from '../statistics/partial-pooling'
 import { SearchLedgerError } from './search-ledger-errors'
 import type {
   NodeEstimate,
@@ -209,6 +215,32 @@ export interface NodePosterior {
   mean: number | null
   /** The pooled variance divided by `pairs`. Null when either is unknown. */
   variance: number | null
+  /**
+   * `mean` partially pooled toward the node's peers (`SearchPosterior.pooling`):
+   * the estimate to read when the node was picked for its `mean`. Equal to
+   * `mean` when the search has no pool or the node is outside it; null without
+   * a mean.
+   */
+  shrunkenMean: number | null
+  /** The share of the node's deviation from its peers that pooling removed,
+   * in [0, 1]; 0 when nothing was pooled. */
+  shrinkage: number
+}
+
+/** How a search's nodes were pooled; see `searchPosterior`. */
+export interface SearchPooling {
+  /** Nodes pooled: not the root, not decided invalid, and scored on a unit
+   * some other such node also scored. */
+  nodes: number
+  /**
+   * Variance of one node's gain on one unit around its peers' mean gain on
+   * that unit: the node's own error, with the unit's difficulty and the
+   * root's error, which every peer shares, removed.
+   */
+  residualVariance: number
+  residualDegreesOfFreedom: number
+  /** Variance of the nodes' true gains around their peers (`partialPooling`). */
+  betweenVariance: number
 }
 
 export interface SearchPosterior {
@@ -222,6 +254,9 @@ export interface SearchPosterior {
   pooledVariance: number | null
   /** Sum over the pooled nodes of their shared units minus one. */
   degreesOfFreedom: number
+  /** The partial pooling behind every `shrunkenMean`. Null when fewer than 2
+   * nodes share a unit or their gains show no error to pool over. */
+  pooling: SearchPooling | null
   /** Every node in registration order; the root first, at exactly 0. */
   nodes: NodePosterior[]
 }
@@ -232,6 +267,16 @@ export interface SearchPosterior {
  * pooled between-unit variance divided by its unit count, so a node measured
  * on one unit has a wide posterior rather than none. The root is the reference
  * and sits at exactly 0.
+ *
+ * The best of N nodes by `mean` overstates its node, which was picked partly
+ * for its error. `shrunkenMean` corrects that by partial pooling. A node's
+ * deviation is its gain minus its peers' mean gain, unit by unit, over the
+ * units a peer also scored; that removes the unit's difficulty and the root's
+ * error, which all peers share and which pooling cannot reduce. The deviations
+ * go through `partialPooling` with the residual variance over the unit count as
+ * each one's error, and the node's mean moves by the part of its deviation
+ * pooling removed. Units only one node scored stay as measured. The root and
+ * nodes decided invalid are outside the pool.
  */
 export function searchPosterior(
   state: SearchStateView,
@@ -248,6 +293,7 @@ export function searchPosterior(
   const root = searchUnitScores(state.scoredCells(rootNodeId, split))
   const rootMeans = unitMeans(root)
   const nodes: NodePosterior[] = []
+  const members: PoolMember[] = []
   let squares = 0
   let degreesOfFreedom = 0
   for (const nodeId of state.nodeIds()) {
@@ -258,22 +304,33 @@ export function searchPosterior(
         pairs: root.length,
         mean: measured ? 0 : null,
         variance: measured ? 0 : null,
+        shrunkenMean: measured ? 0 : null,
+        shrinkage: 0,
       })
       continue
     }
-    const { node, other } = pairUnits(searchUnitScores(state.scoredCells(nodeId, split)), rootMeans)
+    const { node, other, unitIds } = pairUnits(
+      searchUnitScores(state.scoredCells(nodeId, split)),
+      rootMeans,
+    )
     const gains = node.map((value, index) => sign * (value - other[index]!))
     const mean = gains.length > 0 ? sum(gains) / gains.length : null
     if (mean !== null && gains.length >= 2) {
       squares += sum(gains.map((gain) => (gain - mean) ** 2))
       degreesOfFreedom += gains.length - 1
     }
-    nodes.push({
+    const posterior: NodePosterior = {
       nodeId,
       pairs: gains.length,
       mean: mean === null ? null : plain(mean),
       variance: null,
-    })
+      shrunkenMean: mean === null ? null : plain(mean),
+      shrinkage: 0,
+    }
+    nodes.push(posterior)
+    if (mean !== null && state.node(nodeId)?.status !== 'invalid') {
+      members.push({ posterior, unitIds, gains })
+    }
   }
   const pooledVariance = degreesOfFreedom > 0 ? squares / degreesOfFreedom : null
   if (pooledVariance !== null) {
@@ -283,7 +340,210 @@ export function searchPosterior(
       }
     }
   }
-  return { split, rootNodeId, pooledVariance, degreesOfFreedom, nodes }
+  return {
+    split,
+    rootNodeId,
+    pooledVariance,
+    degreesOfFreedom,
+    pooling: poolTowardPeers(members),
+    nodes,
+  }
+}
+
+/** A node the pool holds: its posterior and its gain on each unit it shares
+ * with the root. */
+interface PoolMember {
+  posterior: NodePosterior
+  unitIds: string[]
+  gains: number[]
+}
+
+/**
+ * Sets `shrunkenMean` and `shrinkage` on every member that shares a unit with
+ * another, and returns how the pool was formed, or null when it could not be.
+ */
+function poolTowardPeers(members: readonly PoolMember[]): SearchPooling | null {
+  // Per unit: how many members scored it and the sum of their gains.
+  const peers = new Map<string, { count: number; sum: number }>()
+  for (const member of members) {
+    member.unitIds.forEach((unitId, index) => {
+      const unit = peers.get(unitId)
+      if (unit) {
+        unit.count += 1
+        unit.sum += member.gains[index]!
+      } else {
+        peers.set(unitId, { count: 1, sum: member.gains[index]! })
+      }
+    })
+  }
+  const pooled: Array<{ member: PoolMember; deviation: number; units: number }> = []
+  let squares = 0
+  let degreesOfFreedom = 0
+  for (const member of members) {
+    const deviations: number[] = []
+    // A deviation from the mean of m peers has (1 - 1/m) of a gain's variance.
+    let retained = 0
+    member.unitIds.forEach((unitId, index) => {
+      const unit = peers.get(unitId)!
+      if (unit.count < 2) return
+      deviations.push(member.gains[index]! - unit.sum / unit.count)
+      retained += 1 - 1 / unit.count
+    })
+    if (deviations.length === 0) continue
+    const deviation = sum(deviations) / deviations.length
+    squares += sum(deviations.map((value) => (value - deviation) ** 2))
+    degreesOfFreedom += (1 - 1 / deviations.length) * retained
+    pooled.push({ member, deviation, units: deviations.length })
+  }
+  if (degreesOfFreedom <= 0 || squares <= 0) return null
+  const residualVariance = squares / degreesOfFreedom
+  const pooling = partialPooling(
+    pooled.map(({ deviation, units }) => ({
+      estimate: deviation,
+      variance: residualVariance / units,
+    })),
+  )
+  if (!pooling) return null
+  pooled.forEach(({ member, deviation, units }, index) => {
+    const { shrunken, shrinkage } = pooling.estimates[index]!
+    const { posterior } = member
+    // Only the deviation measured on shared units moves; a unit no peer
+    // scored keeps its measured gain.
+    const moved = (units / member.gains.length) * (deviation - shrunken)
+    posterior.shrunkenMean = plain(posterior.mean! - moved)
+    posterior.shrinkage = shrinkage
+  })
+  return {
+    nodes: pooled.length,
+    residualVariance,
+    residualDegreesOfFreedom: degreesOfFreedom,
+    betweenVariance: pooling.betweenVariance,
+  }
+}
+
+/** What a report states for one node of a search. */
+export interface SearchReportedEstimate {
+  nodeId: string
+  /** Units the node and the root both scored on the ranked split. */
+  pairs: number
+  /** Mean improvement over the root on the ranked split (`NodePosterior.mean`). */
+  raw: number | null
+  /** `raw` partially pooled toward the node's peers (`NodePosterior.shrunkenMean`). */
+  shrunken: number | null
+  shrinkage: number
+  /**
+   * Mean improvement over the root on the test split: units no rank, promotion
+   * or selection read, so the estimate owes nothing to how the node was
+   * picked. Null when the node and the root share no scored test unit.
+   */
+  retest: { mean: number; pairs: number } | null
+  /** The estimate to report: `retest` where it exists, else `shrunken`. */
+  reported: number | null
+  /** Which estimate `reported` is. `raw` when the node was not pooled. */
+  source: 'retest' | 'shrunken' | 'raw' | null
+}
+
+export interface SearchReportedEstimates {
+  /** The ranked split `raw` and `shrunken` read. */
+  split: SearchSplit
+  rootNodeId: string
+  pooling: SearchPooling | null
+  /** Every node in registration order; the root first, at exactly 0. */
+  nodes: SearchReportedEstimate[]
+}
+
+/**
+ * The estimate to report for every node, beside the raw one. A node that ran
+ * test cells is reported at its gain on them; any other node at its pooled
+ * mean on the ranked split, which is selection when the search declares one,
+ * else train. Improvements are in the objective's direction, so larger is
+ * better for either direction.
+ */
+export function searchReportedEstimates(
+  state: SearchStateView,
+  options: { split?: 'selection' | 'train' } = {},
+): SearchReportedEstimates {
+  const header = state.header
+  if (!header) throw new SearchLedgerError(`search ${state.searchId} has not been opened`)
+  const split = options.split ?? (header.splits.selection.tasks.length > 0 ? 'selection' : 'train')
+  const posterior = searchPosterior(state, { split })
+  const sign = header.objective.direction === 'maximize' ? 1 : -1
+  const rootTest = unitMeans(state.unitScores(posterior.rootNodeId, 'test'))
+  const nodes = posterior.nodes.map((node): SearchReportedEstimate => {
+    const base = {
+      nodeId: node.nodeId,
+      pairs: node.pairs,
+      raw: node.mean,
+      shrunken: node.shrunkenMean,
+      shrinkage: node.shrinkage,
+    }
+    const test: { node: number[]; other: number[] } =
+      node.nodeId === posterior.rootNodeId || rootTest.size === 0
+        ? { node: [], other: [] }
+        : pairUnits(state.unitScores(node.nodeId, 'test'), rootTest)
+    if (test.node.length > 0) {
+      const gains = test.node.map((value, index) => sign * (value - test.other[index]!))
+      const mean = plain(sum(gains) / gains.length)
+      return { ...base, retest: { mean, pairs: gains.length }, reported: mean, source: 'retest' }
+    }
+    const pooled = node.shrunkenMean !== null && node.shrinkage > 0
+    return {
+      ...base,
+      retest: null,
+      reported: node.shrunkenMean,
+      source: node.mean === null ? null : pooled ? 'shrunken' : 'raw',
+    }
+  })
+  return { split, rootNodeId: posterior.rootNodeId, pooling: posterior.pooling, nodes }
+}
+
+/** A node's scored cells on one split that one promotion opened. */
+export interface SearchNodeStage {
+  /** 0 for the cells allocated before the node's first `advanced` decision;
+   * k for the cells its k-th `advanced` decision opened. */
+  stage: number
+  /** The decision that opened the stage; null for stage 0. */
+  opened: { sequence: number; rung: number; rule: string } | null
+  /** Per-unit means of the stage's scored cells, in unitId order. */
+  units: SearchUnitScore[]
+}
+
+/**
+ * A node's evidence on `split`, split by the promotion that opened it: stage 0
+ * first, then one stage per `advanced` decision, in order. A promotion read
+ * the stages before it and bought the stage it opened, so a later stage is
+ * evidence the promotion never saw. A stage with no scored cell has no units.
+ */
+export function searchNodeStages(
+  state: SearchStateView,
+  nodeId: string,
+  split: SearchSplit,
+): SearchNodeStage[] {
+  const node = state.node(nodeId)
+  if (!node) throw new SearchLedgerError(`node ${nodeId} is not in search ${state.searchId}`)
+  const promotions: NonNullable<SearchNodeStage['opened']>[] = []
+  for (const { decision, sequence, rule } of node.decisions) {
+    if (decision.status === 'advanced') promotions.push({ sequence, rung: decision.rung, rule })
+  }
+  const cells: SearchScoredCell[][] = [[], ...promotions.map(() => [])]
+  for (const cell of state.cells({ nodeId })) {
+    if (cell.split !== split || cell.score === null) continue
+    let stage = 0
+    while (stage < promotions.length && promotions[stage]!.sequence < cell.allocatedSequence) {
+      stage += 1
+    }
+    cells[stage]!.push({
+      cellId: cell.cellId,
+      unitId: cell.unitId,
+      attempt: cell.attempts,
+      score: cell.score,
+    })
+  }
+  return cells.map((stageCells, stage) => ({
+    stage,
+    opened: stage === 0 ? null : promotions[stage - 1]!,
+    units: searchUnitScores(stageCells),
+  }))
 }
 
 function unitMeans(units: readonly SearchUnitScore[]): ReadonlyMap<string, number> {
@@ -295,13 +555,14 @@ function unitMeans(units: readonly SearchUnitScore[]): ReadonlyMap<string, numbe
 function pairUnits(
   node: readonly SearchUnitScore[],
   otherMeans: ReadonlyMap<string, number>,
-): { node: number[]; other: number[] } {
-  const paired = { node: [] as number[], other: [] as number[] }
+): { node: number[]; other: number[]; unitIds: string[] } {
+  const paired = { node: [] as number[], other: [] as number[], unitIds: [] as string[] }
   for (const unit of node) {
     const mean = otherMeans.get(unit.unitId)
     if (mean === undefined) continue
     paired.node.push(unit.mean)
     paired.other.push(mean)
+    paired.unitIds.push(unit.unitId)
   }
   return paired
 }
