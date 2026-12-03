@@ -10,6 +10,9 @@
  * model the cost ledger has no rate for or prices too coarsely (its table has no
  * cache-read rate).
  *
+ * `--documents <inventory.json>` opts into per-session repository-document
+ * visibility for the paths listed in that file. Default reports omit it.
+ *
  * Exit codes follow the other self-parsing subcommands: 2 for a usage error, 1
  * when the directory cannot be read, 0 after the report was written.
  */
@@ -21,6 +24,7 @@ import { costForTokenPricing } from '../cost-ledger/pricing'
 import { errorMessage } from '../errors'
 import { claudeCodeSkillSessions } from './claude-code'
 import { codexSkillSessions } from './codex'
+import { type DocumentInventory, parseDocumentInventory } from './document-visibility'
 import { buildSkillUsageReport, renderSkillUsageTable } from './report'
 import type { SkillSessionSource } from './session-record'
 import { readSkillFile } from './skill-file'
@@ -30,7 +34,7 @@ type SkillUsageFormat = 'both' | 'json' | 'table'
 const FORMATS: readonly SkillUsageFormat[] = ['both', 'json', 'table']
 
 const USAGE =
-  'usage: agent-eval skill-usage <sessions-dir> [--harness claude-code|codex] [--since <7d|36h|90m|ISO time>] [--format both|json|table] [--limit <rows>] [--pricing <rates.json>]'
+  'usage: agent-eval skill-usage <sessions-dir> [--harness claude-code|codex] [--since <7d|36h|90m|ISO time>] [--format both|json|table] [--limit <rows>] [--pricing <rates.json>] [--documents <inventory.json>]'
 
 /** Output sinks, injectable so a test reads the exact bytes a terminal would. */
 export interface SkillUsageCommandIo {
@@ -57,7 +61,7 @@ export type SessionHarness = (typeof SESSION_HARNESSES)[number]
 export function harnessSkillSessions(
   harness: SessionHarness,
   directory: string,
-  options: { sinceMs?: number },
+  options: { sinceMs?: number; documents?: DocumentInventory },
 ): SkillSessionSource {
   return harness === 'codex'
     ? codexSkillSessions(directory, options)
@@ -81,6 +85,8 @@ interface SkillUsageArgs {
   format: SkillUsageFormat
   limit: number
   pricing: string | null
+  /** Opt-in path to a document inventory JSON file. */
+  documents: string | null
 }
 
 const DURATION = /^(\d+(?:\.\d+)?)([dhm])$/
@@ -109,6 +115,7 @@ function parseArgs(argv: readonly string[]): SkillUsageArgs {
     format: 'both',
     limit: 30,
     pricing: null,
+    documents: null,
   }
   const value = (flag: string, index: number): string => {
     const raw = argv[index]
@@ -133,6 +140,8 @@ function parseArgs(argv: readonly string[]): SkillUsageArgs {
       args.limit = raw
     } else if (arg === '--pricing') {
       args.pricing = value(arg, ++i)
+    } else if (arg === '--documents') {
+      args.documents = value(arg, ++i)
     } else if (arg.startsWith('--')) {
       throw new Error(`unknown flag "${arg}"`)
     } else if (args.directory === '') {
@@ -151,6 +160,18 @@ const RATE_FIELDS = [
   'cacheWriteUsdPerMillion',
   'outputUsdPerMillion',
 ] as const
+
+/** An inventory file: `{ "documents": [{ "id": "…", "path": "…" }, ...] }`. */
+export function readDocumentsFile(path: string): DocumentInventory {
+  const label = `--documents ${path}`
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(path, 'utf8'))
+  } catch (error) {
+    throw new Error(`${label}: ${errorMessage(error)}`)
+  }
+  return parseDocumentInventory(parsed, label)
+}
 
 /** A rates file: `{ "<model id>": { inputUsdPerMillion, outputUsdPerMillion, ... } }`. */
 export function readPricingFile(path: string): Map<string, CustomTokenPricing> {
@@ -187,9 +208,11 @@ export async function runSkillUsageCommand(
   let args: SkillUsageArgs
   let sinceMs: number | undefined
   let rates: Map<string, CustomTokenPricing> | undefined
+  let documents: DocumentInventory | undefined
   try {
     args = parseArgs(argv)
     rates = args.pricing === null ? undefined : readPricingFile(resolve(args.pricing))
+    documents = args.documents === null ? undefined : readDocumentsFile(resolve(args.documents))
     sinceMs = args.since === null ? undefined : parseSince(args.since, (io.now ?? Date.now)())
   } catch (error) {
     io.stderr(`${errorMessage(error)}\n${USAGE}\n`)
@@ -197,14 +220,14 @@ export async function runSkillUsageCommand(
   }
   try {
     const report = await buildSkillUsageReport(
-      harnessSkillSessions(
-        args.harness,
-        resolve(args.directory),
-        sinceMs === undefined ? {} : { sinceMs },
-      ),
+      harnessSkillSessions(args.harness, resolve(args.directory), {
+        ...(sinceMs === undefined ? {} : { sinceMs }),
+        ...(documents === undefined ? {} : { documents }),
+      }),
       {
         ...(sinceMs === undefined ? {} : { sinceMs }),
         ...(rates === undefined ? {} : { pricing: (model: string) => rates?.get(model) }),
+        ...(documents === undefined ? {} : { documents }),
         readSkillFile,
       },
     )

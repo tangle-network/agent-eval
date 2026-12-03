@@ -328,11 +328,13 @@ describe('skill usage from Claude Code transcripts', () => {
         errors: [],
       },
     ])
-    for (const read of sessions) if (read.succeeded) expect(read.value.contractChecks).toHaveLength(1)
+    for (const read of sessions)
+      if (read.succeeded) expect(read.value.contractChecks).toHaveLength(1)
 
     const unchecked: SkillSessionRead[] = []
     for await (const read of claudeCodeSkillSessions(projects)) unchecked.push(read)
-    for (const read of unchecked) if (read.succeeded) expect(read.value.contractChecks).toBeUndefined()
+    for (const read of unchecked)
+      if (read.succeeded) expect(read.value.contractChecks).toBeUndefined()
   })
 
   it('counts only invocations inside the window', async () => {
@@ -511,5 +513,211 @@ describe('skill usage from any session source', () => {
       invocations: { total: 1, agent: 1 },
       afterFirstInvocation: { toolCalls: 1, modelCalls: 2 },
     })
+  })
+})
+
+/**
+ * Opt-in `--documents` visibility: Claude mixed session (opaque channels force
+ * unknown negatives), Claude read-only closed session (never-opened allowed),
+ * and a native Codex rollout with realistic process-exit control.
+ */
+describe('agent-eval skill-usage --documents', () => {
+  it('reports per-session repository-document visibility from native fixture replay', async () => {
+    const visibilityRoot = mkdtempSync(join(tmpdir(), 'skill-usage-visibility-'))
+    const projectsDir = join(visibilityRoot, 'projects')
+    const skillsDir = join(visibilityRoot, 'skills')
+    const codexDir = join(visibilityRoot, 'codex-sessions')
+    try {
+      mkdirSync(join(skillsDir, 'tidy'), { recursive: true })
+      writeFileSync(
+        join(skillsDir, 'tidy', 'SKILL.md'),
+        readFileSync(join(FIXTURE, 'skills/tidy.md')),
+      )
+      mkdirSync(join(projectsDir, '-work-repo'), { recursive: true })
+      for (const name of [
+        'dddddddd-0000-4000-8000-000000000004.jsonl',
+        'eeeeeeee-0000-4000-8000-000000000005.jsonl',
+      ]) {
+        writeFileSync(
+          join(projectsDir, '-work-repo', name),
+          readFileSync(join(FIXTURE, 'visibility-projects/-work-repo', name), 'utf8').replaceAll(
+            '{{SKILL_ROOT}}',
+            skillsDir,
+          ),
+        )
+      }
+
+      const skillFile = join(skillsDir, 'tidy', 'SKILL.md')
+      const inventoryPath = join(visibilityRoot, 'documents.json')
+      writeFileSync(
+        inventoryPath,
+        JSON.stringify({
+          documents: [
+            { id: 'guide', path: '/work/repo/docs/guide.md' },
+            { id: 'skill-md', path: skillFile },
+            { id: 'opaque', path: '/work/repo/docs/opaque.md' },
+            { id: 'missing', path: '/work/repo/docs/missing.md' },
+            { id: 'pending', path: '/work/repo/docs/pending.md' },
+            { id: 'never', path: '/work/repo/docs/never.md' },
+          ],
+        }),
+      )
+
+      let stdout = ''
+      const code = await runSkillUsageCommand(
+        [projectsDir, '--format', 'json', '--documents', inventoryPath],
+        {
+          stdout: (text) => {
+            stdout += text
+          },
+          stderr: () => {},
+        },
+      )
+      expect(code).toBe(0)
+      const report = JSON.parse(stdout) as SkillUsageReport
+      expect(report.visibility).toBeDefined()
+      expect(report.visibility?.length).toBe(2)
+
+      const mixed = report.visibility?.find(
+        (row) => row.sessionId === 'dddddddd-0000-4000-8000-000000000004',
+      )
+      const readOnly = report.visibility?.find(
+        (row) => row.sessionId === 'eeeeeeee-0000-4000-8000-000000000005',
+      )
+      expect(mixed?.visibilityComplete).toBe(false)
+      expect(readOnly?.visibilityComplete).toBe(true)
+
+      const mixedById = Object.fromEntries((mixed?.documents ?? []).map((row) => [row.id, row]))
+      expect(mixedById.guide).toMatchObject({
+        status: 'opened',
+        readsSucceeded: 1,
+        promptLoads: 0,
+      })
+      // Basename-only failed Read must not invent a cwd match onto /work/repo/docs/guide.md.
+      expect(mixedById.guide?.readsFailed ?? 0).toBe(0)
+      expect(JSON.stringify(mixedById.guide?.evidence)).not.toContain('Public fixture text')
+
+      expect(mixedById['skill-md']).toMatchObject({
+        status: 'unknown',
+        promptLoads: 1,
+        readsSucceeded: 0,
+      })
+      expect(mixedById['skill-md']?.evidence.every((item) => item.kind === 'prompt-load')).toBe(
+        true,
+      )
+      expect(mixedById.opaque).toMatchObject({
+        status: 'unknown',
+        readsSucceeded: 0,
+        readsOpaque: 1,
+      })
+      expect(mixedById.missing).toMatchObject({
+        status: 'opened-failed',
+        readsFailed: 1,
+        readsSucceeded: 0,
+      })
+      expect(mixedById.pending).toMatchObject({
+        status: 'unknown',
+        readsUnsettled: 1,
+        readsSucceeded: 0,
+      })
+      // Opaque channels (Bash, Skill, …) force unknown negatives — not never-opened.
+      expect(mixedById.never).toMatchObject({
+        status: 'unknown',
+        readsSucceeded: 0,
+        promptLoads: 0,
+      })
+
+      const readOnlyById = Object.fromEntries(
+        (readOnly?.documents ?? []).map((row) => [row.id, row]),
+      )
+      expect(readOnlyById.guide).toMatchObject({ status: 'opened', readsSucceeded: 1 })
+      expect(readOnlyById.never).toMatchObject({
+        status: 'never-opened',
+        readsSucceeded: 0,
+        readsOpaque: 0,
+      })
+
+      // Codex native control: explicit exit vs missing exit; AGENTS directory load;
+      // python open is opaque; absent path stays unknown while shells are present.
+      mkdirSync(codexDir, { recursive: true })
+      copyTranscripts(join(FIXTURE, 'visibility-codex'), codexDir)
+      const agentsBody = '# AGENTS\n\nRepo rules for /work/repo.'
+      const agentsHash = sha256(agentsBody)
+      const codexInventory = join(visibilityRoot, 'codex-documents.json')
+      writeFileSync(
+        codexInventory,
+        JSON.stringify({
+          documents: [
+            { id: 'guide', path: '/work/repo/docs/guide.md' },
+            { id: 'noexit', path: '/work/repo/docs/noexit.md' },
+            { id: 'opaque', path: '/work/repo/docs/opaque.md' },
+            {
+              id: 'agents',
+              path: '/work/repo/AGENTS.md',
+              contentSha256: agentsHash,
+            },
+            { id: 'never', path: '/work/repo/docs/never.md' },
+          ],
+        }),
+      )
+
+      stdout = ''
+      expect(
+        await runSkillUsageCommand(
+          [codexDir, '--harness', 'codex', '--format', 'json', '--documents', codexInventory],
+          {
+            stdout: (text) => {
+              stdout += text
+            },
+            stderr: () => {},
+          },
+        ),
+      ).toBe(0)
+      const codexReport = JSON.parse(stdout) as SkillUsageReport
+      expect(codexReport.visibility).toHaveLength(1)
+      expect(codexReport.visibility?.[0]?.visibilityComplete).toBe(false)
+      const codexById = Object.fromEntries(
+        (codexReport.visibility?.[0]?.documents ?? []).map((row) => [row.id, row]),
+      )
+      expect(codexById.guide).toMatchObject({
+        status: 'opened',
+        readsSucceeded: 1,
+      })
+      // Missing process exit is unsettled, not a successful open.
+      expect(codexById.noexit).toMatchObject({
+        status: 'unknown',
+        readsSucceeded: 0,
+        readsUnsettled: 1,
+      })
+      expect(codexById.opaque).toMatchObject({
+        status: 'unknown',
+        readsSucceeded: 0,
+        readsOpaque: 1,
+      })
+      // Joined AGENTS load is a directory-load; exact file only via verified hash.
+      expect(codexById.agents).toMatchObject({
+        directoryLoads: 1,
+        instructionLoads: 1,
+        readsSucceeded: 0,
+        status: 'unknown',
+      })
+      expect(codexById.agents?.evidence.some((item) => item.kind === 'directory-load')).toBe(true)
+      expect(codexById.agents?.evidence.some((item) => item.kind === 'instruction-load')).toBe(true)
+      expect(codexById.never).toMatchObject({ status: 'unknown', readsSucceeded: 0 })
+
+      // Default behavior without --documents stays free of visibility.
+      stdout = ''
+      expect(
+        await runSkillUsageCommand([projectsDir, '--format', 'json'], {
+          stdout: (text) => {
+            stdout += text
+          },
+          stderr: () => {},
+        }),
+      ).toBe(0)
+      expect((JSON.parse(stdout) as SkillUsageReport).visibility).toBeUndefined()
+    } finally {
+      rmSync(visibilityRoot, { recursive: true, force: true })
+    }
   })
 })

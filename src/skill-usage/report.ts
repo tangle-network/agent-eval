@@ -15,7 +15,9 @@ import type { CostUsage, CustomTokenPricing } from '../cost-ledger/contract'
 import { costForTokenPricing, costForUsage } from '../cost-ledger/pricing'
 import { ValidationError } from '../errors'
 import { sampleMedian } from '../statistics'
+import type { DocumentInventory } from './document-visibility'
 import type {
+  SessionDocumentVisibility,
   SkillInvocationEvent,
   SkillInvoker,
   SkillSessionEvent,
@@ -32,6 +34,13 @@ export interface SkillUsageReportOptions {
   pricing?: (model: string) => CustomTokenPricing | undefined
   /** Reads the skill file an invocation names. Omit to leave skill files unread. */
   readSkillFile?: (path: string) => SkillFileRead
+  /**
+   * When set, the report includes per-session `visibility` collected from
+   * sessions whose readers were given the same inventory. Default reports omit
+   * it. Passing the inventory here alone does not assess sessions; the session
+   * source must also receive it.
+   */
+  documents?: DocumentInventory
 }
 
 /** The skill file a row's first counted invocation names, as it is now. */
@@ -121,6 +130,11 @@ export interface SkillUsageReport {
   models: SkillUsageModel[]
   unreadable: Array<{ source: string; error: string }>
   notes: string[]
+  /**
+   * Per-session repository-document visibility when `--documents` / `documents`
+   * was opted in. Absent on the default report. Paths, ids and hashes only.
+   */
+  visibility?: SessionDocumentVisibility[]
 }
 
 export interface SkillUsageModel {
@@ -346,6 +360,8 @@ export async function buildSkillUsageReport(
   const sessions = { read: 0, unreadable: 0, subagent: 0, withInvocation: 0, withGaps: 0 }
   const invocations = { agent: 0, user: 0, harness: 0, duplicates: 0, beforeWindow: 0, undated: 0 }
   const modelCalls = new Map<string | null, number>()
+  const visibility: SessionDocumentVisibility[] = []
+  let visibilityMissing = 0
 
   /** The version an invocation ran: what the session recorded, else the skill file as it is now. */
   const versionOf = (event: SkillInvocationEvent): SkillVersionEvidence | null => {
@@ -366,6 +382,10 @@ export async function buildSkillUsageReport(
     sessions.read += 1
     if (subagent) sessions.subagent += 1
     if (session.gaps.length > 0) sessions.withGaps += 1
+    if (options.documents !== undefined) {
+      if (session.documentVisibility !== undefined) visibility.push(session.documentVisibility)
+      else visibilityMissing += 1
+    }
     for (const event of session.events) {
       if (event.kind === 'model')
         modelCalls.set(event.model, (modelCalls.get(event.model) ?? 0) + 1)
@@ -456,6 +476,18 @@ export async function buildSkillUsageReport(
     return left < right ? -1 : left > right ? 1 : 0
   })
 
+  const notes = [OVERLAP_NOTE, PRICING_NOTE]
+  if (options.documents !== undefined) {
+    notes.push(
+      'visibility lists per-session repository-document access for the opted-in inventory: prompt-load and directory/instruction loads are separate from direct reads; compound shells, opaque commands, basename-only cwd invention and shell wrappers without an explicit exit are never successful opens; never-opened requires a closed session of only path-attributed native reads (uncertain negatives default to unknown).',
+    )
+    if (visibilityMissing > 0) {
+      notes.push(
+        `${visibilityMissing} readable sessions had no documentVisibility; pass the same documents inventory to the session reader.`,
+      )
+    }
+  }
+
   return {
     since: options.sinceMs === undefined ? null : new Date(options.sinceMs).toISOString(),
     sessions,
@@ -475,7 +507,8 @@ export async function buildSkillUsageReport(
         return left < right ? -1 : left > right ? 1 : 0
       }),
     unreadable,
-    notes: [OVERLAP_NOTE, PRICING_NOTE],
+    notes,
+    ...(options.documents === undefined ? {} : { visibility }),
   }
 }
 

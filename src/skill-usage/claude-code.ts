@@ -29,6 +29,7 @@ import { errorMessage, ValidationError } from '../errors'
 import type { TraceContract } from '../trace-contracts/types'
 import { githubPullRequestRefs } from './change-refs'
 import { checkSessionContracts } from './contract-checks'
+import { assessDocumentVisibility, type DocumentInventory } from './document-visibility'
 import {
   type LoadedSkillText,
   type MessageSkillInvocation,
@@ -234,6 +235,9 @@ function skillSession(
   records: readonly unknown[],
   identity: SessionIdentity,
   contracts: readonly TraceContract[] | undefined,
+  documents: DocumentInventory | undefined,
+  source: string,
+  extraGaps: readonly string[] = [],
 ): SkillSessionRecord {
   const session = readSessionInput(
     'claude-code',
@@ -248,6 +252,11 @@ function skillSession(
   })
   value.instructions = claudeCodeInstructionFiles(records, identity.parentSessionId !== null)
   if (contracts !== undefined) value.contractChecks = checkSessionContracts(session, contracts)
+  for (const gap of extraGaps) value.gaps.push(gap)
+  // Assess after gaps are final so never-opened requires a complete trace.
+  if (documents !== undefined) {
+    value.documentVisibility = assessDocumentVisibility(session, value, documents, source)
+  }
   return value
 }
 
@@ -256,6 +265,11 @@ export interface ClaudeCodeSkillSessionsOptions {
   sinceMs?: number
   /** Check each session against these contracts; the counts land on `contractChecks`. */
   contracts?: readonly TraceContract[]
+  /**
+   * Inventory of repository documents to score for per-session visibility.
+   * Omit to leave `documentVisibility` unset (default).
+   */
+  documents?: DocumentInventory
 }
 
 /**
@@ -285,10 +299,10 @@ export async function* claudeCodeSkillSessions(
         parsed.entries,
         transcriptIdentity(parsed.entries, basename(path, '.jsonl').replace(/^agent-/, '')),
         options.contracts,
+        options.documents,
+        path,
+        parsed.malformedLines > 0 ? [`${parsed.malformedLines} lines are not JSON`] : [],
       )
-      if (parsed.malformedLines > 0) {
-        value.gaps.push(`${parsed.malformedLines} lines are not JSON`)
-      }
       yield { succeeded: true, source: path, value }
     } catch (error) {
       yield { succeeded: false, source: path, error: errorMessage(error) }

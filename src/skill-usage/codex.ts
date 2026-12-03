@@ -32,6 +32,7 @@ import { errorMessage, ValidationError } from '../errors'
 import type { TraceContract } from '../trace-contracts/types'
 import { githubPullRequestRefs, shellCommandText } from './change-refs'
 import { checkSessionContracts } from './contract-checks'
+import { assessDocumentVisibility, type DocumentInventory } from './document-visibility'
 import { skillSessionFromHarnessSession } from './harness-session'
 import { codexInstructionFiles } from './instruction-files'
 import type { SkillSessionRead, SkillSessionRecord } from './session-record'
@@ -85,6 +86,8 @@ function rolloutSession(
   records: readonly unknown[],
   path: string,
   contracts: readonly TraceContract[] | undefined,
+  documents: DocumentInventory | undefined,
+  extraGaps: readonly string[] = [],
 ): SkillSessionRecord {
   const session = readSessionInput('codex', { records }, codexRefForFile(path))
   const { aliases, unplaced } = execCallAliases(records)
@@ -101,6 +104,10 @@ function rolloutSession(
       `${unplaced} commands run inside code-mode scripts name no single script, so a change ledger row for them cannot be placed`,
     )
   }
+  for (const gap of extraGaps) value.gaps.push(gap)
+  if (documents !== undefined) {
+    value.documentVisibility = assessDocumentVisibility(session, value, documents, path)
+  }
   return value
 }
 
@@ -109,6 +116,11 @@ export interface CodexSkillSessionsOptions {
   sinceMs?: number
   /** Check each session against these contracts; the counts land on `contractChecks`. */
   contracts?: readonly TraceContract[]
+  /**
+   * Inventory of repository documents to score for per-session visibility.
+   * Omit to leave `documentVisibility` unset (default).
+   */
+  documents?: DocumentInventory
 }
 
 /**
@@ -138,8 +150,13 @@ export async function* codexSkillSessions(
     try {
       if (options.sinceMs !== undefined && (await stat(path)).mtimeMs < options.sinceMs) continue
       const parsed = await parseCodeAgentJsonlFile(path)
-      const value = rolloutSession(parsed.entries, path, options.contracts)
-      if (parsed.malformedLines > 0) value.gaps.push(`${parsed.malformedLines} lines are not JSON`)
+      const value = rolloutSession(
+        parsed.entries,
+        path,
+        options.contracts,
+        options.documents,
+        parsed.malformedLines > 0 ? [`${parsed.malformedLines} lines are not JSON`] : [],
+      )
       yield { succeeded: true, source: path, value }
     } catch (error) {
       yield { succeeded: false, source: path, error: errorMessage(error) }
