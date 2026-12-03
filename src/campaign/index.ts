@@ -431,10 +431,14 @@ export {
   type PlanSearchClaimInput,
   planSearchClaim,
   SEARCH_CLAIM_RULE,
+  type SearchClaimContrastKind,
   type SearchClaimDecision,
   type SearchClaimPlan,
+  type SearchClaimPowerInput,
   type SearchClaimVerification,
+  searchClaimConfidence,
   searchClaimDecision,
+  searchClaimPower,
   searchClaimReserveUsd,
   verifySearchClaim,
 } from './search-claim'
@@ -544,8 +548,10 @@ export {
 // ── Claim forms: the header's claim settings and the family they make ──
 export {
   DEFAULT_SEARCH_CLAIM_MAX_FINALISTS,
+  DEFAULT_SEARCH_JUDGE_ERROR_CONFIDENCE,
   type ResolvedSearchClaimForm,
   resolveSearchClaimForm,
+  searchClaimDecidingAll,
   searchClaimFamily,
   searchClaimSetSize,
 } from './search-ledger-constraints'
@@ -566,6 +572,7 @@ export {
 } from './search-ledger-recording'
 export type {
   SearchClaimContrast,
+  SearchClaimDeciding,
   SearchClaimForm,
   SearchClaimGradingStratum,
   SearchClaimJudgeError,

@@ -149,15 +149,16 @@ It changes nothing about how the item is graded; it exists so `byKind` can show 
 
 ## Judge error per graded cell
 
-A catch rate mixes two errors. `judgeErrorFromPlants(results, manifest)` splits them: a known-wrong plant the judge accepted is a false accept, and a known-equivalent plant it rejected is a false reject.
+A catch rate mixes two errors. A known-wrong plant the judge accepted is a false acceptance, and a known-equivalent plant it rejected is a false rejection.
 
 `gradeWithPlants({ realItemId, plants, grade })` grades one real output and its plants through one judge path.
 It mixes them in a seeded order with `seedLivePlants`, which seals live outputs that carry no label, and hands each to `grade` by id alone.
-It returns the real grade, the counts, and the counts as cell metrics under the names in `JUDGE_PLANT_METRICS`.
+It returns the real grade and a `JudgePlantRecord`: the plant set's digest, the manifest's seal, and each plant's expected and observed verdict.
 
-A search executor merges those metrics into the cell's outcome, directly or through `campaignCellSearchResult(cell, { ..., judgePlants })`.
-The search ledger then holds the judge's error beside every score the judge gave, and the claim reports it per node and can refuse to ship above a registered bound; see [the claim's forms](search-ledger.md#claim-forms).
-A cell that records no plant metrics has an unmeasured judge, which is not a judge with no error.
+A search executor puts the record on the cell's outcome as `judgePlants`, directly or through `campaignCellSearchResult(cell, { ..., judgePlants })`.
+The search ledger then holds the judge's verdicts beside every score the judge gave, and the claim reports the error per node and can refuse to ship above a registered bound; see [the claim's forms](search-ledger.md#claim-forms).
+`judgeErrorFromRecords(records, policy)` reads records by the rule that admits an evaluator: each distinct plant is one independent unit, however many records graded it, and a plant without a verdict counts as an error in the upper bound. Choose a cell's plants from its task and repeat, never from the node it measures, so the root and a finalist grade the same plants.
+A cell that records no plants has an unmeasured judge, which is not a judge with no error.
 
 ## Blindness has two halves
 

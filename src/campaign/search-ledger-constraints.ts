@@ -125,9 +125,7 @@ export function searchClaimDecidingUnits(
   header: Pick<SearchOpenedEvent, 'splits'>,
   form: Pick<ResolvedSearchClaimForm, 'grading'>,
 ): string[] {
-  const all = [...new Set(header.splits.test.tasks.map((task) => task.unitId))].sort(
-    compareStrings,
-  )
+  const all = [...new Set(header.splits.test.tasks.map((task) => task.unitId))].sort(compareStrings)
   const grading = form.grading
   if (grading === null || grading.primary === null) return all
   return all.filter((unit) => grading.primary!.includes(grading.byUnit[unit]!))

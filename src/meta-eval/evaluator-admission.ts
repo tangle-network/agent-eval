@@ -105,7 +105,9 @@ export interface EvaluatorAdmissionReport {
  * {@link evaluatorIntervalConfidence} for the two classes of one policy.
  */
 export function evaluatorErrorRate(
-  rows: ReadonlyArray<Pick<EvaluatorAuditObservation, 'independentUnitId' | 'expected' | 'observed'>>,
+  rows: ReadonlyArray<
+    Pick<EvaluatorAuditObservation, 'independentUnitId' | 'expected' | 'observed'>
+  >,
   expected: 'accept' | 'reject',
   limit: number,
   level: number,

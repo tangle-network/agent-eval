@@ -432,9 +432,7 @@ export function planSearchClaim(
         : `${each} go to test and each against the root is an estimate: ${describePower('the power', rootPower)}`
   const extraNotes = [
     ...(extras.pairwise ? [describePower('pairwise contrasts', extras.pairwise)] : []),
-    ...(extras.set
-      ? [describePower(`the set of ${searchClaimSetSize(form, k)}`, extras.set)]
-      : []),
+    ...(extras.set ? [describePower(`the set of ${searchClaimSetSize(form, k)}`, extras.set)] : []),
   ]
   const nothing = decidingKinds(deciding).length === 0
   return {
@@ -704,9 +702,7 @@ export function decideSearchClaim(
     units.length === unitIds(header.splits.test.tasks).length ? 'test' : 'primary test'
   const closest = [...tested]
     .filter((entry) => entry.test !== null)
-    .sort(
-      (a, b) => (b.test!.delta - a.test!.delta) * improvementSign(design),
-    )[0]
+    .sort((a, b) => (b.test!.delta - a.test!.delta) * improvementSign(design))[0]
   const measured = closest
     ? `finalist ${closest.nodeId} measured ${round(closest.test!.delta)} [${round(closest.test!.interval[0])}, ${round(closest.test!.interval[1])}] against the root at confidence ${round(confidence)} (${note})`
     : `no finalist and the root were read on a common ${subject} unit (${note})`
@@ -1039,8 +1035,7 @@ function rankFinalists(
   )
   const cost = form.outcome.kind === 'cost-to-first-correct'
   const rootCost = cost ? readOutcome(state, form.outcome, maximize, root, 'selection') : null
-  const ranked: Array<{ nodeId: string; selectionMean: number; gain: number; ordinal: number }> =
-    []
+  const ranked: Array<{ nodeId: string; selectionMean: number; gain: number; ordinal: number }> = []
   for (const node of state.nodes()) {
     if (node.nodeId === root || node.status === 'invalid') continue
     const units = state.unitScores(node.nodeId, 'selection')
@@ -1052,7 +1047,8 @@ function rankFinalists(
       if (arm.values.size !== selectionUnits.length) continue
       const { before, after } = pairArms(rootCost, arm, selectionUnits, maximize)
       shared = before.length
-      gain = after.reduce((sum, value) => sum + value, 0) - before.reduce((sum, value) => sum + value, 0)
+      gain =
+        after.reduce((sum, value) => sum + value, 0) - before.reduce((sum, value) => sum + value, 0)
     } else {
       for (const unit of units) {
         const rootMean = rootMeans.get(unit.unitId)

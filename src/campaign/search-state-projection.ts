@@ -853,7 +853,11 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
           ? `the contrast of ${contrast.nodeId} against ${contrast.against}`
           : `the set contrast of ${contrast.nodes.join(', ')}`
       atFamilyConfidence(subject, contrast.test)
-      formOf(subject, contrast.test, contrast.kind === 'pairwise' ? deciding.pairwise : deciding.set)
+      formOf(
+        subject,
+        contrast.test,
+        contrast.kind === 'pairwise' ? deciding.pairwise : deciding.set,
+      )
       if (contrast.kind === 'pairwise') {
         pairs += 1
         if (!this.claimForm.pairwise) {
@@ -918,7 +922,9 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
     }
     const blockers = searchJudgeErrorBlockers(this.claimForm, measured, root, finalist)
     if (blockers.length > 0) {
-      throw integrity(`a ship claim needs its judge within the registered bound: ${blockers.join('; ')}`)
+      throw integrity(
+        `a ship claim needs its judge within the registered bound: ${blockers.join('; ')}`,
+      )
     }
   }
 

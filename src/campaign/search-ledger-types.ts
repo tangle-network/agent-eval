@@ -581,9 +581,10 @@ export interface SearchClaim {
   outcome?: SearchClaimOutcome
   /** The pairwise and set contrasts the header asked for. */
   contrasts?: SearchClaimContrast[]
-  /** The power check of each kind of contrast the header registers, in the
-   * family where every registered contrast decides. `unknown` also names a
-   * registered contrast that was not made, with the reason. */
+  /** The power check of each kind of contrast the header registers: in the
+   * claim's family when the kind decides, and in that family with it added
+   * when it is an estimate. `unknown` also names a registered contrast that
+   * was not made, with the reason. */
   contrastPower?: { pairwise?: SearchClaimPower; set?: SearchClaimPower }
   /** The root's and each finalist's judge error, when any recorded plants. */
   judgeError?: SearchClaimJudgeError[]

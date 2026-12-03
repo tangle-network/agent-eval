@@ -553,29 +553,32 @@ A judge change is a changed `search-opened` header, which `SearchRecorder.open` 
 | `maxFinalists` | 3 | Finalists the claim may test. Each adds a row of test cells to the reserve. |
 | `contrasts.pairwise` | off | Tests every pair of finalists against each other in both directions and records the better node, or neither. |
 | `contrasts.topK` | none | Tests the per-unit mean of the best `topK` finalists against the root as one set, when at least 2 finalists go to test. |
-| `onUnresolvable` | `estimate` | What a contrast that cannot reach power 0.8 becomes. |
+| `onUnresolvable` | `estimate`; `refuse` when the header reserves sealed final evidence | What a contrast that cannot reach power 0.8 becomes. An estimate would spend reserved final units on a claim that decides nothing, so a search with `finalEvidence` refuses unless the header says `estimate`. |
 | `outcome` | `score` | What is read from each test unit. |
 | `judgeError` | no bound | The judge error a shipped claim tolerates. |
 | `grading` | none | The grading method of every test unit, and the methods that decide. |
 
-**One family.** `searchClaimFamily` counts the decisions the 0.05 is divided among: one per finalist against the root, two per pair of finalists, one for the set.
+**One family.** The plan fixes, before any test cell runs, which contrasts decide, and records it as `deciding: { finalists, pairwise, set }`: the best `finalists` against the root, every pair of finalists, and the set.
+`searchClaimFamily` counts the decisions the 0.05 is divided among: one per deciding finalist against the root, two per pair of finalists when the pairs decide, one for the set when it decides. An estimate takes no share.
 Every test and contrast is made at `1 - 0.05 / family`, and the claim records `family`.
 A contrast beyond finalist against root is reported under `contrasts`; only a finalist's test against the root can ship a claim.
-Each kind of contrast has its own power check, with the selection variance of the differences it tests, recorded under `contrastPower`.
+Each kind of contrast has its own power check, with the selection variance of the differences it tests, recorded under `contrastPower`: in the claim's family when it decides, and in that family with it added when it is an estimate. `searchClaimPower` is the one power function the plan uses.
+A continuous decision needs both the paired bootstrap and the Student-t interval to clear 0; the recorded interval is the Student-t one.
 
-**Estimates.** With `onUnresolvable: 'estimate'` the claim prefers the largest covered k at which every registered contrast reaches its power; failing that, the largest at which a finalist against the root does; failing that, the largest the budget covers.
-The test cells run. A contrast below its power, or with no power figure, is recorded with `form: 'estimate'`: the paired effect and its interval at the family's confidence, which promote nothing.
-When no finalist's test against the root decides, the claim is `hold` with `form: 'estimate'` and keeps the root.
-With `onUnresolvable: 'refuse'` the claim closes `test-cannot-resolve` and spends nothing on test cells unless every registered contrast reaches its power at some covered k.
+**Estimates.** A registered pairwise or set contrast needs 2 finalists, so when 2 or more candidates exist the claim tests at least 2.
+With either setting the claim first takes the largest covered k at which every registered contrast decides and reaches its power in that family.
+With `onUnresolvable: 'estimate'` and no such k, it takes the covered design with the most deciding registered pairwise and set contrasts, then the most deciding finalists against the root, best first, then the fewest finalists, such that every deciding contrast reaches its power in the family of the deciding contrasts. Every other contrast is an estimate: the paired effect and its Student-t interval at the family's confidence, which promotes nothing.
+With nothing that decides, the claim tests the fewest finalists, reports every contrast as an estimate, and is `hold` with `form: 'estimate'`, keeping the root.
+With `onUnresolvable: 'refuse'` and no such k, the claim closes `test-cannot-resolve`, names the contrast that falls short, and spends nothing on test cells.
 
 **Outcomes.**
-`{ kind: 'repeated', minReps }` reads each unit's mean over at least `minReps` scored runs. Runs average inside the unit and the paired bootstrap resamples whole units, so repeats never count as independent units. `runSearch` refuses to start when the allocation gives a test unit fewer runs.
-`{ kind: 'cost-to-first-correct', correctAt, meter, capPerCell, minimumEffect }` reads what a node spent on a unit's runs, in repeat then task order, up to its first correct answer. A run past `capPerCell` is cut at the cap without an answer, and a unit with no correct run is censored at what it spent. Nodes are compared by which reached a correct answer more cheaply on each unit; `delta` is the net share of units and `minimumEffect` is the share the test must resolve. The claim records how many units each node left censored. [Statistics decisions](design/statistics-decisions.md) records why this test.
-`meter: 'usd'` needs a known dollar cost on every attempt; `meter: 'tokens'` reads input plus output tokens. A unit with an unscored run or an unknown cost is not read, and a claim needs every deciding unit.
+`{ kind: 'repeated', minReps }` reads each unit's mean over at least `minReps` scored runs. Runs average inside the unit and the paired test resamples whole units, so repeats never count as independent units. `runSearch` refuses to start when the allocation gives a test unit fewer runs. A decision needs every run of every deciding unit scored; an estimate reads what was scored.
+`{ kind: 'cost-to-first-correct', correctAt, meter, capPerCell, minimumEffect }` reads what a node spent on a unit's runs, in repeat then task order, up to its first correct answer. A run past `capPerCell` is cut at the cap without an answer, and a unit with no correct run is censored at its runs times `capPerCell`, a horizon every node shares, or at infinity without a cap; censoring at what a node spent would favour the node that fails cheaply. Nodes are compared by which reached a correct answer more cheaply on each unit; `delta` is the net share of units and `minimumEffect` is the share the test must resolve. Finalists are ranked the same way on selection, so a node as accurate as the root but cheaper goes to test. The claim records how many units each node left censored. [Statistics decisions](design/statistics-decisions.md) records why this test.
+`meter: 'usd'` needs a known dollar cost on every attempt; `meter: 'tokens'` reads input, cached and output tokens. A unit with an unscored run or an unknown cost is not read, and a claim needs every deciding unit.
 
-**Judge error.** A scored cell may record how its judge graded planted items under the metric names in `JUDGE_PLANT_METRICS` ([plants](plants.md)). `SearchCell.judgePlants` holds them.
-The claim sums them over each node's scored test cells and records, for the root and every finalist, the false-accept and false-reject rates with Wilson intervals.
-Under `judgeError: { maxFalseAcceptRate, maxFalseRejectRate, minPlants }` a claim ships only when the root and the selected finalist each decided at least `minPlants` plants of every bounded kind (1 by default) and stayed at or under the bound. A node with no plants is unmeasured, which blocks the ship. The projector refuses a ship that breaks the bound, whoever wrote the claim.
+**Judge error.** A scored cell may record how its judge graded planted items as a `judgePlants` record on its outcome ([plants](plants.md)): the plant set's digest, the manifest's seal, and each plant's expected and observed verdict. `SearchCell.judgePlants` holds it.
+The claim reads each node's scored test cells with `judgeErrorFromRecords` and records, for the root and every finalist, the false-acceptance and false-rejection rates, the plant sets graded, and exact intervals. The rule is the one that admits an evaluator: each distinct plant is one unit however many cells graded it, a plant the judge erred on in any grading is an error, and an ungraded plant counts as an error in the upper bound.
+Under `judgeError: { maxFalseAcceptanceRate, maxFalseRejectionRate, confidence }` (joint confidence 0.95 by default, at least one bound required) a claim ships only when the root's and the selected finalist's judges each pass every bounded rate, its upper bound at or under the limit, and graded the same plant sets. A node with no plants is unmeasured, which blocks the ship. The projector refuses a ship that breaks the bound, whoever wrote the claim.
 
 **Grading methods.** `grading.byUnit` names how each test unit's answer is graded, for example `exact`, `numeric` or `model`. The claim then reports, per method, each finalist against the root on those units as an estimate.
 With `grading.primary`, the claim decides, and sizes its power, on the units whose method is listed; every test unit still runs.

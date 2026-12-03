@@ -1,257 +1,35 @@
 /**
  * The claim's forms, proven through the public entry modules.
  *
- * The first half runs whole searches through `runSearch`, the production
- * entry: the kernel plans the claim, runs the test cells and closes, and
- * refuses a claim its own ledger does not reproduce. The second half is
- * seeded simulation. Each replicate is a real ledger written through
- * `SearchRecorder`; the claim's design is fixed once from the selection data
- * with `planSearchClaim`, and `decideSearchClaim` decides every replicate's
- * test cells, so the measured error rates are the procedure's own.
+ * Whole searches run through `runSearch`, the production entry: the kernel
+ * plans the claim, runs the test cells and closes, and refuses a claim its own
+ * ledger does not reproduce. The seeded simulations of the claim's error rates
+ * and power are in `search-claim-forms-simulation.integration.test.ts`.
  */
 
 import { describe, expect, it } from 'vitest'
 import {
-  decideSearchClaim,
-  incumbent,
-  inMemoryCampaignStorage,
-  openSearchLedger,
-  planSearchClaim,
-  runSearch,
-  type SearchArtifactCodec,
   type SearchCellWork,
-  type SearchClaim,
-  type SearchClaimForm,
-  type SearchClaimPlan,
-  type SearchExecutor,
-  type SearchProposerPort,
-  SearchRecorder,
+  planSearchClaim,
+  resolveSearchClaimForm,
   searchClaimFamily,
-  surfaceNode,
-  uniform,
 } from '../../src/campaign'
-import { definePlant, gradeWithPlants, judgePlantMetrics, type Plant } from '../../src/meta-eval'
+import { gradeWithPlants, type JudgePlantRecord, type Plant } from '../../src/meta-eval'
+import { bonferroniConfidence } from '../../src/statistics'
 import {
-  bonferroniConfidence,
-  type CensoredObservation,
-  censoredPairedContrast,
-  costToFirstEvent,
-  mulberry32,
-} from '../../src/statistics'
-
-const REVISION = `sha256:${'a'.repeat(64)}`
-const SOURCE = { uri: 'test:claim-forms', revision: REVISION }
-const IDENTITY = {
-  model: { provider: 'test', alias: 'test', unknown: 'no model' },
-  agent: SOURCE,
-  benchmark: { uri: 'test://tasks', revision: REVISION },
-}
-const ALPHA = 0.05
-
-const tasks = (prefix: string, count: number) =>
-  Array.from({ length: count }, (_, index) => ({
-    taskId: `${prefix}${index}`,
-    unitId: `${prefix}${index}`,
-    source: { uri: `test://${prefix}${index}`, revision: REVISION },
-  }))
-
-/** A seed from a string, so a cell's draw depends on what it is and not on when it ran. */
-function seedOf(text: string): number {
-  let hash = 0x811c9dc5
-  for (let index = 0; index < text.length; index++) {
-    hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193)
-  }
-  return hash | 0
-}
-
-const uniformOf = (text: string): number => mulberry32(seedOf(text))()
-
-function normal(random: () => number): number {
-  const radius = Math.sqrt(-2 * Math.log(Math.max(random(), 1e-12)))
-  return radius * Math.cos(2 * Math.PI * random())
-}
-
-/** Three standard errors of a binomial rate: the simulation error a bound allows. */
-const simulationError = (rate: number, replicates: number): number =>
-  3 * Math.sqrt((rate * (1 - rate)) / replicates)
-
-/**
- * The gap allowed between a planned power and the observed one. Both are
- * simulated: the plan's from 500 decisions, the observed from 600 or more
- * replicates. At a power near 0.88 that is about three standard errors of the gap.
- */
-const POWER_TOLERANCE = 0.06
-
-async function openRecorder(input: {
-  searchId: string
-  train?: number
-  selection: number
-  test: number
-  claimForm?: SearchClaimForm
-  minimumEffect?: number
-  allocation?: string
-  maxNodes?: number
-  judge?: typeof SOURCE | { unknown: string }
-}): Promise<SearchRecorder> {
-  const storage = inMemoryCampaignStorage()
-  let clock = Date.parse('2026-10-06T00:00:00Z')
-  return SearchRecorder.open(
-    {
-      ledger: openSearchLedger({
-        path: '/search/ledger.jsonl',
-        searchId: input.searchId,
-        store: storage,
-      }),
-      storage,
-      now: () => (clock += 1000),
-    },
-    {
-      subject: 'test/prompt',
-      process: { name: 'claim-forms-test', executionRef: SOURCE },
-      artifactKind: 'prompt',
-      objective: {
-        metric: 'score',
-        direction: 'maximize',
-        judge: input.judge ?? SOURCE,
-        claim: {
-          population: { id: 'claim-forms', description: 'synthetic units' },
-          samplingFrame: 'every synthetic unit',
-          independentUnit: 'id',
-          generalization: 'new-units',
-          use: 'comparison',
-          minimumEffect: input.minimumEffect ?? 0.2,
-        },
-        ...(input.claimForm ? { claimForm: input.claimForm } : {}),
-      },
-      splits: {
-        train: tasks('t', input.train ?? 0),
-        selection: tasks('s', input.selection),
-        test: tasks('x', input.test),
-        heldOutUnits: true,
-      },
-      policy: { expansion: 'incumbent', allocation: input.allocation ?? 'uniform', seed: 7 },
-      budget: {
-        maxUsd: null,
-        maxCells: null,
-        maxNodes: input.maxNodes ?? 4,
-        deadline: null,
-        maxConcurrency: null,
-        reservedClaimUsd: 0,
-      },
-      containment: null,
-      derivedFrom: null,
-      identity: IDENTITY,
-    },
-  )
-}
-
-interface CellReading {
-  score: number
-  metrics?: Record<string, number>
-  tokens?: number
-}
-
-/** One whole search through the kernel: the root, one proposal of `children`, and the claim. */
-async function search(input: {
-  searchId: string
-  children: string[]
-  selection?: number
-  test: number
-  reps?: number
-  claimForm?: SearchClaimForm
-  minimumEffect?: number
-  cell(work: SearchCellWork<string>): Promise<CellReading> | CellReading
-}) {
-  const allocation = uniform({ reps: input.reps ?? 1 })
-  const recorder = await openRecorder({
-    searchId: input.searchId,
-    train: 2,
-    selection: input.selection ?? 10,
-    test: input.test,
-    claimForm: input.claimForm,
-    minimumEffect: input.minimumEffect,
-    allocation: allocation.name,
-    maxNodes: input.children.length + 1,
-  })
-  const codec: SearchArtifactCodec<string> = {
-    node: (rec, prompt) => surfaceNode(rec, prompt),
-    diff: () => ({ unknown: 'not needed' }),
-    load: (rec, node) => (rec.readBlob(node.artifact) as { surface: string }).surface,
-  }
-  const free = {
-    tokens: { status: 'known', inputTokens: 0, outputTokens: 0, cachedTokens: 0 },
-    cost: { status: 'known', usd: 0, source: 'free' },
-  } as const
-  const executor: SearchExecutor<string> = {
-    lanes: () => [{ name: 'test', capacity: 4, costCap: 'hard', cellUsd: 0 }],
-    place: () => 'test',
-    adopt: async () => null,
-    run: async (work) => {
-      const reading = await input.cell(work)
-      return {
-        outcome: {
-          status: 'passed',
-          score: reading.score,
-          metrics: { score: reading.score, ...(reading.metrics ?? {}) },
-        },
-        accounting: {
-          tokens: {
-            status: 'known',
-            inputTokens: reading.tokens ?? 2,
-            outputTokens: 0,
-            cachedTokens: 0,
-          },
-          cost: free.cost,
-        },
-        identity: IDENTITY,
-        placement: { lane: work.lane, boxId: null },
-      }
-    },
-  }
-  const proposer: SearchProposerPort<string> = {
-    name: 'fixed-children',
-    kind: 'optimizer',
-    source: SOURCE,
-    execution: { kind: 'deterministic', source: SOURCE },
-    childrenPerProposal: input.children.length,
-    async propose() {
-      return {
-        children: input.children.map((artifact) => ({
-          artifact,
-          label: artifact,
-          rationale: `try ${artifact}`,
-        })),
-        accounting: free,
-      }
-    },
-  }
-  const result = await runSearch({
-    recorder,
-    root: 'baseline',
-    codec,
-    policy: incumbent(),
-    allocation,
-    proposer,
-    executor,
-    maxExpansions: 1,
-  })
-  const nodeOf = (label: string): string => {
-    const edge = result.state.edges().find((candidate) => candidate.label === label)
-    if (!edge) throw new Error(`no node was proposed as ${label}`)
-    return edge.childNodeId
-  }
-  const claimCells = result.state.cells().filter((cell) => cell.stage === 'claim').length
-  return { ...result, claim: result.claim as SearchClaim, nodeOf, claimCells }
-}
-
-/** A per-unit score that differs by artifact and wobbles by task, never by run order. */
-const steady =
-  (levels: Record<string, number>, spread = 0.1) =>
-  (work: SearchCellWork<string>): CellReading => ({
-    score:
-      (levels[work.artifact] ?? 0) +
-      spread * (uniformOf(`${work.artifact}:${work.taskId}:${work.rep}`) - 0.5),
-  })
+  ALPHA,
+  type CellReading,
+  openRecorder,
+  openWorld,
+  plantsFor,
+  runClaim,
+  search,
+  seedOf,
+  simulationError,
+  steady,
+  tasks,
+  uniformOf,
+} from './search-claim-forms-world'
 
 describe('the finalist count is a named setting', () => {
   const levels = { baseline: 0.3, a: 0.9, b: 0.8, c: 0.7, d: 0.6 }
@@ -265,6 +43,7 @@ describe('the finalist count is a named setting', () => {
     })
     expect(result.claim.finalists).toHaveLength(3)
     expect(result.claim.family).toBe(3)
+    expect(result.claim.deciding).toEqual({ finalists: 3, pairwise: false, set: false })
     expect(result.claimVerification).toEqual({ status: 'verified' })
   })
 
@@ -305,6 +84,7 @@ describe('contrasts beyond finalist against root', () => {
     const { claim } = result
     // 3 finalists against the root, 3 pairs in both directions, and one set.
     expect(claim.family).toBe(10)
+    expect(claim.deciding).toEqual({ finalists: 3, pairwise: true, set: true })
     expect(searchClaimFamily({ pairwise: true, topK: 2 }, 3)).toBe(10)
     const perTest = bonferroniConfidence(1 - ALPHA, 10)
     const every = [
@@ -315,6 +95,7 @@ describe('contrasts beyond finalist against root', () => {
     for (const test of every) {
       expect(test?.confidence).toBeCloseTo(perTest, 12)
       expect(test?.form).toBe('decision')
+      expect(test?.method).toBe('student-t')
     }
 
     const better = result.nodeOf('better')
@@ -337,6 +118,62 @@ describe('contrasts beyond finalist against root', () => {
     expect(claim.selected).toBe(better)
     expect(result.claimVerification).toEqual({ status: 'verified' })
   })
+
+  describe('a registered pair that cannot reach power while each finalist against the root can', () => {
+    // Both children gain 0.6 on the root. Their own difference swings by 0.6
+    // from unit to unit, twice the swing of either against the root, so the
+    // pair cannot resolve a 0.2 difference on 40 units while each finalist
+    // against the root can.
+    const cell = (work: SearchCellWork<string>): CellReading => {
+      const index = Number(work.taskId.slice(1))
+      const swing = index % 2 === 0 ? 0.3 : -0.3
+      const base = 0.2 + 0.02 * (index % 5)
+      const gain = work.artifact === 'a' ? 0.6 + swing : work.artifact === 'b' ? 0.6 - swing : 0
+      return { score: base + gain }
+    }
+
+    it('keeps both finalists, decides each against the root, and reports the pair as an estimate', async () => {
+      const result = await search({
+        searchId: 'pair-underpowered',
+        children: ['a', 'b'],
+        test: 40,
+        claimForm: { contrasts: { pairwise: true } },
+        cell,
+      })
+      const { claim } = result
+      expect(claim.finalists).toHaveLength(2)
+      expect(claim.deciding).toEqual({ finalists: 2, pairwise: false, set: false })
+      expect(claim.family).toBe(2)
+      expect(claim.power).toMatchObject({ adequate: true, family: 2 })
+      // Its power is reported in the family it would have joined.
+      expect(claim.contrastPower?.pairwise).toMatchObject({ adequate: false, family: 4 })
+      const pairs = (claim.contrasts ?? []).filter((contrast) => contrast.kind === 'pairwise')
+      expect(pairs).toHaveLength(1)
+      expect(pairs[0]).toMatchObject({ better: null, test: { form: 'estimate', pairs: 40 } })
+      expect(claim.finalists.map((finalist) => finalist.test?.form)).toEqual([
+        'decision',
+        'decision',
+      ])
+      expect(claim.decision).toBe('ship')
+      expect(result.claimCells).toBe(3 * 40)
+      expect(result.claimVerification).toEqual({ status: 'verified' })
+    })
+
+    it('closes test-cannot-resolve under refuse and names the pair', async () => {
+      const result = await search({
+        searchId: 'pair-underpowered-refuse',
+        children: ['a', 'b'],
+        test: 40,
+        claimForm: { contrasts: { pairwise: true }, onUnresolvable: 'refuse' },
+        cell,
+      })
+      expect(result.claim.decision).toBe('test-cannot-resolve')
+      expect(result.claim.reason).toMatch(/the pairwise contrasts: power [\d.]+ in a family of 4, below 0.8/)
+      expect(result.claim.contrastPower?.pairwise).toMatchObject({ adequate: false })
+      expect(result.claimCells).toBe(0)
+      expect(result.claimVerification).toEqual({ status: 'verified' })
+    })
+  })
 })
 
 describe('a contrast that cannot reach its planned power', () => {
@@ -348,7 +185,7 @@ describe('a contrast that cannot reach its planned power', () => {
     return { score: work.artifact === 'slight' ? base + 0.05 + (index % 2 ? 0.1 : -0.1) : base }
   }
 
-  it('reports the paired effect with its interval as an estimate, by default', async () => {
+  it('reports the paired effect with its Student-t interval as an estimate, by default', async () => {
     const result = await search({
       searchId: 'estimate',
       children: ['slight'],
@@ -359,11 +196,13 @@ describe('a contrast that cannot reach its planned power', () => {
     const { claim } = result
     expect(claim.decision).toBe('hold')
     expect(claim.form).toBe('estimate')
+    expect(claim.deciding).toEqual({ finalists: 0, pairwise: false, set: false })
+    expect(claim.family).toBe(1)
     expect(claim.power).toMatchObject({ adequate: false })
     expect(result.claimCells).toBe(2 * 8)
     const [finalist] = claim.finalists
     expect(finalist?.promote).toBe(false)
-    expect(finalist?.test).toMatchObject({ form: 'estimate', pairs: 8 })
+    expect(finalist?.test).toMatchObject({ form: 'estimate', pairs: 8, method: 'student-t' })
     expect(finalist?.test?.delta).toBeCloseTo(0.05, 6)
     expect(finalist?.test?.interval[0]).toBeLessThan(0.05)
     expect(finalist?.test?.interval[1]).toBeGreaterThan(0.05)
@@ -387,6 +226,23 @@ describe('a contrast that cannot reach its planned power', () => {
     expect(result.claim.finalists[0]?.test).toBeNull()
     expect(result.claimVerification).toEqual({ status: 'verified' })
   })
+
+  it('refuses by default when the search reserved sealed final evidence', () => {
+    const reserved = {
+      requestId: 'final-evidence',
+      reservationHash: `sha256:${'b'.repeat(64)}`,
+    }
+    expect(resolveSearchClaimForm({ objective: {} }).onUnresolvable).toBe('estimate')
+    expect(
+      resolveSearchClaimForm({ objective: {}, finalEvidence: reserved }).onUnresolvable,
+    ).toBe('refuse')
+    expect(
+      resolveSearchClaimForm({
+        objective: { claimForm: { onUnresolvable: 'estimate' } },
+        finalEvidence: reserved,
+      }).onUnresolvable,
+    ).toBe('estimate')
+  })
 })
 
 describe('outcome forms beyond one pass or fail per unit', () => {
@@ -408,10 +264,34 @@ describe('outcome forms beyond one pass or fail per unit', () => {
     expect(claim.estimator).toEqual({ kind: 'continuous' })
     expect(result.claimCells).toBe(2 * 60 * 3)
     // 60 units decide, not 180 runs.
-    expect(claim.finalists[0]?.test).toMatchObject({ pairs: 60, method: 'bootstrap-ci' })
+    expect(claim.finalists[0]?.test).toMatchObject({ pairs: 60, method: 'student-t' })
     expect(claim.power).toMatchObject({ units: 60, adequate: true })
     expect(claim.decision).toBe('ship')
     expect(result.claimVerification).toEqual({ status: 'verified' })
+  })
+
+  it('decides nothing on a unit whose runs were not all scored, though enough of them were', async () => {
+    // Three runs a unit and two registered: the finalist's last run of x5
+    // ends in an error no retry fixes, so x5 has the two runs the outcome
+    // reads but not every run the allocation gave it.
+    const result = await search({
+      searchId: 'repeated-unscored',
+      children: ['better'],
+      test: 30,
+      reps: 3,
+      claimForm: { outcome: { kind: 'repeated', minReps: 2 } },
+      cell: (work) =>
+        work.artifact === 'better' && work.taskId === 'x5' && work.rep === 2
+          ? { score: 0, error: 'the sandbox was lost' }
+          : steady({ baseline: 0.3, better: 0.9 })(work),
+    })
+    const [finalist] = result.claim.finalists
+    expect(finalist?.test).toMatchObject({ pairs: 30, form: 'decision' })
+    expect(finalist?.promote).toBe(false)
+    expect(result.claim.decision).toBe('hold')
+    expect(result.claimVerification).toEqual({ status: 'verified' })
+    const reason = result.state.node(result.nodeOf('better'))?.decisions.at(-1)?.reason
+    expect(reason).toMatch(/a decision needs every run of a deciding unit scored/)
   })
 
   it('refuses to start when the allocation gives a unit fewer runs than the claim reads', async () => {
@@ -467,15 +347,82 @@ describe('outcome forms beyond one pass or fail per unit', () => {
     expect(rootCensored / 40).toBeLessThan(0.7)
     expect(result.claimVerification).toEqual({ status: 'verified' })
   })
+
+  it('tests and ships a node exactly as accurate as the root but cheaper', async () => {
+    // Both are right on the same units; the child spends 20 tokens to the
+    // root's 50 there. Their scores are identical everywhere.
+    const cell = (work: SearchCellWork<string>): CellReading => {
+      const correct = uniformOf(`unit:${work.taskId}`) < 0.6
+      if (!correct) return { score: 0, tokens: 140 }
+      return { score: 1, tokens: work.artifact === 'lean' ? 20 : 50 }
+    }
+    const result = await search({
+      searchId: 'cost-equal-score',
+      children: ['lean'],
+      test: 40,
+      claimForm: {
+        outcome: {
+          kind: 'cost-to-first-correct',
+          correctAt: 1,
+          meter: 'tokens',
+          capPerCell: 100,
+          minimumEffect: 0.3,
+        },
+      },
+      cell,
+    })
+    const lean = result.nodeOf('lean')
+    expect(result.claim.finalists.map((finalist) => finalist.nodeId)).toEqual([lean])
+    expect(result.claim.decision).toBe('ship')
+    expect(result.claim.selected).toBe(lean)
+    expect(result.claimVerification).toEqual({ status: 'verified' })
+  })
+
+  it('credits a better solver whose answers cost more than the root spends failing', async () => {
+    // The child answers 9 units in 10 at 500 tokens. The root answers 3 in 10
+    // at 700 and gives up after 50 tokens otherwise. A unit the root fails is
+    // censored at the cap both share, so the child's dearer answer still wins it.
+    const cell = (work: SearchCellWork<string>): CellReading => {
+      const draw = uniformOf(`${work.artifact}:${work.taskId}`)
+      if (work.artifact === 'solver') {
+        return draw < 0.9 ? { score: 1, tokens: 500 } : { score: 0, tokens: 600 }
+      }
+      return draw < 0.3 ? { score: 1, tokens: 700 } : { score: 0, tokens: 50 }
+    }
+    const result = await search({
+      searchId: 'cost-dear-solver',
+      children: ['solver'],
+      test: 40,
+      claimForm: {
+        outcome: {
+          kind: 'cost-to-first-correct',
+          correctAt: 1,
+          meter: 'tokens',
+          capPerCell: 1000,
+          minimumEffect: 0.3,
+        },
+      },
+      cell,
+    })
+    const solver = result.nodeOf('solver')
+    expect(result.claim.finalists[0]?.test?.delta).toBeGreaterThan(0.6)
+    expect(result.claim.decision).toBe('ship')
+    expect(result.claim.selected).toBe(solver)
+    expect(result.claimVerification).toEqual({ status: 'verified' })
+  })
 })
 
 describe('results by grading method', () => {
-  it('decides on the primary methods and reports the others as estimates', async () => {
+  it('decides on the primary methods, reports the others as estimates, and needs no score on the others', async () => {
     // The gain is real where the key is exact and absent where a model grades.
+    // The root's cell on one model-graded unit ends in an error no retry fixes.
     const byUnit = Object.fromEntries(
       tasks('x', 40).map((task, index) => [task.unitId, index % 2 === 0 ? 'exact' : 'model']),
     )
     const cell = (work: SearchCellWork<string>): CellReading => {
+      if (work.artifact === 'baseline' && work.taskId === 'x1') {
+        return { score: 0, error: 'the grader timed out' }
+      }
       const noise = 0.1 * (uniformOf(`${work.artifact}:${work.taskId}`) - 0.5)
       const exact = work.split !== 'test' || byUnit[work.unitId] === 'exact'
       return { score: 0.4 + noise + (work.artifact === 'better' && exact ? 0.4 : 0) }
@@ -502,7 +449,7 @@ describe('results by grading method', () => {
     const model = strata.get('model')?.finalists[0]?.test
     expect(exact).toMatchObject({ form: 'estimate', pairs: 20 })
     expect(exact?.delta).toBeGreaterThan(0.3)
-    expect(model).toMatchObject({ form: 'estimate', pairs: 20 })
+    expect(model).toMatchObject({ form: 'estimate', pairs: 19 })
     expect(Math.abs(model?.delta ?? 1)).toBeLessThan(0.1)
     expect(result.claimVerification).toEqual({ status: 'verified' })
   })
@@ -519,46 +466,30 @@ describe('results by grading method', () => {
   })
 })
 
-/** 5 known-wrong items and 2 known-equivalent ones, graded beside every real output. */
-const PLANTS: Plant[] = [
-  ...Array.from({ length: 5 }, (_, index) =>
-    definePlant({
-      id: `wrong-${index}`,
-      kind: 'wrong-value',
-      item: { itemId: `plant-wrong-${index}`, humanScore: 0 },
-      expectedVerdict: 'reject',
-    }),
-  ),
-  ...Array.from({ length: 2 }, (_, index) =>
-    definePlant({
-      id: `equivalent-${index}`,
-      kind: 'equivalent',
-      item: { itemId: `plant-equivalent-${index}`, humanScore: 1 },
-      expectedVerdict: 'accept',
-    }),
-  ),
-]
-
 describe('judge error on the ledger', () => {
-  /** A judge that grades the real output truthfully and accepts a wrong
-   * plant with probability `falseAccept`. It is handed an id and nothing else. */
+  /**
+   * A judge that grades the real output truthfully and accepts a fixed
+   * `falseAccept` share of the known-wrong plants: its verdict on a plant
+   * depends on the plant alone, as a pinned judge's does, so grading the same
+   * plant again tells nothing new. It is handed an id and nothing else.
+   */
   const judged =
-    (falseAccept: number) =>
+    (falseAccept: number, plants: (taskId: string) => Plant[] = plantsFor) =>
     async (work: SearchCellWork<string>): Promise<CellReading> => {
       const truth = steady({ baseline: 0.3, better: 0.9 })(work).score
       const graded = await gradeWithPlants({
         realItemId: work.runId,
-        plants: PLANTS,
+        plants: plants(work.taskId),
         seed: seedOf(work.runId),
         grade: (itemId) => {
           if (itemId === work.runId) return truth
           if (itemId.startsWith('plant-equivalent')) return 1
-          return uniformOf(`${work.runId}:${itemId}`) < falseAccept ? 1 : 0
+          return uniformOf(itemId) < falseAccept ? 1 : 0
         },
       })
-      return { score: graded.score as number, metrics: graded.metrics }
+      return { score: graded.score as number, judgePlants: graded.record }
     }
-  const bound = { judgeError: { maxFalseAcceptRate: 0.05, minPlants: 50 } }
+  const bound = { judgeError: { maxFalseAcceptanceRate: 0.05 } }
 
   it('measures a judge with a planted 20 percent false-accept rate per node and blocks the ship', async () => {
     const result = await search({
@@ -574,22 +505,22 @@ describe('judge error on the ledger', () => {
       result.nodeOf('better'),
     ])
     for (const entry of claim.judgeError ?? []) {
-      // 40 test cells, 5 known-wrong plants each.
+      // 40 test cells, each with its task's 5 known-wrong plants.
       expect(entry.cells).toBe(40)
-      expect(entry.falseAccept.plants).toBe(200)
-      expect(Math.abs((entry.falseAccept.rate as number) - 0.2)).toBeLessThan(
-        simulationError(0.2, 200),
-      )
-      expect(entry.falseAccept.interval?.[0]).toBeLessThan(entry.falseAccept.rate as number)
-      expect(entry.falseAccept.interval?.[1]).toBeGreaterThan(entry.falseAccept.rate as number)
-      expect(entry.falseReject).toMatchObject({ plants: 80, errors: 0, rate: 0 })
+      expect(entry.plantSets).toHaveLength(40)
+      const accepted = entry.falseAcceptance
+      expect(accepted).toMatchObject({ gradings: 200, plants: 200, undecided: 0, limit: 0.05 })
+      expect(Math.abs((accepted.rate as number) - 0.2)).toBeLessThan(simulationError(0.2, 200))
+      expect(accepted.verdict).toBe('fail')
+      expect(accepted.interval?.[0]).toBeGreaterThan(0.05)
+      expect(entry.falseRejection).toMatchObject({ plants: 80, errors: 0, limit: null })
     }
     // The finalist beat the root on the test split; the judge is why it does not ship.
     expect(claim.finalists[0]?.promote).toBe(true)
     expect(claim.decision).toBe('hold')
     expect(claim.selected).toBe(result.state.rootNodeId)
     expect(claim.reason).toMatch(
-      /cannot ship: the judge of .* accepted \d+ of 200 known-wrong plants/,
+      /cannot ship: the judge of .* accepted \d+ of 200 distinct known-wrong plants and its lower bound/,
     )
     expect(result.claimVerification).toEqual({ status: 'verified' })
   })
@@ -602,13 +533,30 @@ describe('judge error on the ledger', () => {
       claimForm: bound,
       cell: judged(0),
     })
-    expect(result.claim.judgeError?.[0]?.falseAccept).toMatchObject({
+    expect(result.claim.judgeError?.[0]?.falseAcceptance).toMatchObject({
       plants: 200,
       errors: 0,
       rate: 0,
+      verdict: 'pass',
     })
     expect(result.claim.decision).toBe('ship')
     expect(result.claimVerification).toEqual({ status: 'verified' })
+  })
+
+  it('counts a plant graded in every cell once, so repeats cannot pass the bound', async () => {
+    const shared = plantsFor('shared')
+    const result = await search({
+      searchId: 'judge-repeated-plants',
+      children: ['better'],
+      test: 40,
+      claimForm: bound,
+      cell: judged(0, () => shared),
+    })
+    const accepted = result.claim.judgeError?.[0]?.falseAcceptance
+    // 200 gradings of 5 plants: the upper bound on 5 is far above 0.05.
+    expect(accepted).toMatchObject({ gradings: 200, plants: 5, errors: 0, verdict: 'inconclusive' })
+    expect(result.claim.decision).toBe('hold')
+    expect(result.claim.reason).toMatch(/0 of 5 distinct known-wrong plants and its upper bound/)
   })
 
   it('holds a claim whose judge was never measured, rather than reading no plants as no error', async () => {
@@ -619,14 +567,15 @@ describe('judge error on the ledger', () => {
       claimForm: bound,
       cell: steady({ baseline: 0.3, better: 0.9 }),
     })
-    expect(result.claim.judgeError?.[0]?.falseAccept).toEqual({
+    expect(result.claim.judgeError?.[0]?.falseAcceptance).toMatchObject({
       plants: 0,
       errors: 0,
       rate: null,
       interval: null,
+      verdict: 'inconclusive',
     })
     expect(result.claim.decision).toBe('hold')
-    expect(result.claim.reason).toMatch(/decided 0 known-wrong plants/)
+    expect(result.claim.reason).toMatch(/graded no known-wrong plant on the test split/)
   })
 
   it('refuses a ledger that closes with a ship over the registered bound', async () => {
@@ -635,7 +584,7 @@ describe('judge error on the ledger', () => {
       arms: 1,
       selectionUnits: 8,
       testUnits: 24,
-      claimForm: { judgeError: { maxFalseAcceptRate: 0.05 } },
+      claimForm: { judgeError: { maxFalseAcceptanceRate: 0.05 } },
       selection: (arm, unit) => ({
         score: arm === 0 ? 0.3 + 0.01 * (unit % 3) : 0.9 + 0.01 * (unit % 4),
       }),
@@ -645,16 +594,21 @@ describe('judge error on the ledger', () => {
       reps: 1,
       affordable: () => true,
     })
+    // One wrong plant in five accepted on every test unit, by both nodes' judge.
+    const records: JudgePlantRecord[] = []
+    for (let unit = 0; unit < 24; unit++) {
+      const graded = await gradeWithPlants({
+        realItemId: `real-x${unit}`,
+        plants: plantsFor(`x${unit}`),
+        seed: unit,
+        grade: (itemId) =>
+          itemId.startsWith('plant-wrong') ? (itemId.endsWith('-0') ? 1 : 0) : 1,
+      })
+      records.push(graded.record)
+    }
     const { claim } = await runClaim(world, plan, (arm, unit) => ({
       score: arm === 0 ? 0.3 + 0.01 * (unit % 3) : 0.9 + 0.01 * (unit % 4),
-      // One wrong plant in five accepted, in every test cell of both nodes.
-      metrics: judgePlantMetrics({
-        wrong: 5,
-        falseAccepts: 1,
-        equivalent: 0,
-        falseRejects: 0,
-        undecided: 0,
-      }),
+      judgePlants: records[unit],
     }))
     const finalist = world.nodes[0] as string
     expect(claim.decision).toBe('hold')
@@ -676,487 +630,8 @@ describe('judge error on the ledger', () => {
         reason: 'converged',
         claim: { ...claim, decision: 'ship', selected: finalist, reason: 'forged ship' },
       }),
-    ).rejects.toThrow(/false-accept rate of .* at or under 0.05; its test cells record 24 of 120/)
-  })
-})
-
-interface WorldInput {
-  searchId: string
-  /** Nodes besides the root. */
-  arms: number
-  selectionUnits: number
-  testUnits: number
-  claimForm?: SearchClaimForm
-  minimumEffect?: number
-  /** Arm 0 is the root. */
-  selection(arm: number, unit: number): SimulatedCell
-}
-
-interface SimulatedCell {
-  score: number
-  usd?: number
-  metrics?: Record<string, number>
-}
-
-type World = Awaited<ReturnType<typeof openWorld>>
-
-/** A ledger with a root, `arms` children and their selection cells, written cell by cell. */
-async function openWorld(input: WorldInput) {
-  const recorder = await openRecorder({
-    searchId: input.searchId,
-    selection: input.selectionUnits,
-    test: input.testUnits,
-    claimForm: input.claimForm,
-    minimumEffect: input.minimumEffect,
-    maxNodes: input.arms + 1,
-  })
-  const settle = async (cellId: string, cell: SimulatedCell) =>
-    recorder.settleCell({
-      cellId,
-      outcome: { status: 'passed', score: cell.score, metrics: { ...(cell.metrics ?? {}) } },
-      accounting: {
-        tokens: { status: 'known', inputTokens: 1, outputTokens: 0, cachedTokens: 0 },
-        cost:
-          cell.usd === undefined
-            ? { status: 'known', usd: 0, source: 'free' }
-            : { status: 'known', usd: cell.usd, source: 'provider' },
-      },
-      identity: IDENTITY,
-    })
-  const ids: string[] = []
-  for (let arm = 0; arm <= input.arms; arm++) {
-    const { nodeId } = await recorder.registerNode(surfaceNode(recorder, `arm-${arm}`))
-    await recorder.recordEdge({
-      childNodeId: nodeId,
-      parents: arm === 0 ? [] : [ids[0] as string],
-      operator: arm === 0 ? 'seed' : 'improve',
-      attribution: 'explicit',
-      proposer:
-        arm === 0
-          ? null
-          : { kind: 'optimizer', name: 'simulated', operationId: null, source: SOURCE },
-      proposalKey: `arm-${arm}`,
-      rationale: { unknown: 'a simulated arm' },
-      diffs: arm === 0 ? [] : [{ unknown: 'not recorded' }],
-    })
-    ids.push(nodeId)
-    for (let unit = 0; unit < input.selectionUnits; unit++) {
-      const cellId = await recorder.allocateCell({
-        nodeId,
-        taskId: `s${unit}`,
-        split: 'selection',
-        rep: 0,
-        stage: arm === 0 ? 'root' : 'screen',
-      })
-      await settle(cellId, input.selection(arm, unit))
-    }
-  }
-  return {
-    recorder,
-    settle,
-    root: ids[0] as string,
-    nodes: ids.slice(1),
-    testUnits: input.testUnits,
-  }
-}
-
-/** Decide the plan's finalists, run their test cells with the root's, and decide the claim. */
-async function runClaim(
-  world: World,
-  plan: SearchClaimPlan,
-  test: (arm: number, unit: number) => SimulatedCell,
-): Promise<{ claim: SearchClaim }> {
-  const { recorder } = world
-  for (const finalist of plan.finalists) {
-    await recorder.decideNode({
-      nodeId: finalist.nodeId,
-      decision: { status: 'finalist' },
-      rule: 'simulated',
-      reason: 'the plan sends it to test',
-    })
-  }
-  const arms = [world.root, ...plan.finalists.map((finalist) => finalist.nodeId)]
-  for (let unit = 0; unit < world.testUnits; unit++) {
-    for (const nodeId of arms) {
-      const cellId = await recorder.allocateCell({
-        nodeId,
-        taskId: `x${unit}`,
-        split: 'test',
-        rep: 0,
-        stage: 'claim',
-      })
-      const arm = nodeId === world.root ? 0 : world.nodes.indexOf(nodeId) + 1
-      await world.settle(cellId, test(arm, unit))
-    }
-  }
-  return decideSearchClaim(await recorder.state(), plan)
-}
-
-/**
- * Replicates of one design. Every replicate rebuilds the same selection
- * data, so the plan made on the first holds for all of them, and only the
- * test cells differ.
- */
-async function simulate<T>(input: {
-  world: WorldInput
-  replicates: number
-  seed: number
-  test(random: () => number): (arm: number, unit: number) => SimulatedCell
-  read(claim: SearchClaim, world: World): T
-}): Promise<{ plan: SearchClaimPlan; readings: T[] }> {
-  let plan: SearchClaimPlan | null = null
-  const readings: T[] = []
-  for (let replicate = 0; replicate < input.replicates; replicate++) {
-    const world = await openWorld(input.world)
-    plan ??= planSearchClaim(await world.recorder.state(), {
-      stopReason: 'converged',
-      reps: 1,
-      affordable: () => true,
-    })
-    const { claim } = await runClaim(world, plan, input.test(mulberry32(input.seed + replicate)))
-    readings.push(input.read(claim, world))
-  }
-  return { plan: plan as SearchClaimPlan, readings }
-}
-
-const rate = (hits: boolean[]): number => hits.filter(Boolean).length / hits.length
-
-describe('seeded simulation: pairwise and set contrasts', () => {
-  // Every arm scores a unit as a shared level plus its own noise of sd TAU, so
-  // an arm minus the root has sd 0.34, two arms differ with sd 0.34, and the
-  // mean of two arms minus the root has variance 1.5 TAU^2. The selection
-  // data are built to have exactly those sample variances, so the plan's
-  // power check reads the variances the test cells are drawn with.
-  const SD = 0.34
-  const TAU = SD / Math.SQRT2
-  const EFFECT = 0.2
-  const UNITS = 40
-  const REPLICATES = 600
-  const c = Math.sqrt(7 / 8)
-  const z = [1, -1, 1, -1, 1, -1, 1, -1].map((value) => c * value)
-  const w = [1, 1, -1, -1, 1, 1, -1, -1].map((value) => c * value)
-  const world: WorldInput = {
-    searchId: 'simulated-contrasts',
-    arms: 2,
-    selectionUnits: 8,
-    testUnits: UNITS,
-    minimumEffect: EFFECT,
-    claimForm: { contrasts: { pairwise: true, topK: 2 } },
-    selection: (arm, unit) => {
-      if (arm === 0) return { score: 0.5 }
-      const shape =
-        arm === 1
-          ? (z[unit] as number)
-          : 0.5 * (z[unit] as number) + Math.sqrt(0.75) * (w[unit] as number)
-      return { score: 0.5 + 0.1 + SD * shape }
-    },
-  }
-  const FAMILY = 2 + 2 + 1
-  /** Test cells with a true gain per arm over the root. */
-  const drawn =
-    (gains: [number, number]) =>
-    (random: () => number) =>
-    (arm: number, unit: number): SimulatedCell => {
-      // The unit's own level is shared by every arm and cancels in each pair.
-      const level = 0.5 + 0.2 * Math.sin(unit)
-      return { score: level + (arm === 0 ? 0 : (gains[arm - 1] as number)) + TAU * normal(random) }
-    }
-  const read = (claim: SearchClaim, simulated: World) => {
-    const [first, second] = simulated.nodes as [string, string]
-    const pair = claim.contrasts?.find((contrast) => contrast.kind === 'pairwise')
-    const set = claim.contrasts?.find((contrast) => contrast.kind === 'set')
-    return {
-      root: claim.finalists.map((finalist) => finalist.promote),
-      firstPromoted:
-        claim.finalists.find((finalist) => finalist.nodeId === first)?.promote === true,
-      pairBetter: pair?.kind === 'pairwise' ? pair.better : null,
-      first,
-      second,
-      setPromoted: set?.kind === 'set' && set.promote,
-      shipped: claim.decision === 'ship',
-    }
-  }
-
-  it('under a true null, no contrast decides falsely more often than its share of alpha', async () => {
-    const { plan, readings } = await simulate({
-      world,
-      replicates: REPLICATES,
-      seed: 1000,
-      test: drawn([0, 0]),
-      read,
-    })
-    expect(plan.finalists).toHaveLength(2)
-    expect(plan.family).toBe(FAMILY)
-    expect(plan.form).toBe('decision')
-    const pairwise = rate(readings.map((reading) => reading.pairBetter !== null))
-    const set = rate(readings.map((reading) => reading.setPromoted))
-    const root = rate(readings.map((reading) => reading.root.some(Boolean)))
-    const anyDecision = rate(
-      readings.map(
-        (reading) =>
-          reading.pairBetter !== null || reading.setPromoted || reading.root.some(Boolean),
-      ),
+    ).rejects.toThrow(
+      /judge within the registered bound: the judge of .* accepted 24 of 120 distinct known-wrong plants/,
     )
-    console.log(
-      `claim-forms null: pairwise ${pairwise}, set ${set}, root ${root}, family-wise ${anyDecision} over ${REPLICATES} replicates`,
-    )
-    // A pair holds two of the family's decisions, the set one, the root contrasts two.
-    const share = ALPHA / FAMILY
-    expect(pairwise).toBeLessThanOrEqual(2 * share + simulationError(2 * share, REPLICATES))
-    expect(set).toBeLessThanOrEqual(share + simulationError(share, REPLICATES))
-    expect(root).toBeLessThanOrEqual(2 * share + simulationError(2 * share, REPLICATES))
-    expect(anyDecision).toBeLessThanOrEqual(ALPHA + simulationError(ALPHA, REPLICATES))
-    // Nothing but a finalist's test against the root ships a claim.
-    expect(readings.some((reading) => reading.shipped)).toBe(root > 0)
-  }, 600_000)
-
-  it('under a true effect, a finalist against the root and a pair reach their planned power', async () => {
-    const { plan, readings } = await simulate({
-      world,
-      replicates: REPLICATES,
-      seed: 2000,
-      test: drawn([EFFECT, 0]),
-      read,
-    })
-    const rootPower = plan.power
-    const pairPower = plan.contrastPower?.pairwise
-    if (!('adequate' in rootPower) || !pairPower || !('adequate' in pairPower)) {
-      throw new Error('the plan has no power figure')
-    }
-    expect(rootPower.pooledVariance).toBeCloseTo(SD * SD, 10)
-    expect(pairPower.pooledVariance).toBeCloseTo(SD * SD, 10)
-    const observedRoot = rate(readings.map((reading) => reading.firstPromoted))
-    const observedPair = rate(readings.map((reading) => reading.pairBetter === reading.first))
-    const wrongWay = rate(readings.map((reading) => reading.pairBetter === reading.second))
-    console.log(
-      `claim-forms power: root planned ${rootPower.powerAtMinimumEffect} observed ${observedRoot}; pairwise planned ${pairPower.powerAtMinimumEffect} observed ${observedPair}`,
-    )
-    expect(rootPower.adequate && pairPower.adequate).toBe(true)
-    expect(Math.abs(observedRoot - rootPower.powerAtMinimumEffect)).toBeLessThan(POWER_TOLERANCE)
-    expect(Math.abs(observedPair - pairPower.powerAtMinimumEffect)).toBeLessThan(POWER_TOLERANCE)
-    expect(wrongWay).toBe(0)
-  }, 600_000)
-
-  it('under a true effect on both members, the set reaches its planned power', async () => {
-    const { plan, readings } = await simulate({
-      world,
-      replicates: REPLICATES,
-      seed: 3000,
-      test: drawn([EFFECT, EFFECT]),
-      read,
-    })
-    const setPower = plan.contrastPower?.set
-    if (!setPower || !('adequate' in setPower)) throw new Error('the plan has no set power')
-    expect(setPower.pooledVariance).toBeCloseTo(0.75 * SD * SD, 10)
-    expect(setPower.estimator).toEqual({ kind: 'continuous' })
-    const observed = rate(readings.map((reading) => reading.setPromoted))
-    console.log(
-      `claim-forms power: set planned ${setPower.powerAtMinimumEffect} observed ${observed}`,
-    )
-    expect(setPower.adequate).toBe(true)
-    expect(Math.abs(observed - setPower.powerAtMinimumEffect)).toBeLessThan(POWER_TOLERANCE)
-  }, 600_000)
-})
-
-describe('seeded simulation: the censored cost outcome', () => {
-  const CAP = 2
-  const UNITS = 40
-  const REPLICATES = 800
-  const outcome = {
-    kind: 'cost-to-first-correct',
-    correctAt: 1,
-    meter: 'usd',
-    capPerCell: CAP,
-    minimumEffect: 0.35,
-  } as const
-  // On selection the child is first on 4 units, the root on 1, and 3 are
-  // unordered, which gives the plan an order variance of 3.875 / 7.
-  const ORDER = [1, 1, 1, 1, -1, 0, 0, 0]
-  const answered: SimulatedCell = { score: 1, usd: 1 }
-  const burned: SimulatedCell = { score: 0, usd: CAP }
-  const world: WorldInput = {
-    searchId: 'simulated-cost',
-    arms: 1,
-    selectionUnits: 8,
-    testUnits: UNITS,
-    claimForm: { outcome },
-    selection: (arm, unit) => {
-      const order = ORDER[unit] as number
-      return (arm === 1 ? order === 1 : order === -1) ? answered : burned
-    },
-  }
-  const read = (claim: SearchClaim) => {
-    const censored = (claim.censoring ?? []).reduce((sum, entry) => sum + entry.censored, 0)
-    const units = (claim.censoring ?? []).reduce((sum, entry) => sum + entry.units, 0)
-    return { shipped: claim.decision === 'ship', censoredFraction: censored / units }
-  }
-
-  it('keeps its level when both nodes are the same and 30 to 60 percent of runs are censored', async () => {
-    // Each run answers correctly with probability 0.55 at a cost under the
-    // cap, and otherwise burns the cap without an answer.
-    const { plan, readings } = await simulate({
-      world,
-      replicates: REPLICATES,
-      seed: 4000,
-      test: (random) => () =>
-        random() < 0.55 ? { score: 1, usd: 0.5 + 1.4 * random() } : { score: 0, usd: CAP + 1 },
-      read,
-    })
-    expect(plan.form).toBe('decision')
-    expect(plan.estimator).toEqual({ kind: 'binary', scale: 1 })
-    const censored = readings.reduce((sum, reading) => sum + reading.censoredFraction, 0)
-    const censoredFraction = censored / readings.length
-    const falseShips = rate(readings.map((reading) => reading.shipped))
-    console.log(
-      `claim-forms cost null: false ships ${falseShips} at ${censoredFraction} censored over ${REPLICATES} replicates`,
-    )
-    expect(censoredFraction).toBeGreaterThan(0.3)
-    expect(censoredFraction).toBeLessThan(0.6)
-    expect(falseShips).toBeLessThanOrEqual(ALPHA + simulationError(ALPHA, REPLICATES))
-  }, 600_000)
-
-  it('reaches its planned power at the registered net share of units', async () => {
-    // The plan's alternative from the selection order variance v = 3.875 / 7:
-    // losses v / 2 - effect / 2, wins losses + effect, the rest unordered.
-    const variance = 3.875 / 7
-    const loss = variance / 2 - outcome.minimumEffect / 2
-    const win = loss + outcome.minimumEffect
-    const { plan, readings } = await simulate({
-      world,
-      replicates: REPLICATES,
-      seed: 5000,
-      test: (random) => {
-        const units = Array.from({ length: UNITS }, () => {
-          const draw = random()
-          const first: SimulatedCell = { score: 1, usd: 0.5 + random() }
-          // The slower side answers later on 7 units in 10 and burns the cap on the rest.
-          const later: SimulatedCell =
-            random() < 0.7
-              ? { score: 1, usd: (first.usd as number) + 0.1 + 0.3 * random() }
-              : burned
-          if (draw < win) return [later, first]
-          if (draw < win + loss) return [first, later]
-          return [burned, burned]
-        })
-        return (arm, unit) => (units[unit] as SimulatedCell[])[arm] as SimulatedCell
-      },
-      read,
-    })
-    const power = plan.power
-    if (!('adequate' in power)) throw new Error('the plan has no power figure')
-    expect(power.pooledVariance).toBeCloseTo(variance, 10)
-    expect(power.minimumEffect).toBe(outcome.minimumEffect)
-    const observed = rate(readings.map((reading) => reading.shipped))
-    const censored = readings.reduce((sum, reading) => sum + reading.censoredFraction, 0)
-    console.log(
-      `claim-forms cost power: planned ${power.powerAtMinimumEffect} observed ${observed} at ${censored / readings.length} censored`,
-    )
-    expect(power.adequate).toBe(true)
-    expect(censored / readings.length).toBeGreaterThan(0.3)
-    expect(censored / readings.length).toBeLessThan(0.6)
-    expect(Math.abs(observed - power.powerAtMinimumEffect)).toBeLessThan(POWER_TOLERANCE)
-  }, 600_000)
-})
-
-describe('the censored paired contrast', () => {
-  it('reads the cost to the first correct answer and censors at the cap', () => {
-    expect(
-      costToFirstEvent([
-        { cost: 3, event: false },
-        { cost: 2, event: true },
-      ]),
-    ).toEqual({ time: 5, observed: true })
-    // A run past the cap is cut at the cap and its late answer does not count.
-    expect(
-      costToFirstEvent(
-        [
-          { cost: 3, event: true },
-          { cost: 2, event: true },
-        ],
-        2,
-      ),
-    ).toEqual({ time: 4, observed: true })
-    expect(
-      costToFirstEvent(
-        [
-          { cost: 1, event: false },
-          { cost: 9, event: false },
-        ],
-        4,
-      ),
-    ).toEqual({ time: 5, observed: false })
-  })
-
-  it('orders a pair only where the data decide the order', () => {
-    const contrast = censoredPairedContrast(
-      [
-        { time: 5, observed: true },
-        { time: 5, observed: false },
-        { time: 2, observed: false },
-        { time: 2, observed: false },
-        { time: 1, observed: true },
-      ],
-      [
-        { time: 3, observed: true },
-        { time: 5, observed: true },
-        { time: 3, observed: true },
-        { time: 9, observed: false },
-        { time: 1, observed: false },
-      ],
-    )
-    // Unit 3: the control stopped at 2 and the treatment answered at 3, so the
-    // control may still have been first. Unit 4: neither answered.
-    expect(contrast).toMatchObject({ n: 5, wins: 2, losses: 1, unordered: 2 })
-    expect(contrast.netWinRate).toBeCloseTo(0.2, 12)
-    expect(contrast.censoredFraction).toBeCloseTo(0.5, 12)
-  })
-
-  /** Exponential costs with rate `hazard`, cut at the cap that censors `share` of a rate-1 arm. */
-  const arm = (random: () => number, pairs: number, share: number, hazard: number) =>
-    Array.from({ length: pairs }, (): CensoredObservation => {
-      const cap = -Math.log(share)
-      const cost = -Math.log(Math.max(random(), 1e-12)) / hazard
-      return cost <= cap ? { time: cost, observed: true } : { time: cap, observed: false }
-    })
-
-  it.each([0.3, 0.45, 0.6])(
-    'keeps its level under a true null with %f of observations censored',
-    (share) => {
-      const replicates = 4000
-      const random = mulberry32(Math.round(share * 1000))
-      let rejections = 0
-      let censored = 0
-      for (let replicate = 0; replicate < replicates; replicate++) {
-        const contrast = censoredPairedContrast(
-          arm(random, 40, share, 1),
-          arm(random, 40, share, 1),
-        )
-        censored += contrast.censoredFraction
-        if (contrast.pValue <= ALPHA) rejections += 1
-      }
-      console.log(
-        `censored paired contrast null: ${rejections / replicates} rejected at ${censored / replicates} censored`,
-      )
-      expect(censored / replicates).toBeCloseTo(share, 1)
-      expect(rejections / replicates).toBeLessThanOrEqual(
-        ALPHA + simulationError(ALPHA, replicates),
-      )
-    },
-  )
-
-  it('rejects when the treatment answers at four times the rate, at every censoring share', () => {
-    for (const share of [0.3, 0.45, 0.6]) {
-      const replicates = 1000
-      const random = mulberry32(Math.round(share * 1000) + 7)
-      let rejections = 0
-      for (let replicate = 0; replicate < replicates; replicate++) {
-        const contrast = censoredPairedContrast(
-          arm(random, 40, share, 1),
-          arm(random, 40, share, 4),
-        )
-        if (contrast.pValue <= ALPHA && contrast.netWinRate > 0) rejections += 1
-      }
-      expect(rejections / replicates).toBeGreaterThan(0.8)
-    }
   })
 })
