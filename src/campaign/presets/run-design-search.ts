@@ -89,7 +89,7 @@ import {
 } from '../search-lane-blocks'
 import type { SearchLedger } from '../search-ledger'
 import { resolveSearchClaimForm } from '../search-ledger-constraints'
-import { readSearchBlob, SearchRecorder } from '../search-ledger-recording'
+import { readSearchBlob, searchOpeningHeader, SearchRecorder } from '../search-ledger-recording'
 import type {
   SearchArtifactRef,
   SearchClaimForm,
@@ -99,6 +99,7 @@ import type {
   SearchTask,
 } from '../search-ledger-types'
 import {
+  openSearchPlan,
   type SearchPlan,
   type SearchPlanReport,
   type SearchPlanReportUnavailable,
@@ -307,7 +308,7 @@ export async function runDesignSearch<
     codec,
     followOn: options.proposer,
   })
-  const plan = designSearchPlan(options, setup, proposer.childrenPerProposal)
+  const plan = designSearchPlan(options, setup)
   const recorder = await openKernelSearch<SearchDesign<TSpec, TFactors>>({
     ...setup.opening,
     recorder: {
@@ -393,6 +394,23 @@ export async function runDesignSearch<
         }).data
       : null,
   }
+}
+
+/**
+ * Read the current evidence exclusions and price the same draw and schedule as a new
+ * search. Neither ledger is written, no sealed unit is reserved, and no executor runs.
+ * A refusal carries its plan just as it does when the search opens.
+ */
+export async function planDesignSearch<TSpec, TFactors extends SearchDesignFactors>(
+  options: RunDesignSearchOptions<TSpec, TFactors>,
+): Promise<SearchPlan> {
+  const setup = await designSearchSetup(options)
+  const request = designSearchPlan(options, setup)
+  if (!request) throw new TypeError('planDesignSearch requires an enabled search plan')
+  return openSearchPlan(request, searchOpeningHeader(kernelSearchOpening(setup.opening)), {
+    now: (options.now ?? Date.now)(),
+    sealed: setup.sealed !== undefined,
+  })
 }
 
 export interface RunDesignNoiseFloorOptions {
@@ -556,7 +574,6 @@ async function designSearchSetup<TSpec, TFactors extends SearchDesignFactors>(
 function designSearchPlan<TSpec, TFactors extends SearchDesignFactors>(
   options: RunDesignSearchOptions<TSpec, TFactors>,
   setup: { allocation: SearchAllocator; exclude: readonly string[] },
-  childrenPerProposal: number | undefined,
 ): SearchPlanRequest | undefined {
   const stated = options.plan
   if (stated === false) return undefined
@@ -568,7 +585,7 @@ function designSearchPlan<TSpec, TFactors extends SearchDesignFactors>(
   const followOn = !options.proposer
     ? 0
     : options.maxExpansions !== undefined
-      ? options.maxExpansions * (childrenPerProposal ?? 1)
+      ? options.maxExpansions * (options.proposer.childrenPerProposal ?? 1)
       : maxNodes !== undefined
         ? Math.max(0, maxNodes - 1 - options.pool.length)
         : 0

@@ -217,6 +217,35 @@ export function searchEdgeId(searchId: string, childNodeId: string, proposalKey:
     .slice(0, 32)}`
 }
 
+export function searchOpeningHeader(
+  opening: SearchOpening,
+  artifacts: SearchArtifactRef[] = [],
+): SearchOpenedEvent {
+  const event: SearchOpenedEvent = {
+    ...opening,
+    kind: 'search-opened',
+    eventId: 'search-opened',
+    occurredAt: '',
+    artifacts: [...artifacts],
+    splits: {
+      train: {
+        taskSetDigest: searchTaskSetDigest(opening.splits.train),
+        tasks: opening.splits.train,
+      },
+      selection: {
+        taskSetDigest: searchTaskSetDigest(opening.splits.selection),
+        tasks: opening.splits.selection,
+      },
+      test: {
+        taskSetDigest: searchTaskSetDigest(opening.splits.test),
+        tasks: opening.splits.test,
+      },
+      heldOutUnits: opening.splits.heldOutUnits,
+    },
+  }
+  return canonicalHeader(event)
+}
+
 /** Writes one search's events into its ledger as they happen. */
 export class SearchRecorder {
   readonly ledger: SearchLedger
@@ -275,29 +304,7 @@ export class SearchRecorder {
     opening: SearchOpening,
     artifacts: SearchArtifactRef[],
   ): Promise<SearchRecorder> {
-    const event: SearchOpenedEvent = {
-      ...opening,
-      kind: 'search-opened',
-      eventId: 'search-opened',
-      occurredAt: '',
-      artifacts: [...artifacts],
-      splits: {
-        train: {
-          taskSetDigest: searchTaskSetDigest(opening.splits.train),
-          tasks: opening.splits.train,
-        },
-        selection: {
-          taskSetDigest: searchTaskSetDigest(opening.splits.selection),
-          tasks: opening.splits.selection,
-        },
-        test: {
-          taskSetDigest: searchTaskSetDigest(opening.splits.test),
-          tasks: opening.splits.test,
-        },
-        heldOutUnits: opening.splits.heldOutUnits,
-      },
-    }
-    const normalized = canonicalHeader(event)
+    const normalized = searchOpeningHeader(opening, artifacts)
     const requiredUnits = normalized.objective.claim.requiredFinalUnits
     if (normalized.finalEvidence !== undefined)
       throw new Error(

@@ -112,6 +112,7 @@ export {
   type RunDesignSearchResult,
   type RunOptimizationSearchOptions,
   readSearchHeaderRecord,
+  planDesignSearch,
   runDesignNoiseFloor,
   runDesignSearch,
   SEARCH_DESIGN_ROLE,

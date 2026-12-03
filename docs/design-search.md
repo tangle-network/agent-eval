@@ -7,6 +7,15 @@ It never reads what a design means.
 The search runs on one ledger, which is its only checkpoint: calling again with the same options continues an interrupted search, and every verdict and reading below can be made again from the ledger and its blobs alone.
 The kernel and its ledger are described in [search-ledger.md](search-ledger.md); this page covers the preset that runs them end to end.
 
+
+Use `planDesignSearch(options)` to review the current plan without reserving
+final evidence or dispatching a cell. It uses the same planning inputs and
+refusal rules as `runDesignSearch`. The run checks availability again when it
+opens. For a dataset partitioned by its owner, supply `tasks.pinnedUnits`
+with the exact unit IDs for train, selection and test. A repeated, excluded
+or unavailable unit refuses the draw. A resumed search checks the supplied
+membership against the original ledger.
+
 ## The path
 
 1. **A/A first (optional).** `runDesignNoiseFloor(searchOptions, { ledger })` runs the control against copies of itself on the search's lanes, executor and judge, on the train and selection units the search will draw.

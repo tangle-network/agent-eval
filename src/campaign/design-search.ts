@@ -7,6 +7,7 @@ export {
   type RunDesignNoiseFloorOptions,
   type RunDesignSearchOptions,
   type RunDesignSearchResult,
+  planDesignSearch,
   runDesignNoiseFloor,
   runDesignSearch,
 } from './presets/run-design-search'

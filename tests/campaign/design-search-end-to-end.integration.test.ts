@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import {
   openSearchLedger,
+  planDesignSearch,
   runDesignNoiseFloor,
   runDesignSearch,
   SEARCH_RANDOM_PROMOTION_RULE,
@@ -32,6 +33,7 @@ import {
   CONTROL,
   cellRunner,
   endToEndOptions,
+  finalEvidencePath,
   forms,
   INVARIANTS,
   judgeErrsOn,
@@ -297,3 +299,31 @@ it('screens, claims and reports a pool of agent designs from one ledger across a
     expect(organized(nodeId).asFormed).toEqual(organized(nodeId).asAssigned)
   }
 }, 600_000)
+
+it('prices the owner-pinned split before reservation and keeps it across a resume', async () => {
+  const options = endToEndOptions(dir, cellRunner(join(dir, 'runs')))
+  const ids = [...new Set(options.tasks.tasks.map(task => task.unitId))]
+  const sizes = options.tasks.units
+  const train = ids.slice(0, sizes.train)
+  const selection = ids.slice(sizes.train, sizes.train + sizes.selection)
+  const test = ids.slice(-sizes.test)
+  options.tasks.pinnedUnits = { train, selection, test }
+  const preview = await planDesignSearch(options)
+  expect((await options.ledger.state()).header).toBeNull()
+  expect(existsSync(finalEvidencePath(dir))).toBe(false)
+
+  const opened = await runDesignSearch(options)
+  expect(opened.plan?.plan).toEqual(preview)
+  expect(opened.taskDraw.units.test).toEqual([...test].sort())
+  expect(opened.taskDraw.units.selection).toEqual([...selection].sort())
+  expect((await runDesignSearch(options)).taskDraw).toEqual(opened.taskDraw)
+
+  options.tasks.pinnedUnits = {
+    train,
+    selection: [test[0]!, ...selection.slice(1)],
+    test: [selection[0]!, ...test.slice(1)],
+  }
+  await expect(runDesignSearch(options)).rejects.toThrow(/different|changed/u)
+  options.tasks.pinnedUnits = { train, selection, test: [selection[0]!, ...test.slice(1)] }
+  await expect(planDesignSearch(options)).rejects.toThrow(/repeated/u)
+}, 120_000)
