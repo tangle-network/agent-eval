@@ -22,7 +22,10 @@ import {
   indexChangeOutcomes,
   readConfirmedFixes,
 } from '../src/procedure-registry/change-outcome'
-import { LATER_FIX_READING_INSTRUCTIONS, LATER_FIX_READING_SYSTEM } from '../src/real-work/later-fix'
+import {
+  LATER_FIX_READING_INSTRUCTIONS,
+  LATER_FIX_READING_SYSTEM,
+} from '../src/real-work/later-fix'
 
 interface RecordedPair {
   id: string
@@ -46,7 +49,11 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-function git(repo: string, args: string[], options: { date?: string; input?: string } = {}): string {
+function git(
+  repo: string,
+  args: string[],
+  options: { date?: string; input?: string } = {},
+): string {
   return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
     cwd: repo,
     encoding: 'utf8',
@@ -76,7 +83,12 @@ function minutesBefore(at: string, minutes: number): string {
 }
 
 /** The recorded pair as real commits: base, the earlier merge, the branch before the later merge. */
-function replayEarlier(pair: RecordedPair): { repo: string; base: string; earlier: string; between: string } {
+function replayEarlier(pair: RecordedPair): {
+  repo: string
+  base: string
+  earlier: string
+  between: string
+} {
   const repo = mkdtempSync(join(tmpdir(), 'later-fix-reading-'))
   roots.push(repo)
   git(repo, ['init', '-b', 'main'])
@@ -106,7 +118,13 @@ function changesOf(
       mergedAt: pair.earlier.mergedAt,
       text: pair.earlier.text,
     },
-    { ref: later.ref, merge: later.merge, parent: commits.between, mergedAt: later.mergedAt, text: later.text },
+    {
+      ref: later.ref,
+      merge: later.merge,
+      parent: commits.between,
+      mergedAt: later.mergedAt,
+      text: later.text,
+    },
   ]
 }
 
@@ -159,12 +177,18 @@ describe('read-confirmed later fix on recorded agent-eval pairs', () => {
     },
   )
 
-  it('settles a later merge that only reformats or renames the earlier lines without a reading', async () => {
+  it('settles format-only and rename-only later merges without a reading', async () => {
     const pair = byId('p048')
     const target = 'scripts/adopt-stack.mjs'
     const rewrites: Array<[string, (line: string) => string]> = [
-      ['fix: apply formatter to touched files', (line) => line.replace(/'/g, '"').replace(/;\s*$/, '')],
-      ['fix: rename peerOnly to peerOnlyRange for consistency', (line) => line.replace(/\bpeerOnly\b/g, 'peerOnlyRange')],
+      [
+        'fix: apply formatter to touched files',
+        (line) => line.replace(/'/g, '"').replace(/;\s*$/, ''),
+      ],
+      [
+        'fix: rename peerOnly to peerOnlyRange for consistency',
+        (line) => line.replace(/\bpeerOnly\b/g, 'peerOnlyRange'),
+      ],
     ]
     for (const [title, rewrite] of rewrites) {
       const commits = replayEarlier(pair)
@@ -182,7 +206,12 @@ describe('read-confirmed later fix on recorded agent-eval pairs', () => {
       const merge = commit(commits.repo, title, at)
       const result = await readConfirmedFixes(
         commits.repo,
-        changesOf(pair, commits, { ref: 'tangle-network/agent-eval#90001', merge, text: title, mergedAt: at }),
+        changesOf(pair, commits, {
+          ref: 'tangle-network/agent-eval#90001',
+          merge,
+          text: title,
+          mergedAt: at,
+        }),
         {
           observedAt: OBSERVED,
           read: async () => {

@@ -69,7 +69,8 @@ export async function readConfirmedFixes(
     const own = pairs.filter((pair) => pair.earlier === row.ref)
     let hotfixed: boolean | null = false
     if (own.some((pair) => pair.confirmation.confirmed === true)) hotfixed = true
-    else if (row.hotfixed === null || own.some((pair) => pair.confirmation.confirmed === null)) hotfixed = null
+    else if (row.hotfixed === null || own.some((pair) => pair.confirmation.confirmed === null))
+      hotfixed = null
     return { ...row, hotfixed, hotfixMethod: 'blame-read-confirmed' as const }
   })
   return { outcomes, pairs }

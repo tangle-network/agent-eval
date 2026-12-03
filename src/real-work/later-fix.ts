@@ -20,8 +20,8 @@ import { join } from 'node:path'
 import { compareCodeUnits } from '../ledger-core/canonical'
 import type { RealWorkRepo } from './config'
 import { applyChangeOnto, changedFiles, type MergedChange } from './git-history'
-import { gitOrThrow } from './process'
 import { type Grader, graderAt, isSourcePath, isTestFile } from './grader'
+import { gitOrThrow } from './process'
 import {
   type Receipt,
   type ReceiptHost,
@@ -225,10 +225,16 @@ const PAIR_LIMITS = {
 } as const
 
 function cut(text: string, limit: number): string {
-  return text.length <= limit ? text : `${text.slice(0, limit)}\n[... ${text.length - limit} more characters cut]`
+  return text.length <= limit
+    ? text
+    : `${text.slice(0, limit)}\n[... ${text.length - limit} more characters cut]`
 }
 
-function signedLines(cache: string, from: string, to: string): { path: string; sign: '+' | '-'; text: string }[] {
+function signedLines(
+  cache: string,
+  from: string,
+  to: string,
+): { path: string; sign: '+' | '-'; text: string }[] {
   const out = gitOrThrow(['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', from, to], {
     cwd: cache,
   })
@@ -274,20 +280,41 @@ export function laterFixPair(
     added.set(line.path, set)
   }
   const removedLines = signedLines(cache, later.parent, later.merge)
-    .filter((line) => line.sign === '-' && line.text.trim() !== '' && added.get(line.path)?.has(line.text))
+    .filter(
+      (line) =>
+        line.sign === '-' && line.text.trim() !== '' && added.get(line.path)?.has(line.text),
+    )
     .map(({ path, text }) => ({ path, text }))
   const paths = [...new Set(removedLines.map((line) => line.path))].sort(compareCodeUnits)
   const patch = (change: { parent: string; merge: string }) =>
     paths.length === 0
       ? ''
-      : gitOrThrow(['diff', '-U3', '--no-color', '--no-ext-diff', '--no-renames', change.parent, change.merge, '--', ...paths], {
-          cwd: cache,
-        })
-  const side = (change: LaterFixPairChange, limits: { text: number; patch: number }): LaterFixSide => ({
+      : gitOrThrow(
+          [
+            'diff',
+            '-U3',
+            '--no-color',
+            '--no-ext-diff',
+            '--no-renames',
+            change.parent,
+            change.merge,
+            '--',
+            ...paths,
+          ],
+          {
+            cwd: cache,
+          },
+        )
+  const side = (
+    change: LaterFixPairChange,
+    limits: { text: number; patch: number },
+  ): LaterFixSide => ({
     ref: change.ref,
     mergedAt: change.mergedAt,
     text: cut(change.text, limits.text),
-    shortstat: gitOrThrow(['diff', '--shortstat', change.parent, change.merge], { cwd: cache }).trim(),
+    shortstat: gitOrThrow(['diff', '--shortstat', change.parent, change.merge], {
+      cwd: cache,
+    }).trim(),
     patch: cut(patch(change), limits.patch),
   })
   return {
@@ -339,7 +366,12 @@ export function churnOnly(pair: LaterFixPair): LaterFixChurn | null {
   const squashed = new Set(plus.map(squash))
   if (removed.every((line) => squashed.has(squash(line.text)))) return 'format'
   const mapping = new Map<string, string>()
-  if (removed.every((line) => plus.some((after) => renamedTo(line.text.trim(), after.trim(), mapping))) && mapping.size > 0) {
+  if (
+    removed.every((line) =>
+      plus.some((after) => renamedTo(line.text.trim(), after.trim(), mapping)),
+    ) &&
+    mapping.size > 0
+  ) {
     return 'rename'
   }
   return null
@@ -368,7 +400,8 @@ export interface LaterFixReading {
 }
 
 /** The reader's system turn. */
-export const LATER_FIX_READING_SYSTEM = 'You review pairs of code changes and reply with one JSON object only.'
+export const LATER_FIX_READING_SYSTEM =
+  'You review pairs of code changes and reply with one JSON object only.'
 
 /** The reader's instructions, which open the user turn; the pair follows as JSON. */
 export const LATER_FIX_READING_INSTRUCTIONS = `A later merged change deleted or replaced lines that an earlier merged change in the same repository added, within 7 days. Decide whether the later change corrects a defect that those earlier lines introduced.
@@ -422,7 +455,11 @@ export function parseLaterFixReading(reply: string): LaterFixReading | null {
   const row = value as Record<string, unknown>
   const category = row.category
   if (row.verdict !== 'fix' && row.verdict !== 'not-fix') return null
-  if (typeof category !== 'string' || !(LATER_FIX_CATEGORIES as readonly string[]).includes(category)) return null
+  if (
+    typeof category !== 'string' ||
+    !(LATER_FIX_CATEGORIES as readonly string[]).includes(category)
+  )
+    return null
   const text = (key: string) => (typeof row[key] === 'string' ? (row[key] as string) : '')
   return {
     verdict: row.verdict,
@@ -458,7 +495,10 @@ export type LaterFixConfirmation =
   | { confirmed: null; by: 'unreadable'; reply: string }
 
 /** Churn checks first, then one reading. An unparseable reply is unknown, never a no. */
-export async function confirmLaterFix(pair: LaterFixPair, read: LaterFixReader): Promise<LaterFixConfirmation> {
+export async function confirmLaterFix(
+  pair: LaterFixPair,
+  read: LaterFixReader,
+): Promise<LaterFixConfirmation> {
   const churn = churnOnly(pair)
   if (churn !== null) return { confirmed: false, by: 'churn', churn }
   const reply = await read(LATER_FIX_READING_SYSTEM, laterFixReadingInput(pair))
