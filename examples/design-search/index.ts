@@ -134,5 +134,7 @@ for (const entry of result.designs) {
 }
 const selected = result.designs.find((entry) => entry.nodeId === result.claim?.selected)
 console.log('claim:           ', result.claim?.decision, selected?.design.label ?? '')
-console.log('made again:      ', verifySearchClaim(result.state).status)
+// A reader that holds only the ledger makes the claim again and compares.
+const reread = await openSearchLedger({ path: join(dir, 'ledger.jsonl'), searchId }).state()
+console.log('made again:      ', verifySearchClaim(reread)?.status ?? 'the search made no claim')
 console.log('ledger:          ', join(dir, 'ledger.jsonl'))
