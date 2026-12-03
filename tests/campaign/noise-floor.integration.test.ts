@@ -48,7 +48,12 @@ function runs(
     const unitId = `u${String(index).padStart(6, '0')}`
     const unitDraw = rng()
     cells.forEach((run, copy) => {
-      run.push({ cellId: `${copy}:${unitId}`, unitId, attempt: 1, score: score(rng, unitDraw, copy) })
+      run.push({
+        cellId: `${copy}:${unitId}`,
+        unitId,
+        attempt: 1,
+        score: score(rng, unitDraw, copy),
+      })
     })
   }
   return cells.map((run, copy) => ({ nodeId: `copy-${copy}`, cells: run }))
@@ -61,11 +66,7 @@ const continuousRuns = (
   input: { copies: number; units: number },
   offset: (copy: number) => number = () => 0,
 ) =>
-  runs(
-    seed,
-    input,
-    (rng, difficulty, copy) => difficulty + NOISE_SD * normal(rng) + offset(copy),
-  )
+  runs(seed, input, (rng, difficulty, copy) => difficulty + NOISE_SD * normal(rng) + offset(copy))
 
 const standardError = (rate: number, n: number) => Math.sqrt((rate * (1 - rate)) / n)
 
@@ -414,7 +415,11 @@ describe('the A/A noise floor', () => {
     const shown = showSearch(text(), ['--noise-floor'])
     expect(shown.noiseFloor).toEqual(asPrinted(noiseFloor(replayed)))
     // A reader may ask about another comparison size.
-    const wider = showSearch(text(), ['--noise-floor', '--comparison-units=40', '--confidence=0.95'])
+    const wider = showSearch(text(), [
+      '--noise-floor',
+      '--comparison-units=40',
+      '--confidence=0.95',
+    ])
     expect(wider.noiseFloor).toEqual(
       asPrinted(noiseFloor(replayed, { comparisonUnits: 40, confidence: 0.95 })),
     )
@@ -448,9 +453,7 @@ describe('the A/A noise floor', () => {
         root ??= work.nodeId
         const first = work.nodeId === root
         const offset = !first ? 0 : work.unitId.startsWith('s') ? 0.3 : -0.3
-        return (
-          seeded('difficulty', work.unitId)() + NOISE_SD * normal(seeded(work.cellId)) + offset
-        )
+        return seeded('difficulty', work.unitId)() + NOISE_SD * normal(seeded(work.cellId)) + offset
       }),
     })
 

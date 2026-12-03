@@ -187,8 +187,7 @@ describe('reported estimates of a search', () => {
     // Under asha the node a search keeps ran every unit, and its raw mean
     // includes the two rungs that picked it; its peers on later units are the
     // nodes the screen kept, so pooling there is toward survivors.
-    const underAsha = (seed: number, gains: number[]) =>
-      pooledSearch(seed, gains, asha(), 24)
+    const underAsha = (seed: number, gains: number[]) => pooledSearch(seed, gains, asha(), 24)
     const equal = await bestNodeErrors(
       80,
       () => Array.from({ length: CHILDREN * 2 }, () => 0.05),

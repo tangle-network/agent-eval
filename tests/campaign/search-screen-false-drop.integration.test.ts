@@ -157,7 +157,10 @@ function clusteredRate(counts: readonly number[], totals: readonly number[]) {
   const count = counts.reduce((sum, value) => sum + value, 0)
   const total = totals.reduce((sum, value) => sum + value, 0)
   const rate = count / total
-  const squares = counts.reduce((sum, value, index) => sum + (value - rate * totals[index]!) ** 2, 0)
+  const squares = counts.reduce(
+    (sum, value, index) => sum + (value - rate * totals[index]!) ** 2,
+    0,
+  )
   const clusters = counts.length
   return { rate, total, error: Math.sqrt((clusters / (clusters - 1)) * squares) / total }
 }
@@ -452,9 +455,7 @@ describe('operator yield under a rank screen', () => {
       // What the screen kept of the bad operator looks far better than the operator.
       const kept = state
         .nodes()
-        .filter(
-          (node) => labelOf.get(node.nodeId)?.startsWith('improve') && movedTo(node, 1).rank,
-        )
+        .filter((node) => labelOf.get(node.nodeId)?.startsWith('improve') && movedTo(node, 1).rank)
         .map((node) => quality(labelOf.get(node.nodeId)!))
       if (kept.length > 0) survivorsOfImprove.push(mean(kept))
     }
