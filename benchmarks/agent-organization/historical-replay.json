@@ -1,0 +1,44 @@
+{
+  "upstream": "lattimerbarrett/agent-management-science-results",
+  "revision": "01d0d184fbe47448c908afdca060dee4e1374b6a",
+  "run": "ams-prover-log-replay-20261202a",
+  "table_command": "cd prover && python3 results/make_tables.py",
+  "files": [
+    {
+      "file": "tables.md",
+      "reference_bytes": 3867,
+      "regenerated_bytes": 3867,
+      "reference_sha256": "186643583cd3a62cf412d2318a9137c71996647da642b3d492a5082fbc6f52df",
+      "regenerated_sha256": "186643583cd3a62cf412d2318a9137c71996647da642b3d492a5082fbc6f52df",
+      "equal_bytes": true,
+      "cmp_exit": 0
+    },
+    {
+      "file": "runs.csv",
+      "reference_bytes": 59636,
+      "regenerated_bytes": 59636,
+      "reference_sha256": "0605de33ef73ffcdc8201b5aa0a8ac67ed441d1604eefbb4a96f34d3376af537",
+      "regenerated_sha256": "0605de33ef73ffcdc8201b5aa0a8ac67ed441d1604eefbb4a96f34d3376af537",
+      "equal_bytes": true,
+      "cmp_exit": 0
+    },
+    {
+      "file": "full_system.csv",
+      "reference_bytes": 5194,
+      "regenerated_bytes": 5194,
+      "reference_sha256": "a081b908debff568c8020f99188baec2c768fefe5bdd88ed37548c11c124df27",
+      "regenerated_sha256": "a081b908debff568c8020f99188baec2c768fefe5bdd88ed37548c11c124df27",
+      "equal_bytes": true,
+      "cmp_exit": 0
+    },
+    {
+      "file": "full_system_teams.csv",
+      "reference_bytes": 20451,
+      "regenerated_bytes": 20451,
+      "reference_sha256": "87ddb5af6f9764c3a9258f5d09755882e8393891dce44589e5cb94dd9fa049d4",
+      "regenerated_sha256": "87ddb5af6f9764c3a9258f5d09755882e8393891dce44589e5cb94dd9fa049d4",
+      "equal_bytes": true,
+      "cmp_exit": 0
+    }
+  ]
+}
