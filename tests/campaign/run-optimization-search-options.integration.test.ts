@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
@@ -12,6 +12,7 @@ import {
   type SearchLedgerEvent,
   verifySearchClaim,
 } from '../../src/campaign'
+import { openFinalEvidenceLedger } from '../../src/experiment'
 import { hashCanonical } from '../../src/ledger-core/canonical'
 
 interface TestScenario extends Scenario {
@@ -107,12 +108,16 @@ it('opens the search it always opened when no search option is set', async () =>
 })
 
 it('runs a selection split, asha and a sealed claim when the options turn them on', async () => {
-  const ledgerPath = join(runDir, 'search', 'ledger.jsonl')
   const seen: string[][] = []
-  const result = await runOptimization<TestScenario, TestArtifact>({
+  const finalEvidence = {
+    ledger: openFinalEvidenceLedger({ path: join(runDir, 'final-evidence.jsonl') }),
+    requestId: 'search-options',
+    evaluatorDigest: source('judge').revision,
+  }
+  const fullPath = (dir: string) => ({
     scenarios: train,
     baselineSurface: 'BASE',
-    dispatchWithSurface: async (surface) => ({ text: String(surface) }),
+    dispatchWithSurface: async (surface: unknown) => ({ text: String(surface) }),
     judges: [judge],
     proposer: {
       kind: 'full-path-probe',
@@ -123,23 +128,26 @@ it('runs a selection split, asha and a sealed claim when the options turn them o
     },
     populationSize: 2,
     maxGenerations: 1,
-    expectUsage: 'off',
-    runDir,
+    expectUsage: 'off' as const,
+    runDir: dir,
     costCeiling: 5,
     searchLedger: {
-      ledger: openSearchLedger({ path: ledgerPath, searchId: 'search-options' }),
+      ledger: openSearchLedger({
+        path: join(dir, 'search', 'ledger.jsonl'),
+        searchId: 'search-options',
+      }),
       identity: {
         agent: source('agent'),
-        proposer: { kind: 'deterministic', source: source('proposer') },
+        proposer: { kind: 'deterministic' as const, source: source('proposer') },
         search: source('search-kernel'),
         model: { provider: 'fixture', alias: 'no-model', unknown: 'deterministic scoring' },
         judge: source('judge'),
         claim: {
-          use: 'comparison',
+          use: 'comparison' as const,
           population: { id: 'search-options', description: 'synthetic scenarios' },
           samplingFrame: 'every synthetic scenario',
           independentUnit: 'id',
-          generalization: 'new-units',
+          generalization: 'new-units' as const,
           minimumEffect: 0.2,
         },
       },
@@ -149,8 +157,23 @@ it('runs a selection split, asha and a sealed claim when the options turn them o
       selectionScenarios: selection,
       testScenarios: test,
       reservedClaimUsd: 1,
+      finalEvidence,
     },
   })
+
+  // A sealed comparison reserves its test scenarios in the operator's shared
+  // record; without that record the search is refused before it opens.
+  mkdirSync(join(runDir, 'unprotected'))
+  const unprotected = fullPath(join(runDir, 'unprotected'))
+  await expect(
+    runOptimization<TestScenario, TestArtifact>({
+      ...unprotected,
+      search: { ...unprotected.search, finalEvidence: undefined },
+    }),
+  ).rejects.toThrow('needs the shared final evidence policy')
+
+  const ledgerPath = join(runDir, 'search', 'ledger.jsonl')
+  const result = await runOptimization<TestScenario, TestArtifact>(fullPath(runDir))
 
   expect(result.winnerSurface).toBe('WINNER')
   expect(result.searchClaim?.decision).toBe('ship')
@@ -188,6 +211,12 @@ it('runs a selection split, asha and a sealed claim when the options turn them o
   expect(new Set(testCells.map((cell) => cell.nodeId))).toEqual(
     new Set([state.rootNodeId, claim.selected]),
   )
+  const shared = await finalEvidence.ledger.read()
+  if (!shared.succeeded) throw new Error(shared.error.message)
+  expect(shared.value.map((record) => record.reservation.unitIds)).toEqual([
+    test.map(({ id }) => id),
+  ])
+  expect(shared.value[0]!.exposure?.measurement.candidateDigests).toHaveLength(2)
   // asha screened both candidates on 4 selection scenarios and measured only
   // the better one on all 8.
   const selectionUnits = state

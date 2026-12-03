@@ -37,6 +37,7 @@ import {
   campaignSplitDigest,
   formatCoverageFailures,
 } from '../coverage'
+import { captureClaimEvidencePolicy, type FinalEvidencePolicy } from '../final-evidence'
 import type { RunCampaignOptions } from '../run-campaign'
 import { resolveRunDir } from '../run-dir'
 import { campaignMeanCompositeOrNull, type DescribeArtifact } from '../score-utils'
@@ -154,8 +155,19 @@ export async function runOptimization<TScenario extends Scenario, TArtifact>(
   }
   const policy = opts.policy ?? incumbent()
   const allocation = opts.search?.allocation ?? uniform({ reps })
+  const finalEvidence = captureClaimEvidencePolicy(identity.claim, opts.search?.finalEvidence)
   const recorder = await openKernelSearch({
-    recorder: { ledger: binding.ledger, storage },
+    recorder: {
+      ledger: binding.ledger,
+      storage,
+      // The recorder reserves the test scenarios in the shared ledger before
+      // it writes the opening.
+      finalEvidence: finalEvidence && {
+        policy: finalEvidence,
+        finalScenarios: testScenarios,
+        developmentScenarios: [...opts.scenarios, ...selectionScenarios],
+      },
+    },
     subject: identity.subject ?? opts.proposer.kind,
     process: 'runOptimization',
     executionRef: identity.search,
@@ -707,6 +719,12 @@ export interface RunOptimizationSearchOptions<TScenario extends Scenario> {
   testScenarios?: TScenario[]
   /** Dollars of `costCeiling` held for the claim's cells. Default 0. */
   reservedClaimUsd?: number
+  /** The operator's shared record of the units searches have claimed on. The
+   *  test scenarios are reserved in it when the search opens. A new search
+   *  with test scenarios and a comparison or certification claim is refused
+   *  without it. Each scenario is its own unit here, so the claim's
+   *  `independentUnit` is `id`. Default: none. */
+  finalEvidence?: FinalEvidencePolicy
 }
 
 export interface RunOptimizationResult<TArtifact, TScenario extends Scenario> {

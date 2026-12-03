@@ -484,6 +484,7 @@ Each part of the full path is an option that is off by default: `splits.selectio
 
 `runOptimization` opens through it.
 Its `search` option exposes what it used to fix: `allocation` (default `uniform({ reps })`), `selectionScenarios` and `testScenarios` (default none) and `reservedClaimUsd` (default 0).
+`search.finalEvidence` is the operator's shared final-evidence policy; the recorder reserves the test scenarios in it when the search opens, and refuses a new comparison or certification search with test scenarios that has none.
 A caller that sets none of them gets the header it always got.
 With a selection split the policy ranks on it and the proposer still reads only train cells; with a test split the search closes with its claim, which `RunOptimizationResult.searchClaim` returns.
 
@@ -513,6 +514,7 @@ const result = await runDesignSearch({
   run: (work) => runTeam(work.artifact.spec, work.taskId),
   adopt: (work) => finishedAttempt(work.runId),
   budget: { maxUsd: 250 },
+  finalEvidence: { ledger: sharedFinalEvidence, requestId: searchId, evaluatorDigest },
 })
 verifySearchClaim(result.state)  // { status: 'verified' }
 ```
@@ -525,6 +527,9 @@ verifySearchClaim(result.state)  // { status: 'verified' }
 - **Screen.** `asha(options.allocation)` screens on the selection split.
   Train cells are a proposer's feedback and never enter a rank, so `trainUnits` defaults to 0 unless a follow-on `proposer` is given.
 - **Claim.** The test units are run once, on the control and at most 3 finalists, and the search closes with the claim.
+- **Sealed units.** `finalEvidence` is the operator's shared final-evidence policy, described under [Run a search: the kernel](#run-a-search-the-kernel).
+  The preset hands the recorder the drawn test tasks as the final roster and the train and selection tasks as development; each task is one scenario whose id is the task id and whose unit is written where the claim's `independentUnit` reads it.
+  The recorder reserves the test units before it writes the opening, so a draw whose test units an earlier search reserved is refused, and a new comparison or certification search on a file ledger is refused without the policy.
 - **Dollar cap.** `budget.maxUsd` is required, and `reservedClaimUsd` defaults to the claim's full need at the dearest lane's cell price (`searchClaimReserveUsd`).
   `maxNodes` defaults to the control plus the pool, so the search closes with reason `max-nodes` once the pool is measured; with a follow-on `proposer` it is unset.
 - **Lane blocks.** `searchLaneBlocks` places every cell of one task unit on one lane, whichever node runs it, so no comparison between arms on a unit mixes two lanes.
@@ -532,7 +537,7 @@ verifySearchClaim(result.state)  // { status: 'verified' }
   `searchLaneBlockReport(state)` reads from a ledger which lanes each unit's cells were placed on.
 
 **What a restart keeps.**
-Calling `runDesignSearch` again with the same options on the same ledger continues the search.
+Calling `runDesignSearch` again with the same options on the same ledger continues the search; that includes the `finalEvidence` policy it was opened with.
 A cell whose `cell-settled` event is in the ledger is replayed and never run again.
 A cell that was allocated and not settled is offered to `adopt` before its first dispatch: when the executor still holds the result of that `runId`, the kernel records it without running the attempt.
 An unsettled cell the executor holds no result for runs again under the same attempt number, so the preset's default `adopt`, which holds nothing, reruns every attempt that was in flight.

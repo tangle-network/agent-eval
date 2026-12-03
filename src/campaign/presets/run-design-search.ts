@@ -16,6 +16,8 @@
  *   finalists, and the search closes with the claim made from it;
  * - a dollar cap bounds the search, with the claim's cells reserved under it
  *   from the start;
+ * - the drawn test units are reserved in the operator's shared final-evidence
+ *   ledger when the search opens, so no other search claims on them;
  * - every cell of one task unit runs on one lane, so no comparison between
  *   arms on a unit mixes two lanes.
  *
@@ -24,6 +26,7 @@
  */
 import type { EvaluationClaim } from '../../experiment/claim'
 import { type AshaOptions, asha } from '../allocation'
+import { captureClaimEvidencePolicy, type FinalEvidencePolicy } from '../final-evidence'
 import { searchClaimReserveUsd } from '../search-claim'
 import {
   type SearchDesign,
@@ -51,6 +54,7 @@ import type {
   SearchExecutionIdentity,
   SearchNodeStatus,
   SearchSourceRef,
+  SearchTask,
 } from '../search-ledger-types'
 import { incumbent, type SearchPolicy } from '../search-policy'
 import { searchPoolProposer } from '../search-pool-proposer'
@@ -62,6 +66,7 @@ import {
   verifySearchTaskDraw,
 } from '../search-task-draw'
 import type { CampaignStorage } from '../storage'
+import type { Scenario } from '../types'
 
 export interface RunDesignSearchOptions<
   TSpec,
@@ -88,6 +93,14 @@ export interface RunDesignSearchOptions<
     /** What the claim may be used for; it must declare a `minimumEffect`. */
     claim: EvaluationClaim
   }
+  /** The operator's shared record of the units searches have claimed on. The
+   * drawn test units are reserved in it when the search opens, and a draw
+   * whose test units an earlier search reserved is refused. A new search with
+   * a comparison or certification claim on a file ledger is refused without
+   * it, and continuing a search needs the policy it was opened with. Each
+   * task is one scenario of the policy: its id is the task id, and its unit
+   * is written where the claim's `independentUnit` reads it. */
+  finalEvidence?: FinalEvidencePolicy
   /** The agent and model the designs run on. */
   identity: Omit<SearchExecutionIdentity, 'benchmark'>
   lanes: readonly SearchLane[]
@@ -165,6 +178,8 @@ export async function runDesignSearch<
   if (repeat) {
     throw new TypeError(`runDesignSearch: pool design ${repeat.label} is the control`)
   }
+  const { claim } = options.objective
+  const finalEvidence = captureClaimEvidencePolicy(claim, options.finalEvidence)
   const codec = searchDesignCodec<TSpec, TFactors>()
   const proposer = searchPoolProposer<SearchDesign<TSpec, TFactors>>({
     candidates: pool.map((design) => ({ artifact: design, label: design.label })),
@@ -182,8 +197,21 @@ export async function runDesignSearch<
     trainUnits: options.allocation?.trainUnits ?? (options.proposer ? undefined : 0),
   })
   const policy = options.policy ?? incumbent()
+  // The recorder reserves the drawn test units in the shared ledger before it
+  // writes the opening, and refuses the search when they are not free.
+  const development = [...splits.train, ...splits.selection]
+  const sealed = finalEvidence && {
+    policy: finalEvidence,
+    finalScenarios: splits.test.map((task) => taskScenario(claim, task)),
+    developmentScenarios: development.map((task) => taskScenario(claim, task)),
+  }
   const recorder = await openKernelSearch({
-    recorder: { ledger: options.ledger, storage: options.storage, now: options.now },
+    recorder: {
+      ledger: options.ledger,
+      storage: options.storage,
+      now: options.now,
+      finalEvidence: sealed,
+    },
     subject: options.subject,
     process: 'runDesignSearch',
     artifactKind: 'runtime-config',
@@ -256,4 +284,14 @@ export async function runDesignSearch<
     })),
     laneBlocks: searchLaneBlockReport(result.state),
   }
+}
+
+/**
+ * A drawn task as the final-evidence ledger reads it: the task id, and the
+ * task's unit at the path the claim's `independentUnit` names.
+ */
+function taskScenario(claim: EvaluationClaim, task: SearchTask): Scenario {
+  const path = claim.independentUnit.split('.')
+  const unit = path.reduceRight<unknown>((value, key) => ({ [key]: value }), task.unitId)
+  return { ...(unit as object), id: task.taskId, kind: 'search-task' }
 }

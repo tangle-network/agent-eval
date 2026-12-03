@@ -16,6 +16,7 @@ import {
   type SearchDesign,
   type SearchTask,
 } from '../../src/campaign'
+import { openFinalEvidenceLedger } from '../../src/experiment'
 import { hashCanonical } from '../../src/ledger-core/canonical'
 
 export interface TeamSpec {
@@ -138,6 +139,9 @@ export function cellRunner(
   }
 }
 
+/** The operator's record of sealed units, shared by every search in `dir`. */
+export const finalEvidencePath = (dir: string): string => join(dir, 'final-evidence.jsonl')
+
 /** The options of the one search every process in the test runs. */
 export function designSearchOptions(
   dir: string,
@@ -162,6 +166,11 @@ export function designSearchOptions(
         generalization: 'new-units',
         minimumEffect: 0.2,
       },
+    },
+    finalEvidence: {
+      ledger: openFinalEvidenceLedger({ path: finalEvidencePath(dir) }),
+      requestId: SEARCH_ID,
+      evaluatorDigest: source('answer-key').revision,
     },
     identity,
     lanes: LANES,

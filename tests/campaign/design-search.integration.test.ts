@@ -16,11 +16,13 @@ import {
   verifySearchClaim,
   verifySearchTaskDraw,
 } from '../../src/campaign'
+import { openFinalEvidenceLedger } from '../../src/experiment'
 import {
   CONTROL,
   cellRunner,
   DATASET,
   designSearchOptions,
+  finalEvidencePath,
   LANES,
   POOL,
   RING,
@@ -221,6 +223,30 @@ it('runs a pool of designs to a sealed claim across a killed search process', as
   expect(draw.dataset).toEqual(DATASET)
   expect(verifySearchTaskDraw(state.header!, draw)).toEqual({ status: 'verified' })
   expect(verifySearchTaskDraw(state.header!, { ...draw, seed: SEED + 1 }).status).toBe('mismatch')
+
+  // The drawn test units were reserved in the operator's shared record when
+  // the search opened, and exposed once, to the control and the finalists.
+  const shared = await openFinalEvidenceLedger({ path: finalEvidencePath(dir) }).read()
+  if (!shared.succeeded) throw new Error(shared.error.message)
+  expect(shared.value).toHaveLength(1)
+  const reserved = shared.value[0]!
+  expect(state.header!.finalEvidence).toEqual({
+    requestId: SEARCH_ID,
+    reservationHash: reserved.reservationHash,
+  })
+  expect(reserved.reservation.unitIds).toEqual([...draw.units.test].sort())
+  expect(new Set(reserved.exposure?.measurement.candidateDigests)).toEqual(
+    new Set([...finalists].map((nodeId) => state.node(nodeId)!.artifactDigest)),
+  )
+  // Another search that draws the same test units is refused before it opens.
+  const second = designSearchOptions(dir, runner)
+  await expect(
+    runDesignSearch({
+      ...second,
+      ledger: openSearchLedger({ path: join(dir, 'second.jsonl'), searchId: 'second-search' }),
+      finalEvidence: { ...second.finalEvidence!, requestId: 'second-search' },
+    }),
+  ).rejects.toThrow('final evidence requires 24 independent units; 0 unused in the fixed roster')
 
   // The intake's stored output names the pool in the order it was registered.
   const intake = state.operation('intake-0')!
