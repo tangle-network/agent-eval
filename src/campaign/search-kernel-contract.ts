@@ -54,7 +54,7 @@ const KERNEL_DEFINITION = {
     'an unrecorded operation is recorded failed at an unknown cost with floor 0; a recorded proposal is finished from its stored output; an unsettled cell is offered to adopt before it runs',
   writers: 'one kernel per ledger file on a host, by a pid lock beside the ledger',
   intake:
-    'a proposer that declares an intake is asked once, after the root and before the first cell is allocated, for the artifacts the caller already holds; its output is stored on an intake-<n> operation; each child is registered as a seed with no parent, in an order drawn from the search seed over the children sorted by artifact digest; a recorded intake is finished from its stored output; a search that allocated a cell takes no new intake, and a resumed proposer whose intake identity changed is refused',
+    'a proposer that declares an intake is asked once, after the root and before the first cell is allocated, for the artifacts the caller already holds; its output is stored on an intake-<n> operation; each child is registered as a seed with no parent, in an order drawn from the search seed over the children sorted by artifact digest; a recorded intake is finished from its stored output; a search that allocated a cell takes no new intake, and a resumed proposer whose intake identity changed is refused; a declared intake larger than the node budget is refused, and the claim prices the first screening round as the larger of one proposal and the declared intake',
   divergence:
     'a node whose train mean over shared units rises above its parent while its descriptive or bootstrap selection interval against the parent lies wholly on the worse side is decided invalid when its cells finish',
   claim:
