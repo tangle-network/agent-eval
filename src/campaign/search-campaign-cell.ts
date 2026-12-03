@@ -23,6 +23,7 @@ import type {
   SearchTraceRef,
   SearchUnknown,
 } from './search-ledger-types'
+import { searchTokenAccounting } from './search-token-accounting'
 import type { CampaignCellResult } from './types'
 
 /**
@@ -173,15 +174,12 @@ function campaignCellAccounting<TArtifact>(
 ): SearchAttemptAccounting {
   const usage = cell.tokenUsage
   return {
-    tokens:
+    tokens: searchTokenAccounting(
+      { inputTokens: usage.input, outputTokens: usage.output, cachedTokens: usage.cached ?? 0 },
       usage.tokensKnown === false
-        ? { status: 'unknown', reason: 'a paid call in this cell reported no token usage' }
-        : {
-            status: 'known',
-            inputTokens: usage.input,
-            outputTokens: usage.output,
-            cachedTokens: usage.cached ?? 0,
-          },
+        ? 'a paid call in this cell reported incomplete token usage'
+        : undefined,
+    ),
     cost:
       cell.costProvenance.kind === 'uncaptured'
         ? {
@@ -198,7 +196,7 @@ function campaignCellAccounting<TArtifact>(
 }
 
 /** The accounting of a proposal's cost receipts: token and dollar sums, each
- * unknown (with the known dollars as a lower bound) when a receipt lacks it. */
+ * unknown with the measured portion as a lower bound when a receipt is incomplete. */
 export function searchReceiptAccounting(
   receipts: ReadonlyArray<CostReceipt>,
 ): SearchAttemptAccounting {
@@ -207,9 +205,11 @@ export function searchReceiptAccounting(
   let cachedTokens = 0
   let usd = 0
   let tokensKnown = true
+  let measuredUsage = false
   let costKnown = true
   for (const receipt of receipts) {
     if (receipt.usageUnknown === true) tokensKnown = false
+    else measuredUsage = true
     inputTokens += receipt.inputTokens
     outputTokens += receipt.outputTokens
     cachedTokens += receipt.cachedTokens ?? 0
@@ -217,9 +217,11 @@ export function searchReceiptAccounting(
     else usd += receipt.costUsd
   }
   return {
-    tokens: tokensKnown
-      ? { status: 'known', inputTokens, outputTokens, cachedTokens }
-      : { status: 'unknown', reason: 'a candidate-generation call reported no token usage' },
+    tokens: searchTokenAccounting(
+      { inputTokens, outputTokens, cachedTokens },
+      tokensKnown ? undefined : 'a candidate-generation call reported incomplete token usage',
+      measuredUsage,
+    ),
     cost: costKnown
       ? { status: 'known', usd, source: usd === 0 ? 'free' : 'provider' }
       : {

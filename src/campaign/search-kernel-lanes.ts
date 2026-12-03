@@ -11,6 +11,8 @@ import type { SearchCell, SearchStateView } from './search-state'
 
 export interface SearchLaneState extends SearchLane {
   inFlight: number
+  /** Latest dated quota refusal observed during this kernel invocation. */
+  resumeAt: number
   /** Queued cell ids by stage priority. */
   queues: string[][]
   settledCosts: number[]
@@ -43,7 +45,9 @@ export class SearchLanes {
         throw new TypeError(`runSearch: lane ${lane.name} is declared twice`)
       this.byName.set(lane.name, {
         ...lane,
+        ...(lane.pausedUntil ? { pausedUntil: lane.pausedUntil.bind(lane) } : {}),
         inFlight: 0,
+        resumeAt: 0,
         queues: [[], [], [], []],
         settledCosts: [],
       })
@@ -53,6 +57,33 @@ export class SearchLanes {
 
   enqueue(cell: SearchCell): void {
     this.byName.get(cell.lane!)!.queues[STAGE_PRIORITY[cell.stage]]!.push(cell.cellId)
+  }
+
+  /** Earliest boundary where queued work can become runnable or reach its deadline. */
+  nextWakeMs(pastDeadline: boolean): number | undefined {
+    const now = this.host.now()
+    let next = Infinity
+    for (const lane of this.byName.values()) {
+      if (lane.resumeAt > 0 && lane.queues.some((queue) => queue.length)) {
+        next = Math.min(next, lane.resumeAt)
+      }
+    }
+    const deadline = this.host.state().header!.budget.deadline
+    if (deadline && !pastDeadline) next = Math.min(next, Date.parse(deadline))
+    return Number.isFinite(next) ? Math.max(0, next - now) : undefined
+  }
+
+  isPaused(lane: SearchLaneState): boolean {
+    const reported = lane.pausedUntil?.()
+    if (reported !== undefined) {
+      if (!Number.isFinite(new Date(reported).getTime())) {
+        throw new TypeError(`runSearch: invalid quota reset on lane ${lane.name}`)
+      }
+      lane.resumeAt = Math.max(lane.resumeAt, reported)
+    }
+    if (lane.resumeAt > this.host.now()) return true
+    lane.resumeAt = 0
+    return false
   }
 
   queuedCount(): number {

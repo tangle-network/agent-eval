@@ -35,6 +35,7 @@ import type {
   CampaignCellRetryPolicy,
   RunCampaignOptions,
 } from './run-campaign'
+import { SearchLanePausedError } from './search-kernel-contract'
 import type { SearchTraceRef } from './search-ledger-types'
 import type { CampaignStorage } from './storage'
 import type {
@@ -503,6 +504,10 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
   const dispatch = await dispatchCell(args, run)
   const dispatchMs = Date.now() - dispatchStartMs
   await awaitCellShutdown(args, run, dispatch.dispatched, costTags)
+  if (dispatch.failure?.cause instanceof SearchLanePausedError) {
+    await run.trace.flush()
+    throw dispatch.failure.cause
+  }
   const { artifact } = dispatch
   const { agentCost, tokenUsage } = measureAgentUsage(args, costTags)
   try {

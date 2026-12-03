@@ -1,5 +1,6 @@
 import { roundDecimal } from '../math/round-decimal'
 import { redactText } from '../trace/redact'
+import { SearchCostTotals } from './search-cost-totals'
 import {
   type SearchProposalDispatch,
   type SearchProposalRequest,
@@ -10,12 +11,12 @@ import {
 import { SearchProposalMethodSchema } from './search-ledger'
 import type {
   SearchAttemptAccounting,
-  SearchCostAccounting,
   SearchProposer,
   SearchSourceRef,
   SearchTokenCounts,
 } from './search-ledger-types'
 import type { SearchProposerView } from './search-summary'
+import { searchTokenAccounting } from './search-token-accounting'
 
 type Method = Readonly<Omit<SearchProposer, 'operationId'>>
 type MethodSettlement = NonNullable<SearchProposalDispatch['settlement']>
@@ -321,9 +322,7 @@ function combinedAccounting(parts: readonly SearchAttemptAccounting[]): SearchAt
   const totals: SearchTokenCounts = { inputTokens: 0, outputTokens: 0, cachedTokens: 0 }
   let partialTokens = false
   let someTokens = false
-  let partialCost = false
-  let usd = 0
-  const costSources = new Set<Extract<SearchCostAccounting, { status: 'known' }>['source']>()
+  const costs = new SearchCostTotals()
   for (const { tokens, cost } of parts) {
     const counts = tokens.status === 'known' ? tokens : tokens.lowerBound
     if (tokens.status === 'unknown') partialTokens = true
@@ -333,40 +332,15 @@ function combinedAccounting(parts: readonly SearchAttemptAccounting[]): SearchAt
       totals.outputTokens += counts.outputTokens
       totals.cachedTokens += counts.cachedTokens
     }
-    if (cost.status === 'known') {
-      usd += cost.usd
-      costSources.add(cost.source)
-    } else {
-      partialCost = true
-      usd += cost.knownLowerBoundUsd
-    }
+    costs.add(cost)
   }
-  usd = roundDecimal(usd, 9)
-  const hasSubscription = costSources.has('subscription')
   return {
-    tokens: partialTokens
-      ? {
-          status: 'unknown',
-          reason: 'A method did not report complete tokens.',
-          ...(someTokens && { cause: 'partial' as const, lowerBound: totals }),
-        }
-      : { status: 'known', ...totals },
-    cost:
-      partialCost || (usd > 0 && hasSubscription)
-        ? {
-            status: 'unknown',
-            knownLowerBoundUsd: usd,
-            reason: 'A method has no complete dollar amount.',
-          }
-        : {
-            status: 'known',
-            usd,
-            source: hasSubscription
-              ? 'subscription'
-              : costSources.size === 1
-                ? [...costSources][0]!
-                : 'combined',
-          },
+    tokens: searchTokenAccounting(
+      totals,
+      partialTokens ? 'A method did not report complete tokens.' : undefined,
+      someTokens,
+    ),
+    cost: costs.total(9),
   }
 }
 

@@ -659,6 +659,18 @@ describe('the ledger records what a cell cost in tokens and time', () => {
 describe('a subscription seat is a known cost basis with no dollar figure', () => {
   const costs: Record<string, SearchCostAccounting> = {
     seat: { status: 'known', usd: 0, source: 'subscription' },
+    pricedSeat: {
+      status: 'known',
+      usd: 0,
+      source: 'subscription',
+      listPrice: { usd: 0.25, basis: [SOURCE] },
+    },
+    mixed: {
+      status: 'known',
+      usd: 0.01,
+      source: 'combined',
+      listPrice: { usd: 100, basis: [SOURCE] },
+    },
     free: { status: 'known', usd: 0, source: 'free' },
     unread: { status: 'unknown', knownLowerBoundUsd: 0, reason: 'no charge was read' },
   }
@@ -689,6 +701,14 @@ describe('a subscription seat is a known cost basis with no dollar figure', () =
       subscription: 2,
       usd: { measured: 0, unmeasured: 0 },
     })
+    const priced = searches.find((search) => search.searchId === 'search-pricedSeat')!
+    expect(priced.cells().map((cell) => cell.listPriceUsd)).toEqual([0.25, 0.25])
+    expect(priced.audit.spend.committedUsd).toBe(0.5)
+    expect(cells('pricedSeat')).toMatchObject({
+      subscription: 2,
+      usd: { sum: 0, measured: 0, unmeasured: 0 },
+    })
+    expect(cells('mixed').usd).toEqual({ sum: 0.02, measured: 2, unmeasured: 0 })
     expect(cells('free')).toMatchObject({
       count: 2,
       subscription: 0,

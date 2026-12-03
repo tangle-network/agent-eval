@@ -1,6 +1,7 @@
 /** Spend bookkeeping of a search ledger: the running totals, holds and the claim reserve. */
 
 import { roundDecimal as round } from '../math/round-decimal'
+import { SearchCostTotals } from './search-cost-totals'
 import { integrity, USD_TOLERANCE } from './search-ledger-constraints'
 import type {
   SearchAttemptAccounting,
@@ -9,6 +10,7 @@ import type {
   SearchReservation,
 } from './search-ledger-types'
 import type { CellRecord } from './search-state-types'
+import { searchTokenAccounting } from './search-token-accounting'
 
 type SearchBudget = SearchOpenedEvent['budget']
 
@@ -26,27 +28,35 @@ export function reservationParts(cell: CellRecord): { open: number; over: number
 
 /** Writes the spend, token and reservation totals of the audit it is given. */
 export class SearchSpendBook {
+  readonly costs = new SearchCostTotals()
+  private measuredTokens = false
   private claimUsedUsd = 0
 
   constructor(private readonly audit: SearchAudit) {}
 
   /** Book an attempt's or operation's accounting into the running totals. An
    * unknown cost counts as its proven floor. */
-  book(accounting: SearchAttemptAccounting): {
+  book(
+    accounting: SearchAttemptAccounting,
+    measuredZero = true,
+  ): {
     usd: number
     unknown: boolean
     subscription: boolean
     billedUsd: number | null
   } {
     const { tokens, cost } = accounting
-    if (tokens.status === 'known') {
-      this.audit.tokens.inputTokens += tokens.inputTokens
-      this.audit.tokens.outputTokens += tokens.outputTokens
-      this.audit.tokens.cachedTokens += tokens.cachedTokens
-    } else {
-      this.audit.tokens.unknownTokenAttempts += 1
+    const counts = tokens.status === 'known' ? tokens : tokens.lowerBound
+    if (counts) {
+      this.audit.tokens.inputTokens += counts.inputTokens
+      this.audit.tokens.outputTokens += counts.outputTokens
+      this.audit.tokens.cachedTokens += counts.cachedTokens
+      if (measuredZero || tokens.status === 'unknown') this.measuredTokens = true
     }
-    const usd = cost.status === 'known' ? cost.usd : cost.knownLowerBoundUsd
+    if (tokens.status === 'unknown') this.audit.tokens.unknownTokenAttempts += 1
+    this.costs.add(cost)
+    const charged = cost.status === 'known' ? cost.usd : cost.knownLowerBoundUsd
+    const usd = charged + (cost.listPrice?.usd ?? 0)
     if (cost.status === 'known') this.audit.spend.knownUsd += usd
     else this.audit.spend.floorUsd += usd
     this.audit.spend.committedUsd += usd
@@ -59,6 +69,17 @@ export class SearchSpendBook {
           ? cost.usd
           : null,
     }
+  }
+
+  tokenAccounting(): SearchAttemptAccounting['tokens'] {
+    const totals = this.audit.tokens
+    return searchTokenAccounting(
+      totals,
+      totals.unknownTokenAttempts
+        ? `${totals.unknownTokenAttempts} record(s) have incomplete token usage`
+        : undefined,
+      this.measuredTokens,
+    )
   }
 
   /** A new claim cell's hold counts against the claim reserve. */

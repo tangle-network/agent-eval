@@ -2,7 +2,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { campaignCellSearchResult, runCampaign, runProfileMatrix } from '../../src/campaign'
+import {
+  campaignCellMeasurement,
+  campaignCellSearchResult,
+  runCampaign,
+  runProfileMatrix,
+} from '../../src/campaign'
 import { cellCachePath } from '../../src/campaign/cell-schedule'
 import { campaignCellToRunRecord } from '../../src/campaign/run-record'
 import type { DispatchContext } from '../../src/campaign/types'
@@ -102,6 +107,18 @@ describe('failed cell evidence through persisted campaigns and profile matrices'
       expect(resumed.records[0]?.tokenUsage).toEqual(first.records[0]?.tokenUsage)
       expect(resumed.records[0]?.costProvenance).toEqual(first.records[0]?.costProvenance)
       expect(resumed.records[0]?.model).toBe(UNKNOWN_MODEL)
+      const counts = { inputTokens: fixture.input, outputTokens: fixture.output, cachedTokens: 0 }
+      for (const measured of [cell, resumedCell]) {
+        expect(campaignCellMeasurement(measured).accounting.tokens).toEqual(
+          fixture.unknown
+            ? {
+                status: 'unknown',
+                reason: expect.any(String),
+                ...(fixture.receipt && { cause: 'partial', lowerBound: counts }),
+              }
+            : { status: 'known', ...counts },
+        )
+      }
     },
   )
 

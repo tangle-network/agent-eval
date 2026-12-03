@@ -460,6 +460,7 @@ export {
   type SearchCellWork,
   type SearchExecutor,
   type SearchLane,
+  SearchLanePausedError,
   type SearchProposalBlob,
   type SearchProposalDispatch,
   type SearchProposalRequest,

@@ -465,7 +465,7 @@ function scoreSearch(
     lift,
     liftInterval,
     spend,
-    liftPerUsd: liftPerUsd(lift, liftInterval, spend),
+    liftPerUsd: liftPerUsd(lift, liftInterval, spend, state.cost.status === 'unknown'),
   }
 }
 
@@ -473,20 +473,24 @@ function liftPerUsd(
   lift: number,
   interval: [number, number] | null,
   spend: MetaSearchSpend,
+  incompleteCost: boolean,
 ): MetaSearchLiftPerUsd {
   const committed = spend.knownUsd + spend.floorUsd
-  if (spend.unknownCost > 0) {
+  if (spend.unknownCost > 0 || incompleteCost) {
+    const reason = spend.unknownCost
+      ? `${spend.unknownCost} cost${spend.unknownCost === 1 ? ' is' : 's are'}`
+      : 'The total value including unpriced subscription work is'
     if (committed <= 0) {
       return {
         status: 'unknown',
-        reason: `${spend.unknownCost} cost${spend.unknownCost === 1 ? ' is' : 's are'} unknown with no proven floor`,
+        reason: `${reason} unknown with no proven floor`,
       }
     }
     return {
       status: 'bound',
       value: lift / committed,
       bound: lift >= 0 ? 'at-most' : 'at-least',
-      reason: `${spend.unknownCost} cost${spend.unknownCost === 1 ? ' is' : 's are'} known only as a floor; $${round(committed, 6)} is the least the search spent`,
+      reason: `${reason} known only as a floor; $${round(committed, 6)} is the least the search spent`,
     }
   }
   if (spend.knownUsd <= 0) {

@@ -22,8 +22,10 @@ import {
   type RunSearchOptions,
   runSearch,
   type SearchArtifactCodec,
+  type SearchCellResult,
   type SearchCellWork,
   type SearchExecutor,
+  SearchLanePausedError,
   type SearchProposerPort,
 } from './search-kernel'
 import { openSearchLedger } from './search-ledger'
@@ -52,7 +54,11 @@ async function searchOptions(
     outerJudge?: SearchOpenedEvent['objective']['judge']
     containment?: NestedSearchContainment
     tokenUsageUnknown?: boolean
+    cellCost?: SearchCostAccounting
+    partialTokenUsage?: boolean
+    proposalCost?: SearchCostAccounting
     maxNodes?: number
+    deadline?: string
   },
 ): Promise<RunSearchOptions<string>> {
   const storage = inMemoryCampaignStorage()
@@ -95,7 +101,7 @@ async function searchOptions(
         maxUsd: null,
         maxCells: null,
         maxNodes: outerOrInner?.maxNodes ?? 2,
-        deadline: null,
+        deadline: outerOrInner?.deadline ?? null,
         maxConcurrency: null,
         reservedClaimUsd: 0,
       },
@@ -126,9 +132,16 @@ async function searchOptions(
         outcome: { status: 'passed', score, metrics: { score } },
         accounting: {
           tokens: outerOrInner?.tokenUsageUnknown
-            ? { status: 'unknown', reason: 'fixture did not report tokens' }
+            ? {
+                status: 'unknown',
+                reason: 'fixture did not report complete tokens',
+                ...(outerOrInner.partialTokenUsage && {
+                  cause: 'partial' as const,
+                  lowerBound: { inputTokens: 2, outputTokens: 1, cachedTokens: 1 },
+                }),
+              }
             : { status: 'known', inputTokens: 2, outputTokens: 1, cachedTokens: 0 },
-          cost: { status: 'known', usd: 0, source: 'free' },
+          cost: outerOrInner?.cellCost ?? { status: 'known', usd: 0, source: 'free' },
         },
         identity: {
           model: { provider: 'test', alias: 'test', unknown: 'no model' },
@@ -149,7 +162,7 @@ async function searchOptions(
         children: [{ artifact: 'better', label: 'better', rationale: 'scores higher' }],
         accounting: {
           tokens: { status: 'known', inputTokens: 0, outputTokens: 0, cachedTokens: 0 },
-          cost: { status: 'known', usd: 0, source: 'free' },
+          cost: outerOrInner?.proposalCost ?? { status: 'known', usd: 0, source: 'free' },
         },
       }
     },
@@ -168,6 +181,193 @@ async function searchOptions(
 
 const closedSearch = async (direction: 'maximize' | 'minimize') =>
   runSearch(await searchOptions(direction))
+
+it('parks a refused cell until reset and resumes the same run after aborting adoption', async () => {
+  const options = await searchOptions('maximize', 'x', {
+    searchId: 'quota-resume',
+    outerJudge: SOURCE,
+    maxNodes: 1,
+  })
+  const controller = new AbortController()
+  const dispatched: string[] = []
+  const adopted: string[] = []
+  let reset: number | undefined
+  const executor: SearchExecutor<string> = {
+    ...options.executor,
+    lanes: () => [
+      { name: 'test', capacity: 1, costCap: 'hard', cellUsd: 0, pausedUntil: () => reset },
+    ],
+    async run(work) {
+      dispatched.push(work.runId)
+      if (dispatched.length === 1) {
+        reset = Date.now() + 20
+        throw new SearchLanePausedError(reset)
+      }
+      return options.executor.run(work)
+    },
+    async adopt(work) {
+      adopted.push(work.runId)
+      expect(Date.now()).toBeGreaterThanOrEqual(reset!)
+      if (adopted.length === 1) controller.abort(new Error('stop during adoption'))
+      return null
+    },
+    async settleExpired() {
+      throw new Error('deadline settlement outside a development deadline')
+    },
+  }
+  await expect(runSearch({ ...options, executor, signal: controller.signal })).rejects.toThrow(
+    'stop during adoption',
+  )
+  const [cell] = (await options.recorder.state()).cells()
+  const runId = dispatched[0]!
+  expect(dispatched).toEqual([runId])
+  expect(adopted).toEqual([runId])
+  expect(cell?.attempts).toBe(0)
+  const resumed = await runSearch({ ...options, executor })
+  expect(adopted).toEqual([runId, runId])
+  expect(dispatched).toEqual([runId, runId])
+  expect(resumed.state.cell(cell!.cellId)?.attempts).toBe(1)
+})
+
+it('cancels an unstarted development cell when its deadline passes during adoption', async () => {
+  const deadline = '2026-10-07T00:00:00Z'
+  let now = Date.parse(deadline) - 1000
+  const options = await searchOptions('maximize', 'x', {
+    searchId: 'quota-deadline',
+    outerJudge: SOURCE,
+    maxNodes: 1,
+    deadline,
+  })
+  let dispatches = 0
+  const executor: SearchExecutor<string> = {
+    ...options.executor,
+    async run(work) {
+      dispatches++
+      if (dispatches === 1) throw new SearchLanePausedError(now)
+      return options.executor.run(work)
+    },
+    async adopt() {
+      now = Date.parse(deadline)
+      return null
+    },
+    workState: () => 'not-started',
+    async settleExpired() {
+      throw new Error('deadline settlement after proof of no work')
+    },
+  }
+  const result = await runSearch({ ...options, executor, now: () => now })
+  expect(dispatches).toBe(1)
+  expect(result.reason).toBe('deadline')
+  expect(result.state.cells()[0]).toMatchObject({ attempts: 0, cancelled: 'deadline' })
+})
+
+it('keeps a paused metered run and its hold across the deadline until its receipt arrives', async () => {
+  const deadline = '2026-10-07T00:00:00Z'
+  let now = Date.parse(deadline) - 1000
+  const options = await searchOptions('maximize', 'x', {
+    searchId: 'metered-quota-deadline',
+    outerJudge: SOURCE,
+    maxNodes: 1,
+    deadline,
+  })
+  let reset: number | undefined
+  let measured!: SearchCellResult
+  const reconciled: string[] = []
+  const dispatched: string[] = []
+  const adopted: string[] = []
+  const executor: SearchExecutor<string> = {
+    ...options.executor,
+    lanes: () => [
+      { name: 'test', capacity: 1, costCap: 'hard', cellUsd: 3, pausedUntil: () => reset },
+    ],
+    async run(work) {
+      dispatched.push(work.runId)
+      measured = await options.executor.run(work)
+      measured.accounting.cost = { status: 'known', source: 'pricing-table', usd: 2 }
+      now = Date.parse(deadline)
+      reset = now + 60_000
+      throw new SearchLanePausedError(reset)
+    },
+    async adopt(work) {
+      adopted.push(work.runId)
+      return null
+    },
+  }
+  const run = (port: SearchExecutor<string>) =>
+    runSearch({ ...options, executor: port, now: () => now })
+  // Even an executor without the optional work-state check may have incurred spend.
+  await expect(run(executor)).rejects.toThrow('no terminal receipt')
+  const started: SearchExecutor<string> = { ...executor, workState: () => 'started' }
+  await expect(run(started)).rejects.toThrow('no terminal receipt')
+  const settleWith = (result: SearchCellResult | null): SearchExecutor<string> => ({
+    ...started,
+    async settleExpired(work) {
+      expect(now).toBeGreaterThanOrEqual(Date.parse(deadline))
+      reconciled.push(work.runId)
+      return result
+    },
+  })
+  const controller = new AbortController()
+  const interrupted: SearchExecutor<string> = {
+    ...settleWith(null),
+    workState() {
+      controller.abort(new Error('abort before deadline settlement'))
+      return 'started'
+    },
+  }
+  await expect(
+    runSearch({ ...options, executor: interrupted, now: () => now, signal: controller.signal }),
+  ).rejects.toThrow('abort before deadline settlement')
+  expect(reconciled).toHaveLength(0)
+  await expect(run(settleWith(null))).rejects.toThrow('no terminal receipt')
+  const retryable: SearchCellResult = {
+    ...measured,
+    outcome: {
+      status: 'errored',
+      metrics: {},
+      error: { code: 'pending', message: 'usage is still pending', retryable: true },
+    },
+  }
+  await expect(run(settleWith(retryable))).rejects.toThrow('retryable deadline settlement')
+  const open = await options.recorder.state()
+  expect(open.closed).toBeFalsy()
+  expect(open.cells()[0]).toMatchObject({ attempts: 0, cancelled: null })
+  expect(open.audit.spend.openReservationUsd).toBe(3)
+  const result = await run(settleWith(measured))
+  expect(dispatched).toHaveLength(1)
+  expect(adopted).toEqual(Array(6).fill(dispatched[0]))
+  expect(reconciled).toEqual(Array(3).fill(dispatched[0]))
+  expect(result.state.cells()[0]).toMatchObject({ attempts: 1, cancelled: null })
+  expect(result.state.audit.spend).toMatchObject({ committedUsd: 2, openReservationUsd: 0 })
+  expect(result.reason).toBe('deadline')
+})
+
+it('bounds repeated expired quota refusals without recording or changing the attempt', async () => {
+  const options = await searchOptions('maximize', 'x', {
+    searchId: 'stale-quota',
+    outerJudge: SOURCE,
+    maxNodes: 1,
+  })
+  const dispatched: string[] = []
+  const adopted: string[] = []
+  const executor: SearchExecutor<string> = {
+    ...options.executor,
+    async run(work) {
+      dispatched.push(work.runId)
+      if (dispatched.length > 2) throw new Error('third dispatch after identical stale refusal')
+      throw new SearchLanePausedError(1)
+    },
+    async adopt(work) {
+      adopted.push(work.runId)
+      return null
+    },
+  }
+  await expect(runSearch({ ...options, executor })).rejects.toThrow('expired quota reset')
+  const runId = dispatched[0]!
+  expect(dispatched).toEqual([runId, runId])
+  expect(adopted).toEqual([runId])
+  expect((await options.recorder.state()).cells()[0]?.attempts).toBe(0)
+})
 
 it('keeps the proposal snapshot readable after a concurrent train cell settles', async () => {
   const options = await searchOptions('maximize', 'x', { searchId: 'train-snapshot', maxNodes: 3 })
@@ -325,9 +525,19 @@ describe('nested search resource budgets on zero-dollar models', () => {
     budget?: NestedSearchResourceBudget
     expectedError?: string
     tokenUsageUnknown?: boolean
+    partialTokenUsage?: boolean
+    pricedSeat?: boolean
+    unpricedProposal?: boolean
   }> = [
     { name: 'known dollar default', expectedError: 'inner-cost-unknown' },
     { name: 'fixed resource objective', budget: allowed },
+    { name: 'priced inner subscription', budget: allowed, pricedSeat: true },
+    {
+      name: 'priced cells and unpriced subscription proposal',
+      pricedSeat: true,
+      unpricedProposal: true,
+      expectedError: 'inner-cost-bound',
+    },
     {
       name: 'observed attempt overrun',
       budget: { ...allowed, maxCellAttempts: 1 },
@@ -338,6 +548,13 @@ describe('nested search resource budgets on zero-dollar models', () => {
       budget: allowed,
       tokenUsageUnknown: true,
       expectedError: 'inner-resource-unknown',
+    },
+    {
+      name: 'measured token floor exceeds cap',
+      budget: { ...allowed, maxTokens: 1 },
+      tokenUsageUnknown: true,
+      partialTokenUsage: true,
+      expectedError: 'inner-resource-budget-exceeded',
     },
   ]
   it.each(cases)(
@@ -352,6 +569,8 @@ describe('nested search resource budgets on zero-dollar models', () => {
         searchId: 'budget-comparison',
         outerJudge: judge,
       })
+      let seatUsd = 0
+      let innerAttempts = 0
       const { state } = await runNestedSearch({
         ...outer,
         maxExpansions: 0,
@@ -364,15 +583,47 @@ describe('nested search resource budgets on zero-dollar models', () => {
               searchId,
               containment,
               ...(test.tokenUsageUnknown ? { tokenUsageUnknown: true } : {}),
+              ...(test.partialTokenUsage ? { partialTokenUsage: true } : {}),
+              ...(test.pricedSeat && {
+                cellCost: {
+                  status: 'known',
+                  usd: 0,
+                  source: 'subscription',
+                  listPrice: { usd: 0.25, basis: [SOURCE] },
+                },
+              }),
+              ...(test.unpricedProposal && {
+                proposalCost: { status: 'known', usd: 0, source: 'subscription' },
+              }),
             }),
           )
           expect(result.claim?.decision).toBe('ship')
-          expect(result.state.audit.spend.knownUsd).toBe(0)
+          innerAttempts = result.state.audit.attempts
+          seatUsd = test.pricedSeat ? 0.25 * result.state.audit.attempts : 0
+          expect(result.state.audit.spend.knownUsd).toBe(seatUsd)
           return result.state
         },
       })
       expect(state.cells()).toHaveLength(1)
       const [attempt] = state.cells()
+      if (test.tokenUsageUnknown) {
+        expect(attempt?.tokensKnown).toBe(false)
+        expect(attempt?.tokensUnknown?.cause).toBe(test.partialTokenUsage ? 'partial' : null)
+        const n = test.partialTokenUsage ? innerAttempts : 0
+        expect(attempt?.tokens).toEqual({ inputTokens: 2 * n, outputTokens: n, cachedTokens: n })
+      }
+      if (test.pricedSeat) {
+        expect(seatUsd).toBeGreaterThan(0)
+        expect(state.cost).toMatchObject({
+          ...(test.unpricedProposal
+            ? { status: 'unknown', knownLowerBoundUsd: 0 }
+            : { status: 'known', usd: 0, source: 'subscription' }),
+          listPrice: { usd: seatUsd, basis: [SOURCE] },
+        })
+        expect(attempt?.subscriptionAttempts).toBe(test.unpricedProposal ? 0 : 1)
+        expect(attempt?.listPriceUsd).toBe(seatUsd)
+        expect(state.audit.spend.committedUsd).toBe(seatUsd)
+      }
       if (test.expectedError) {
         expect(attempt?.outcome).toBe('errored')
         expect(attempt?.outcomeReason?.code).toBe(test.expectedError)
