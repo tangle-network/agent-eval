@@ -21,6 +21,7 @@ import { compareCodeUnits } from '../ledger-core/canonical'
 import type { RealWorkRepo } from './config'
 import { applyChangeOnto, changedFiles, type MergedChange } from './git-history'
 import { type Grader, graderAt, isSourcePath, isTestFile } from './grader'
+import { gitOrThrow } from './process'
 import {
   type Receipt,
   type ReceiptHost,
@@ -178,4 +179,330 @@ export async function buildLaterFix(
     },
     grader,
   }
+}
+
+/**
+ * Reading a candidate later fix. A finder (shared source paths here, blame in
+ * `procedure-registry/blame-fix`) proposes a pair: an earlier merged change
+ * and a later merge that removed lines the earlier change added. A fix word or
+ * a citation in the later text does not show that those lines were wrong; most
+ * such pairs are follow-ups, redesigns and churn. A pair is confirmed only by
+ * a reading that names the defect in one of the removed lines, after the pair
+ * survives the churn checks below. The receipts above remain the stronger
+ * evidence where the fix carries tests; a reading covers pairs without them.
+ */
+
+/** A line the later change removed that the earlier change added. */
+export interface LaterFixLine {
+  path: string
+  text: string
+}
+
+export interface LaterFixSide {
+  ref: string
+  mergedAt: string
+  /** Title, body and merge message. */
+  text: string
+  /** `git diff --shortstat` of the whole change. */
+  shortstat: string
+  /** The change's unified diff restricted to the paths of `removedLines`, cut at the pair's limit. */
+  patch: string
+}
+
+export interface LaterFixPair {
+  /** `owner/name`, as the reader sees it. */
+  repo: string
+  earlier: LaterFixSide
+  later: LaterFixSide
+  removedLines: LaterFixLine[]
+}
+
+/** What a reader sees of each side, in characters, and of the removed lines. */
+const PAIR_LIMITS = {
+  earlier: { text: 2_500, patch: 9_000 },
+  later: { text: 3_500, patch: 12_000 },
+  lines: 60,
+} as const
+
+function cut(text: string, limit: number): string {
+  return text.length <= limit
+    ? text
+    : `${text.slice(0, limit)}\n[... ${text.length - limit} more characters cut]`
+}
+
+function signedLines(
+  cache: string,
+  from: string,
+  to: string,
+): { path: string; sign: '+' | '-'; text: string }[] {
+  const out = gitOrThrow(['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', from, to], {
+    cwd: cache,
+  })
+  const lines: { path: string; sign: '+' | '-'; text: string }[] = []
+  let path = ''
+  for (const raw of out.split('\n')) {
+    if (raw.startsWith('diff --git ')) {
+      const at = raw.lastIndexOf(' b/')
+      path = at === -1 ? '' : raw.slice(at + 3)
+      continue
+    }
+    if (raw.startsWith('---') || raw.startsWith('+++')) continue
+    if (raw.startsWith('-')) lines.push({ path, sign: '-', text: raw.slice(1) })
+    else if (raw.startsWith('+')) lines.push({ path, sign: '+', text: raw.slice(1) })
+  }
+  return lines
+}
+
+/**
+ * The pair a reader sees, from git: the lines the later merge removed that the
+ * earlier merge added (by path and exact text), and both diffs on those paths.
+ * `parent` is each merge's first parent.
+ */
+export interface LaterFixPairChange {
+  ref: string
+  merge: string
+  parent: string
+  mergedAt: string
+  text: string
+}
+
+export function laterFixPair(
+  cache: string,
+  repo: string,
+  earlier: LaterFixPairChange,
+  later: LaterFixPairChange,
+): LaterFixPair {
+  const added = new Map<string, Set<string>>()
+  for (const line of signedLines(cache, earlier.parent, earlier.merge)) {
+    if (line.sign !== '+' || line.text.trim() === '') continue
+    const set = added.get(line.path) ?? new Set<string>()
+    set.add(line.text)
+    added.set(line.path, set)
+  }
+  const removedLines = signedLines(cache, later.parent, later.merge)
+    .filter(
+      (line) =>
+        line.sign === '-' && line.text.trim() !== '' && added.get(line.path)?.has(line.text),
+    )
+    .map(({ path, text }) => ({ path, text }))
+  const paths = [...new Set(removedLines.map((line) => line.path))].sort(compareCodeUnits)
+  const patch = (change: { parent: string; merge: string }) =>
+    paths.length === 0
+      ? ''
+      : gitOrThrow(
+          [
+            'diff',
+            '-U3',
+            '--no-color',
+            '--no-ext-diff',
+            '--no-renames',
+            change.parent,
+            change.merge,
+            '--',
+            ...paths,
+          ],
+          {
+            cwd: cache,
+          },
+        )
+  const side = (
+    change: LaterFixPairChange,
+    limits: { text: number; patch: number },
+  ): LaterFixSide => ({
+    ref: change.ref,
+    mergedAt: change.mergedAt,
+    text: cut(change.text, limits.text),
+    shortstat: gitOrThrow(['diff', '--shortstat', change.parent, change.merge], {
+      cwd: cache,
+    }).trim(),
+    patch: cut(patch(change), limits.patch),
+  })
+  return {
+    repo,
+    earlier: side(earlier, PAIR_LIMITS.earlier),
+    later: side(later, PAIR_LIMITS.later),
+    removedLines,
+  }
+}
+
+export type LaterFixChurn = 'format' | 'rename'
+
+const squash = (text: string): string => text.replace(/'/g, '"').replace(/[\s;,]+/g, '')
+const TOKEN = /[A-Za-z_$][A-Za-z0-9_$]*|\d+|\S/g
+const IDENT = /^[A-Za-z_$]/
+
+function renamedTo(before: string, after: string, mapping: Map<string, string>): boolean {
+  const left = before.match(TOKEN) ?? []
+  const right = after.match(TOKEN) ?? []
+  if (left.length !== right.length) return false
+  const trial = new Map(mapping)
+  for (let index = 0; index < left.length; index += 1) {
+    const from = left[index] as string
+    const to = right[index] as string
+    if (from === to) continue
+    if (!IDENT.test(from) || !IDENT.test(to)) return false
+    const known = trial.get(from)
+    if (known !== undefined && known !== to) return false
+    trial.set(from, to)
+  }
+  for (const [from, to] of trial) mapping.set(from, to)
+  return true
+}
+
+/**
+ * Why the pair is churn and no reading is needed, or null. `format`: every
+ * removed line reappears among the later patch's added lines once
+ * whitespace, quote style and trailing separators are ignored. `rename`: every
+ * removed line reappears under one consistent identifier mapping.
+ */
+export function churnOnly(pair: LaterFixPair): LaterFixChurn | null {
+  const removed = pair.removedLines
+  if (removed.length === 0) return null
+  const plus = pair.later.patch
+    .split('\n')
+    .filter((raw) => raw.startsWith('+') && !raw.startsWith('+++'))
+    .map((raw) => raw.slice(1))
+  if (plus.length === 0) return null
+  const squashed = new Set(plus.map(squash))
+  if (removed.every((line) => squashed.has(squash(line.text)))) return 'format'
+  const mapping = new Map<string, string>()
+  if (
+    removed.every((line) =>
+      plus.some((after) => renamedTo(line.text.trim(), after.trim(), mapping)),
+    ) &&
+    mapping.size > 0
+  ) {
+    return 'rename'
+  }
+  return null
+}
+
+export const LATER_FIX_CATEGORIES = [
+  'defect-fix',
+  'revert',
+  'feature-change',
+  'refactor',
+  'follow-up',
+  'churn',
+  'other-defect',
+  'unclear',
+] as const
+
+export interface LaterFixReading {
+  verdict: 'fix' | 'not-fix'
+  category: (typeof LATER_FIX_CATEGORIES)[number]
+  /** One removed line, as the reader copied it. */
+  earlierLine: string
+  /** What was wrong in that line; empty when the verdict is not a fix. */
+  defect: string
+  /** What the later change put in its place and why that corrects it. */
+  correction: string
+}
+
+/** The reader's system turn. */
+export const LATER_FIX_READING_SYSTEM =
+  'You review pairs of code changes and reply with one JSON object only.'
+
+/** The reader's instructions, which open the user turn; the pair follows as JSON. */
+export const LATER_FIX_READING_INSTRUCTIONS = `A later merged change deleted or replaced lines that an earlier merged change in the same repository added, within 7 days. Decide whether the later change corrects a defect that those earlier lines introduced.
+
+A defect is something the earlier lines got wrong for their own purpose: wrong behaviour, a crash, a wrong value or condition, a missed case, a security or data-loss hole, a failing test, a broken build, or an outright revert of the earlier change. The later change must replace or remove the earlier lines because they were wrong.
+
+Not a defect fix:
+- the earlier lines were correct and the later change extends, redesigns, renames, moves, reformats or deletes them as part of new work;
+- a planned next step of the same task;
+- version, dependency, generated, changelog or wording churn;
+- the later change fixes some other problem and only touches the earlier lines in passing;
+- the evidence shown does not establish it.
+
+Read the removed lines, what replaced them, and both descriptions. A fix word in the later title or a citation of the earlier change is not evidence on its own.
+
+Reply with exactly one JSON object and nothing else:
+{"verdict": "fix" | "not-fix", "category": "defect-fix" | "revert" | "feature-change" | "refactor" | "follow-up" | "churn" | "other-defect" | "unclear", "earlier_line": "<one line copied exactly from removed_lines_the_earlier_change_added, without the 'path: ' prefix>", "defect": "<for a fix: what was wrong in that line, in one sentence; else empty>", "correction": "<for a fix: what the later change put in its place and why that corrects it; else empty>"}
+`
+
+/** The user turn for one pair: the instructions, then the pair. */
+export function laterFixReadingInput(pair: LaterFixPair): string {
+  const side = (value: LaterFixSide) => ({
+    ref: value.ref,
+    mergedAt: value.mergedAt,
+    text: value.text,
+    shortstat: value.shortstat,
+    patch_on_shared_files: value.patch,
+  })
+  return `${LATER_FIX_READING_INSTRUCTIONS}\nPAIR:\n${JSON.stringify({
+    repo: pair.repo,
+    earlier: side(pair.earlier),
+    later: side(pair.later),
+    removed_lines_the_earlier_change_added: pair.removedLines
+      .slice(0, PAIR_LIMITS.lines)
+      .map((line) => `${line.path}: ${line.text}`),
+  })}\n`
+}
+
+/** The reading in a reply, or null when the reply holds no well-formed reading. */
+export function parseLaterFixReading(reply: string): LaterFixReading | null {
+  const start = reply.indexOf('{')
+  const end = reply.lastIndexOf('}')
+  if (start === -1 || end <= start) return null
+  let value: unknown
+  try {
+    value = JSON.parse(reply.slice(start, end + 1))
+  } catch {
+    return null
+  }
+  if (typeof value !== 'object' || value === null) return null
+  const row = value as Record<string, unknown>
+  const category = row.category
+  if (row.verdict !== 'fix' && row.verdict !== 'not-fix') return null
+  if (
+    typeof category !== 'string' ||
+    !(LATER_FIX_CATEGORIES as readonly string[]).includes(category)
+  )
+    return null
+  const text = (key: string) => (typeof row[key] === 'string' ? (row[key] as string) : '')
+  return {
+    verdict: row.verdict,
+    category: category as LaterFixReading['category'],
+    earlierLine: text('earlier_line'),
+    defect: text('defect'),
+    correction: text('correction'),
+  }
+}
+
+/**
+ * A reading confirms the pair when it is a fix of the `defect-fix` or `revert`
+ * category, names a defect, and quotes one of the removed lines, with or
+ * without its `path: ` prefix.
+ */
+export function readingConfirms(reading: LaterFixReading, pair: LaterFixPair): boolean {
+  if (reading.verdict !== 'fix') return false
+  if (reading.category !== 'defect-fix' && reading.category !== 'revert') return false
+  if (reading.defect.trim() === '') return false
+  const quoted = reading.earlierLine.trim()
+  if (quoted === '') return false
+  return pair.removedLines.some(
+    (line) => line.text.trim() === quoted || `${line.path}: ${line.text}`.trim() === quoted,
+  )
+}
+
+/** One model call: the system instructions and the user turn, returning the reply text. */
+export type LaterFixReader = (system: string, user: string) => Promise<string>
+
+export type LaterFixConfirmation =
+  | { confirmed: false; by: 'churn'; churn: LaterFixChurn }
+  | { confirmed: boolean; by: 'reading'; reading: LaterFixReading }
+  | { confirmed: null; by: 'unreadable'; reply: string }
+
+/** Churn checks first, then one reading. An unparseable reply is unknown, never a no. */
+export async function confirmLaterFix(
+  pair: LaterFixPair,
+  read: LaterFixReader,
+): Promise<LaterFixConfirmation> {
+  const churn = churnOnly(pair)
+  if (churn !== null) return { confirmed: false, by: 'churn', churn }
+  const reply = await read(LATER_FIX_READING_SYSTEM, laterFixReadingInput(pair))
+  const reading = parseLaterFixReading(reply)
+  if (reading === null) return { confirmed: null, by: 'unreadable', reply: reply.slice(0, 2000) }
+  return { confirmed: readingConfirms(reading, pair), by: 'reading', reading }
 }

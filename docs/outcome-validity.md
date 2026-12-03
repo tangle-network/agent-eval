@@ -195,6 +195,9 @@ Its bins are fixed before the cut, every other measure is also tested inside the
 Bins cut at quantiles leave some exposure inside each bin, so a measure that tracks the exposure closely can still show a small effect inside bins; read its size, not only its label.
 An outcome defined by overlap with the change's own content, such as "a later fix touched the same lines", is exposed by construction: record a stricter outcome that does not depend on size, such as a later fix that names the change, and report it beside the overlap outcome.
 `blameConfirmedFixes` is that record: a later merge within 7 days deletes a line this change added, git blame on the later merge's parent attributes the line to this change, and the later merge cites this change, uses a fix word, or reverts it. It sets `hotfixed` and names the method `blame-confirmed`.
+A fix word or a citation does not show that the deleted lines were wrong: most such pairs are follow-ups, redesigns and churn, so a `blame-confirmed` outcome is a candidate, not a fix.
+`readConfirmedFixes` keeps a blame pair only when the real-work owner of later fixes confirms it ([later fixes](real-work.md#reading-a-candidate-later-fix)): the pair is not churn, and one reading names a defect in a line the later merge removed. It names the method `blame-read-confirmed`; a reply that holds no reading leaves the outcome unknown.
+Its measured precision, recall and base rate are an [evidence record](../evidence/INDEX.md#later-fix-reading-precision), not restated here.
 
 Prediction is not causation.
 An admitted measure forecasts the outcome of changes like these; it does not show that raising the measure raises the outcome, and a climbed measure can be moved without the work it used to reflect.

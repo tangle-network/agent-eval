@@ -4,12 +4,13 @@
      Edit the records, run `pnpm run evidence:render`, and commit both.
      `pnpm run evidence:check` (inside verify:package) fails when this file drifts. -->
 
-10 records. States: CERTIFIED > MEASURED-ONCE > RESOLVED-NULL > UNVERIFIED > KILLED.
+11 records. States: CERTIFIED > MEASURED-ONCE > RESOLVED-NULL > UNVERIFIED > KILLED.
 
 | state | date | id | claim | result |
 | --- | --- | --- | --- | --- |
 | CERTIFIED | 2026-08-16 | [`multishot-golden-oracle-v1`](#multishot-golden-oracle-v1) | The multishot loop's behaviour is frozen as deterministic golden records that any engine can be verified against, and the records are load-bearing: they detect every field-level and engine-level deviation. | Consumer parity proven before freezing: tax 4/4 deep-equal, gtm 4/4 shot-level and 8/8 matrix-level. Oracle load-bearing: every single leaf of {outcome, requests} (and {matrix, requests, judgeRequests, files}) mutated one at a time is reported for all 14 records; 8/8 engine mutants detected, each naming the deviating field. |
 | CERTIFIED | 2026-08-02 | [`ctb-analyst-gepa-certified-prompt`](#ctb-analyst-gepa-certified-prompt) | The GEPA-optimized DSPy-RLM analyst prompt (sha d3829fb8) is the certified shipping prompt on CodeTraceBench: challengers lose on pooled sealed splits under the pre-registered rule. | G2 REJECTED by rule 1: pooled-cert micro-F1 stock 0.2489 vs G2 0.1928 (-5.6pp). Per-family stock OH 0.2896 / T2 0.2162. Paired CIs [-0.126, 0.058] OH, [-0.143, 0.023] T2. G2's selection-split edge (+0.064 weighted) did not transfer - third consecutive tuning-split-vs-fresh-split reversal in the campaign. The shipping prompt stands, defended twice (round-1 and round-2 challengers). |
+| MEASURED-ONCE | 2026-12-03 | [`later-fix-reading-precision`](#later-fix-reading-precision) | On blame pairs (an earlier merged change and a later merge that deletes lines it added), the churn checks plus one reading under LATER_FIX_READING_INSTRUCTIONS confirm a later defect fix with precision whose 95% Wilson lower bound is at least 70% on a fresh seeded sample, where a fix word in the later title alone does not. | Labels: the two readers agreed on 109/120 (kappa 0.782); the third reader settled the 11 disagreements (5 fix, 6 not). Base rate 35/120 fixes (29.2%, Wilson 21.8-37.8%), so the fix-word marker alone is 29.2% precise. Codex-read confirmer: 34/36 confirmed pairs are fixes, precision 94.4% (Wilson 81.9-98.5%), recall 34/35. Sonnet-read confirmer: 31/37, precision 83.8% (Wilson 68.9-92.3%), recall 31/35. Against the reader independent of the confirmer's family alone, Codex-read is 30/36 (Wilson 68.1-92.1%). Planted negatives (10 format-only, 10 rename-only later merges under fix titles): 20/20 rejected by the churn checks before any reading. Verified known positives (reverts and later text naming the earlier change as the cause): Sonnet-read confirmed 15/16. Per repository, the Codex-read confirmer's false confirmations fall in two repositories (36 and 4 pairs); every other repository with a confirmation is 100% precise, each on 1-6 pairs. |
 | MEASURED-ONCE | 2026-08-20 | [`agent-engine-shim-live-proof`](#agent-engine-shim-live-proof) | The Anthropic loopback shim serves an unmodified Claude Code CLI driving a GEPA autoresearch optimization on published packages, fully metered. | 8/8 anthropic-wire requests admitted and completed, zero 400s; totalCostUsd 0.029778336 with accountingComplete true; strippedFields 'context_management,output_config,thinking' on all 8 receipts; 12 evaluations, baseline 0.286 -> winner 1.0 on the deterministic toy objective; wall 39.7s. |
 | MEASURED-ONCE | 2026-08-20 | [`gepa-bridge-machinery-certification`](#gepa-bridge-machinery-certification) | agent-eval's GEPA bridge executes real optimization end-to-end with honest accounting: proposals generated, worse candidates rejected, dual-counted evaluations, integrity gates that refuse to fabricate scores. | Machinery certified; lift verdict NOT MEASURED. Attempt 11: GEPA consumed its full 150-evaluation budget, generated 22 proposals, and rejected measured-worse candidates (iteration log). Independent shim-proof-2 B8 on published 0.150.1: full autoresearch engine run, 13/13 counted requests, accountingComplete true, $0.0398, baseline 0.2857 -> winner 0.9762 on the toy objective. Every missing held-out score was a refusal by the fail-loud comparison, never a fabricated zero. Blocker: two AIME held-out items (aime2025-15 consistently; aime2025-12 intermittently) drive glm-5.3 past the 480s dispatch wall or the 16000-token family cap, and the comparison tool refuses partial verdicts by design. |
 | MEASURED-ONCE | 2026-08-15 | [`tb-gated-stop-ab-confirm`](#tb-gated-stop-ab-confirm) | At one matched total token budget on TB-Repair, an agent that may stop only after an executable held-out check passes finishes more rows than the same agent on unconditional continuation. | +0.0596 pass-rate delta (best intermediate state in both arms), 95% cluster-bootstrap CI [-0.0061, +0.1210]. The interval crosses zero: direction positive, not significant at the registered level. |
@@ -63,6 +64,33 @@
   - gold-mass-weighted selection metric recorded as overfit-prone at n=12
   - CodeTraceBench frozen as an optimization target on 2026-08-04: ~60% of residual misses are missing labels (H1, n=20 adjudication), so absolute F1 under-reads the analyst
 - **Notes**: Companion baseline: dev-pool scored-F1 baseline for the dspy-rlm analyst stack is 32.73%/30.99% (retired direct runner excluded). Prime-agent comparison against these stored baselines is recorded separately (prime-vs-dspy-analyst-38-rows).
+
+## later-fix-reading-precision
+
+**MEASURED-ONCE** · 2026-12-03 · real-work · source repo `agent-eval`
+
+**Claim.** On blame pairs (an earlier merged change and a later merge that deletes lines it added), the churn checks plus one reading under LATER_FIX_READING_INSTRUCTIONS confirm a later defect fix with precision whose 95% Wilson lower bound is at least 70% on a fresh seeded sample, where a fix word in the later title alone does not.
+
+**Result.** Labels: the two readers agreed on 109/120 (kappa 0.782); the third reader settled the 11 disagreements (5 fix, 6 not). Base rate 35/120 fixes (29.2%, Wilson 21.8-37.8%), so the fix-word marker alone is 29.2% precise. Codex-read confirmer: 34/36 confirmed pairs are fixes, precision 94.4% (Wilson 81.9-98.5%), recall 34/35. Sonnet-read confirmer: 31/37, precision 83.8% (Wilson 68.9-92.3%), recall 31/35. Against the reader independent of the confirmer's family alone, Codex-read is 30/36 (Wilson 68.1-92.1%). Planted negatives (10 format-only, 10 rename-only later merges under fix titles): 20/20 rejected by the churn checks before any reading. Verified known positives (reverts and later text naming the earlier change as the cause): Sonnet-read confirmed 15/16. Per repository, the Codex-read confirmer's false confirmations fall in two repositories (36 and 4 pairs); every other repository with a confirmation is 100% precise, each on 1-6 pairs.
+
+- **Instrument**: readConfirmedFixes / confirmLaterFix (blame-read-confirmed): churnOnly format and rename checks, then a single model reading accepted only on verdict fix, category defect-fix or revert, a named defect and an earlier_line quoted from the removed lines; labels from two blind readers on different model families, a third family settling their disagreements
+- **Command**: not preserved
+- **Arms**: fix-word marker vs churn checks only vs churn checks + Codex reading vs churn checks + Sonnet reading
+- **n**: 120 blame pairs (fresh seeded sample (seed 20261204) of 2,142 blame pairs over 2,170 merged changes in 24 repositories; none drawn from the 40-pair development set (seed 20261203))
+- **Cost**: not captured
+- **Artifacts**:
+  - src/real-work/later-fix.ts
+  - src/procedure-registry/change-outcome.ts (readConfirmedFixes)
+  - tests/later-fix-reading.integration.test.ts and tests/fixtures/later-fix-reading/agent-eval-pairs.json (recorded readings replayed into real git)
+  - https://github.com/tangle-network/agent-eval/pull/1515
+  - operator scratch blame-pairs/2026-12-03 (not public): sample, dossiers, reader labels with raw replies, confirmer replies, measure.py
+- **Confounds**:
+  - The Codex-read confirmer and one of the two label readers are the same model family; against the other reader alone its precision lower bound is 68.1%, below 70%
+  - The known positives were verified by a reader in the Sonnet confirmer's family, and only the Sonnet-read confirmer was run on them
+  - Labels are model readings, not author testimony: a later fix that silently corrects the earlier change without saying so can be read either way
+  - All 120 pairs come from one organisation's repositories over one period; most pairs come from three repositories
+  - Recall is measured only against the blame pairs; a fix that does not delete the earlier change's lines is outside the instrument
+- **Notes**: Readings ran on flat-rate subscription seats, so no per-call spend exists to record. The reading prompt in the measurement is byte-identical to LATER_FIX_READING_INSTRUCTIONS.
 
 ## agent-engine-shim-live-proof
 
