@@ -58,7 +58,6 @@ import {
   parseOrganizationInvariants,
   readOrganizationAttribution,
   readRuntimeSupervisorRun,
-  type SupervisorRunSources,
   supervisorRunRolloutLines,
 } from '../src/supervisor-run'
 import { runSupervisorRunCommand } from '../src/supervisor-run/report-command'
@@ -190,8 +189,13 @@ describe('organization features read the run record', () => {
     expect(values['tokens.root-share']).toBeCloseTo((80509 + 766) / 113104, 12)
     expect(values['tokens.leaf-share']).toBeCloseTo((31608 + 221) / 113104, 12)
     expect(values['tokens.output-share']).toBeCloseTo((766 + 221) / 113104, 12)
-    // The journal names no role, and none is inferred from a member's place in the tree.
-    expect(tokensByRole).toEqual({})
+    // The Runtime reader names the member that owns the journal tree a supervisor and the
+    // other a worker; the features add no role of their own.
+    expect(tokensByRole).toEqual({
+      supervisor: { input: 80509, output: 766, members: 1 },
+      worker: { input: 31608, output: 221, members: 1 },
+    })
+    expect(values['tokens.share.worker']).toBeCloseTo((31608 + 221) / 113104, 12)
     // The record runs 46.828 s, from the root's spawn to its last spend row. The one worker
     // started 15.839 s in and was live for 18.048 s; the root went on for 12.941 s after it.
     expect(record.window).toEqual({
@@ -297,11 +301,17 @@ describe('organization features read the run record', () => {
           op: 'gt',
           right: { value: 0.5 },
         },
-        // The record names no role, so it shows no share for one.
         {
           id: 'workers-spend-something',
           left: { feature: 'tokens.share.worker' },
           op: 'gt',
+          right: { value: 0 },
+        },
+        // The record names no judge, so it shows no share for one.
+        {
+          id: 'judges-spend-nothing',
+          left: { feature: 'tokens.share.judge' },
+          op: 'eq',
           right: { value: 0 },
         },
       ]),
@@ -309,31 +319,16 @@ describe('organization features read the run record', () => {
     expect(formation.invariants).toEqual({
       'root-under-four-fifths': 'formed',
       'worker-over-half': 'not-formed',
-      'workers-spend-something': 'unknown',
+      'workers-spend-something': 'formed',
+      'judges-spend-nothing': 'unknown',
     })
     expect(formation.readings[0]!.left).toBeCloseTo(81275 / 113104, 12)
     expect(formation.readings[1]!.left).toBeCloseTo(31829 / 113104, 12)
-    expect(formation.readings[2]!.reason).toBe('the record shows no feature tokens.share.worker')
+    expect(formation.readings[3]!.reason).toBe('the record shows no feature tokens.share.judge')
   })
 
-  /** The run with each spawn row naming its role, as a Runtime that records roles writes it. */
-  function withRoles(sources: SupervisorRunSources): SupervisorRunSources {
-    let root: string | null = null
-    const journal = sources
-      .journal!.split('\n')
-      .filter((line) => line.trim())
-      .map((line) => {
-        const row = JSON.parse(line) as { event?: { kind?: string; id?: string; role?: string } }
-        if (row.event?.kind !== 'spawned') return line
-        root ??= row.event.id!
-        row.event.role = row.event.id === root ? 'supervisor' : 'worker'
-        return JSON.stringify(row)
-      })
-    return { ...sources, journal: `${journal.join('\n')}\n` }
-  }
-
   it('reads the same tokens from a run directory and from that run written as rollout rows', async () => {
-    const one = withRoles(await readRuntimeSupervisorRun(TEAM_OF_ONE))
+    const one = await readRuntimeSupervisorRun(TEAM_OF_ONE)
     const direct = organizationFeatures(ok(organizationRecordFromSources(one)))
     const rows = supervisorRunRolloutLines(one)
     expect(rows.nodes).toHaveLength(2)
@@ -352,7 +347,7 @@ describe('organization features read the run record', () => {
 
     // A worker whose settled row says its token count is not known is unknown both ways,
     // never a zero that completes the sum.
-    const four = withRoles(await readRuntimeSupervisorRun(TEAM_OF_FOUR))
+    const four = await readRuntimeSupervisorRun(TEAM_OF_FOUR)
     const fourRows = supervisorRunRolloutLines(four)
     expect(fourRows.nodes).toHaveLength(5)
     expect(fourRows.nodes.filter((row) => row.cost.tokens_in === null)).toHaveLength(1)

@@ -17,7 +17,7 @@ Structure comes from `readTeamStructure` in [`team-shape.ts`](../src/analyst/tea
 
 Each reader states what its source cannot show:
 
-- **Roles** are the source's own word. None is inferred from a member's place in the tree.
+- **Roles** are the word the source, or its reader, gives each member. The Runtime reader names a member that owns a journal tree `supervisor` and every other member `worker`; a journal read alone has only the roles its rows state. This module adds none of its own.
 - **Tokens.** A member's `tokens` are its own model calls; `subtreeTokens` cover it and everything under it. A Runtime member that delegates settles the spend of the work under it, and a rollout row with both a parent and children does not say which of the two its cost block holds, so each reads `unavailable` for its own tokens. The total is every member's own tokens, or the root's own plus each root child's subtree.
 - **Outputs.** A member that ended and delivered nothing has output `null`. A member that has not ended, or a source that records no deliveries, has output `unavailable`.
 - **Spans.** One trace is one record, keyed by its trace id. A member is one agent instance: the topmost span that names an agent, with the spans under it that name the same agent or none. Instances that carry one `agent.loop.id` are one member. Instances that share a name and a parent with no loop id leave the split into members unsettled, and every feature that depends on the split is then `unavailable`. Tokens are reconciled by `summarizeExecutionMeasurements`, the same reconciler a trace's totals use. The span projection keeps no link between spans, so spans show no messages or deliveries.

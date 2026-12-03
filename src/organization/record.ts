@@ -57,7 +57,7 @@ export interface OrganizationMember {
   id: string
   /** Null for a root; unavailable when the record does not place the member. */
   parent: Measured<string | null>
-  /** The source's own role word for the member; null when it names none. */
+  /** The role the source, or its reader, names for the member; null when it names none. */
   role: string | null
   /** The source's own task label for the member; null when it names none. */
   label: string | null
@@ -208,8 +208,9 @@ export function organizationRecordFromJournal(input: TeamShapeInput): Organizati
 
 /**
  * A run read through a supervisor-run reader: the journal's structure with its
- * spend, outputs and continued sessions. A role is the spawn row's own word;
- * none is inferred from the member's place in the tree.
+ * spend, outputs and continued sessions. A role is the one the reader left on
+ * the spawn row (the Runtime reader names a member that owns a journal tree a
+ * supervisor and every other member a worker); this function adds none.
  */
 export function organizationRecordFromSources(
   sources: SupervisorRunSources,
