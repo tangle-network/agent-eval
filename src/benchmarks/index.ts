@@ -52,6 +52,8 @@ export {
 export {
   type CaseEnvironmentOptions,
   dockerHostEnv,
+  HarborCaseEnvironmentFault,
+  parkCaseEnvironment,
   prepareCaseEnvironment,
   releaseCaseEnvironment,
 } from './harbor-environment'

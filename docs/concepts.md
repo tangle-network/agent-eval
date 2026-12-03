@@ -119,6 +119,8 @@ A host needs an adapter for exact state before measuring tools, MCP servers, hoo
 | **Feedback trajectory** | A multi-shot record of attempts, approvals, rejections, edits, metrics, and policy outcomes. | "draft → user rejects → revised draft → approved → measured" |
 
 Traces, datasets, optimization, statistics, and reports build on these objects.
+Scorers that retain evidence separately can return its content-addressed references in `JudgeScore.artifacts`.
+The campaign carries those references into the search ledger for the attempt it scored.
 
 ## Release check results
 

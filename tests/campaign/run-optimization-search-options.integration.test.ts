@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import {
   asha,
@@ -107,7 +108,38 @@ const sealedIdentity = {
 }
 
 it('opens the search it always opened when no search option is set', async () => {
-  const result = await runOptimization<TestScenario, TestArtifact>({ ...defaults, runDir })
+  const evidenceJudge: typeof judge = {
+    ...judge,
+    async score(input) {
+      const score = await judge.score(input)
+      const bytes = Buffer.from(
+        JSON.stringify({
+          task: input.scenario.id,
+          surface: input.artifact.text,
+          quality: score.composite,
+        }),
+      )
+      const sha256 = `sha256:${createHash('sha256').update(bytes).digest('hex')}` as const
+      const file = join(runDir, `${sha256.slice(7)}.json`)
+      writeFileSync(file, bytes)
+      return {
+        ...score,
+        artifacts: [
+          {
+            role: 'judge-receipt',
+            uri: pathToFileURL(file).href,
+            sha256,
+            byteLength: bytes.length,
+          },
+        ],
+      }
+    },
+  }
+  const result = await runOptimization<TestScenario, TestArtifact>({
+    ...defaults,
+    runDir,
+    judges: [evidenceJudge],
+  })
   expect(result.winnerSurface).toBe('WINNER')
   expect(result.searchClaim).toBeUndefined()
   expect(result.searchClaimVerification).toBeUndefined()
@@ -178,6 +210,24 @@ it('opens the search it always opened when no search option is set', async () =>
   const allocated = events.flatMap((event) => (event.kind === 'cell-allocated' ? [event] : []))
   expect(allocated).toHaveLength(2 * train.length)
   expect(allocated.every((cell) => cell.split === 'train')).toBe(true)
+  const tasks = new Map(allocated.map((cell) => [cell.cellId, cell]))
+  const settled = events.filter((event) => event.kind === 'cell-settled')
+  expect(settled).toHaveLength(allocated.length)
+  for (const cell of settled) {
+    expect(cell.artifacts).toHaveLength(1)
+    const artifact = cell.artifacts[0]!
+    const bytes = readFileSync(new URL(artifact.uri))
+    expect(artifact.role).toBe('judge-receipt')
+    expect(artifact.byteLength).toBe(bytes.length)
+    expect(artifact.sha256).toBe(`sha256:${createHash('sha256').update(bytes).digest('hex')}`)
+    const allocation = tasks.get(cell.cellId)!
+    if (cell.outcome.status !== 'passed') throw new Error('cell was not scored')
+    expect(JSON.parse(bytes.toString())).toEqual({
+      task: allocation.taskId,
+      surface: allocation.stage === 'root' ? 'BASE' : 'WINNER',
+      quality: cell.outcome.score,
+    })
+  }
 })
 
 it('selects a paired resource advance without rewarding a displaced task failure or unknown billing', async () => {

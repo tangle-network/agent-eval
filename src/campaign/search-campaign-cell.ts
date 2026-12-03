@@ -16,6 +16,7 @@ import { cellReceiptModels } from './cell-cache'
 import { projectCampaignCellQuality } from './run-record'
 import type { SearchCellResult } from './search-kernel'
 import type {
+  SearchArtifactRef,
   SearchAttemptAccounting,
   SearchExecutionIdentity,
   SearchModelIdentity,
@@ -52,6 +53,8 @@ export interface CampaignCellMeasurement {
   /** The trace the measuring attempt's spans went to, or unknown with the
    *  reason. Absent in observation logs written before cells carried it. */
   traceRef?: SearchTraceRef
+  /** Content-addressed evidence returned by the judges of this attempt. */
+  artifacts?: SearchArtifactRef[]
 }
 
 /**
@@ -65,6 +68,7 @@ export interface CampaignCellMeasurement {
 export function campaignCellMeasurement<TArtifact>(
   cell: CampaignCellResult<TArtifact>,
 ): CampaignCellMeasurement {
+  const artifacts = Object.values(cell.judgeScores).flatMap((score) => score.artifacts ?? [])
   const measurement: CampaignCellMeasurement = {
     cellId: cell.cellId,
     scenarioId: cell.scenarioId,
@@ -80,6 +84,7 @@ export function campaignCellMeasurement<TArtifact>(
       ? { resolvedModels: [...cell.resolvedModels] }
       : {}),
     durationMs: cell.durationMs,
+    ...(artifacts.length > 0 ? { artifacts } : {}),
   }
   return { ...measurement, traceRef: cell.traceRef ?? campaignCellTraceUnknown(measurement) }
 }
@@ -128,6 +133,7 @@ export function campaignCellSearchResult<TArtifact>(
     wallMs: measurement.durationMs,
     placement: { lane: input.lane, boxId: null },
     traceRef: measurement.traceRef ?? campaignCellTraceUnknown(measurement),
+    ...(measurement.artifacts === undefined ? {} : { artifacts: measurement.artifacts }),
   }
 }
 
