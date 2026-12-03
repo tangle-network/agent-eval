@@ -29,21 +29,9 @@ No product's file names, naming conventions or verdict rules enter this package.
 
 ## Optimization
 
-Route by intent; `docs/campaign-proposers.md` is the canonical doc.
+Route by intent using [`docs/campaign-proposers.md`](../../../docs/campaign-proposers.md); do not restate its call table here.
 
-| Intent | Call |
-|---|---|
-| Improve one surface against scenarios, with a release decision | `selfImprove({ method })` from `/contract` |
-| Benchmark two or more optimizers at equal budget | `compareOptimizationMethods()` from `/campaign` |
-| Wrap an official optimizer for either entry | `gepaOptimizationMethod()`, `skillOptOptimizationMethod()` from `/campaign` |
-| Change one component of a multi-component surface while scoring the whole candidate | `scopedOptimizationMethod()` |
-| Feed each method's selected candidate into the next | `sequentialOptimizationMethod()` |
-
-`selfImprove()` gives the method disjoint train and selection partitions, re-scores the selected surface on a held-out split, and returns a `gateDecision`.
-`compareOptimizationMethods()` gives every method equal inputs and scores the selected surfaces on final cases no method received.
-Neither passes final cases to a method.
-The model-call owner is caller code: `profileOptimizerModelCall` from `@tangle-network/agent-runtime/kernel`, or an `ExternalOptimizerModelCall` (copy `examples/_shared/openai-compatible-owner.ts`).
-A graph of agents is a `components` surface; build multi-node optimization from the scoped and sequential methods, never a second optimizer loop.
+Irreducible here: keep train/selection/final partitions disjoint (no final cases in method callbacks); caller owns model calls (`profileOptimizerModelCall` or `examples/_shared/openai-compatible-owner.ts`); compose multi-component surfaces with scoped/sequential methods—never a second optimizer loop.
 Runnable paths: `examples/self-improve-optimizer/` and `examples/compare-optimization-methods/`.
 
 ## Integrity rules

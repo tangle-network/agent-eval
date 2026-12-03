@@ -10,25 +10,9 @@ Each shared concern has one owner. Import it; do not re-implement it.
 
 ## Read for the task
 
-- For orientation, read [concepts.md](docs/concepts.md), [README.md](README.md), and the [charter](docs/charter.md).
-- For maintenance, read the repository's [agent-eval skill](.claude/skills/agent-eval/SKILL.md). It defines the workflow and points to current source.
-- For gating a run on the path it took, read [trace-contracts.md](docs/trace-contracts.md). This package owns the one trajectory-contract checker; `traces check` in `/traces` calls it.
-- For a finding's layer, population, promotion or the findings ledger, read [finding-layers.md](docs/finding-layers.md).
-- For redacting or share-safety-checking a trace, read [redaction.md](docs/redaction.md). This package owns the one redaction core (`./traces` export); agent-runtime, traces and run-capsule import it instead of keeping their own patterns.
-- For registered experiments, read [experiment.md](docs/experiment.md).
-- For running a pool of agent designs to a sealed claim, with its plan, noise floor, screen, judge error and organization readings, read [design-search.md](docs/design-search.md).
-- For a product's stages, what each measures, and runs of any path written as one row shape to one ledger under one keep rule, read [stages-and-paths.md](docs/stages-and-paths.md).
-- For grading an app by operating its running build, read [app-grade.md](docs/app-grade.md).
-- For building a benchmark of real work from merged changes in git history, read [real-work.md](docs/real-work.md).
-- For checks without an answer key, read [verification-strategies.md](docs/verification-strategies.md).
-- For which skills recorded sessions used, or whether a skill or instruction block earns its place, read [skill-eval.md](docs/skill-eval.md).
-- For describing the organization a run record shows, a design's invariants, or scoring cells as assigned, read [organization-features.md](docs/organization-features.md).
-- For result vocabulary and certification, read [verdicts.md](docs/verdicts.md).
-- For conversation-engine regressions, read [multishot-golden-records.md](docs/multishot-golden-records.md).
-- For optimizing an agent over conversations with a simulated user, or measuring that user against real ones, read [multi-turn-optimization.md](docs/multi-turn-optimization.md).
-- For running an agent across many sessions of a simulated world with a clock, where choices pay off or cost days later, read [world.md](docs/world.md).
-- For non-TypeScript consumers, read [wire-protocol.md](docs/wire-protocol.md) and the [Python client guide](clients/python/README.md).
-- For fleet execution, debugging, or experiment integrity, read [building-doctrine.md](docs/building-doctrine.md).
+Orientation: [concepts.md](docs/concepts.md), [README.md](README.md), [charter](docs/charter.md).
+Maintenance workflow: the [agent-eval skill](.claude/skills/agent-eval/SKILL.md).
+Public entry routing and specialist modules: [eval-surface-map.md](docs/eval-surface-map.md) (same map the README uses). Topic guides live under `docs/`; do not restate that catalog here.
 
 Update the document closest to a change.
 Keep API and command details in their current owning source rather than copying them here.
