@@ -332,18 +332,22 @@ const SEPARATORS = /[\s;,]+/g
 
 /**
  * Drops whitespace and separators and unifies quote characters outside string
- * literals, and unifies the quote around each literal. A literal's contents
- * are kept as written: a changed string value is a behaviour change, not
- * formatting.
+ * literals. A literal's contents are kept as written: a changed string value
+ * is a behaviour change, not formatting. Its delimiter is unified only where
+ * it cannot change meaning: a template interpolates, and a shell expands `$`
+ * and escapes inside double quotes but not single ones, so a template or a
+ * literal holding `$` or `\` keeps its delimiter.
  */
 function squash(text: string): string {
   const code = (part: string) => part.replace(SEPARATORS, '').replace(/'/g, '"')
   let out = ''
   let position = 0
   for (const match of text.matchAll(LITERAL)) {
+    const literal = match[0]
+    const body = literal.slice(1, -1)
     out += code(text.slice(position, match.index))
-    out += `"${match[0].slice(1, -1)}"`
-    position = match.index + match[0].length
+    out += literal.startsWith('`') || /[$\\]/.test(body) ? literal : `"${body}"`
+    position = match.index + literal.length
   }
   return out + code(text.slice(position))
 }
