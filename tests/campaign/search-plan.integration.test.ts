@@ -274,7 +274,7 @@ describe('a search plan states cost and resolution before the first cell', () =>
     expect(one!.unanimousUnits).toBe(6)
     // One contrast on 23 units resolves 39 points by the claim's own decision,
     // where the hand sizing said about 43; a 10-point effect needs 390 units.
-    expect(
+    expect.soft(
       claim.byFinalists.map((entry) => [
         entry.powerAtMinimumEffect,
         entry.resolvableEffect,
@@ -410,13 +410,13 @@ describe('a search plan states cost and resolution before the first cell', () =>
     const one = claim.byFinalists.find((entry) => entry.finalists === 1)!
     // A 10-point effect at 30 percent discordance needs about 233 units by the
     // normal approximation, a lower bound; the claim's own decision needs 258.
-    expect(one.unitsByNormalApproximation).toBe(234)
-    expect(one.unitsForMinimumEffect).toBe(258)
+    expect.soft(one.unitsByNormalApproximation).toBe(234)
+    expect.soft(one.unitsForMinimumEffect).toBe(258)
     // 40 units resolve 25 points against one finalist, where the hand sizing said about 30.
-    expect(one.resolvableEffect).toBe(0.25)
-    expect(one.powerAtMinimumEffect).toBe(0.134)
+    expect.soft(one.resolvableEffect).toBe(0.25)
+    expect.soft(one.powerAtMinimumEffect).toBe(0.134)
     // Each finalist added divides the confidence and needs more units.
-    expect(
+    expect.soft(
       claim.byFinalists.map((entry) => [
         entry.powerAtMinimumEffect,
         entry.resolvableEffect,
@@ -428,7 +428,7 @@ describe('a search plan states cost and resolution before the first cell', () =>
       [0.09, 0.2578125, 312, 283],
       [0.134, 0.25, 258, 234],
     ])
-    expect(claim.power.powerAtMinimumEffect).toBe(0.064)
+    expect.soft(claim.power.powerAtMinimumEffect).toBe(0.064)
     expect(flag(plan, 'cannot-resolve')).toBeDefined()
     // A stated bound on the counts sizing simulates leaves the approximation alone.
     const bounded = planSearch({ ...input, settings: { sizingMaxUnits: 100 } })
@@ -763,7 +763,7 @@ describe('a search plan states cost and resolution before the first cell', () =>
     expect(three.unanimousUnits).toBe(7)
     // Power at a 30-point effect is 0.14, where the hand sizing said about 0.1,
     // and no effect below 50 points reaches 0.8 at any finalist count.
-    expect(
+    expect.soft(
       claim.byFinalists.map((entry) => [
         entry.powerAtMinimumEffect,
         entry.resolvableEffect,
