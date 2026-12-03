@@ -21,6 +21,7 @@ import {
   searchProposalStopped,
   USD_TOLERANCE,
 } from './search-kernel-contract'
+import { SearchKernelIntake } from './search-kernel-intake'
 import { type SearchLaneState, SearchLanes } from './search-kernel-lanes'
 import { searchDivergence, searchPolicyView } from './search-kernel-policy-view'
 import { SearchNodeProgress } from './search-kernel-progress'
@@ -67,6 +68,8 @@ export class SearchKernel<TArtifact> {
   private failure: { error: unknown } | null = null
   /** The claim's design once expansion stopped; the search then only claims. */
   private readonly claim: SearchKernelClaim
+  /** The artifacts the caller already holds, registered before any cell. */
+  private readonly intake: SearchKernelIntake<TArtifact>
 
   constructor(options: RunSearchOptions<TArtifact>) {
     this.options = options
@@ -111,6 +114,17 @@ export class SearchKernel<TArtifact> {
       maxCellReservation: () => this.lanes.maxCellReservation(),
       operationReservation: () => this.lanes.operationReservation(),
       enqueue: (cell) => this.lanes.enqueue(cell),
+    })
+    this.intake = new SearchKernelIntake<TArtifact>({
+      get state() {
+        return kernel.state
+      },
+      recorder: this.recorder,
+      options,
+      refresh: () => this.refresh(),
+      hold: (digest, artifact) => this.artifacts.propose(digest, artifact),
+      registered: (nodeId, digest) => this.artifacts.register(nodeId, digest),
+      interruptedAccounting,
     })
   }
 
@@ -195,6 +209,9 @@ export class SearchKernel<TArtifact> {
     this.expansionOf.set(root, -1)
     if (this.state.audit.cells.allocated === 0) this.claim.assertReady()
     await this.claim.restore()
+    // The intake's children are registered here, before the loops below admit
+    // nodes and allocate their cells: no cell exists while a child is missing.
+    if (!this.claim.plan) await this.intake.run()
 
     // Operations an earlier process started and never recorded: their spend
     // is unknown, so each is recorded failed with a floor of zero.

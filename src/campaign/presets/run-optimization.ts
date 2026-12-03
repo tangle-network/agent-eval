@@ -12,6 +12,11 @@
  * the train split that claims nothing; `runImprovementLoop` compares it with
  * the baseline on separate cases.
  *
+ * That opening is the default of explicit options (`search`): another
+ * allocator, a selection split the policy ranks on instead, and a sealed test
+ * split with its claim reserve are each off until the caller turns them on,
+ * through the same opening every kernel preset uses (`openKernelSearch`).
+ *
  * The search ledger is always written, beside the run (`<runDir>/search/`) or
  * where `searchLedger` puts it, and it is the run's only checkpoint: running
  * again on the same run directory and options continues an interrupted run
@@ -23,7 +28,7 @@ import { assertProposalFindings } from '../../analyst/proposal-findings'
 import type { ProposalFinding } from '../../analyst/types'
 import type { CostLedgerHandle, CostLedgerSummary } from '../../cost-ledger'
 import { hashCanonical } from '../../ledger-core/canonical'
-import { uniform } from '../allocation'
+import { type SearchAllocator, uniform } from '../allocation'
 import { computeManifestHash } from '../campaign-manifest'
 import { withUncapturedAgentSpend } from '../cell-aggregates'
 import {
@@ -36,6 +41,7 @@ import type { RunCampaignOptions } from '../run-campaign'
 import { resolveRunDir } from '../run-dir'
 import { campaignMeanCompositeOrNull, type DescribeArtifact } from '../score-utils'
 import { searchProposalExecution, searchReceiptAccounting } from '../search-campaign-cell'
+import type { SearchClaimVerification } from '../search-claim'
 import type { SearchHistoryReceipt } from '../search-history-receipt'
 import {
   runSearch,
@@ -44,17 +50,20 @@ import {
   type SearchProposerPort,
   type SearchRunResult,
 } from '../search-kernel'
+import { openKernelSearch } from '../search-kernel-opening'
 import { openSearchLedger } from '../search-ledger'
 import {
   developmentClaim,
   type SearchLedgerBinding,
-  SearchRecorder,
+  type SearchRecorder,
   type SearchRunIdentity,
 } from '../search-ledger-recording'
 import type {
   SearchAttemptAccounting,
+  SearchClaim,
   SearchExecutionIdentity,
   SearchOperationRecordedEvent,
+  SearchTask,
 } from '../search-ledger-types'
 import { incumbent, type SearchPolicy } from '../search-policy'
 import { renderSearchSummary, searchProposerView } from '../search-summary'
@@ -124,26 +133,57 @@ export async function runOptimization<TScenario extends Scenario, TArtifact>(
   const splitDigest = campaignSplitDigest(opts.scenarios, reps)
   const binding = opts.searchLedger ?? (await defaultBinding(opts, runDir, storage))
   const { identity } = binding
+  const selectionScenarios = opts.search?.selectionScenarios ?? []
+  const testScenarios = opts.search?.testScenarios ?? []
+  const heldOut = selectionScenarios.length + testScenarios.length > 0
   const execution: SearchExecutionIdentity = {
     model: identity.model,
     agent: identity.agent,
-    benchmark: { uri: 'campaign://scenarios', revision: splitDigest },
+    // The digest covers the scenarios alone until another split is declared,
+    // so a search without one keeps the identity it always had.
+    benchmark: {
+      uri: 'campaign://scenarios',
+      revision: heldOut
+        ? hashCanonical({
+            train: splitDigest,
+            selection: campaignSplitDigest(selectionScenarios, reps),
+            test: campaignSplitDigest(testScenarios, reps),
+          })
+        : splitDigest,
+    },
   }
   const policy = opts.policy ?? incumbent()
-  const allocation = uniform({ reps })
-  const recorder = await SearchRecorder.open(
-    { ledger: binding.ledger, storage },
-    searchOpening({
-      opts,
-      identity,
-      execution,
-      baselineSurface,
-      splitDigest,
-      policy,
-      allocationName: allocation.name,
-      seed,
-    }),
-  )
+  const allocation = opts.search?.allocation ?? uniform({ reps })
+  const recorder = await openKernelSearch({
+    recorder: { ledger: binding.ledger, storage },
+    subject: identity.subject ?? opts.proposer.kind,
+    process: 'runOptimization',
+    executionRef: identity.search,
+    artifactKind:
+      typeof baselineSurface === 'object' && baselineSurface.kind === 'code' ? 'code' : 'prompt',
+    objective: {
+      metric: 'composite',
+      direction: 'maximize',
+      judge: identity.judge ?? {
+        unknown: 'runOptimization receives its judges as functions without a pinned source',
+      },
+      claim: identity.claim ?? developmentClaim(splitDigest),
+    },
+    splits: {
+      train: opts.scenarios.map(scenarioTask),
+      selection: selectionScenarios.map(scenarioTask),
+      test: testScenarios.map(scenarioTask),
+    },
+    policy,
+    allocation,
+    seed,
+    budget: {
+      maxUsd: opts.costCeiling ?? null,
+      maxNodes: 1 + opts.populationSize * opts.maxGenerations,
+      reservedClaimUsd: opts.search?.reservedClaimUsd ?? 0,
+    },
+    identity: execution,
+  })
 
   const nodes = new SurfaceNodes<TScenario, TArtifact>(
     opts,
@@ -206,56 +246,33 @@ function assertOptimizationOptions<TScenario extends Scenario, TArtifact>(
       throw new Error(`runOptimization: ${name} must be a non-negative integer`)
     }
   }
+  const { search } = opts
+  if (search?.allocation && search.allocation.reps !== (opts.reps ?? 1)) {
+    throw new Error(
+      `runOptimization: search.allocation repeats each task ${search.allocation.reps} times, but the run's reps is ${opts.reps ?? 1}`,
+    )
+  }
+  const heldOut = [...(search?.selectionScenarios ?? []), ...(search?.testScenarios ?? [])]
+  if (heldOut.length > 0) {
+    const ids = new Set<string>()
+    for (const scenario of [...opts.scenarios, ...heldOut]) {
+      if (ids.has(scenario.id)) {
+        throw new Error(
+          `runOptimization: scenario ${scenario.id} appears twice across the train, selection and test scenarios`,
+        )
+      }
+      ids.add(scenario.id)
+    }
+  }
   return candidateConcurrency
 }
 
-/** The search ledger's opening record: subject, objective, train split, policy and budget. */
-function searchOpening<TScenario extends Scenario, TArtifact>(args: {
-  opts: RunOptimizationOptions<TScenario, TArtifact>
-  identity: SearchRunIdentity
-  execution: SearchExecutionIdentity
-  baselineSurface: MutableSurface
-  splitDigest: string
-  policy: SearchPolicy
-  allocationName: string
-  seed: number
-}): Parameters<typeof SearchRecorder.open>[1] {
-  const { opts, identity, baselineSurface, splitDigest, policy } = args
+/** A scenario as a search task: one unit per scenario, pinned by its content digest. */
+function scenarioTask(scenario: Scenario): SearchTask {
   return {
-    subject: identity.subject ?? opts.proposer.kind,
-    process: { name: 'runOptimization', executionRef: identity.search },
-    artifactKind:
-      typeof baselineSurface === 'object' && baselineSurface.kind === 'code' ? 'code' : 'prompt',
-    objective: {
-      metric: 'composite',
-      direction: 'maximize',
-      judge: identity.judge ?? {
-        unknown: 'runOptimization receives its judges as functions without a pinned source',
-      },
-      claim: identity.claim ?? developmentClaim(splitDigest),
-    },
-    splits: {
-      train: opts.scenarios.map((scenario) => ({
-        taskId: scenario.id,
-        unitId: scenario.id,
-        source: { uri: `scenario://${scenario.id}`, revision: hashCanonical(scenario) },
-      })),
-      selection: [],
-      test: [],
-      heldOutUnits: true,
-    },
-    policy: { expansion: policy.name, allocation: args.allocationName, seed: args.seed },
-    budget: {
-      maxUsd: opts.costCeiling ?? null,
-      maxCells: null,
-      maxNodes: 1 + opts.populationSize * opts.maxGenerations,
-      deadline: null,
-      maxConcurrency: null,
-      reservedClaimUsd: 0,
-    },
-    containment: null,
-    derivedFrom: null,
-    identity: args.execution,
+    taskId: scenario.id,
+    unitId: scenario.id,
+    source: { uri: `scenario://${scenario.id}`, revision: hashCanonical(scenario) },
   }
 }
 
@@ -265,7 +282,7 @@ function optimizationExecutor<TScenario extends Scenario, TArtifact>(
   candidateConcurrency: number,
 ): SearchExecutor<MutableSurface> {
   const { opts, nodes } = run
-  const scenarioById = new Map(opts.scenarios.map((scenario) => [scenario.id, scenario]))
+  const scenarioById = new Map(nodes.scenarios().map((scenario) => [scenario.id, scenario]))
   return {
     lanes: () => [
       {
@@ -301,7 +318,15 @@ function optimizationProposerPort<TScenario extends Scenario, TArtifact>(
       const earlier = await recorder.state()
       const root = earlier.rootNodeId!
       const rootCampaign = nodes.campaign(earlier, root)
-      assertBaselineComplete(run, rootCampaign)
+      // While train is the ranked split the baseline is every scenario, as it
+      // always was; with a selection split it is the train scenarios the
+      // allocator gave the root as feedback.
+      const ranksOnTrain = earlier.header!.splits.selection.tasks.length === 0
+      assertBaselineComplete(
+        run,
+        rootCampaign,
+        ranksOnTrain ? opts.scenarios : nodes.trainScenarios(earlier, root),
+      )
       // A generation is a proposal that registered a candidate; a proposal
       // lost to a crash or made only of re-proposals is not one.
       const generation = nodes.generations(earlier).length
@@ -361,13 +386,19 @@ function proposalAccounting<TScenario extends Scenario, TArtifact>(
   }
 }
 
-/** Refuse to optimize against a baseline whose designed cells are not all scorable. */
+/**
+ * Refuse to optimize against a baseline whose designed cells are not all
+ * scorable. `planned` is the design: the train scenarios the root is measured
+ * on, which may be none when the search ranks on a selection split.
+ */
 function assertBaselineComplete<TScenario extends Scenario, TArtifact>(
   run: OptimizationRun<TScenario, TArtifact>,
   rootCampaign: CampaignResult<TArtifact, TScenario>,
+  planned: TScenario[],
 ): void {
-  const { opts, reps, requireJudgeScore, premeasured } = run
-  const rootCoverage = campaignCoverage(rootCampaign.cells, opts.scenarios, reps, requireJudgeScore)
+  const { reps, requireJudgeScore, premeasured } = run
+  if (planned.length === 0) return
+  const rootCoverage = campaignCoverage(rootCampaign.cells, planned, reps, requireJudgeScore)
   if (!rootCoverage.complete) {
     const label = premeasured ? 'premeasured baseline' : 'baseline'
     throw new Error(
@@ -497,15 +528,19 @@ function optimizationResult<TScenario extends Scenario, TArtifact>(
     ...(firstEdge.operator !== 'seed' && firstEdge.label ? { winnerLabel: firstEdge.label } : {}),
     ...(winnerRationale ? { winnerRationale } : {}),
     baselineCampaign,
-    cost: withUncapturedAgentSpend(
-      costLedger.summary(),
-      searchCampaigns({ baselineCampaign, generations }),
-    ),
+    cost: withUncapturedAgentSpend(costLedger.summary(), [
+      ...searchCampaigns({ baselineCampaign, generations }),
+      // Selection and test cells belong to no proposer-facing campaign, and
+      // their agent spend still counts.
+      { label: 'search.held-out', cells: nodes.heldOutCells(state) },
+    ]),
     searchHistory: recorder.receipt({
       producerId: opts.historyProducerId ?? opts.proposer.kind,
       runId: runDir,
     }),
     paretoFrontier: nodes.frontier(state),
+    ...(result.claim ? { claim: result.claim } : {}),
+    ...(result.claimVerification ? { claimVerification: result.claimVerification } : {}),
   }
 }
 
@@ -649,6 +684,29 @@ export interface RunOptimizationOptions<TScenario extends Scenario, TArtifact>
    *  (`scenarios[].emitted`). Return undefined to omit this evidence. Without
    *  a descriptor, the proposer sees an excerpt of a nonblank string artifact. */
   describeArtifact?: DescribeArtifact<TArtifact, TScenario>
+  /** How the search is opened. Each default is the value this preset always
+   *  used, so a caller that sets nothing gets the same search. */
+  search?: RunOptimizationSearchOptions<TScenario>
+}
+
+/** The parts of the kernel's path `runOptimization` leaves off unless asked. */
+export interface RunOptimizationSearchOptions<TScenario extends Scenario> {
+  /** Where the search spends rollouts; its `reps` must equal the run's.
+   *  Default `uniform({ reps })`: every candidate on every scenario. Under an
+   *  allocator that measures a candidate on part of the scenarios, the
+   *  proposer's history reports the part that was measured. */
+  allocation?: SearchAllocator
+  /** Scenarios the policy and the allocator rank on. The proposer never reads
+   *  them. Default: none, and the search ranks on `scenarios`. */
+  selectionScenarios?: TScenario[]
+  /** Scenarios sealed for the claim: run once, on the baseline and at most
+   *  three finalists, when the search stops expanding. A test split needs
+   *  `selectionScenarios`, and a `searchLedger` whose identity pins the judge
+   *  and whose claim declares a `minimumEffect`. Default: none, and the search
+   *  claims nothing. */
+  testScenarios?: TScenario[]
+  /** Dollars of `costCeiling` held for the claim's cells. Default 0. */
+  reservedClaimUsd?: number
 }
 
 export interface RunOptimizationResult<TArtifact, TScenario extends Scenario> {
@@ -677,6 +735,10 @@ export interface RunOptimizationResult<TArtifact, TScenario extends Scenario> {
   searchHistory: SearchHistoryReceipt
   /** The non-dominated set of measured surfaces by per-scenario composite. */
   paretoFrontier: ParetoParent[]
+  /** The claim on the sealed test scenarios; absent when the search declared none. */
+  claim?: SearchClaim
+  /** The claim made again from the ledger alone; absent without a claim. */
+  claimVerification?: SearchClaimVerification
 }
 
 function immutableProposalSnapshot<T>(value: T, label: string): T {

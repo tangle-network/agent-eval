@@ -53,6 +53,8 @@ const KERNEL_DEFINITION = {
   resume:
     'an unrecorded operation is recorded failed at an unknown cost with floor 0; a recorded proposal is finished from its stored output; an unsettled cell is offered to adopt before it runs',
   writers: 'one kernel per ledger file on a host, by a pid lock beside the ledger',
+  intake:
+    'a proposer that declares an intake is asked once, after the root and before the first cell is allocated, for the artifacts the caller already holds; its output is stored on an intake-<n> operation; each child is registered as a seed with no parent, in an order drawn from the search seed over the children sorted by artifact digest; a recorded intake is finished from its stored output; a search that allocated a cell takes no new intake, and a resumed proposer whose intake identity changed is refused',
   divergence:
     'a node whose train mean over shared units rises above its parent while its descriptive or bootstrap selection interval against the parent lies wholly on the worse side is decided invalid when its cells finish',
   claim:
@@ -166,6 +168,17 @@ export interface SearchProposalRequest<TArtifact> {
   signal: AbortSignal
 }
 
+/** What the kernel hands a proposer when it takes the artifacts the caller already holds. */
+export interface SearchIntakeRequest<TArtifact> {
+  /** `intake-<n>`: the operation the intake is recorded on. */
+  operationId: string
+  /** The seeded root: the control every child is compared with. */
+  root: { nodeId: string; artifact: TArtifact }
+  /** The search seed. The kernel orders the returned children from it. */
+  seed: number
+  signal: AbortSignal
+}
+
 /** One child a proposal returned. */
 export interface SearchProposedChild<TArtifact> {
   artifact: TArtifact
@@ -220,6 +233,17 @@ export interface SearchProposerPort<TArtifact> {
   /** Children one proposal usually returns, to price an expansion's screens
    * before it runs. Default 1. */
   readonly childrenPerProposal?: number
+  /** Children `intake` returns, so the kernel can refuse a node budget or a
+   * claim budget that cannot hold them before anything is recorded. Default 0. */
+  readonly intakeChildren?: number
+  /**
+   * The artifacts the caller already holds: candidates written before the
+   * search, each run as a node with no parent. Called once, after the root is
+   * registered and before any cell is allocated; never again on the same
+   * ledger once its result is recorded. A `stop` in the result is ignored: an
+   * intake does not end expansion.
+   */
+  intake?(request: SearchIntakeRequest<TArtifact>): Promise<SearchProposalResult<TArtifact>>
   propose(request: SearchProposalRequest<TArtifact>): Promise<SearchProposalResult<TArtifact>>
 }
 
@@ -294,6 +318,23 @@ export interface SearchProposalBlob {
   }>
 }
 
+/** The stored output of an intake: enough to register its children again. */
+export interface SearchIntakeBlob {
+  kind: 'search-intake'
+  /** The proposer the intake came from; a resumed search refuses another. */
+  proposer: Omit<SearchProposer, 'operationId'>
+  /** The search seed the registration order was drawn from. */
+  seed: number
+  /** Children in registration order. */
+  children: Array<{
+    node: RegisterSearchNodeInput
+    label: string
+    rationale: string
+    attribution: Readonly<Record<string, unknown>> | null
+    invalid: string | null
+  }>
+}
+
 /** Empty results converge unless they only retire a method within a portfolio. */
 export function searchProposalStopped(proposal: {
   children: readonly unknown[]
@@ -305,6 +346,12 @@ export function searchProposalStopped(proposal: {
     (proposal.children.length === 0 &&
       !proposal.dispatch?.some(({ methodStop }) => methodStop !== undefined))
   )
+}
+
+/** The intake index a kernel operation id encodes, or null. */
+export function searchIntakeIndex(operationId: string): number | null {
+  const match = /^intake-(\d+)$/.exec(operationId)
+  return match ? Number(match[1]) : null
 }
 
 /** The expansion index a kernel operation id encodes, or null. */

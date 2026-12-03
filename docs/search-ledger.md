@@ -363,6 +363,12 @@ The ports:
 - **Proposer:** `propose({ parents, operator, leader })` returns children with a label, a rationale and optional typed `attribution`, plus the operation's accounting.
   If a port runs several configured methods, it can attach `method: { kind, name, source }` to each child. The edge keeps that method and the kernel's operation ID; absent a method, it keeps the port's identity. Choose a distinct name for each method whose returns you want to track separately.
   Its output is stored as a `proposal` blob on `operation-recorded` before any child is registered.
+  A proposer may also declare `intake(request)`: the artifacts the caller wrote before the search.
+  The kernel asks once, after the root is registered and before it allocates any cell, and stores the output as an `intake` blob on an `intake-<n>` operation.
+  Each child becomes a node with a `seed` edge: no parent, no proposer, and `intake-<n>:<position>` as its proposal key.
+  The kernel orders the children itself, by a seeded permutation of their artifact digests, so the registration order does not depend on how the caller listed them.
+  `intakeChildren` declares how many the intake returns: the kernel refuses a `maxNodes` that cannot hold them, and a search with a test split refuses a cap that cannot screen them.
+  `searchPoolProposer({ candidates, digest, then })` is the port for a fixed pool; its revision covers the candidates' digests, and `then` names a proposer that derives further children once the pool is screened.
 - **Codec:** `node(recorder, artifact)` content-addresses an artifact, `diff` stores the parent-to-child diff, and `load` reads a node's artifact back.
 - **Policy:** `expand(view)` returns parents and an operator, or null to wait; `leader(view)` names the node the search keeps.
   The view holds the policy split (selection, or train when a search has none) and no test cell: per-unit scores, paired estimates, every node's lineage, status and defect count (`nodes()`), and each node's posterior on its improvement over the root (`posterior`, from `searchPosterior`, computed once per ledger state).
@@ -422,6 +428,8 @@ The ledger is the only checkpoint.
 Running the kernel again on an open ledger replays it and continues.
 An operation that started without a result is recorded `failed` with an unknown cost and a floor of 0, and the next proposal runs under a new operation id.
 A recorded proposal whose children were not all registered is finished from its stored output.
+An intake follows the same two rules, and it is never taken twice: a ledger with a recorded intake registers the children that record names, whatever pool the restarted caller passes.
+A restarted proposer whose intake identity differs from the recorded one is refused, as is a first intake on a ledger that already allocated a cell; a changed pool is a derived search.
 A cell the ledger shows unsettled is offered to `executor.adopt` before its first dispatch, so an attempt that finished before the restart is recorded once and not run again.
 Aborting the `signal` pauses the search: in-flight cells are aborted, a scored result that still arrives is recorded, an attempt that ends in an error while the search stops stays unsettled (the error may be the interruption), and the ledger stays open.
 One kernel runs a ledger file at a time on a host: a second one is refused by a pid lock beside the ledger, and a killed holder's lock is reclaimed.
@@ -442,6 +450,69 @@ A hill climb under `uniform` waits for every screen, so its resumed search equal
 `--defect-rate X` makes a share of children fail every cell as a defect, which `aide` debugs.
 Every simulated run re-derives each `advanced` and `pruned` decision from the ledger just before it.
 It also rebuilds the policy's view from the ledger just before each proposal started and checks that the policy returns the recorded parents, operator and selection evidence.
+
+### Open a search: `openKernelSearch`
+
+`openKernelSearch` is the one path from a preset's options to an opened ledger.
+Each part of the full path is an option that is off by default: `splits.selection` and `splits.test` are empty, every limit in `budget` is unset, and `reservedClaimUsd` is 0.
+`heldOutUnits` is computed from the splits.
+`records` binds JSON records to the header by digest and stores them with the search's blobs; the header names each by `urn:sha256:<digest>`, with no path, so a ledger moved with its blobs opens to the same header.
+
+`runOptimization` opens through it.
+Its `search` option exposes what it used to fix: `allocation` (default `uniform({ reps })`), `selectionScenarios` and `testScenarios` (default none) and `reservedClaimUsd` (default 0).
+A caller that sets none of them gets the header it always got.
+With a selection split the policy ranks on it and the proposer still reads only train cells; with a test split the search closes with its claim, which `RunOptimizationResult.claim` returns.
+
+### Run a pool of designs: `runDesignSearch`
+
+A design is a program another package runs.
+This package stores it, gives it a digest and measures it through a callback; it never reads what the design means.
+`searchDesignCodec` registers a design under the existing `runtime-config` kind, in a blob whose role is `design`.
+The node's digest is the canonical JSON of `spec`.
+`factors` is an optional typed record of named features, stored with the node and outside its digest: the kernel never interprets it.
+
+`runDesignSearch` turns every part of the kernel's path on for a control and a pool of designs:
+
+```ts
+import { openSearchLedger, runDesignSearch, verifySearchClaim } from '@tangle-network/agent-eval/campaign'
+
+const result = await runDesignSearch({
+  ledger: openSearchLedger({ path, searchId }),
+  subject: 'team/structure',
+  control,                       // SearchDesign: { spec, label, factors? }
+  pool,                          // designs written before the search
+  tasks: { dataset, tasks, units: { train: 4, selection: 12, test: 24 } },
+  seed,
+  objective: { metric, direction: 'maximize', judge, claim },
+  identity: { agent, model },
+  lanes,
+  run: (work) => runTeam(work.artifact.spec, work.taskId),
+  adopt: (work) => finishedAttempt(work.runId),
+  budget: { maxUsd: 250 },
+})
+verifySearchClaim(result.state)  // { status: 'verified' }
+```
+
+- **Task draw.** `drawSearchTasks` shuffles the dataset's units from the seed and takes the test units first, then selection, then train; every task of a unit goes with its unit, and a draw larger than the dataset is refused.
+  The header carries the draw before any cell exists: `identity.benchmark` is the dataset revision, `policy.seed` the seed, the splits the drawn tasks, and a `task-draw` record holds the dataset's tasks, the sizes and the drawn units.
+  `verifySearchTaskDraw(header, record)` makes the draw again from the record and compares; the preset runs it on every open.
+- **Pool intake.** Every pool design is registered through the proposer port's intake, in the kernel's seeded order, before any cell is allocated.
+  A pool design that repeats the control or another design is refused.
+- **Screen.** `asha(options.allocation)` screens on the selection split.
+- **Claim.** The test units are run once, on the control and at most 3 finalists, and the search closes with the claim.
+- **Dollar cap.** `budget.maxUsd` is required, and `reservedClaimUsd` defaults to the claim's full need at the dearest lane's cell price (`searchClaimReserveUsd`).
+  `maxNodes` defaults to the control plus the pool, so the search closes with reason `max-nodes` once the pool is measured; with a follow-on `proposer` it is unset.
+- **Lane blocks.** `searchLaneBlocks` places every cell of one task unit on one lane, whichever node runs it, so no comparison between arms on a unit mixes two lanes.
+  Units take the lanes' slots in a seeded order, a lane of capacity c offering c slots; a unit that already has cells in the ledger keeps their lane.
+  `searchLaneBlockReport(state)` reads from a ledger which lanes each unit's cells were placed on.
+
+**What a restart keeps.**
+Calling `runDesignSearch` again with the same options on the same ledger continues the search.
+A cell whose `cell-settled` event is in the ledger is replayed and never run again.
+A cell that was allocated and not settled is offered to `adopt` before its first dispatch: when the executor still holds the result of that `runId`, the kernel records it without running the attempt.
+An unsettled cell the executor holds no result for runs again under the same attempt number, so the preset's default `adopt`, which holds nothing, reruns every attempt that was in flight.
+The kernel keeps no record of attempts between `cell-allocated` and `cell-settled`; retaining a finished attempt across a kill is the executor's part.
+Under `asha` a restart that changes the order cells finish in can change which design is advanced; the claim is made from the test cells alone and verifies either way.
 
 ## Geometry lenses: `landscape` and `skillManifold`
 
