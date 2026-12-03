@@ -103,7 +103,9 @@ export function assertSearchClaimForm(header: SearchOpenedEvent): void {
   }
   const unlabelled = [...testUnits].filter((unit) => !Object.hasOwn(form.grading!.byUnit, unit))
   if (unlabelled.length > 0) {
-    throw integrity(`the claim form names no grading method for test units ${unlabelled.join(', ')}`)
+    throw integrity(
+      `the claim form names no grading method for test units ${unlabelled.join(', ')}`,
+    )
   }
   if (form.grading.primary === null) return
   assertUnique([...form.grading.primary], 'primary grading method', 'search-opened')

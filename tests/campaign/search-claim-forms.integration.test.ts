@@ -30,12 +30,7 @@ import {
   surfaceNode,
   uniform,
 } from '../../src/campaign'
-import {
-  definePlant,
-  gradeWithPlants,
-  judgePlantMetrics,
-  type Plant,
-} from '../../src/meta-eval'
+import { definePlant, gradeWithPlants, judgePlantMetrics, type Plant } from '../../src/meta-eval'
 import {
   bonferroniConfidence,
   type CensoredObservation,
@@ -586,7 +581,9 @@ describe('judge error on the ledger', () => {
     expect(claim.finalists[0]?.promote).toBe(true)
     expect(claim.decision).toBe('hold')
     expect(claim.selected).toBe(result.state.rootNodeId)
-    expect(claim.reason).toMatch(/cannot ship: the judge of .* accepted \d+ of 200 known-wrong plants/)
+    expect(claim.reason).toMatch(
+      /cannot ship: the judge of .* accepted \d+ of 200 known-wrong plants/,
+    )
     expect(result.claimVerification).toEqual({ status: 'verified' })
   })
 
@@ -841,7 +838,9 @@ describe('seeded simulation: pairwise and set contrasts', () => {
     selection: (arm, unit) => {
       if (arm === 0) return { score: 0.5 }
       const shape =
-        arm === 1 ? (z[unit] as number) : 0.5 * (z[unit] as number) + Math.sqrt(0.75) * (w[unit] as number)
+        arm === 1
+          ? (z[unit] as number)
+          : 0.5 * (z[unit] as number) + Math.sqrt(0.75) * (w[unit] as number)
       return { score: 0.5 + 0.1 + SD * shape }
     },
   }
@@ -861,7 +860,8 @@ describe('seeded simulation: pairwise and set contrasts', () => {
     const set = claim.contrasts?.find((contrast) => contrast.kind === 'set')
     return {
       root: claim.finalists.map((finalist) => finalist.promote),
-      firstPromoted: claim.finalists.find((finalist) => finalist.nodeId === first)?.promote === true,
+      firstPromoted:
+        claim.finalists.find((finalist) => finalist.nodeId === first)?.promote === true,
       pairBetter: pair?.kind === 'pairwise' ? pair.better : null,
       first,
       second,
@@ -870,97 +870,86 @@ describe('seeded simulation: pairwise and set contrasts', () => {
     }
   }
 
-  it(
-    'under a true null, no contrast decides falsely more often than its share of alpha',
-    async () => {
-      const { plan, readings } = await simulate({
-        world,
-        replicates: REPLICATES,
-        seed: 1000,
-        test: drawn([0, 0]),
-        read,
-      })
-      expect(plan.finalists).toHaveLength(2)
-      expect(plan.family).toBe(FAMILY)
-      expect(plan.form).toBe('decision')
-      const pairwise = rate(readings.map((reading) => reading.pairBetter !== null))
-      const set = rate(readings.map((reading) => reading.setPromoted))
-      const root = rate(readings.map((reading) => reading.root.some(Boolean)))
-      const anyDecision = rate(
-        readings.map(
-          (reading) => reading.pairBetter !== null || reading.setPromoted || reading.root.some(Boolean),
-        ),
-      )
-      console.log(
-        `claim-forms null: pairwise ${pairwise}, set ${set}, root ${root}, family-wise ${anyDecision} over ${REPLICATES} replicates`,
-      )
-      // A pair holds two of the family's decisions, the set one, the root contrasts two.
-      const share = ALPHA / FAMILY
-      expect(pairwise).toBeLessThanOrEqual(2 * share + simulationError(2 * share, REPLICATES))
-      expect(set).toBeLessThanOrEqual(share + simulationError(share, REPLICATES))
-      expect(root).toBeLessThanOrEqual(2 * share + simulationError(2 * share, REPLICATES))
-      expect(anyDecision).toBeLessThanOrEqual(ALPHA + simulationError(ALPHA, REPLICATES))
-      // Nothing but a finalist's test against the root ships a claim.
-      expect(readings.some((reading) => reading.shipped)).toBe(root > 0)
-    },
-    600_000,
-  )
+  it('under a true null, no contrast decides falsely more often than its share of alpha', async () => {
+    const { plan, readings } = await simulate({
+      world,
+      replicates: REPLICATES,
+      seed: 1000,
+      test: drawn([0, 0]),
+      read,
+    })
+    expect(plan.finalists).toHaveLength(2)
+    expect(plan.family).toBe(FAMILY)
+    expect(plan.form).toBe('decision')
+    const pairwise = rate(readings.map((reading) => reading.pairBetter !== null))
+    const set = rate(readings.map((reading) => reading.setPromoted))
+    const root = rate(readings.map((reading) => reading.root.some(Boolean)))
+    const anyDecision = rate(
+      readings.map(
+        (reading) =>
+          reading.pairBetter !== null || reading.setPromoted || reading.root.some(Boolean),
+      ),
+    )
+    console.log(
+      `claim-forms null: pairwise ${pairwise}, set ${set}, root ${root}, family-wise ${anyDecision} over ${REPLICATES} replicates`,
+    )
+    // A pair holds two of the family's decisions, the set one, the root contrasts two.
+    const share = ALPHA / FAMILY
+    expect(pairwise).toBeLessThanOrEqual(2 * share + simulationError(2 * share, REPLICATES))
+    expect(set).toBeLessThanOrEqual(share + simulationError(share, REPLICATES))
+    expect(root).toBeLessThanOrEqual(2 * share + simulationError(2 * share, REPLICATES))
+    expect(anyDecision).toBeLessThanOrEqual(ALPHA + simulationError(ALPHA, REPLICATES))
+    // Nothing but a finalist's test against the root ships a claim.
+    expect(readings.some((reading) => reading.shipped)).toBe(root > 0)
+  }, 600_000)
 
-  it(
-    'under a true effect, a finalist against the root and a pair reach their planned power',
-    async () => {
-      const { plan, readings } = await simulate({
-        world,
-        replicates: REPLICATES,
-        seed: 2000,
-        test: drawn([EFFECT, 0]),
-        read,
-      })
-      const rootPower = plan.power
-      const pairPower = plan.contrastPower?.pairwise
-      if (!('adequate' in rootPower) || !pairPower || !('adequate' in pairPower)) {
-        throw new Error('the plan has no power figure')
-      }
-      expect(rootPower.pooledVariance).toBeCloseTo(SD * SD, 10)
-      expect(pairPower.pooledVariance).toBeCloseTo(SD * SD, 10)
-      const observedRoot = rate(readings.map((reading) => reading.firstPromoted))
-      const observedPair = rate(readings.map((reading) => reading.pairBetter === reading.first))
-      const wrongWay = rate(readings.map((reading) => reading.pairBetter === reading.second))
-      console.log(
-        `claim-forms power: root planned ${rootPower.powerAtMinimumEffect} observed ${observedRoot}; pairwise planned ${pairPower.powerAtMinimumEffect} observed ${observedPair}`,
-      )
-      expect(rootPower.adequate && pairPower.adequate).toBe(true)
-      // The planned figure is itself 500 simulations; the tolerance covers both.
-      expect(Math.abs(observedRoot - rootPower.powerAtMinimumEffect)).toBeLessThan(0.08)
-      expect(Math.abs(observedPair - pairPower.powerAtMinimumEffect)).toBeLessThan(0.08)
-      expect(wrongWay).toBe(0)
-    },
-    600_000,
-  )
+  it('under a true effect, a finalist against the root and a pair reach their planned power', async () => {
+    const { plan, readings } = await simulate({
+      world,
+      replicates: REPLICATES,
+      seed: 2000,
+      test: drawn([EFFECT, 0]),
+      read,
+    })
+    const rootPower = plan.power
+    const pairPower = plan.contrastPower?.pairwise
+    if (!('adequate' in rootPower) || !pairPower || !('adequate' in pairPower)) {
+      throw new Error('the plan has no power figure')
+    }
+    expect(rootPower.pooledVariance).toBeCloseTo(SD * SD, 10)
+    expect(pairPower.pooledVariance).toBeCloseTo(SD * SD, 10)
+    const observedRoot = rate(readings.map((reading) => reading.firstPromoted))
+    const observedPair = rate(readings.map((reading) => reading.pairBetter === reading.first))
+    const wrongWay = rate(readings.map((reading) => reading.pairBetter === reading.second))
+    console.log(
+      `claim-forms power: root planned ${rootPower.powerAtMinimumEffect} observed ${observedRoot}; pairwise planned ${pairPower.powerAtMinimumEffect} observed ${observedPair}`,
+    )
+    expect(rootPower.adequate && pairPower.adequate).toBe(true)
+    // The planned figure is itself 500 simulations; the tolerance covers both.
+    expect(Math.abs(observedRoot - rootPower.powerAtMinimumEffect)).toBeLessThan(0.08)
+    expect(Math.abs(observedPair - pairPower.powerAtMinimumEffect)).toBeLessThan(0.08)
+    expect(wrongWay).toBe(0)
+  }, 600_000)
 
-  it(
-    'under a true effect on both members, the set reaches its planned power',
-    async () => {
-      const { plan, readings } = await simulate({
-        world,
-        replicates: REPLICATES,
-        seed: 3000,
-        test: drawn([EFFECT, EFFECT]),
-        read,
-      })
-      const setPower = plan.contrastPower?.set
-      if (!setPower || !('adequate' in setPower)) throw new Error('the plan has no set power')
-      expect(setPower.pooledVariance).toBeCloseTo(0.75 * SD * SD, 10)
-      expect(setPower.estimator).toEqual({ kind: 'continuous' })
-      const observed = rate(readings.map((reading) => reading.setPromoted))
-      console.log(
-        `claim-forms power: set planned ${setPower.powerAtMinimumEffect} observed ${observed}`,
-      )
-      expect(setPower.adequate).toBe(true)
-      expect(Math.abs(observed - setPower.powerAtMinimumEffect)).toBeLessThan(0.08)
-    },
-    600_000,
-  )
+  it('under a true effect on both members, the set reaches its planned power', async () => {
+    const { plan, readings } = await simulate({
+      world,
+      replicates: REPLICATES,
+      seed: 3000,
+      test: drawn([EFFECT, EFFECT]),
+      read,
+    })
+    const setPower = plan.contrastPower?.set
+    if (!setPower || !('adequate' in setPower)) throw new Error('the plan has no set power')
+    expect(setPower.pooledVariance).toBeCloseTo(0.75 * SD * SD, 10)
+    expect(setPower.estimator).toEqual({ kind: 'continuous' })
+    const observed = rate(readings.map((reading) => reading.setPromoted))
+    console.log(
+      `claim-forms power: set planned ${setPower.powerAtMinimumEffect} observed ${observed}`,
+    )
+    expect(setPower.adequate).toBe(true)
+    expect(Math.abs(observed - setPower.powerAtMinimumEffect)).toBeLessThan(0.08)
+  }, 600_000)
 })
 
 describe('seeded simulation: the censored cost outcome', () => {
@@ -996,77 +985,71 @@ describe('seeded simulation: the censored cost outcome', () => {
     return { shipped: claim.decision === 'ship', censoredFraction: censored / units }
   }
 
-  it(
-    'keeps its level when both nodes are the same and 30 to 60 percent of runs are censored',
-    async () => {
-      // Each run answers correctly with probability 0.55 at a cost under the
-      // cap, and otherwise burns the cap without an answer.
-      const { plan, readings } = await simulate({
-        world,
-        replicates: REPLICATES,
-        seed: 4000,
-        test: (random) => () =>
-          random() < 0.55 ? { score: 1, usd: 0.5 + 1.4 * random() } : { score: 0, usd: CAP + 1 },
-        read,
-      })
-      expect(plan.form).toBe('decision')
-      expect(plan.estimator).toEqual({ kind: 'binary', scale: 1 })
-      const censored = readings.reduce((sum, reading) => sum + reading.censoredFraction, 0)
-      const censoredFraction = censored / readings.length
-      const falseShips = rate(readings.map((reading) => reading.shipped))
-      console.log(
-        `claim-forms cost null: false ships ${falseShips} at ${censoredFraction} censored over ${REPLICATES} replicates`,
-      )
-      expect(censoredFraction).toBeGreaterThan(0.3)
-      expect(censoredFraction).toBeLessThan(0.6)
-      expect(falseShips).toBeLessThanOrEqual(ALPHA + simulationError(ALPHA, REPLICATES))
-    },
-    600_000,
-  )
+  it('keeps its level when both nodes are the same and 30 to 60 percent of runs are censored', async () => {
+    // Each run answers correctly with probability 0.55 at a cost under the
+    // cap, and otherwise burns the cap without an answer.
+    const { plan, readings } = await simulate({
+      world,
+      replicates: REPLICATES,
+      seed: 4000,
+      test: (random) => () =>
+        random() < 0.55 ? { score: 1, usd: 0.5 + 1.4 * random() } : { score: 0, usd: CAP + 1 },
+      read,
+    })
+    expect(plan.form).toBe('decision')
+    expect(plan.estimator).toEqual({ kind: 'binary', scale: 1 })
+    const censored = readings.reduce((sum, reading) => sum + reading.censoredFraction, 0)
+    const censoredFraction = censored / readings.length
+    const falseShips = rate(readings.map((reading) => reading.shipped))
+    console.log(
+      `claim-forms cost null: false ships ${falseShips} at ${censoredFraction} censored over ${REPLICATES} replicates`,
+    )
+    expect(censoredFraction).toBeGreaterThan(0.3)
+    expect(censoredFraction).toBeLessThan(0.6)
+    expect(falseShips).toBeLessThanOrEqual(ALPHA + simulationError(ALPHA, REPLICATES))
+  }, 600_000)
 
-  it(
-    'reaches its planned power at the registered net share of units',
-    async () => {
-      // The plan's alternative from the selection order variance v = 3.875 / 7:
-      // losses v / 2 - effect / 2, wins losses + effect, the rest unordered.
-      const variance = 3.875 / 7
-      const loss = variance / 2 - outcome.minimumEffect / 2
-      const win = loss + outcome.minimumEffect
-      const { plan, readings } = await simulate({
-        world,
-        replicates: REPLICATES,
-        seed: 5000,
-        test: (random) => {
-          const units = Array.from({ length: UNITS }, () => {
-            const draw = random()
-            const first: SimulatedCell = { score: 1, usd: 0.5 + random() }
-            // The slower side answers later on 7 units in 10 and burns the cap on the rest.
-            const later: SimulatedCell =
-              random() < 0.7 ? { score: 1, usd: (first.usd as number) + 0.1 + 0.3 * random() } : burned
-            if (draw < win) return [later, first]
-            if (draw < win + loss) return [first, later]
-            return [burned, burned]
-          })
-          return (arm, unit) => (units[unit] as SimulatedCell[])[arm] as SimulatedCell
-        },
-        read,
-      })
-      const power = plan.power
-      if (!('adequate' in power)) throw new Error('the plan has no power figure')
-      expect(power.pooledVariance).toBeCloseTo(variance, 10)
-      expect(power.minimumEffect).toBe(outcome.minimumEffect)
-      const observed = rate(readings.map((reading) => reading.shipped))
-      const censored = readings.reduce((sum, reading) => sum + reading.censoredFraction, 0)
-      console.log(
-        `claim-forms cost power: planned ${power.powerAtMinimumEffect} observed ${observed} at ${censored / readings.length} censored`,
-      )
-      expect(power.adequate).toBe(true)
-      expect(censored / readings.length).toBeGreaterThan(0.3)
-      expect(censored / readings.length).toBeLessThan(0.6)
-      expect(Math.abs(observed - power.powerAtMinimumEffect)).toBeLessThan(0.08)
-    },
-    600_000,
-  )
+  it('reaches its planned power at the registered net share of units', async () => {
+    // The plan's alternative from the selection order variance v = 3.875 / 7:
+    // losses v / 2 - effect / 2, wins losses + effect, the rest unordered.
+    const variance = 3.875 / 7
+    const loss = variance / 2 - outcome.minimumEffect / 2
+    const win = loss + outcome.minimumEffect
+    const { plan, readings } = await simulate({
+      world,
+      replicates: REPLICATES,
+      seed: 5000,
+      test: (random) => {
+        const units = Array.from({ length: UNITS }, () => {
+          const draw = random()
+          const first: SimulatedCell = { score: 1, usd: 0.5 + random() }
+          // The slower side answers later on 7 units in 10 and burns the cap on the rest.
+          const later: SimulatedCell =
+            random() < 0.7
+              ? { score: 1, usd: (first.usd as number) + 0.1 + 0.3 * random() }
+              : burned
+          if (draw < win) return [later, first]
+          if (draw < win + loss) return [first, later]
+          return [burned, burned]
+        })
+        return (arm, unit) => (units[unit] as SimulatedCell[])[arm] as SimulatedCell
+      },
+      read,
+    })
+    const power = plan.power
+    if (!('adequate' in power)) throw new Error('the plan has no power figure')
+    expect(power.pooledVariance).toBeCloseTo(variance, 10)
+    expect(power.minimumEffect).toBe(outcome.minimumEffect)
+    const observed = rate(readings.map((reading) => reading.shipped))
+    const censored = readings.reduce((sum, reading) => sum + reading.censoredFraction, 0)
+    console.log(
+      `claim-forms cost power: planned ${power.powerAtMinimumEffect} observed ${observed} at ${censored / readings.length} censored`,
+    )
+    expect(power.adequate).toBe(true)
+    expect(censored / readings.length).toBeGreaterThan(0.3)
+    expect(censored / readings.length).toBeLessThan(0.6)
+    expect(Math.abs(observed - power.powerAtMinimumEffect)).toBeLessThan(0.08)
+  }, 600_000)
 })
 
 describe('the censored paired contrast', () => {

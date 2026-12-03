@@ -374,7 +374,8 @@ export function planSearchClaim(
 
   const { k, family } = chosen
   const confidence = bonferroniConfidence(FAMILY_CONFIDENCE, family)
-  const rootForm: TestForm = 'adequate' in chosen.root && chosen.root.adequate ? 'decision' : 'estimate'
+  const rootForm: TestForm =
+    'adequate' in chosen.root && chosen.root.adequate ? 'decision' : 'estimate'
   const each = `${k} finalist${k === 1 ? '' : 's'}`
   const describe = (label: string, power: SearchClaimPower): string =>
     'adequate' in power
@@ -536,7 +537,10 @@ export function decideSearchClaim(
     })
   }
 
-  const judgeError = judgeErrors(state, form, [root, ...plan.finalists.map((entry) => entry.nodeId)])
+  const judgeError = judgeErrors(state, form, [
+    root,
+    ...plan.finalists.map((entry) => entry.nodeId),
+  ])
   const promoted = tested
     .map((entry, rank) => ({ ...entry, rank }))
     .filter((entry) => entry.promote)
@@ -554,7 +558,8 @@ export function decideSearchClaim(
     family === k
       ? `${k} finalist${k === 1 ? '' : 's'}, family-wise ${FAMILY_CONFIDENCE}`
       : `${k} finalist${k === 1 ? '' : 's'}, ${family} decisions, family-wise ${FAMILY_CONFIDENCE}`
-  const subject = units.length === unitIds(header.splits.test.tasks).length ? 'test' : 'primary test'
+  const subject =
+    units.length === unitIds(header.splits.test.tasks).length ? 'test' : 'primary test'
   const closest = [...tested]
     .filter((entry) => entry.test !== null)
     .sort((a, b) => b.improvement! - a.improvement!)[0]
@@ -983,9 +988,7 @@ function readOutcome(
   const values = new Map<string, CensoredObservation>()
   for (const [unitId, cells] of byUnit) {
     const runs: Array<{ cost: number; event: boolean }> = []
-    for (const cell of cells.sort(
-      (a, b) => a.rep - b.rep || compareStrings(a.taskId, b.taskId),
-    )) {
+    for (const cell of cells.sort((a, b) => a.rep - b.rep || compareStrings(a.taskId, b.taskId))) {
       const cost = runCost(cell, outcome)
       if (cell.score === null || cost === null) break
       runs.push({
@@ -1356,8 +1359,18 @@ function judgeErrorBlockers(
   for (const nodeId of nodeIds) {
     const entry = judgeError.find((candidate) => candidate.nodeId === nodeId)
     const kinds = [
-      { verb: 'accepted', plant: 'known-wrong', max: bound.maxFalseAcceptRate, rate: entry?.falseAccept },
-      { verb: 'rejected', plant: 'known-equivalent', max: bound.maxFalseRejectRate, rate: entry?.falseReject },
+      {
+        verb: 'accepted',
+        plant: 'known-wrong',
+        max: bound.maxFalseAcceptRate,
+        rate: entry?.falseAccept,
+      },
+      {
+        verb: 'rejected',
+        plant: 'known-equivalent',
+        max: bound.maxFalseRejectRate,
+        rate: entry?.falseReject,
+      },
     ]
     for (const { verb, plant, max, rate } of kinds) {
       if (max === null) continue
@@ -1427,7 +1440,9 @@ function censoringSummary(
       const value = arm.values.get(unitId)
       return value === undefined ? [] : [value]
     })
-    return [{ nodeId, units: read.length, censored: read.filter((value) => !value.observed).length }]
+    return [
+      { nodeId, units: read.length, censored: read.filter((value) => !value.observed).length },
+    ]
   })
 }
 

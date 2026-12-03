@@ -66,7 +66,10 @@ export class SearchKernelClaim {
     if (form.outcome.kind === 'repeated') {
       const perUnit = new Map<string, number>()
       for (const task of header.splits.test.tasks) {
-        perUnit.set(task.unitId, (perUnit.get(task.unitId) ?? 0) + this.host.options.allocation.reps)
+        perUnit.set(
+          task.unitId,
+          (perUnit.get(task.unitId) ?? 0) + this.host.options.allocation.reps,
+        )
       }
       const fewest = Math.min(...perUnit.values())
       if (fewest < form.outcome.minReps) {
