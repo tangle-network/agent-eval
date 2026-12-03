@@ -11,7 +11,7 @@ import { defineEvaluationClaim, type EvaluationClaim } from '../experiment/claim
 import type { ProposalFinding } from '../analyst/types'
 import {
   assertIndependentEvaluationSplit,
-  captureFinalEvidencePolicy,
+  captureClaimEvidencePolicy,
   evaluationUnitMap,
   type FinalEvidencePolicy,
   type FinalEvidenceUse,
@@ -699,7 +699,7 @@ export async function selfImprove<TScenario extends Scenario, TArtifact>(
     ...(opts.claim || opts.finalEvidence
       ? {
           claim: opts.claim && defineEvaluationClaim(opts.claim),
-          finalEvidence: opts.finalEvidence && captureFinalEvidencePolicy(opts.finalEvidence),
+          finalEvidence: captureClaimEvidencePolicy(opts.claim, opts.finalEvidence),
           scenarios: structuredClone(opts.scenarios),
           selectionScenarios: opts.selectionScenarios && structuredClone(opts.selectionScenarios),
           budget: opts.budget && structuredClone(opts.budget),

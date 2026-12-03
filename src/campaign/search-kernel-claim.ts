@@ -171,17 +171,17 @@ export class SearchKernelClaim {
     }
     await this.host.refresh()
     if (plan.test !== 'run') return
-    await this.host.options.beforeClaim?.(
-      structuredClone({
-        searchId: this.host.recorder.searchId,
-        claim: this.host.state.header!.objective.claim,
-        plan,
-        candidateDigests: [root, ...plan.finalists.map((finalist) => finalist.nodeId)].map(
-          (nodeId) => this.host.state.node(nodeId)!.artifactDigest,
-        ),
-        tasks: this.host.state.header!.splits.test.tasks,
-      }),
-    )
+    const descriptor = {
+      searchId: this.host.recorder.searchId,
+      claim: this.host.state.header!.objective.claim,
+      plan,
+      candidateDigests: [root, ...plan.finalists.map((finalist) => finalist.nodeId)].map(
+        (nodeId) => this.host.state.node(nodeId)!.artifactDigest,
+      ),
+      tasks: this.host.state.header!.splits.test.tasks,
+    }
+    await this.host.recorder.exposeClaim(descriptor)
+    await this.host.options.beforeClaim?.(structuredClone(descriptor))
     const missing = this.claimCells(plan.finalists.length, root, plan)
       .map((cell) => ({
         ...cell,
