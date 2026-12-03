@@ -4,6 +4,11 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [3.0.3] — 2026-12-03
+
+- Regenerate the Eval public API census
+- Compare paired objectives without assumed billing
+
 ## [3.0.2] — 2026-12-03
 
 - Retain nested execution IDs on campaign traces
