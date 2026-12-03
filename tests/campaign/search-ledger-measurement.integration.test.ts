@@ -18,6 +18,7 @@ import {
   runOptimization,
   type Scenario,
   type SearchRunIdentity,
+  searchReceiptAccounting,
 } from '../../src/campaign'
 import { openExternalOptimizerObservationLog } from '../../src/campaign/external-optimizer-observations'
 import { recordGepaSearch } from '../../src/campaign/gepa-search-import'
@@ -103,6 +104,7 @@ afterEach(() => {
 
 interface LedgerEvent {
   kind: string
+  operationKind?: string
   cellId?: string
   taskId?: string
   rep?: number
@@ -321,6 +323,7 @@ async function runNative<TArtifact>(input: {
   describeArtifact?: (artifact: TArtifact, scenario: Scenario) => unknown
   /** Called before the dispatch answers `output`; for example, to write a span. */
   beforeAnswer?: (ctx: DispatchContext) => void
+  duringProposal?: (ctx: ProposeContext) => Promise<void>
 }) {
   const seen: ProposeContext[] = []
   const nativeDir = join(runDir, 'native')
@@ -335,6 +338,7 @@ async function runNative<TArtifact>(input: {
     proposer: {
       kind: 'reflection-probe',
       async propose(ctx) {
+        await input.duringProposal?.(ctx)
         seen.push(ctx)
         return []
       },
@@ -911,11 +915,57 @@ describe('selfImprove shows a described artifact to every optimizer', () => {
 })
 
 describe('the native path records and shows what each cell measured', () => {
-  it('shows the reflective proposer the end of a long output', async () => {
-    const { ctx } = await runNative({
+  it('shows the reflective proposer the end of a long output and records its partial usage', async () => {
+    const { ctx, events } = await runNative({
       scenarioId: 'long',
       output: LONG_OUTPUT,
       judge: lateFailureJudge,
+      async duringProposal(ctx) {
+        for (const [inputTokens, outputTokens, cachedTokens, usageUnknown] of [
+          [0, 0, 0, false],
+          [0, 0, 0, true],
+          [10, 4, 2, false],
+          [3, 0, 1, true],
+        ] as const) {
+          const call = await ctx.costLedger!.runPaidCall({
+            actor: 'reflection',
+            channel: 'agent',
+            phase: ctx.costPhase!,
+            model: SNAPSHOT,
+            execute: async () => 'ok',
+            receipt: () => ({
+              model: SNAPSHOT,
+              inputTokens,
+              outputTokens,
+              cachedTokens,
+              usageUnknown,
+              actualCostUsd: 0,
+            }),
+          })
+          if (!call.succeeded) throw call.error
+        }
+      },
+    })
+    const receipts = ctx.costLedger!.list({ phase: ctx.costPhase! })
+    const zero = receipts.find((row) => !row.usageUnknown && row.inputTokens === 0)!
+    const absent = receipts.find((row) => row.usageUnknown && row.inputTokens === 0)!
+    expect(searchReceiptAccounting([absent]).tokens).toEqual({
+      status: 'unknown',
+      reason: expect.any(String),
+    })
+    expect(searchReceiptAccounting([zero, absent]).tokens).toMatchObject({
+      status: 'unknown',
+      cause: 'partial',
+      lowerBound: { inputTokens: 0, outputTokens: 0, cachedTokens: 0 },
+    })
+    const proposal = events.find(
+      (event) => event.kind === 'operation-recorded' && event.operationKind === 'candidate-generation',
+    )
+    expect(proposal?.accounting?.tokens).toEqual({
+      status: 'unknown',
+      cause: 'partial',
+      reason: expect.any(String),
+      lowerBound: { inputTokens: 13, outputTokens: 4, cachedTokens: 3 },
     })
     const prompt = reflectionPrompt(ctx)
     // The failure is at the end of the output, so the end must reach the prompt.

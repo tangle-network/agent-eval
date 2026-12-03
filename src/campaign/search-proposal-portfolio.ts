@@ -16,6 +16,7 @@ import type {
   SearchTokenCounts,
 } from './search-ledger-types'
 import type { SearchProposerView } from './search-summary'
+import { searchTokenAccounting } from './search-token-accounting'
 
 type Method = Readonly<Omit<SearchProposer, 'operationId'>>
 type MethodSettlement = NonNullable<SearchProposalDispatch['settlement']>
@@ -334,13 +335,11 @@ function combinedAccounting(parts: readonly SearchAttemptAccounting[]): SearchAt
     costs.add(cost)
   }
   return {
-    tokens: partialTokens
-      ? {
-          status: 'unknown',
-          reason: 'A method did not report complete tokens.',
-          ...(someTokens && { cause: 'partial' as const, lowerBound: totals }),
-        }
-      : { status: 'known', ...totals },
+    tokens: searchTokenAccounting(
+      totals,
+      partialTokens ? 'A method did not report complete tokens.' : undefined,
+      someTokens,
+    ),
     cost: costs.total(9),
   }
 }

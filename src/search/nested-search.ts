@@ -261,7 +261,7 @@ function outerResult<TConfig>(
     )
   }
   const score = metaSearchScore(inner, { requireVerifiedClaim: resourceBudget !== undefined })
-  const { spend, tokens } = inner.audit
+  const { spend } = inner.audit
   const metrics: Record<string, number> = {
     knownUsd: spend.knownUsd,
     floorUsd: spend.floorUsd,
@@ -274,18 +274,7 @@ function outerResult<TConfig>(
   }
   const outcome = nestedOutcome(score, inner, metrics, resourceBudget)
   const accounting: SearchAttemptAccounting = {
-    tokens:
-      tokens.unknownTokenAttempts > 0
-        ? {
-            status: 'unknown',
-            reason: `${tokens.unknownTokenAttempts} attempt(s) of inner search ${inner.searchId} recorded no token usage`,
-          }
-        : {
-            status: 'known',
-            inputTokens: tokens.inputTokens,
-            outputTokens: tokens.outputTokens,
-            cachedTokens: tokens.cachedTokens,
-          },
+    tokens: inner.tokens,
     cost: inner.cost,
   }
   const nested = recorder.blob('nested-search', {

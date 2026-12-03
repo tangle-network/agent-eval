@@ -28,6 +28,7 @@ import type {
   SearchOperationRecordedEvent,
   SearchOperationStartedEvent,
   SearchSplit,
+  SearchTokenAccounting,
 } from './search-ledger-types'
 import { searchCellId, searchNodeId, searchTaskSetDigest } from './search-state-identity'
 import { SearchLedgerIndexes } from './search-state-indexes'
@@ -258,7 +259,7 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
         `operation ${event.operationId} started as ${operation.operationKind} but recorded as ${event.operationKind}`,
       )
     }
-    const cost = this.spend.book(event.accounting)
+    const cost = this.spend.book(event.accounting, event.execution.kind !== 'deterministic')
     if (cost.unknown) this.audit.spend.unknownCostOperations += 1
     const reserved = operation.reservation?.usd ?? 0
     this.audit.spend.openReservationUsd -= reserved
@@ -816,6 +817,7 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
     lastOccurredAt: string | null
     audit: SearchAudit
     cost: SearchCostAccounting
+    tokens: SearchTokenAccounting
     budget: { headroomUsd: number | null; claimReserveUsd: number }
   } {
     const audit = this.audit
@@ -834,6 +836,7 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
         tokens: { ...audit.tokens },
       },
       cost: this.spend.costs.total(),
+      tokens: this.spend.tokenAccounting(),
       budget: this.spend.room(this.header?.budget),
     }
   }

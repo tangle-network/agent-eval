@@ -55,6 +55,7 @@ async function searchOptions(
     containment?: NestedSearchContainment
     tokenUsageUnknown?: boolean
     cellCost?: SearchCostAccounting
+    partialTokenUsage?: boolean
     proposalCost?: SearchCostAccounting
     maxNodes?: number
     deadline?: string
@@ -131,7 +132,14 @@ async function searchOptions(
         outcome: { status: 'passed', score, metrics: { score } },
         accounting: {
           tokens: outerOrInner?.tokenUsageUnknown
-            ? { status: 'unknown', reason: 'fixture did not report tokens' }
+            ? {
+                status: 'unknown',
+                reason: 'fixture did not report complete tokens',
+                ...(outerOrInner.partialTokenUsage && {
+                  cause: 'partial' as const,
+                  lowerBound: { inputTokens: 2, outputTokens: 1, cachedTokens: 1 },
+                }),
+              }
             : { status: 'known', inputTokens: 2, outputTokens: 1, cachedTokens: 0 },
           cost: outerOrInner?.cellCost ?? { status: 'known', usd: 0, source: 'free' },
         },
@@ -517,6 +525,7 @@ describe('nested search resource budgets on zero-dollar models', () => {
     budget?: NestedSearchResourceBudget
     expectedError?: string
     tokenUsageUnknown?: boolean
+    partialTokenUsage?: boolean
     pricedSeat?: boolean
     unpricedProposal?: boolean
   }> = [
@@ -540,6 +549,13 @@ describe('nested search resource budgets on zero-dollar models', () => {
       tokenUsageUnknown: true,
       expectedError: 'inner-resource-unknown',
     },
+    {
+      name: 'measured token floor exceeds cap',
+      budget: { ...allowed, maxTokens: 1 },
+      tokenUsageUnknown: true,
+      partialTokenUsage: true,
+      expectedError: 'inner-resource-budget-exceeded',
+    },
   ]
   it.each(cases)(
     'scores only eligible inner claims with $name',
@@ -554,6 +570,7 @@ describe('nested search resource budgets on zero-dollar models', () => {
         outerJudge: judge,
       })
       let seatUsd = 0
+      let innerAttempts = 0
       const { state } = await runNestedSearch({
         ...outer,
         maxExpansions: 0,
@@ -566,6 +583,7 @@ describe('nested search resource budgets on zero-dollar models', () => {
               searchId,
               containment,
               ...(test.tokenUsageUnknown ? { tokenUsageUnknown: true } : {}),
+              ...(test.partialTokenUsage ? { partialTokenUsage: true } : {}),
               ...(test.pricedSeat && {
                 cellCost: {
                   status: 'known',
@@ -580,6 +598,7 @@ describe('nested search resource budgets on zero-dollar models', () => {
             }),
           )
           expect(result.claim?.decision).toBe('ship')
+          innerAttempts = result.state.audit.attempts
           seatUsd = test.pricedSeat ? 0.25 * result.state.audit.attempts : 0
           expect(result.state.audit.spend.knownUsd).toBe(seatUsd)
           return result.state
@@ -587,6 +606,12 @@ describe('nested search resource budgets on zero-dollar models', () => {
       })
       expect(state.cells()).toHaveLength(1)
       const [attempt] = state.cells()
+      if (test.tokenUsageUnknown) {
+        expect(attempt?.tokensKnown).toBe(false)
+        expect(attempt?.tokensUnknown?.cause).toBe(test.partialTokenUsage ? 'partial' : null)
+        const n = test.partialTokenUsage ? innerAttempts : 0
+        expect(attempt?.tokens).toEqual({ inputTokens: 2 * n, outputTokens: n, cachedTokens: n })
+      }
       if (test.pricedSeat) {
         expect(seatUsd).toBeGreaterThan(0)
         expect(state.cost).toMatchObject({

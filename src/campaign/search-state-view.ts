@@ -12,6 +12,7 @@ import type {
   SearchLedgerHash,
   SearchOpenedEvent,
   SearchSplit,
+  SearchTokenAccounting,
 } from './search-ledger-types'
 import type { SearchLedgerIndexes } from './search-state-indexes'
 import type { SearchState } from './search-state-projection'
@@ -64,6 +65,8 @@ export class SearchStateView {
   readonly lastOccurredAt: string | null
   /** Cost of all recorded attempts and operations, retaining the seat valuation and tariff bases. */
   readonly cost: SearchCostAccounting
+  /** Combined usage, including the measured portion when some records are incomplete. */
+  readonly tokens: SearchTokenAccounting
   readonly audit: SearchAudit
   readonly completion: SearchCompletion
   /**
@@ -86,6 +89,7 @@ export class SearchStateView {
     this.head = position.head
     this.lastOccurredAt = position.lastOccurredAt
     this.cost = position.cost
+    this.tokens = position.tokens
     this.audit = position.audit
     this.budget = position.budget
     const reasons = state.incompleteReasons()
