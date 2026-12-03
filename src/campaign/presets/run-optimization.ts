@@ -67,6 +67,14 @@ import type {
   SearchOperationRecordedEvent,
   SearchTask,
 } from '../search-ledger-types'
+import {
+  type SearchPlan,
+  type SearchPlanReport,
+  type SearchPlanReportUnavailable,
+  type SearchPlanRequest,
+  storedSearchPlan,
+  storedSearchPlanReport,
+} from '../search-plan'
 import { incumbent, type SearchPolicy } from '../search-policy'
 import { renderSearchSummary, searchProposerView } from '../search-summary'
 import { type CampaignStorage, createRunCostLedger, fsCampaignStorage } from '../storage'
@@ -162,6 +170,7 @@ export async function runOptimization<TScenario extends Scenario, TArtifact>(
     recorder: {
       ledger: binding.ledger,
       storage,
+      plan: optimizationPlan(opts, binding.plan, allocation),
       // The recorder reserves the test scenarios in the shared ledger before
       // it writes the opening.
       finalEvidence: finalEvidence && {
@@ -296,6 +305,45 @@ function scenarioTask(scenario: Scenario): SearchTask {
   }
 }
 
+/** The one lane every cell of the loop runs on. */
+const CELL_LANE = 'campaign'
+
+/**
+ * Search plan: the plan this loop states as its search opens. The loop knows
+ * the most designs it will propose, its allocator, its one lane and that the
+ * composite is a continuous score; a rate, a price, a balance or a setting
+ * comes from the binding and replaces what is here. A loop given no plan
+ * input records its plan without warning: every flag is stored in the header
+ * and `agent-eval search show` prints it.
+ */
+function optimizationPlan<TScenario extends Scenario, TArtifact>(
+  opts: RunOptimizationOptions<TScenario, TArtifact>,
+  stated: SearchLedgerBinding['plan'],
+  allocation: SearchAllocator,
+): SearchPlanRequest | undefined {
+  if (stated === false) return undefined
+  return {
+    designs: opts.populationSize * opts.maxGenerations,
+    allocation,
+    tiers: [
+      {
+        id: CELL_LANE,
+        rate: {
+          lane: CELL_LANE,
+          cellsPerDay: null,
+          tokensPerCell: null,
+          listUsdPerCell: null,
+          seatPercentPerCell: null,
+          boxMinutesPerCell: null,
+          source: { kind: 'supplied' },
+        },
+      },
+    ],
+    outcome: { kind: 'continuous' },
+    ...(stated ?? { onWarning: () => {} }),
+  }
+}
+
 /** One lane that measures each candidate cell through the surface nodes. */
 function optimizationExecutor<TScenario extends Scenario, TArtifact>(
   run: OptimizationRun<TScenario, TArtifact>,
@@ -305,7 +353,7 @@ function optimizationExecutor<TScenario extends Scenario, TArtifact>(
   const scenarioById = new Map(nodes.scenarios().map((scenario) => [scenario.id, scenario]))
   return {
     lanes: () => optimizationLanes(opts, candidateConcurrency),
-    place: () => 'campaign',
+    place: () => CELL_LANE,
     run: (work) => nodes.runCell(work, scenarioById),
     adopt: (work) => nodes.adoptCell(work),
   }
@@ -318,7 +366,7 @@ function optimizationLanes<TScenario extends Scenario, TArtifact>(
 ): SearchLane[] {
   return [
     {
-      name: 'campaign',
+      name: CELL_LANE,
       capacity: candidateConcurrency * (opts.maxConcurrency ?? 2),
       costCap: 'estimate',
       cellUsd: 0,
@@ -544,6 +592,14 @@ function optimizationResult<TScenario extends Scenario, TArtifact>(
     }))
   const baselineCampaign = nodes.campaign(state, state.rootNodeId!)
   const heldOutCells = nodes.heldOutCells(state)
+  const readBlob = (ref: Parameters<SearchRecorder['readBlob']>[0]): unknown => {
+    try {
+      return recorder.readBlob(ref)
+    } catch {
+      return undefined
+    }
+  }
+  const plan = storedSearchPlan(state, readBlob)
   return {
     generations,
     baselineSurface,
@@ -564,6 +620,7 @@ function optimizationResult<TScenario extends Scenario, TArtifact>(
     ...(heldOutCells.length > 0 ? { heldOutCells } : {}),
     ...(result.claim ? { searchClaim: result.claim } : {}),
     ...(result.claimVerification ? { searchClaimVerification: result.claimVerification } : {}),
+    ...(plan ? { searchPlan: { plan, report: storedSearchPlanReport(state, readBlob) } } : {}),
   }
 }
 
@@ -783,6 +840,13 @@ export interface RunOptimizationResult<TArtifact, TScenario extends Scenario> {
   searchClaim?: SearchClaim
   /** The claim made again from the ledger alone; absent without a claim. */
   searchClaimVerification?: SearchClaimVerification
+  /** What the search stated before its first cell, and that plan against the
+   *  ledger it closed with (or why there is no comparison; null while the
+   *  search is open). Absent when the search opened without a plan. */
+  searchPlan?: {
+    plan: SearchPlan
+    report: SearchPlanReport | SearchPlanReportUnavailable | null
+  }
 }
 
 function immutableProposalSnapshot<T>(value: T, label: string): T {

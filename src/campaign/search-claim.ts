@@ -997,6 +997,24 @@ function resamplesAt(confidence: number): number {
   return Math.max(RESAMPLES, Math.ceil(TAIL_RESAMPLES / ((1 - confidence) / 2)))
 }
 
+/**
+ * The binary alternative of the claim's power check: per unit, the rate at
+ * which a finalist passes where the root fails (`win`) and fails where the
+ * root passes (`loss`). `discordance` is either rate with no effect.
+ */
+export function searchClaimBinaryAlternative(input: {
+  minimumEffect: number
+  pooledVariance: number
+  scale: number
+}): { discordance: number; win: number; loss: number } {
+  const s = input.scale
+  const shift = Math.min(1, input.minimumEffect / s)
+  const discordance = Math.min(0.5, input.pooledVariance / (2 * s * s))
+  const loss = Math.max(0, discordance - shift / 2)
+  const win = Math.min(1 - loss, loss + shift)
+  return { discordance, win, loss }
+}
+
 function rootDecision(
   root: string,
   fate: 'kept' | 'replaced' | 'unscored',
@@ -1353,10 +1371,11 @@ function claimPower(input: SearchClaimPowerInput, cache: Map<string, number>): K
     let call: PairedPromotionPowerCall
     if (estimator.kind === 'binary') {
       const s = estimator.scale
-      const shift = Math.min(1, minimumEffect / s)
-      const discordance = Math.min(0.5, variance / (2 * s * s))
-      const loss = Math.max(0, discordance - shift / 2)
-      const win = Math.min(1 - loss, loss + shift)
+      const { win, loss } = searchClaimBinaryAlternative({
+        minimumEffect,
+        pooledVariance: variance,
+        scale: s,
+      })
       const concordant = Math.max(0, 1 - win - loss)
       alternative = {
         cells: [

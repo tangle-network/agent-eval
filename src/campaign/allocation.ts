@@ -49,11 +49,34 @@ export interface SearchRungDecision {
   reason: string
 }
 
+/**
+ * What an allocator's rule allocates on a search's splits, before any evidence
+ * exists: the figures a plan counts cells from, so the plan and the allocator
+ * cannot state two schedules.
+ */
+export interface SearchAllocationSchedule {
+  /** The split nodes are ranked on. */
+  split: 'selection' | 'train'
+  /** Repeats of each task. */
+  reps: number
+  /** A node advances when it ranks in the top 1/eta of the nodes that finished
+   * its rung; null when the allocator has one rung and holds no node back. */
+  eta: number | null
+  /** What each rung adds to the rung below it, first to last: units of the
+   * ranked split and the tasks they hold, one repeat. */
+  rungs: Array<{ units: number; tasks: number }>
+  /** Train feedback every non-root node also runs; the root runs it too. */
+  feedback: { units: number; tasks: number }
+}
+
 export interface SearchAllocator {
   /** Recorded as the search's `policy.allocation`. */
   readonly name: string
   /** Repeats of each task. The claim runs its test cells at the same repeats. */
   readonly reps: number
+  /** The schedule this allocator's rule gives on `header`'s splits. A rung
+   * whose units a chooser picks later is counted from the seeded order. */
+  schedule?(header: SearchOpenedEvent): SearchAllocationSchedule
   /** Every cell the node needs through `rung`. The kernel allocates the ones
    * missing; a node that was never advanced is at rung 0. */
   plan(state: SearchStateView, nodeId: string, rung: number): SearchCellPlan[]
@@ -98,6 +121,22 @@ export function uniform(options: { reps?: number } = {}): SearchAllocator {
   return {
     name: reps === 1 ? 'uniform' : `uniform(reps=${reps})`,
     reps,
+    schedule(header) {
+      const size = (split: 'train' | 'selection') => ({
+        units: unitsOf(header.splits[split].tasks).size,
+        tasks: header.splits[split].tasks.length,
+      })
+      // Non-root cells on a selection split are the screen and train cells the
+      // feedback; with no selection split the train cells are what is ranked.
+      const ranked = header.splits.selection.tasks.length > 0 ? 'selection' : 'train'
+      return {
+        split: ranked,
+        reps,
+        eta: null,
+        rungs: [size(ranked)],
+        feedback: ranked === 'selection' ? size('train') : { units: 0, tasks: 0 },
+      }
+    },
     plan: (state, nodeId) => cells(state, nodeId === state.rootNodeId),
     screenSize: (state) => cells(state, false).length,
     advance: () => [],
@@ -383,6 +422,22 @@ export function asha(options: AshaOptions = {}): SearchAllocator {
   return {
     name,
     reps,
+    schedule(header) {
+      const layout = ashaLayout(header, { units, trainUnits })
+      return {
+        split: layout.split,
+        reps,
+        eta,
+        rungs: layout.sizes.map((size, rung) => ({
+          units: size - (rung === 0 ? 0 : layout.sizes[rung - 1]!),
+          tasks: layout.cellsThrough[rung]! - (rung === 0 ? 0 : layout.cellsThrough[rung - 1]!),
+        })),
+        feedback: {
+          units: new Set(layout.feedback.map((task) => task.unitId)).size,
+          tasks: layout.feedback.length,
+        },
+      }
+    },
     plan(state, nodeId, rung) {
       const layout = layoutOf(state)
       return layout ? cellsThrough(layout, rung, nodeId === state.rootNodeId) : []

@@ -14,9 +14,11 @@
  * compact text a proposer reads, on the search's own ranking split (the
  * selection split when the search declares one, else train). There is no
  * local HTML renderer; the hosted store's page is the visual view (§5 of the
- * search-tree design). A lens flag adds that lens's text form after the
- * summary, so an agent reads what a person sees; `--json` prints the lens
- * results as JSON instead, the shape a view renders.
+ * search-tree design). A search that opened with a plan prints it next: what
+ * the search stated it would cost and resolve, every flag, and, once closed,
+ * the plan against the realized ledger. A lens flag adds that lens's text
+ * form after that, so an agent reads what a person sees; `--json` prints the
+ * lens results as JSON instead, the shape a view renders.
  *
  * `show --meta` reads every ledger it is given and prints the `metaSearch`
  * lens over them instead of one search's summary: each search as one node
@@ -31,6 +33,12 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { replaySearchLedgerText } from './campaign/search-ledger'
 import type { SearchArtifactRef } from './campaign/search-ledger-types'
+import {
+  renderSearchPlan,
+  renderSearchPlanReport,
+  storedSearchPlan,
+  storedSearchPlanReport,
+} from './campaign/search-plan'
 import type { SearchStateView } from './campaign/search-state'
 import { renderSearchSummary } from './campaign/search-summary'
 import { hostedTenantFromEnv } from './hosted/client'
@@ -61,8 +69,11 @@ const USAGE = `usage: agent-eval search <subcommand> ...
         Verifies the ledger and prints its search summary: the leading nodes
         against the root, the most recently discarded nodes and why, and a log
         of recent proposals. The same text a proposer reads as context, on the
-        search's own ranking split. Each lens flag adds that lens's text form
-        (search-tree-design §12) below the summary — the same JSON
+        search's own ranking split. A search that opened with a plan prints it
+        next (cells, cost, what its claim resolves, every flag) and, once
+        closed, the plan against the realized ledger; both are read from the
+        blobs the ledger names, verified by digest. Each lens flag adds that
+        lens's text form (search-tree-design §12) below them — the same JSON
         Intelligence, discovery lab, VerticalBench and agent-runtime read.
         --tree           the tidy tree of nodes and edges.
         --operator-yield outcome counts and yield per known dollar, by edge operator.
@@ -164,9 +175,26 @@ async function runShowCommand(argv: string[]): Promise<number> {
     process.stdout.write(`${JSON.stringify(json, null, 2)}\n`)
     return 0
   }
-  const sections = [renderSearchSummary(state, { split }), ...lenses.map((lens) => lens.text)]
+  const sections = [
+    renderSearchSummary(state, { split }),
+    ...searchPlanSections(state, path),
+    ...lenses.map((lens) => lens.text),
+  ]
   process.stdout.write(`${sections.join('\n\n')}\n`)
   return 0
+}
+
+/**
+ * The plan a search opened with and, once closed, that plan against the
+ * realized ledger. Empty for a search that opened without a plan. The summary
+ * above stays what a proposer reads; the plan is for whoever runs the search.
+ */
+function searchPlanSections(state: SearchStateView, ledgerPath: string): string[] {
+  const read = ledgerBlobReader(ledgerPath)
+  const plan = storedSearchPlan(state, read)
+  if (!plan) return []
+  const report = storedSearchPlanReport(state, read)
+  return [renderSearchPlan(plan), ...(report ? [renderSearchPlanReport(report)] : [])]
 }
 
 async function runShowMetaCommand(argv: string[]): Promise<number> {
