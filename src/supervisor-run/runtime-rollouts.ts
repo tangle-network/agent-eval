@@ -29,7 +29,12 @@ interface Execution {
   taskRef?: string
   outRef?: string
   at?: string
-  captures: Array<{ ref: string; attemptId?: string; rowAttemptId?: string; admissionRoot?: string }>
+  captures: Array<{
+    ref: string
+    attemptId?: string
+    rowAttemptId?: string
+    admissionRoot?: string
+  }>
 }
 
 interface NodeFacts {
