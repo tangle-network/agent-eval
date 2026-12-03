@@ -240,6 +240,7 @@ function openAttempt<TScenario extends Scenario, TArtifact>(
 
   // The harness builds this attempt's runtime reported; the cell keeps the distinct ones.
   const observedHarnesses: AgentProfileHarness[] = []
+  let observedExecutionRunId: string | undefined
   const ctx: DispatchContext = {
     cellId: args.slot.cellId,
     runAttemptId: args.runAttemptId,
@@ -257,9 +258,23 @@ function openAttempt<TScenario extends Scenario, TArtifact>(
         typeof receipt.harnessVersion === 'string' ? receipt.harnessVersion.trim() : ''
       observedHarnesses.push({ id, ...(version ? { version } : {}) })
     },
+    observeExecutionRun(runId) {
+      if (typeof runId !== 'string' || !runId.trim()) {
+        throw new ValidationError('observeExecutionRun: the receipt names no execution run')
+      }
+      if (observedExecutionRunId !== undefined && observedExecutionRunId !== runId) {
+        throw new ValidationError(
+          'observeExecutionRun: the attempt already names another execution run',
+        )
+      }
+      observedExecutionRunId = runId
+    },
   }
   return {
     observedHarnesses,
+    get observedExecutionRunId() {
+      return observedExecutionRunId
+    },
     attempt,
     attemptDir,
     attemptPrefix,
@@ -542,9 +557,15 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
   // flushed trace is final; its reference goes on the cell, the failure
   // receipt and the cache alike.
   await trace.flush()
-  const traceRef: SearchTraceRef = trace.traceRef?.() ?? {
+  const capturedTrace: SearchTraceRef = trace.traceRef?.() ?? {
     unknown: `the trace writer of campaign cell ${args.slot.cellId} exposes no trace identity`,
   }
+  const traceRef =
+    'traceId' in capturedTrace &&
+    capturedTrace.execRunId === null &&
+    run.observedExecutionRunId !== undefined
+      ? { ...capturedTrace, execRunId: run.observedExecutionRunId }
+      : capturedTrace
 
   const cell = withCurrentAgentEvidence<TArtifact>(
     {

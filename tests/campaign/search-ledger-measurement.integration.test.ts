@@ -976,11 +976,13 @@ describe('the native path records and shows what each cell measured', () => {
   })
 
   it('records every judge dimension and the trace of the measuring attempt on each native cell', async () => {
+    const executionRunId = 'retained-native-graph'
     const { events, nativeDir } = await runNative({
       scenarioId: 'long',
       output: LONG_OUTPUT,
       judge: lateFailureJudge,
       beforeAnswer: (ctx) => {
+        ctx.observeExecutionRun?.(executionRunId)
         ctx.trace.span('agent.step', { step: 1 }).end()
         // Opened and never ended: the writer cannot write it, and says so.
         ctx.trace.span('agent.abandoned')
@@ -996,7 +998,7 @@ describe('the native path records and shows what each cell measured', () => {
     const traceRef = settled[0]!.traceRef as { traceId: string }
     expect(traceRef).toEqual({
       traceId: expect.stringMatching(/^[0-9a-f]{32}$/),
-      execRunId: null,
+      execRunId: executionRunId,
       spansWritten: 1,
       spansDropped: 1,
     })
