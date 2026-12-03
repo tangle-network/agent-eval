@@ -228,7 +228,12 @@ describe('a search plan states cost and resolution before the first cell', () =>
       tiers: [{ id: 'team', rate: rate('seat', { listUsdPerCell: 6.39 }) }],
       rungs: [],
       // A comparison run by hand tests every design whatever its power.
-      claim: { tier: 'team', testUnits: 23, minimumEffect: 0.1, underpowered: 'test-every' as const },
+      claim: {
+        tier: 'team',
+        testUnits: 23,
+        minimumEffect: 0.1,
+        underpowered: 'test-every' as const,
+      },
       outcome: { kind: 'binary' as const, rootPassRate: 8 / 23 },
       seed: 23,
     }
@@ -529,9 +534,9 @@ describe('a search plan states cost and resolution before the first cell', () =>
     const unrated = { ...input, tiers: [{ id: 'l1', rate: rate('plan') }] }
     expect(flag(planSearch(unrated), 'limit-unchecked')).toMatchObject({ refuses: false })
     expect(flag(planSearch(unrated), 'unaffordable')).toBeUndefined()
-    expect(
-      planSearch({ ...unrated, settings: { refuseUnaffordable: true } }).verdict.status,
-    ).toBe('refused')
+    expect(planSearch({ ...unrated, settings: { refuseUnaffordable: true } }).verdict.status).toBe(
+      'refused',
+    )
     // The header's cell limit caps the most the search can allocate, and the cost with it.
     const capped = planSearch({ ...input, limits: { cells: 600 } })
     expect(capped.totals.cells).toBe(60_006)
@@ -1238,9 +1243,7 @@ describe('a search stores its plan when it opens and reports against it when it 
     expect(report.totals.days.realized).toBeGreaterThan(0)
     // Every cell held its box half a minute, at 2 cents a minute.
     expect(report.totals.infrastructureUsd.planned).toBeCloseTo(0.01 * plan.totals.cells, 9)
-    expect(report.totals.infrastructureUsd.boxMinutes).toBe(
-      0.5 * result.state.audit.cells.settled,
-    )
+    expect(report.totals.infrastructureUsd.boxMinutes).toBe(0.5 * result.state.audit.cells.settled)
     expect(report.totals.infrastructureUsd.realized).toBeCloseTo(
       0.01 * result.state.audit.cells.settled,
       9,
@@ -1687,11 +1690,7 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
         for (const decision of decisions) {
           if (decision.decision.status !== 'advanced') continue
           await recorder.decideNode(decision)
-          await measure(
-            decision.nodeId,
-            decision.decision.rung,
-            decision.nodeId === nodes[best],
-          )
+          await measure(decision.nodeId, decision.decision.rung, decision.nodeId === nodes[best])
         }
       }
     }
@@ -1822,13 +1821,28 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
       if (result.topRung) topRung += 1
       if (result.tested) tested += 1
     }
-    const advanced = meanError('designs on the top rung', row(plan, 'rung-1').designs, counts, simulations)
-    const reached = proportionError('reaches the top rung', planScreen.reachesTopRung, topRung, runs)
+    const advanced = meanError(
+      'designs on the top rung',
+      row(plan, 'rung-1').designs,
+      counts,
+      simulations,
+    )
+    const reached = proportionError(
+      'reaches the top rung',
+      planScreen.reachesTopRung,
+      topRung,
+      runs,
+    )
     const chosen = proportionError('goes to test', planScreen.goesToTest!, finalists, runs)
     // The claim runs its test only when a design on the top rung beats the
     // root, and tests as many of those as it may: the plan's claim row.
     const ran = proportionError('the claim runs its test', planScreen.testRuns!, tested, runs)
-    const claimed = meanError('nodes on the claim', row(plan, 'claim').designs, claimNodes, simulations)
+    const claimed = meanError(
+      'nodes on the claim',
+      row(plan, 'claim').designs,
+      claimNodes,
+      simulations,
+    )
     expect(tested).toBeLessThan(runs)
     expect(row(plan, 'claim').upper.designs).toBe(4)
     // Each planned figure within 3.5 standard errors of the realized one.
@@ -1883,8 +1897,18 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
       counts.push(result.top.length)
       if (result.topRung) topRung += 1
     }
-    const advanced = meanError('designs on the top rung', row(plan, 'rung-1').designs, counts, simulations)
-    const reached = proportionError('reaches the top rung', planScreen.reachesTopRung, topRung, runs)
+    const advanced = meanError(
+      'designs on the top rung',
+      row(plan, 'rung-1').designs,
+      counts,
+      simulations,
+    )
+    const reached = proportionError(
+      'reaches the top rung',
+      planScreen.reachesTopRung,
+      topRung,
+      runs,
+    )
     expect(advanced.standardErrors, advanced.label).toBeLessThan(3.5)
     expect(reached.standardErrors, reached.label).toBeLessThan(3.5)
     expect(advanced.realized).toBeGreaterThan(row(plan, 'rung-1').barrier.designs)
@@ -1926,8 +1950,18 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
       counts.push(result.top.length)
       if (result.topRung) topRung += 1
     }
-    const advanced = meanError('designs on the top rung', row(plan, 'rung-2').designs, counts, simulations)
-    const reached = proportionError('reaches the top rung', planScreen.reachesTopRung, topRung, runs)
+    const advanced = meanError(
+      'designs on the top rung',
+      row(plan, 'rung-2').designs,
+      counts,
+      simulations,
+    )
+    const reached = proportionError(
+      'reaches the top rung',
+      planScreen.reachesTopRung,
+      topRung,
+      runs,
+    )
     expect(advanced.standardErrors, advanced.label).toBeLessThan(3.5)
     expect(reached.standardErrors, reached.label).toBeLessThan(3.5)
   })

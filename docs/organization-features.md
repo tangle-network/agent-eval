@@ -77,13 +77,13 @@ Each arm has its own design. The command takes `--design <arm>=<design.json>` on
 
 A cell joins to its run record by the trace id its settled attempt recorded, else by its latest attempt's run id. No ledger field is added.
 
-A proposer declares a child's invariants in the child's attribution record (`SearchProposedChild.attribution`), which the kernel stores with the proposal and never reads:
+A proposer declares a child's invariants in the child's attribution record (`SearchProposedChild.attribution`), which the kernel stores with the proposal, or with the intake for a design the caller supplied before the search (`SearchPoolCandidate.attribution`, which `runDesignSearch` fills from its `organization.invariants`), and never reads:
 
 ```json
 { "organization": { "schema": "organization-design.v1", "invariants": [] } }
 ```
 
-The root was not proposed, so its invariants come from the caller (`rootInvariants`, or `--root-design`). `organizationLens(state, { readArtifact, recordFor, rootInvariants })` returns features and formation per node, over all of its cells and per split. A cell with no run record stays in both denominators. Two proposals that declare one node differently are reported as a gap, and the first declaration stands.
+The root was not proposed, so its invariants come from the caller (`rootInvariants`, or `--root-design`). `organizationLens(state, { readArtifact, recordFor, rootInvariants })` returns features and formation per node, over all of its cells and per split, with the node's score as assigned (every cell; comparisons rest on it) and as formed (the cells whose design formed; a description, never a comparison). A cell with no run record stays in both denominators. Two intakes or proposals that declare one node differently are reported as a gap, and the first declaration stands.
 
 ## Validity
 

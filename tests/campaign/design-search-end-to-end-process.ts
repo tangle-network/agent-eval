@@ -11,7 +11,8 @@ import { type NoiseFloorRecord, runDesignSearch } from '../../src/campaign'
 import { cellRunner, endToEndOptions, noiseFloorPath } from './design-search-end-to-end-world'
 
 const [dir, stallAfter] = process.argv.slice(2)
-if (!dir || !stallAfter) throw new Error('usage: design-search-end-to-end-process <dir> <stallAfter>')
+if (!dir || !stallAfter)
+  throw new Error('usage: design-search-end-to-end-process <dir> <stallAfter>')
 
 // A pending promise does not keep a process alive; this timer does.
 const alive = setInterval(() => {}, 1_000)

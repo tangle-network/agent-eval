@@ -104,9 +104,7 @@ export function searchNodeOrganizationAttributions(
     registering.push({ operationId, role: 'proposal' })
   }
   for (const { operationId, role } of registering) {
-    const ref = state
-      .operation(operationId)
-      ?.artifacts.find((artifact) => artifact.role === role)
+    const ref = state.operation(operationId)?.artifacts.find((artifact) => artifact.role === role)
     if (ref === undefined) continue
     const blob = readArtifact(ref) as Partial<SearchProposalBlob | SearchIntakeBlob> | undefined
     const kind = role === 'intake' ? 'search-intake' : 'search-proposal'

@@ -583,7 +583,7 @@ This package stores it, gives it a digest and measures it through a callback; it
 The node's digest is the canonical JSON of `spec`.
 `factors` is an optional typed record of named features, stored with the node and outside its digest: the kernel never interprets it.
 
-`runDesignSearch` turns every part of the kernel's path on for a control and a pool of designs:
+`runDesignSearch` turns every part of the kernel's path on for a control and a pool of designs; [design-search.md](design-search.md) gives its purpose, every setting with its default, and what its results do not claim:
 
 ```ts
 import { openSearchLedger, runDesignSearch, verifySearchClaim } from '@tangle-network/agent-eval/campaign'
@@ -613,9 +613,12 @@ verifySearchClaim(result.state)  // { status: 'verified' }
   `verifySearchTaskDraw(header, record)` makes the draw again from the record and compares; the preset runs it on every open.
 - **Pool intake.** Every pool design is registered through the proposer port's intake, in the kernel's seeded order, before any cell is allocated.
   A pool design that repeats the control or another design is refused.
-- **Screen.** `asha(options.allocation)` screens on the selection split.
+- **Plan.** The search states its plan as it opens (`openSearchPlan`): the pool, and what a follow-on proposer may add, as the designs; the allocator; one tier on the lanes priced at the dearest lane's cell; a continuous outcome; the dataset's unused units; and the noise floor when `noiseFloor` is given. `plan` replaces any of these, and `plan: false` opens without one. `result.plan` holds the plan and its report against the closed ledger.
+- **Noise floor.** `runDesignNoiseFloor(options, { ledger })` runs the control's A/A on the same draw, lanes and executor, from `kernelSearchOpening` through `noiseFloorOpening`, at the claim form's finalist count and the allocator's repeats; its record, passed as `noiseFloor`, sizes the plan's claim and flags a minimum effect under the floor.
+- **Screen.** `asha(options.allocation)` screens on the selection split, with its `randomPromotion` share when one is set; `result.screen` is the `screenFalseDrop` lens.
   Train cells are a proposer's feedback and never enter a rank, so `trainUnits` defaults to 0 unless a follow-on `proposer` is given.
-- **Claim.** The test units are run once, on the control and at most 3 finalists, and the search closes with the claim: a pool larger than 3 is claimed only on its top 3 by selection rank, never on every design against the control.
+- **Claim.** The test units are run once, on the control and at most `objective.claimForm.maxFinalists` finalists (3 by default), and the search closes with the claim in the header's form: a pool larger than that is claimed only on its best by selection rank, never on every design against the control. Cells that grade planted items beside the real answer (`gradeWithPlants`) carry the judge's error into the claim.
+- **Readings.** `result.estimates` is the `reportedEstimates` lens: a finalist at its test gain, any other design at its selection mean pooled toward its peers. With `organization`, each pool design's invariants ride on its intake's attribution record and `result.organization` is the `organizationLens`: per design, the score as assigned and as formed, the formation rate and the organization features.
 - **Sealed units.** `finalEvidence` is the operator's shared final-evidence policy, described under [Run a search: the kernel](#run-a-search-the-kernel).
   The preset hands the recorder the drawn test tasks as the final roster and the train and selection tasks as development; each task is one scenario whose id is the task id and whose unit is written where the claim's `independentUnit` reads it, so that path may not start with `id` or `kind`.
   The recorder reserves the test units before it writes the opening, so a draw whose test units an earlier search reserved is refused, and a new comparison or certification search on a file ledger is refused without the policy.
@@ -695,7 +698,8 @@ Outputs:
   `claim.test` says what the claim will do: `run` when a finalist count reaches the target power (the claim tests the largest such count), and `test-cannot-resolve` when none does.
   The kernel then runs no test cell and closes with the root, so the plan counts no claim cell.
   A claim that runs tests only finalists that beat the root on the top rung, and none when no design does, so the claim row's expected count is the mean over the seeded screens; its `barrier` and `upper` counts are the root and every finalist the claim may test.
-  A comparison run outside the kernel can state `claim.underpowered: 'estimate'`; its test is planned at every finalist as an estimate with an interval.
+  `claim.underpowered` says what a claim does when no finalist count reaches the target power: `no-test` closes it `test-cannot-resolve` with no test cell; `estimate` is the kernel claim under `claimForm.onUnresolvable: 'estimate'`, planned as a test of 1 finalist whose effect is reported with an interval; `test-every` is a comparison run outside the kernel, planned at every finalist as an estimate.
+  `SearchRecorder.open` sets it, and the finalist count, from the header's claim form.
   `claim.finalists` describes the claim and does not set it.
 - **The screen.** The probability that the truly best design is measured on every unit, that it ranks within the claim's finalists, and that it goes to test, with each rung's share, and the probability that the claim runs its test at all (`testRuns`); simulated under the least favourable arrangement, where it leads every other design and the root by exactly the minimum effect.
   `settings.screenSimulations` sets the number of simulated screens (2000 by default); each probability carries its Monte Carlo error.
@@ -707,21 +711,26 @@ Flags and the settings that turn them into refusals (`SEARCH_PLAN_DEFAULTS` hold
 | `over-balance` | the upper infrastructure dollars exceed the stated balance | `refuseOverBalance`, on by default |
 | `balance-unchecked` | a balance is stated and some cells have no infrastructure price | `refuseOverBalance`, on by default |
 | `check-on-shared-host` | the per-cell check runs on a host other work shares | `refuseSharedCheckHost`, on by default |
-| `cannot-resolve` | the planned finalist count does not reach the target power, or the claim cannot be made | `onUnresolvable: 'refuse'` and no finalist count reaches it; the default `'admit'` records what the claim will do |
+| `cannot-resolve` | the planned finalist count does not reach the target power, or the claim cannot be made | `refuseUnresolvable` and no finalist count reaches it; off by default, which records what the claim will do |
+| `under-noise-floor` | the plan reads a noise floor and the claim's minimum effect is under its difference at the test units | `refuseUnresolvable`, off by default |
+| `contrasts-unplanned` | the claim form registers pairwise or top-k contrasts, which the plan does not size; the claim decides at its own power check which of them decide | never |
 | `selection-on-unvalidated-tier` | a rung on a tier other than the claim's has no record that covers it | `refuseUnvalidatedSelection`, off by default |
 | `unaffordable` | the expected totals exceed a stated limit on days, list dollars, seat percent, cells or nodes | `refuseUnaffordable`, off by default; never when only the upper totals exceed it |
 | `limit-unchecked` | a limit is stated and some cells have no rate for it | `refuseUnaffordable`, off by default |
 | `pool-shortfall` | the search needs more task units than are unused | `refusePoolShortfall`, off by default |
 | `balance-unknown`, `unmetered`, `planning-only`, `noise-not-measured` | a figure cannot be checked or priced, the plan budgets what no allocator runs, or an earlier ledger gave no variance | never |
 
-A limit refusal is a `SearchPlanRefusedError` (a `LimitExceededError`); a refusal of the design (`cannot-resolve`, `selection-on-unvalidated-tier`) is a `SearchPlanUnsoundError` (a `ValidationError`). Both carry the plan.
+A limit refusal is a `SearchPlanRefusedError` (a `LimitExceededError`); a refusal of the design (`cannot-resolve`, `under-noise-floor`, `selection-on-unvalidated-tier`) is a `SearchPlanUnsoundError` (a `ValidationError`). Both carry the plan.
 
 A tier validity record (`measureSearchTierValidity`) holds two measurements: the spread between two known-different designs on the tier, by the paired decision, at equal cost (their dollars per cell are known, and within `maxCostRatio` when that rule is set); and the rank agreement with the tier above over randomly promoted designs, by a sealed measure validity study whose direction a few calibration designs fix.
 The claim's tier is the reference and needs no record.
 A rung on any other tier needs a valid record of that tier whose rank agreement names the next tier of the plan and rests on at least `tierMinPromoted` promoted designs (30 by default); the flag says which condition failed.
-Rungs on several tiers and random promotions are planning only: no allocator assigns a rung to a cell size or promotes at random, so the designs a validity record needs are gathered by running them on both tiers by hand. The plan flags both as `planning-only`.
+Rungs on several tiers and stated per-rung counts of random promotions (`randomPromotions`) are planning only: no allocator assigns a rung to a cell size or promotes a stated number at random, so the designs a validity record needs are gathered by running them on both tiers by hand. The plan flags both as `planning-only`.
+The `asha` random-promotion share is run, and planned: the plan reads it from the allocator's schedule and adds to each rung the share of the designs expected to finish outside the top below it.
 
-`SearchRecorder.open({ ledger, plan }, opening)` makes the plan from the search itself: the rungs, `eta`, feedback and repetitions from the allocator's `schedule(header)` (`plan.allocation` is the allocator the search runs, and must be the one the header names), the test units, minimum effect and seed from the header, and the limits on cells, nodes, list dollars and days from the header's budget.
+`SearchRecorder.open({ ledger, plan }, opening)` makes the plan from the search itself: the rungs, `eta`, feedback, repetitions and random-promotion share from the allocator's `schedule(header)` (`plan.allocation` is the allocator the search runs, and must be the one the header names), the test units, minimum effect and seed from the header, the finalists and what an underpowered claim does from the header's claim form, and the limits on cells, nodes, list dollars and days from the header's budget.
+`plan.noise` is stated, an earlier search's pilot variance (`{ fromLedger: state }`), or a noise floor (`{ fromNoiseFloor: record }`) of the design on the same path: `searchNoiseFloorNoise(record, testUnits)` takes its paired variance and the floor's difference at the test units (`noiseFloorDifference`: the `upper` figure, else `estimate`, else `withinRun`).
+A tier's `lanes` names the lanes beside its rate's lane that run its cells at the same size, so a search blocked across several lanes reports no lane deviation.
 It stores the plan as the `search-plan` artifact of `search-opened`.
 A refused plan throws before the header is validated against other searches, before the sealed-unit reservation and before anything is appended, so it leaves the ledger and the final-evidence journal untouched; every flag goes to `plan.onWarning`.
 A resumed search keeps the plan it opened with.
@@ -758,7 +767,7 @@ When expansion stops, the kernel:
    Every other open node is `rejected` with its selection estimate against the root.
 
 When the reserve cannot cover one finalist, the claim closes as `test-cannot-resolve` and spends nothing on test cells.
-When the power check fails (a continuous claim needs at least 20 test units to be decided at all), `claimForm.onUnresolvable` decides what happens, as [the claim's forms](#claim-forms) describe.
+When the power check fails (a continuous claim needs at least 20 test units to be decided at all), `claimForm.onUnresolvable` decides what happens, as [the claim's forms](#the-claims-forms) describe.
 The claim records its rule (`SEARCH_CLAIM_RULE`, whose revision digests every parameter), the family-wise confidence, the power check, each finalist's test estimate and deciding interval, and its reason.
 `verifySearchClaim(state)` makes the claim again from the closed ledger alone and compares it byte for byte: the power check, the finalists, each finalist's test estimate and interval, the selection, the decision and the reason.
 It reads no blob, so a store that keeps digests only can run it.

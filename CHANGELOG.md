@@ -4,6 +4,14 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## Unreleased
+
+- `runDesignSearch` runs a pool of designs through one path: it states its plan when the search opens, sizes it with a noise floor of the control (`runDesignNoiseFloor`, new) when one is given, screens with the `asha` random-promotion share, claims in the header's claim form with the judge's error on planted items, and returns the plan against the realized ledger, pooled estimates, the screen's false-drop rate and, with run records, each design's organization as assigned and as formed. See `docs/design-search.md`.
+- The noise floor decides each comparison through the claim's own paired test (`searchClaimPairedTest`), so it moves with the claim's decision rule. A continuous noise floor needs at least 2 comparison units.
+- Search plans: `settings.onUnresolvable` is replaced by `settings.refuseUnresolvable` (default false), so `onUnresolvable` names only the claim form's setting. `claim.underpowered` takes `no-test`, `estimate` (the kernel claim's rule, now planned as a test of 1 finalist) or `test-every` (the earlier `estimate`). A plan reads a noise floor (`noise: { fromNoiseFloor }`, `searchNoiseFloorNoise`) and flags `under-noise-floor` and `contrasts-unplanned`; it plans the `asha` random-promotion share; a tier may name further `lanes`; the claim's finalists default to the claim form's `maxFinalists`.
+- `organizationLens` reads designs declared at intake as well as by proposals, and reports each node's score as assigned and as formed.
+- `kernelSearchOpening` returns the header `openKernelSearch` would open, for searches derived from it.
+
 ## [2.0.50] — 2026-12-03
 
 - Record reconciled native totals for both October solo pilots

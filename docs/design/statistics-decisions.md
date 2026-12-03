@@ -128,6 +128,38 @@ gradings instead would let one plant graded in every cell pass any bound. A clai
 when the root's and the selected finalist's judges each pass every registered bound and graded
 the same plant sets.
 
+## The noise floor, the plan and the design search
+
+The noise floor (`runNoiseFloor`) decides each comparison of two copies of one design through
+the claim's own paired test, `searchClaimPairedTest`: the same estimator, the same resample
+count at the same confidence (`searchClaimResamples`), and, on a continuous outcome, the same
+Student-t veto. Its false-win rate is therefore the claim's false-win rate on that path, not
+that of a looser test beside it; a test the claim changes changes the floor with it. A
+continuous comparison needs at least 2 units, as the claim's does.
+
+The plan sizes the claim with the floor's paired variance and compares the claim's minimum
+effect with the floor's difference at the search's test units, using the figure with both
+intervals at their upper bounds (`noiseFloorDifference`). The upper figure is the conservative
+choice: a minimum effect only above the point estimate of the floor is not yet shown to be
+above the path's noise. The flag `under-noise-floor` says so, and refuses only under
+`refuseUnresolvable`, which is off by default.
+
+The plan counts what the claim does when no finalist count reaches power from the header's
+claim form. Under `onUnresolvable: 'estimate'` the claim tests one finalist and reports its
+effect as an estimate, so the plan counts one; a comparison run outside the kernel, which tests
+every finalist as an estimate, is planned as `test-every`. The `asha` random-promotion share is
+planned as an expected count, the share of the designs expected to finish outside each rung's
+top, because the draw is taken per node before its rank is read.
+
+A design search reports two readings of each design that stay apart. The estimate to report is
+a finalist's test gain, or another design's selection mean partially pooled toward its peers,
+which removes the best-of-N overstatement of a raw mean. The organization reading is primary
+as assigned, over every assigned cell: dropping the cells where a design did not form compares
+the survivors of two different filters. The as-formed score describes the cells that formed
+and never decides a comparison; the formation rate is reported beside the score as an outcome
+of the design. `tests/campaign/design-search-end-to-end.integration.test.ts` checks both on
+seeded designs whose true effects and formation are known.
+
 ## Association across many measures
 
 `clusteredAssociation` tests whether a score predicts an outcome when rows share independent units:

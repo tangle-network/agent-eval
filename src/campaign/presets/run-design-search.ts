@@ -54,7 +54,10 @@ import {
   type OrganizationLensData,
   organizationLens,
 } from '../../organization/search-join'
-import { type ReportedEstimatesData, reportedEstimates } from '../../search/lenses/reported-estimates'
+import {
+  type ReportedEstimatesData,
+  reportedEstimates,
+} from '../../search/lenses/reported-estimates'
 import { type ScreenFalseDropData, screenFalseDrop } from '../../search/lenses/screen-false-drop'
 import { type AshaOptions, asha, type SearchAllocator } from '../allocation'
 import {
@@ -295,7 +298,11 @@ export async function runDesignSearch<
   const proposer = searchPoolProposer<SearchDesign<TSpec, TFactors>>({
     candidates: pool.map((design) => {
       const declared = attribution(design)
-      return { artifact: design, label: design.label, ...(declared ? { attribution: declared } : {}) }
+      return {
+        artifact: design,
+        label: design.label,
+        ...(declared ? { attribution: declared } : {}),
+      }
     }),
     codec,
     followOn: options.proposer,
@@ -421,8 +428,8 @@ export async function runDesignNoiseFloor<
   const opening = noiseFloorOpening(
     kernelSearchOpening({ ...setup.opening, process: 'runDesignNoiseFloor' }),
     {
-    ...(options.replicates === undefined ? {} : { replicates: options.replicates }),
-    ...(options.keepTrain === undefined ? {} : { keepTrain: options.keepTrain }),
+      ...(options.replicates === undefined ? {} : { replicates: options.replicates }),
+      ...(options.keepTrain === undefined ? {} : { keepTrain: options.keepTrain }),
       reps: allocation.reps,
       finalists: form.maxFinalists,
     },
@@ -555,10 +562,16 @@ function designSearchPlan<TSpec, TFactors extends SearchDesignFactors>(
   if (stated === false) return undefined
   const lanes = [...options.lanes].sort((left, right) => right.cellUsd - left.cellUsd)
   const dearest = lanes[0]
-  const followOn =
-    options.proposer && options.maxExpansions !== undefined
+  // What a follow-on proposer may add: its expansions' children, else what the
+  // node limit leaves; unbounded, the plan counts the pool alone.
+  const maxNodes = options.budget.maxNodes
+  const followOn = !options.proposer
+    ? 0
+    : options.maxExpansions !== undefined
       ? options.maxExpansions * (childrenPerProposal ?? 1)
-      : 0
+      : maxNodes !== undefined
+        ? Math.max(0, maxNodes - 1 - options.pool.length)
+        : 0
   const excluded = new Set(setup.exclude)
   const units = new Set(
     options.tasks.tasks.map((task) => task.unitId).filter((unit) => !excluded.has(unit)),

@@ -88,6 +88,7 @@ function runUntilKilled(stallAfter: number): Promise<void> {
   })
 }
 
+// An A/A, a killed process and its restart run about 200 cells through the ledger.
 it('screens, claims and reports a pool of agent designs from one ledger across a killed process', async () => {
   // ── The A/A: the control against copies of itself on the search's path ──
   const aaRunner = cellRunner(join(dir, 'a-a'))
@@ -117,7 +118,12 @@ it('screens, claims and reports a pool of agent designs from one ledger across a
     ledger: openSearchLedger({ path: join(dir, 'refused.jsonl'), searchId: 'refused' }),
     objective: { ...base.objective, claim: { ...base.objective.claim, minimumEffect: 0.001 } },
     finalEvidence: { ...base.finalEvidence!, requestId: 'refused' },
-    plan: { settings: { refuseUnresolvable: true }, onWarning: () => {} },
+    // Sizing an effect this small simulates the claim at thousands of units;
+    // the refusal needs no count beyond the test split's.
+    plan: {
+      settings: { refuseUnresolvable: true, sizingMaxUnits: 4 * SPLIT_UNITS.test },
+      onWarning: () => {},
+    },
   }).then(
     () => null,
     (error: unknown) => error,
@@ -160,7 +166,10 @@ it('screens, claims and reports a pool of agent designs from one ledger across a
   expect(storedBefore.length + runner.ran.length).toBe(cells.length)
 
   // ── A reader that holds only the ledger and its blobs ─────────────────
-  const state = await openSearchLedger({ path: ledgerPath(dir), searchId: result.state.searchId }).state()
+  const state = await openSearchLedger({
+    path: ledgerPath(dir),
+    searchId: result.state.searchId,
+  }).state()
   const read = (ref: SearchArtifactRef): unknown =>
     JSON.parse(
       readFileSync(join(dir, 'blobs', `${ref.sha256.slice('sha256:'.length)}.json`), 'utf8'),
@@ -268,8 +277,7 @@ it('screens, claims and reports a pool of agent designs from one ledger across a
   }).data
   expect(organization).toEqual(result.organization)
   expect(organization.gaps).toEqual([])
-  const organized = (nodeId: string) =>
-    organization.nodes.find((node) => node.nodeId === nodeId)!
+  const organized = (nodeId: string) => organization.nodes.find((node) => node.nodeId === nodeId)!
   const teamCells = state.cells({ nodeId: team })
   const formedCells = teamCells.filter((cell) => forms(TEAM, cell.taskId)).length
   const teamReading = organized(team)
@@ -288,4 +296,4 @@ it('screens, claims and reports a pool of agent designs from one ledger across a
     expect(organized(nodeId).formation.rate).toBe(1)
     expect(organized(nodeId).asFormed).toEqual(organized(nodeId).asAssigned)
   }
-})
+}, 600_000)

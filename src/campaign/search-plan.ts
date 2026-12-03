@@ -57,6 +57,10 @@ import {
   searchClaimConfidence,
   searchClaimPower,
 } from './search-claim'
+import {
+  DEFAULT_SEARCH_CLAIM_MAX_FINALISTS,
+  resolveSearchClaimForm,
+} from './search-ledger-constraints'
 import type {
   SearchArtifactRef,
   SearchClaim,
@@ -67,10 +71,6 @@ import type {
   SearchOpenedEvent,
   SearchSourceRef,
 } from './search-ledger-types'
-import {
-  DEFAULT_SEARCH_CLAIM_MAX_FINALISTS,
-  resolveSearchClaimForm,
-} from './search-ledger-constraints'
 import type { SearchStateView } from './search-state'
 
 /** Role of the plan artifact on a `search-opened` header. */
@@ -1809,7 +1809,7 @@ function planFlags(
             ? `${reach}, and resolve ${resolvable}; the comparison is an estimate with an interval, not a decision`
             : claim.test === 'estimate'
               ? `${reach}, and resolve ${resolvable}; the claim tests 1 finalist and reports its effect as an estimate with an interval, not a decision`
-            : `${reach}, and resolve ${resolvable}; the claim will run no test cell and the search will close test-cannot-resolve, keeping the root`,
+              : `${reach}, and resolve ${resolvable}; the claim will run no test cell and the search will close test-cannot-resolve, keeping the root`,
       refuses: claim.adequateFinalists === null && settings.refuseUnresolvable,
     })
   }
@@ -1930,10 +1930,7 @@ export interface SearchPlanRequest {
    * earlier search's pilot variance, or a noise floor (`runNoiseFloor`) of
    * the same design on the same path, which also flags a minimum effect
    * under the floor at the search's test units. */
-  noise?:
-    | SearchPlanNoise
-    | { fromLedger: SearchStateView }
-    | { fromNoiseFloor: NoiseFloorRecord }
+  noise?: SearchPlanNoise | { fromLedger: SearchStateView } | { fromNoiseFloor: NoiseFloorRecord }
   randomPromotions?: readonly number[]
   attemptsPerCell?: number
   infrastructure?: SearchPlanInput['infrastructure']
@@ -2196,8 +2193,7 @@ export function searchNoiseFloorNoise(
 ): SearchPlanNoise | null {
   const variance = record.pairedDifference.variance
   if (variance === null || record.identicalCopies) return null
-  const difference =
-    testUnits > 0 ? noiseFloorDifference(record, testUnits) : null
+  const difference = testUnits > 0 ? noiseFloorDifference(record, testUnits) : null
   const floor = difference?.upper ?? difference?.estimate ?? difference?.withinRun ?? null
   return {
     source: 'noise-floor',

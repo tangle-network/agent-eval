@@ -134,6 +134,14 @@ for (const entry of result.designs) {
 }
 const selected = result.designs.find((entry) => entry.nodeId === result.claim?.selected)
 console.log('claim:           ', result.claim?.decision, selected?.design.label ?? '')
+// The plan the search stated before its first cell, against what ran.
+const report = result.plan?.report
+if (report?.kind === 'search-plan-report') {
+  const { planned, realized } = report.totals.cells
+  console.log('cells planned:   ', Math.round(planned), 'ran:', realized)
+}
+// What to report for the selected design: its test gain, not its screen mean.
+console.log('reported effect: ', result.estimates.selected?.reported ?? 'none')
 // A reader that holds only the ledger makes the claim again and compares.
 const reread = await openSearchLedger({ path: join(dir, 'ledger.jsonl'), searchId }).state()
 console.log('made again:      ', verifySearchClaim(reread)?.status ?? 'the search made no claim')

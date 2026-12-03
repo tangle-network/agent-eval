@@ -479,8 +479,8 @@ export {
   searchClaimDecision,
   searchClaimPairedTest,
   searchClaimPower,
-  searchClaimReserveUsd,
   searchClaimResamples,
+  searchClaimReserveUsd,
   verifySearchClaim,
 } from './search-claim'
 // ── Compact proof over a search ledger ─────────────────────────────────

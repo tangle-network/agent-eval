@@ -47,7 +47,12 @@ export type AgentDesign = SearchDesign<AgentSpec, AgentFactors>
 
 const source = (name: string) => ({ uri: `fixture:${name}`, revision: hashCanonical(name) })
 
-const design = (label: string, shape: AgentShape, roles: string[], prompt: string): AgentDesign => ({
+const design = (
+  label: string,
+  shape: AgentShape,
+  roles: string[],
+  prompt: string,
+): AgentDesign => ({
   label,
   spec: { shape, roles, prompt },
   factors: { shape, members: roles.length },
@@ -55,7 +60,12 @@ const design = (label: string, shape: AgentShape, roles: string[], prompt: strin
 
 export const CONTROL = design('single-agent', 'single', ['agent'], 'baseline')
 export const SINGLE = design('single-agent-terse', 'single', ['agent'], 'terse')
-export const TEAM = design('team-of-three', 'team', ['lead', 'worker', 'worker', 'worker'], 'baseline')
+export const TEAM = design(
+  'team-of-three',
+  'team',
+  ['lead', 'worker', 'worker', 'worker'],
+  'baseline',
+)
 export const STAGED = design(
   'plan-build-review',
   'staged',
@@ -156,7 +166,9 @@ const parse = (value: unknown): OrganizationInvariant[] => {
 
 /** What each shape declares its run must show for the organization to count as formed. */
 export const INVARIANTS: Record<AgentShape, OrganizationInvariant[]> = {
-  single: parse([{ id: 'one-member', left: { feature: 'members' }, op: 'eq', right: { value: 1 } }]),
+  single: parse([
+    { id: 'one-member', left: { feature: 'members' }, op: 'eq', right: { value: 1 } },
+  ]),
   team: parse([
     { id: 'workers-under-lead', left: { count: { depth: 1 } }, op: 'gte', right: { value: 2 } },
   ]),
@@ -189,7 +201,9 @@ export function organizationRecord(
   const members = [member(root!, null, root!)]
   if (forms(design, taskId)) {
     rest.forEach((role, index) => {
-      members.push(member(`${role}-${index}`, root!, design.spec.shape === 'staged' ? 'stage' : role))
+      members.push(
+        member(`${role}-${index}`, root!, design.spec.shape === 'staged' ? 'stage' : role),
+      )
     })
   }
   return {
@@ -206,7 +220,8 @@ export function organizationRecord(
 }
 
 async function cellResult(work: SearchCellWork<AgentDesign>): Promise<SearchCellResult> {
-  const value = expectedScore(work.artifact, work.taskId) + spread(`run:${work.searchId}:${work.runId}`, 0.04)
+  const value =
+    expectedScore(work.artifact, work.taskId) + spread(`run:${work.searchId}:${work.runId}`, 0.04)
   const graded = await gradeWithPlants({
     realItemId: `answer-${work.runId}`,
     plants: plantsFor(work.taskId),
@@ -245,7 +260,10 @@ export type CellRunner = ReturnType<typeof cellRunner>
  * attempt keep its result and never return, which is what a search process
  * killed between an attempt finishing and the ledger recording it looks like.
  */
-export function cellRunner(dir: string, options: { stallAfter?: number; onStall?: () => void } = {}) {
+export function cellRunner(
+  dir: string,
+  options: { stallAfter?: number; onStall?: () => void } = {},
+) {
   const attempts = join(dir, 'attempts')
   const records = join(dir, 'records')
   mkdirSync(attempts, { recursive: true })
