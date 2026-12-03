@@ -5,8 +5,8 @@
  * not demonstrate an observed regression. Missing evidence stays unresolved.
  * Confidence intervals apply to each axis, without a multiplicity adjustment.
  *
- * Cost and latency remain aggregate constraints because GateContext does not
- * supply paired observations for them. Compose a budget gate when needed.
+ * Use named score dimensions for measured per-unit resources. Aggregate cost
+ * remains available to policies that apply a separate campaign budget.
  */
 
 import {
@@ -22,7 +22,7 @@ import {
   pairedBootstrap,
 } from '../../statistics'
 import type { Gate, GateContext, GateDecision, GateResult, JudgeScore, Scenario } from '../types'
-import { detectScale, pairHoldout } from './statistical-heldout'
+import { aggregatePairedHoldout, detectScale, pairHoldout } from './statistical-heldout'
 
 /** Where an objective's per-cell scalar comes from. `composite` reads the
  *  judge's composite; `dimension` reads a named per-dimension score. */
@@ -90,12 +90,15 @@ export interface AxisEvidence {
   verdict: AxisVerdict
 }
 
-export interface EvidenceVector {
+export interface PairedObjectiveEvidence {
   /** One entry per objective — NOTHING averaged across axes. */
   axes: AxisEvidence[]
   /** Smallest paired n across axes that produced observations — the binding
    *  evidence-sufficiency constraint. 0 when no axis produced observations. */
   minN: number
+}
+
+export interface EvidenceVector extends PairedObjectiveEvidence {
   /** Aggregate per-side cost from the gate context (a constraint input, not a
    *  CI axis — see the module header). */
   cost: { candidate: number; baseline: number }
@@ -107,6 +110,8 @@ export interface EvidenceVector {
 export type PromotionPolicy = (ev: EvidenceVector) => GateResult
 
 export interface BuildEvidenceVectorOptions {
+  /** Average repetitions and related scenarios within each independent unit. */
+  independentUnitByScenarioId?: ReadonlyMap<string, string>
   /** Minimum paired observations before an axis can claim significance; below
    *  it the axis is `few_runs`. The exact small-sample test may require more
    *  observations at the selected confidence. */
@@ -122,25 +127,28 @@ export interface BuildEvidenceVectorOptions {
   statistic?: 'mean' | 'median'
 }
 
+export interface PairedObjectiveScores {
+  judgeScores: Map<string, Record<string, JudgeScore>>
+  baselineJudgeScores: Map<string, Record<string, JudgeScore>>
+  scenarioIds: Set<string>
+}
+
 /**
- * The Evidence Bus. For each objective, pair candidate vs baseline by full
- * cellId and bootstrap a CI on the good-direction paired delta. Reuses the
- * exact `pairHoldout` + `pairedBootstrap` machinery the held-out gate uses, so
- * a single source of truth governs pairing granularity + scale handling.
+ * Compare recorded objectives when aggregate dollars may be unavailable.
+ * Pair full cell identities first, then take equal-weight independent units
+ * and run the same paired decision rule used by `buildEvidenceVector`.
  */
-export function buildEvidenceVector<TArtifact, TScenario extends Scenario>(
-  ctx: GateContext<TArtifact, TScenario>,
+export function buildPairedObjectiveEvidence(
+  { judgeScores, baselineJudgeScores, scenarioIds }: PairedObjectiveScores,
   objectives: PromotionObjective[],
   opts: BuildEvidenceVectorOptions = {},
-): EvidenceVector {
+): PairedObjectiveEvidence {
   if (objectives.length === 0) {
     throw new Error('buildEvidenceVector: at least 1 objective required')
   }
   const confidence = opts.confidence ?? 0.95
   const resamples = opts.resamples ?? 2000
   const seed = opts.seed ?? 1337
-  const baseline = ctx.baselineJudgeScores ?? ctx.judgeScores
-  const scenarioIds = new Set(ctx.scenarios.map((s) => s.id))
 
   const axes: AxisEvidence[] = []
   for (const obj of objectives) {
@@ -151,7 +159,10 @@ export function buildEvidenceVector<TArtifact, TScenario extends Scenario>(
       const dim = obj.source.dimension
       select = (s) => s.dimensions[dim]
     }
-    const paired = pairHoldout(ctx.judgeScores, baseline, scenarioIds, select)
+    const paired = aggregatePairedHoldout(
+      pairHoldout(judgeScores, baselineJudgeScores, scenarioIds, select),
+      opts.independentUnitByScenarioId,
+    )
     // Orient to the good direction: maximize ⇒ bootstrap (candidate − baseline);
     // minimize ⇒ bootstrap (baseline − candidate) by swapping args, so a
     // positive bootstrap always reads as "candidate better on this axis".
@@ -254,7 +265,25 @@ export function buildEvidenceVector<TArtifact, TScenario extends Scenario>(
   }
   const ns = axes.map((a) => a.n).filter((n) => n > 0)
   const minN = ns.length > 0 ? Math.min(...ns) : 0
-  return { axes, minN, cost: { candidate: ctx.cost.candidate, baseline: ctx.cost.baseline } }
+  return { axes, minN }
+}
+
+/** Add the campaign's measured aggregate cost for budget-aware policies. */
+export function buildEvidenceVector<TArtifact, TScenario extends Scenario>(
+  ctx: GateContext<TArtifact, TScenario>,
+  objectives: PromotionObjective[],
+  opts: BuildEvidenceVectorOptions = {},
+): EvidenceVector {
+  const evidence = buildPairedObjectiveEvidence(
+    {
+      judgeScores: ctx.judgeScores,
+      baselineJudgeScores: ctx.baselineJudgeScores ?? ctx.judgeScores,
+      scenarioIds: new Set(ctx.scenarios.map((s) => s.id)),
+    },
+    objectives,
+    opts,
+  )
+  return { ...evidence, cost: { candidate: ctx.cost.candidate, baseline: ctx.cost.baseline } }
 }
 
 /**
@@ -262,7 +291,9 @@ export function buildEvidenceVector<TArtifact, TScenario extends Scenario>(
  * A failed floor holds the candidate, including when uncertainty permits a loss.
  * Missing or indeterminate evidence requires more work; no gain holds release.
  */
-export const paretoPolicy: PromotionPolicy = (ev) => {
+export function paretoPolicy(ev: EvidenceVector): GateResult
+export function paretoPolicy(ev: PairedObjectiveEvidence): GateResult
+export function paretoPolicy(ev: PairedObjectiveEvidence): GateResult {
   const contributingGates = ev.axes.map((ax) => ({
     name: `objective:${ax.name}`,
     status:
