@@ -4,6 +4,20 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [3.0.1] — 2026-12-03
+
+- fix(campaign): hold the comparison lock through final scoring
+- test: require exact Harbor image on restart
+- docs: describe exact Harbor case reopens
+- fix: align task selection formatting with Eval style
+- Bound release verification to 45 minutes
+- fix: keep Harbor image ownership across interrupted campaigns
+- fix: restore Eval design search lint
+- fix: retain exact Harbor images between training rounds
+- fix(campaign): retain judge artifacts in settled search cells
+- Keep uv cache uploads off the publication path
+- Preview a design search and preserve registered split membership
+
 ## [3.0.0] — 2026-12-03
 
 ### Migrating search ledgers and arm readings
