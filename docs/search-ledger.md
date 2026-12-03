@@ -528,9 +528,10 @@ Outputs:
   `settings.sizingMaxUnits` bounds the counts that sizing simulates; it is unbounded by default, and a continuous claim sized at tens of thousands of units simulates for minutes.
   `claim.test` says what the claim will do: `run` when a finalist count reaches the target power (the claim tests the largest such count), and `test-cannot-resolve` when none does.
   The kernel then runs no test cell and closes with the root, so the plan counts no claim cell.
+  A claim that runs tests only finalists that beat the root on the top rung, and none when no design does, so the claim row's expected count is the mean over the seeded screens; its `barrier` and `upper` counts are the root and every finalist the claim may test.
   A comparison run outside the kernel can state `claim.underpowered: 'estimate'`; its test is planned at every finalist as an estimate with an interval.
   `claim.finalists` describes the claim and does not set it.
-- **The screen.** The probability that the truly best design is measured on every unit, that it ranks within the claim's finalists, and that it goes to test, with each rung's share; simulated under the least favourable arrangement, where it leads every other design and the root by exactly the minimum effect.
+- **The screen.** The probability that the truly best design is measured on every unit, that it ranks within the claim's finalists, and that it goes to test, with each rung's share, and the probability that the claim runs its test at all (`testRuns`); simulated under the least favourable arrangement, where it leads every other design and the root by exactly the minimum effect.
   `settings.screenSimulations` sets the number of simulated screens (2000 by default); each probability carries its Monte Carlo error.
 
 Flags and the settings that turn them into refusals (`SEARCH_PLAN_DEFAULTS` holds the defaults):

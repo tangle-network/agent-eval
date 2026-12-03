@@ -224,7 +224,7 @@ describe('a search plan states cost and resolution before the first cell', () =>
   it('one design against the root on 23 units: 46 cells, and an estimate, not a decision', () => {
     const input = {
       designs: 3,
-      // The mean of a lone cell and a team cell at their measured medians.
+      // A cell priced at 6.39 list dollars.
       tiers: [{ id: 'team', rate: rate('seat', { listUsdPerCell: 6.39 }) }],
       rungs: [],
       // A comparison run by hand tests every design whatever its power.
@@ -265,6 +265,7 @@ describe('a search plan states cost and resolution before the first cell', () =>
       expect(entry.powerAtMinimumEffect).toBeLessThan(0.2)
     }
     const [three, , one] = claim.byFinalists
+    console.log('PIN 23-units', JSON.stringify(claim.byFinalists))
     expect(three!.unanimousUnits).toBe(7)
     expect(one!.unanimousUnits).toBe(6)
     // One contrast on 23 units resolves an effect of about 43 points.
@@ -335,19 +336,17 @@ describe('a search plan states cost and resolution before the first cell', () =>
       expect(row(plan, id).upper.designs).toBe(100)
     }
     expect(plan.totals.upper.cells).toBe(50 + 100 * 48 + 200 + 160)
-    // The expected count is the seeded simulation of the allocator's rule.
+    // The expected count is the seeded simulation of the allocator's rule:
+    // 33.5, 11.8 and 4.6 designs where the hand count says 33, 11 and 4.
     const expected = ['rung-1', 'rung-2', 'rung-3'].map((id) => row(plan, id))
-    console.log(
-      'PIN 100-designs',
-      JSON.stringify({
-        rungs: expected.map((entry) => [entry.designs, entry.range, entry.cells]),
-        totals: [plan.totals.cells, plan.totals.listUsd],
-        funnel: plan.funnel.stages.map((stage) => stage.remaining),
-        designs: plan.designs,
-        byFinalists: planned(plan).byFinalists,
-        screen: simulated(plan),
-      }),
-    )
+    expect(expected.map((entry) => [entry.designs, entry.range])).toEqual([
+      [33.4835, { low: 32, high: 37 }],
+      [11.847, { low: 10, high: 15 }],
+      [4.599, { low: 2, high: 7 }],
+    ])
+    expect(plan.totals.cells).toBeCloseTo(1463.441, 9)
+    expect(plan.totals.listUsd).toBeCloseTo(4390.323, 9)
+    expect(plan.funnel.stages.map((stage) => stage.remaining)).toEqual([33, 12, 5, 3])
     for (const entry of expected) {
       expect(entry.designs).toBeGreaterThanOrEqual(entry.range.low)
       expect(entry.designs).toBeLessThanOrEqual(entry.range.high)
@@ -396,14 +395,26 @@ describe('a search plan states cost and resolution before the first cell', () =>
     const claim = planned(plan)
     const one = claim.byFinalists.find((entry) => entry.finalists === 1)!
     // A 10-point effect at 30 percent discordance needs about 233 units by the
-    // normal approximation, a lower bound; the claim's own decision needs more.
+    // normal approximation, a lower bound; the claim's own decision needs 258.
     expect(one.unitsByNormalApproximation).toBe(234)
-    expect(one.unitsForMinimumEffect).toBeGreaterThanOrEqual(234)
-    expect(one.unitsForMinimumEffect).toBeLessThan(2 * 234)
-    // 40 units resolve about 30 points.
-    expect(one.resolvableEffect).toBeGreaterThan(0.22)
-    expect(one.resolvableEffect).toBeLessThan(0.4)
-    expect(claim.power.powerAtMinimumEffect).toBeLessThan(0.2)
+    expect(one.unitsForMinimumEffect).toBe(258)
+    // 40 units resolve 25 points against one finalist, where the hand sizing said about 30.
+    expect(one.resolvableEffect).toBe(0.25)
+    expect(one.powerAtMinimumEffect).toBe(0.134)
+    // Each finalist added divides the confidence and needs more units.
+    expect(
+      claim.byFinalists.map((entry) => [
+        entry.powerAtMinimumEffect,
+        entry.resolvableEffect,
+        entry.unitsForMinimumEffect,
+        entry.unitsByNormalApproximation,
+      ]),
+    ).toEqual([
+      [0.064, 0.265625, 344, 312],
+      [0.09, 0.2578125, 312, 283],
+      [0.134, 0.25, 258, 234],
+    ])
+    expect(claim.power.powerAtMinimumEffect).toBe(0.064)
     expect(flag(plan, 'cannot-resolve')).toBeDefined()
     // A stated bound on the counts sizing simulates leaves the approximation alone.
     const bounded = planSearch({ ...input, settings: { sizingMaxUnits: 100 } })
@@ -434,8 +445,10 @@ describe('a search plan states cost and resolution before the first cell', () =>
     )
     // Every planned finalist is tested, so ranking among them is going to test.
     expect(screen.goesToTest).toEqual(screen.ranksInFinalists)
-    expect(screen.ranksInFinalists!.probability).toBeGreaterThan(0.01)
-    expect(screen.ranksInFinalists!.probability).toBeLessThan(0.7)
+    expect(screen.testRuns!.probability).toBe(1)
+    // The best design is one of the 4.6 on the top rung a quarter of the time.
+    expect(screen.byRung).toEqual([1, 0.5565, 0.353, 0.254])
+    expect(screen.ranksInFinalists!.probability).toBe(0.2415)
     expect(screen.ranksInFinalists!.low).toBeLessThan(screen.ranksInFinalists!.probability)
     expect(screen.ranksInFinalists!.high).toBeGreaterThan(screen.ranksInFinalists!.probability)
     // A lead of 60 points survives it nearly always.
@@ -462,7 +475,7 @@ describe('a search plan states cost and resolution before the first cell', () =>
   it('10,000 designs: the brute-force screen is unaffordable, and over balance it is refused', async () => {
     const input = {
       designs: 10_000,
-      // One 12-turn cell is 218,544 tokens; the whole plan runs 792 of them a day.
+      // A cell of 218,544 tokens on a lane that runs 792 cells a day.
       tiers: [{ id: 'l1', rate: rate('plan', { cellsPerDay: 792, tokensPerCell: 218_544 }) }],
       rungs: [{ tier: 'l1', units: 6 }],
       claim: { tier: 'l1', testUnits: 0 },
@@ -485,14 +498,14 @@ describe('a search plan states cost and resolution before the first cell', () =>
     // The root's cells come before the screen's, so the days add up.
     expect(plan.totals.days).toBeCloseTo(60_006 / 792, 9)
     expect(plan.claim).toMatchObject({ status: 'none' })
-    // 30 days of the whole plan is 23,760 cells: the root's 6 and 3,959 designs.
+    // 30 days of the lane is 23,760 cells: the root's 6 and 3,959 designs.
     expect(flag(plan, 'unaffordable')).toMatchObject({ refuses: false })
     expect(plan.designs.withOwnCells).toBe(3959)
     expect(plan.verdict.status).toBe('admitted')
     const strict = planSearch({ ...input, settings: { refuseUnaffordable: true } })
     expect(strict.verdict.status).toBe('refused')
     expect(searchPlanRefusal(strict)).toBeInstanceOf(SearchPlanRefusedError)
-    // One slot of the plan runs 132 cells a day.
+    // One slot of the lane runs 132 cells a day.
     const slot = planSearch({
       ...input,
       tiers: [{ id: 'l1', rate: rate('slot', { cellsPerDay: 132 }) }],
@@ -730,6 +743,7 @@ describe('a search plan states cost and resolution before the first cell', () =>
     const plan = planSearch(input)
     const claim = planned(plan)
     const three = claim.byFinalists[0]!
+    console.log('PIN 14-units', JSON.stringify(claim.byFinalists))
     expect(three.finalists).toBe(3)
     // Bonferroni over 3 finalists needs 7 units all one way out of the 14.
     expect(three.confidence).toBeCloseTo(1 - 0.05 / 3, 12)
@@ -755,7 +769,21 @@ describe('a search plan states cost and resolution before the first cell', () =>
     // 200 units resolve the same 30 points with all three finalists.
     const enough = planSearch({ ...input, claim: { ...input.claim, testUnits: 200 } })
     expect(planned(enough)).toMatchObject({ test: 'run', adequateFinalists: 3, tested: 3 })
-    expect(row(enough, 'claim')).toMatchObject({ designs: 4, cells: 800 })
+    // At most the root and three finalists on every test unit. The claim tests
+    // only designs that beat the root on the top rung, so it expects fewer.
+    const claimRow = row(enough, 'claim')
+    expect(claimRow).toMatchObject({
+      barrier: { designs: 4, cells: 800 },
+      upper: { designs: 4, cells: 800 },
+    })
+    expect(claimRow.designs).toBeLessThan(4)
+    expect(claimRow.designs).toBeGreaterThan(1)
+    expect(claimRow.cells).toBeCloseTo(200 * claimRow.designs, 9)
+    expect(claimRow.range.high).toBe(4)
+    const runs = simulated(enough).testRuns!
+    expect(runs.probability).toBeLessThan(1)
+    expect(runs.probability).toBeGreaterThanOrEqual(simulated(enough).goesToTest!.probability)
+    console.log('PIN 14-units-claim', JSON.stringify({ claimRow, runs }))
     expect(flag(enough, 'cannot-resolve')).toBeUndefined()
     expect(simulated(enough).goesToTest).toEqual(simulated(enough).ranksInFinalists)
 
@@ -770,10 +798,14 @@ describe('a search plan states cost and resolution before the first cell', () =>
     expect(between).toBeDefined()
     const fewer = planned(between!)
     expect(fewer).toMatchObject({ test: 'run', tested: fewer.adequateFinalists })
-    expect(row(between!, 'claim').cells).toBe((1 + fewer.tested) * fewer.testUnits)
+    expect(row(between!, 'claim').upper.cells).toBe((1 + fewer.tested) * fewer.testUnits)
     expect(flag(between!, 'cannot-resolve')!.message).toContain('so the claim tests')
     // That is a claim that resolves, so the refusal setting leaves it alone.
-    const admitted = planSearch({ ...between!.input, settings: { onUnresolvable: 'refuse' } })
+    const admitted = planSearch({
+      ...input,
+      claim: { ...input.claim, testUnits: fewer.testUnits },
+      settings: { onUnresolvable: 'refuse' },
+    })
     expect(admitted.verdict.status).toBe('admitted')
 
     // A search with a test split and no selection split never makes its claim.
@@ -813,7 +845,12 @@ describe('a search plan states cost and resolution before the first cell', () =>
     expect(claim.variance).toEqual({ value: 0.09, source: 'noise-floor' })
     // 0.2 against a standard deviation of 0.3 on 40 units resolves with all three finalists.
     expect(claim).toMatchObject({ test: 'run', adequateFinalists: 3, tested: 3 })
-    expect(row(plan, 'claim')).toMatchObject({ designs: 4, units: 40, tasks: 80, cells: 640 })
+    expect(row(plan, 'claim')).toMatchObject({
+      units: 40,
+      tasks: 80,
+      upper: { designs: 4, cells: 640 },
+    })
+    expect(row(plan, 'claim').cells).toBeCloseTo(160 * row(plan, 'claim').designs, 9)
     const three = claim.byFinalists[0]!
     expect(three.resolvableEffect).toBeLessThan(0.2)
     // The claim's own decision needs at least what the normal approximation gives.
@@ -1099,18 +1136,20 @@ describe('a search stores its plan when it opens and reports against it when it 
     expect(plan.input.seed).toBe(7)
     expect(row(plan, 'root').cells).toBe(14)
     expect(row(plan, 'rung-0')).toMatchObject({ designs: 9, cells: 54 })
+    // The allocator's rule advances 2.98 designs as expected, between 2 and 5.
     expect(row(plan, 'rung-1')).toMatchObject({
+      designs: 2.981,
+      range: { low: 2, high: 5 },
       barrier: { designs: 3, cells: 18 },
       upper: { designs: 9, cells: 54 },
     })
     expect(row(plan, 'feedback').cells).toBe(18)
-    // A 50-point effect on 24 units resolves, so the claim's test is planned.
+    // A 50-point effect on 24 units resolves, so the claim's test is planned:
+    // at most the root and 3 finalists, fewer when fewer designs beat the root.
     expect(planned(plan)).toMatchObject({ test: 'run', adequateFinalists: 3, tested: 3 })
-    expect(row(plan, 'claim').cells).toBe(96)
-    console.log(
-      'PIN kernel-plan',
-      JSON.stringify({ rung1: row(plan, 'rung-1'), totals: plan.totals, screen: plan.screen }),
-    )
+    expect(row(plan, 'claim').upper).toEqual({ designs: 4, cells: 96 })
+    expect(row(plan, 'claim').cells).toBeCloseTo(24 * row(plan, 'claim').designs, 9)
+    expect(simulated(plan).reachesTopRung.probability).toBe(0.9935)
 
     const result = await runSearch({
       recorder,
@@ -1131,7 +1170,6 @@ describe('a search stores its plan when it opens and reports against it when it 
     expect(report.kind).toBe('search-plan-report')
     expect(report.searchId).toBe('planned')
     expect(report.closing!.reason).toBe(result.reason)
-    console.log('PIN kernel-report', JSON.stringify(report))
     const reported = (id: string) => report.rows.find((entry) => entry.id === id)!
     // Rows the plan fixes are realized exactly, on the planned lane.
     expect(reported('root')).toEqual({
@@ -1196,10 +1234,22 @@ describe('a search stores its plan when it opens and reports against it when it 
     const tested = result.claim!.finalists.filter((finalist) => finalist.test !== null).length
     expect(report.claim.planned).toMatchObject({ test: 'run', tested: 3 })
     expect(report.claim.realized).toMatchObject({ decision: result.claim!.decision, tested })
-    expect(reported('claim').realized.cells).toBe(tested === 0 ? 0 : 24 * (1 + tested))
-    expect(report.deviations.some((line) => line.includes('finalists tested against'))).toBe(
-      tested !== 3,
-    )
+    const claimed = reported('claim')
+    expect(claimed.realized.cells).toBe(tested === 0 ? 0 : 24 * (1 + tested))
+    expect(claimed.planned).toMatchObject({
+      low: row(plan, 'claim').range.low,
+      high: row(plan, 'claim').range.high,
+      upperCells: 96,
+    })
+    // The claim tests fewer than 3 only when fewer beat the root, which the
+    // plan's range holds; outside it the count is a departure.
+    expect(report.deviations.some((line) => line.includes('finalists tested against'))).toBe(false)
+    const outside =
+      claimed.realized.designs < claimed.planned.low ||
+      claimed.realized.designs > claimed.planned.high
+    expect(
+      report.deviations.some((line) => /^claim: \d+ (cells on|designs measured)/.test(line)),
+    ).toBe(outside)
 
     // Opening the closed search again keeps the plan it opened with.
     const again = await SearchRecorder.open(options, header)
@@ -1404,7 +1454,6 @@ describe('the optimization loop states a plan for every search it opens', () => 
     warn.mockRestore()
 
     const { plan, report } = result.searchPlan!
-    console.log('PIN loop', JSON.stringify({ rows: plan.rows, flags: plan.flags, report }))
     // Two generations of two designs, each on both scenarios twice; the root likewise.
     expect(plan.input).toMatchObject({
       designs: 4,
@@ -1539,6 +1588,8 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
     topRung: boolean
     finalist: boolean
     tested: boolean
+    /** Nodes the claim tests: the root and its finalists, or none. */
+    claimNodes: number
   }> {
     const rng = mulberry32(input.replicate * 7919 + 13)
     const storage = inMemoryCampaignStorage()
@@ -1639,6 +1690,7 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
       topRung: top.includes(best),
       finalist: claim?.finalists.some((entry) => entry.nodeId === nodes[best]) ?? false,
       tested: claim?.test === 'run',
+      claimNodes: claim?.test === 'run' ? 1 + claim.finalists.length : 0,
     }
   }
 
@@ -1665,9 +1717,10 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
     const variance =
       counts.reduce((sum, count) => sum + (count - mean) ** 2, 0) / (counts.length - 1)
     const se = Math.sqrt(variance / counts.length + variance / simulations)
+    const error = Math.abs(mean - expected)
     return {
       realized: mean,
-      standardErrors: Math.abs(mean - expected) / se,
+      standardErrors: se > 0 ? error / se : error < 1e-9 ? 0 : Number.POSITIVE_INFINITY,
       label: `${name}: planned ${expected.toFixed(4)}, realized ${mean.toFixed(4)} over ${counts.length} screens`,
     }
   }
@@ -1729,6 +1782,7 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
     expect(planned(plan)).toMatchObject({ test: 'run', tested: 3 })
     const runs = 240
     const counts: number[] = []
+    const claimNodes: number[] = []
     let finalists = 0
     let topRung = 0
     let tested = 0
@@ -1744,20 +1798,27 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
         score: (rng, best) => (rng() < (best ? 0.8 : 0.5) ? 1 : 0),
       })
       counts.push(result.top.length)
+      claimNodes.push(result.claimNodes)
       if (result.finalist) finalists += 1
       if (result.topRung) topRung += 1
       if (result.tested) tested += 1
     }
-    // The realized claim plans its test on every screen, as the plan says it will.
-    expect(tested).toBe(runs)
     const advanced = meanError('designs on the top rung', row(plan, 'rung-1').designs, counts, simulations)
     const reached = proportionError('reaches the top rung', planScreen.reachesTopRung, topRung, runs)
     const chosen = proportionError('goes to test', planScreen.goesToTest!, finalists, runs)
-    console.log('PIN binary-calibration', JSON.stringify({ advanced, reached, chosen }))
+    // The claim runs its test only when a design on the top rung beats the
+    // root, and tests as many of those as it may: the plan's claim row.
+    const ran = proportionError('the claim runs its test', planScreen.testRuns!, tested, runs)
+    const claimed = meanError('nodes on the claim', row(plan, 'claim').designs, claimNodes, simulations)
+    console.log('PIN binary-calibration', JSON.stringify({ advanced, reached, chosen, ran, claimed }))
+    expect(tested).toBeLessThan(runs)
+    expect(row(plan, 'claim').upper.designs).toBe(4)
     // Each planned figure within 3.5 standard errors of the realized one.
     expect(advanced.standardErrors, advanced.label).toBeLessThan(3.5)
     expect(reached.standardErrors, reached.label).toBeLessThan(3.5)
     expect(chosen.standardErrors, chosen.label).toBeLessThan(3.5)
+    expect(ran.standardErrors, ran.label).toBeLessThan(3.5)
+    expect(claimed.standardErrors, claimed.label).toBeLessThan(3.5)
     // The allocator advances more designs than a rank taken once all had finished.
     expect(advanced.realized).toBeGreaterThan(row(plan, 'rung-1').barrier.designs)
     // The lead matters: with no lead the design is one of nine and survives far less often.
@@ -1805,7 +1866,6 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
     }
     const advanced = meanError('designs on the top rung', row(plan, 'rung-1').designs, counts, simulations)
     const reached = proportionError('reaches the top rung', planScreen.reachesTopRung, topRung, runs)
-    console.log('PIN continuous-calibration', JSON.stringify({ advanced, reached }))
     expect(advanced.standardErrors, advanced.label).toBeLessThan(3.5)
     expect(reached.standardErrors, reached.label).toBeLessThan(3.5)
     expect(advanced.realized).toBeGreaterThan(row(plan, 'rung-1').barrier.designs)
@@ -1849,7 +1909,6 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
     }
     const advanced = meanError('designs on the top rung', row(plan, 'rung-2').designs, counts, simulations)
     const reached = proportionError('reaches the top rung', planScreen.reachesTopRung, topRung, runs)
-    console.log('PIN three-rung-calibration', JSON.stringify({ advanced, reached }))
     expect(advanced.standardErrors, advanced.label).toBeLessThan(3.5)
     expect(reached.standardErrors, reached.label).toBeLessThan(3.5)
   })

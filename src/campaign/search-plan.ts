@@ -102,7 +102,7 @@ const PLAN_DEFINITION = {
       'min(r_k, floor(d_k - d_{k+1})) designs outside the top on the tasks rung k + 1 adds; never pooled into the survivors; none at the upper count',
     feedback: 'every design on the feedback tasks',
     claim:
-      'the root and the finalists the claim tests on every test task: with the rule `no-test`, the largest finalist count whose power reaches the target, and no cell when none does; with the rule `estimate`, every planned finalist',
+      'the root and the finalists the claim tests on every test task. With the rule `no-test` the claim may test k finalists, the largest count whose power reaches the target, and none when no count does; on a screen where c designs on the top rung beat the root it tests min(c, k) and the root, and no cell when c is 0, so the expected count is the mean over the seeded screens and the barrier and upper counts are k and the root. With the rule `estimate`, or with no screen, every planned finalist and the root',
     repetitions: 'every count is multiplied by the repetitions',
   },
   price:
@@ -130,7 +130,7 @@ const PLAN_DEFINITION = {
       'each arm adds a normal draw per rung with variance units times half the paired variance',
     binary:
       'a share of units is open, where each arm passes independently at the root pass rate and the best at a rate lifted to give the effect; every arm agrees on the rest',
-    rank: 'cumulative score, ties to the earlier node and the root first; a finalist reaches the top rung, beats the root there and has fewer than the finalist count of designs above it',
+    rank: 'cumulative score, ties to the earlier node and the root first; a finalist reaches the top rung, beats the root there and has fewer than the finalist count of designs above it; the claim runs its test when some design on the top rung beats the root',
     counts:
       'without a stated lead or variance the counts come from equal arms with a continuous score',
     seed: 'makeRng(seed)',
@@ -483,7 +483,9 @@ export type SearchPlanResolution =
       /** The largest finalist count, at most `finalists`, whose power reaches
        * the target; null when none does. */
       adequateFinalists: number | null
-      /** Finalists whose test cells the plan counts. */
+      /** The most finalists the claim tests: the claim row's upper count is
+       * these and the root. Under the kernel's rule it tests fewer when fewer
+       * designs on the top rung beat the root, and none when none does. */
       tested: number
       minimumEffect: number
       targetPower: number
@@ -526,6 +528,10 @@ export type SearchPlanScreen =
       /** It goes to test: it ranks within the count the claim tests, which is
        * none when the claim runs no test; null without a test split. */
       goesToTest: SearchPlanProportion | null
+      /** The claim runs its test: it tests a finalist and, under the kernel's
+       * rule, some design on the top rung beats the root; null without a
+       * test split. */
+      testRuns: SearchPlanProportion | null
       /** Probability the best design is measured at each rung; the first is 1. */
       byRung: number[]
     }
@@ -673,22 +679,24 @@ export function planSearch(input: SearchPlanInput): SearchPlan {
   const finalists = claimed ? Math.min(resolved.claim.finalists, Math.ceil(reachTopRung)) : 0
   const claim = planClaim(resolved, finalists, variance, estimator)
   const tested = claim.status === 'planned' ? claim.tested : 0
+  const claimNodes = plannedClaimNodes(resolved, tested, simulated)
 
-  const counted = (perRung: number[], promote: boolean): RowCounts => ({
+  const counted = (perRung: number[], promote: boolean, claimed: number): RowCounts => ({
     designs,
     perRung,
     random: promote ? randomPromotions(resolved, perRung) : perRung.slice(0, -1).map(() => 0),
-    tested,
+    claim: claimed,
   })
-  const expectedCounts = counted(expected, true)
+  const expectedCounts = counted(expected, true, claimNodes.expected)
   const expectedRows = planRows(resolved, pricing, expectedCounts)
-  const barrierRows = planRows(resolved, pricing, counted(barrier, true))
+  const barrierRows = planRows(resolved, pricing, counted(barrier, true, claimNodes.upper))
   const upperRows = planRows(
     resolved,
     pricing,
     counted(
       rungs.map(() => designs),
       false,
+      claimNodes.upper,
     ),
   )
   const bound = (others: readonly PricedRow[], id: string) => {
@@ -697,7 +705,12 @@ export function planSearch(input: SearchPlanInput): SearchPlan {
   }
   const rows: SearchPlanRow[] = expectedRows.map((row) => ({
     ...row,
-    range: row.stage === 'rung' ? range[row.rung!]! : { low: row.designs, high: row.designs },
+    range:
+      row.stage === 'rung'
+        ? range[row.rung!]!
+        : row.stage === 'claim'
+          ? { low: claimNodes.low, high: claimNodes.high }
+          : { low: row.designs, high: row.designs },
     barrier: bound(barrierRows, row.id),
     upper: bound(upperRows, row.id),
   }))
@@ -711,7 +724,7 @@ export function planSearch(input: SearchPlanInput): SearchPlan {
 
   const screen = planScreen(resolved, { lead, simulated, variance, finalists, tested })
   const shares = expected.map((count) => (designs === 0 ? 0 : count / designs))
-  const withOwnCells = admittedDesigns(resolved, pricing, shares, tested)
+  const withOwnCells = admittedDesigns(resolved, pricing, shares, { tested, ...claimNodes })
   // A funnel counts whole designs: the expected counts rounded, never below
   // the finalists and never rising from one rung to the next.
   const whole = expected.map((count) => Math.round(count))
@@ -784,6 +797,48 @@ function randomPromotions(input: SearchPlanResolvedInput, perRung: readonly numb
     )
 }
 
+/**
+ * Nodes that run the claim's test cells. Under the kernel's rule the claim
+ * tests the root and min(c, tested) finalists when c designs on the top rung
+ * beat the root, and runs no test cell when none does. A comparison run as an
+ * estimate, or a plan with no screen, tests every planned finalist. `upper` is
+ * the root and every planned finalist.
+ */
+function plannedClaimNodes(
+  input: SearchPlanResolvedInput,
+  tested: number,
+  simulated: ScreenSimulation | null,
+): { expected: number; low: number; high: number; upper: number } {
+  if (tested === 0) return { expected: 0, low: 0, high: 0, upper: 0 }
+  const upper = 1 + tested
+  if (input.claim.underpowered === 'estimate' || !simulated) {
+    return { expected: upper, low: upper, high: upper, upper }
+  }
+  const screens = simulated.beatRoot.reduce((sum, count) => sum + count, 0)
+  const nodes = (count: number) => (count === 0 ? 0 : 1 + Math.min(count, tested))
+  let expected = 0
+  for (const [candidates, count] of simulated.beatRoot.entries()) {
+    expected += (nodes(candidates) * count) / screens
+  }
+  // The screens sorted by candidates are sorted by nodes too; read the same
+  // central range the rung counts give.
+  const at = (index: number) => {
+    let seen = 0
+    for (const [candidates, count] of simulated.beatRoot.entries()) {
+      seen += count
+      if (index < seen) return nodes(candidates)
+    }
+    return upper
+  }
+  const tail = (1 - RANGE_COVERAGE) / 2
+  return {
+    expected,
+    low: at(Math.floor(tail * (screens - 1))),
+    high: at(Math.ceil((1 - tail) * (screens - 1))),
+    upper,
+  }
+}
+
 function tierPrice(input: SearchPlanResolvedInput, tierId: string): SearchPlanTierPrice {
   const tier = input.tiers.find((entry) => entry.id === tierId)!
   const priced = (measured: number | null, cap: number | null) =>
@@ -815,8 +870,8 @@ interface RowCounts {
   perRung: number[]
   /** Designs promoted at random from rung k to rung k + 1. */
   random: number[]
-  /** Finalists whose test cells run. */
-  tested: number
+  /** Nodes that run the claim's test cells: the root and the finalists tested. */
+  claim: number
 }
 
 type PricedRow = Omit<SearchPlanRow, 'range' | 'barrier' | 'upper'>
@@ -892,9 +947,9 @@ function planRows(
   if (input.trainTasks > 0) {
     rows.push(row('feedback', 'feedback', null, first, counts.designs, feedback))
   }
-  if (counts.tested > 0) {
+  if (counts.claim > 0) {
     rows.push(
-      row('claim', 'claim', null, input.claim.tier, 1 + counts.tested, {
+      row('claim', 'claim', null, input.claim.tier, counts.claim, {
         units: input.claim.testUnits,
         tasks: input.claim.testTasks,
       }),
@@ -1031,15 +1086,17 @@ function admittedDesigns(
   input: SearchPlanResolvedInput,
   pricing: readonly SearchPlanTierPrice[],
   shares: readonly number[],
-  tested: number,
+  claim: { tested: number; expected: number },
 ): number {
   const fits = (designs: number) => {
     if (input.limits.nodes !== null && designs + 1 > input.limits.nodes) return false
-    const counts = (perRung: number[], promote: boolean): RowCounts => ({
+    // Fewer designs can send no more finalists to test than there are designs.
+    const most = claim.tested === 0 || designs === 0 ? 0 : 1 + Math.min(claim.tested, designs)
+    const counts = (perRung: number[], promote: boolean, claimed: number): RowCounts => ({
       designs,
       perRung,
       random: promote ? randomPromotions(input, perRung) : perRung.slice(0, -1).map(() => 0),
-      tested: Math.min(tested, designs),
+      claim: claimed,
     })
     const expected = planTotals(
       planRows(
@@ -1048,6 +1105,7 @@ function admittedDesigns(
         counts(
           shares.map((share) => share * designs),
           true,
+          Math.min(claim.expected, most),
         ),
       ),
     ).figures
@@ -1060,6 +1118,7 @@ function admittedDesigns(
         counts(
           shares.map(() => designs),
           false,
+          most,
         ),
       ),
     )
@@ -1273,6 +1332,10 @@ interface ScreenSimulation {
   /** `aboveBest[a]`: screens in which the best design reached the top rung,
    * beat the root there and had exactly `a` designs above it. */
   aboveBest: number[]
+  /** `beatRoot[c]`: screens in which exactly `c` designs on the top rung beat
+   * the root there, the last entry counting that many or more: the
+   * candidates the claim chooses its finalists from. */
+  beatRoot: number[]
 }
 
 function planScreen(
@@ -1318,6 +1381,12 @@ function planScreen(
   const within = (count: number) =>
     simulated ? simulated.aboveBest.slice(0, count).reduce((sum, hits) => sum + hits, 0) : 0
   const claimed = input.claim.testUnits > 0 && input.claim.notRun === null
+  const runs =
+    plan.tested === 0
+      ? 0
+      : simulated && input.claim.underpowered === 'no-test'
+        ? simulations - simulated.beatRoot[0]!
+        : simulations
   return {
     status: 'simulated',
     effect: plan.lead.effect,
@@ -1328,6 +1397,7 @@ function planScreen(
     reachesTopRung: proportion(top),
     ranksInFinalists: claimed ? proportion(within(plan.finalists)) : null,
     goesToTest: claimed ? proportion(within(plan.tested)) : null,
+    testRuns: claimed ? proportion(runs) : null,
     byRung: simulated
       ? simulated.bestAtRung.map((count) => count / simulations)
       : input.rungs.map(() => 1),
@@ -1510,6 +1580,7 @@ function simulateScreen(input: {
   const counts = units.map(() => new Int32Array(simulations))
   const bestAtRung = units.map(() => 0)
   const aboveBest = Array.from({ length: SEARCH_CLAIM_MAX_FINALISTS }, () => 0)
+  const beatRoot = Array.from({ length: SEARCH_CLAIM_MAX_FINALISTS + 1 }, () => 0)
   const measured = new Int32Array(rungs)
   for (let simulation = 0; simulation < simulations; simulation++) {
     const best = designs === 0 ? -1 : 1 + Math.floor(rng() * designs)
@@ -1540,9 +1611,15 @@ function simulateScreen(input: {
       finish(node, 0, best, measured)
     }
     for (let rung = 0; rung < rungs; rung++) counts[rung]![simulation] = measured[rung]!
+    const final = score[last]!
+    // The claim's candidates: designs measured on every rung unit that beat the root.
+    let beating = 0
+    for (let node = 1; node <= designs && beating < SEARCH_CLAIM_MAX_FINALISTS; node++) {
+      if (at[node] === last && final[node]! > final[0]!) beating += 1
+    }
+    beatRoot[beating]! += 1
     if (best < 0) continue
     for (let rung = 0; rung <= at[best]!; rung++) bestAtRung[rung]! += 1
-    const final = score[last]!
     if (at[best] !== last || !(final[best]! > final[0]!)) continue
     let above = 0
     for (let node = 1; node <= designs && above < aboveBest.length; node++) {
@@ -1565,6 +1642,7 @@ function simulateScreen(input: {
     }),
     bestAtRung,
     aboveBest,
+    beatRoot,
   }
 }
 
@@ -2088,7 +2166,7 @@ export interface SearchPlanReport {
   claim: {
     planned: {
       test: 'run' | 'test-cannot-resolve' | 'estimate'
-      /** Finalists whose test cells the plan counted. */
+      /** The most finalists the planned claim tests. */
       tested: number
       powerAtMinimumEffect: number
       variance: number
@@ -2335,8 +2413,12 @@ export function searchPlanReport(
   }
   const { planned: was, realized: is } = report.claim
   if (was && is) {
-    if (is.tested !== was.tested) {
-      report.deviations.push(`claim: ${is.tested} finalists tested against ${was.tested} planned`)
+    // Fewer is within the plan when fewer designs beat the root: the claim
+    // row's range holds that count.
+    if (is.tested > was.tested) {
+      report.deviations.push(
+        `claim: ${is.tested} finalists tested against at most ${was.tested} planned`,
+      )
     }
     if (is.variance !== null && is.variance !== was.variance) {
       report.deviations.push(
@@ -2465,7 +2547,7 @@ export function renderSearchPlan(plan: SearchPlan): string {
   )
   lines.push(
     screen.status === 'simulated'
-      ? `  screen: the best design reaches the top rung with probability ${number(screen.reachesTopRung.probability)}${screen.goesToTest ? ` and goes to test with ${number(screen.goesToTest.probability)}` : ''} at a lead of ${screen.effect}`
+      ? `  screen: the best design reaches the top rung with probability ${number(screen.reachesTopRung.probability)}${screen.goesToTest ? ` and goes to test with ${number(screen.goesToTest.probability)}` : ''} at a lead of ${screen.effect}${screen.testRuns ? `; the claim runs its test with probability ${number(screen.testRuns.probability)}` : ''}`
       : `  screen: ${screen.status} (${screen.reason})`,
   )
   if (plan.flags.length > 0) lines.push('  flags:')
