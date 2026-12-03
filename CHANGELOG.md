@@ -4,7 +4,62 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
-## Unreleased
+## [3.0.0] — 2026-12-03
+
+- Pin the plan's claim-power figures to the merged claim's power check
+- Read every pinned claim-power figure of the plan tests in one run
+- Expect the stored plan in the default optimization header
+- Pin the analyst benchmark implementation digest of the merged sources
+- Document the design search and bound the refused plan's sizing in its test
+- Test the design search end to end through its public entry
+- Run the design search through its plan, noise floor, claim form and readings
+- Keep template and expanding-string delimiters in format churn
+- Keep quote unification outside literals; test on lines present at the later merge
+- Read literal changes and keyword swaps; keep incomplete fix readings unknown
+- Record later-fix reading precision on the fresh blame-pair sample
+- Register the private transport amendment for the lone pricing cell
+- Complete the 2.0.50 changelog from its release source
+- fix(harbor): respect active BuildKit cache leases
+- fix(harbor): verify scoped build cache reclamation
+- Format the search simulation tests
+- fix(examples): read the design search's claim back from its ledger
+- style(search): format the claim's first-round sizing
+- fix(search-claim): read a continuous claim's recorded interval as its decision's Student-t interval
+- fix(search): refuse a search before it opens, and keep design draws off sealed units
+- Record a rank decision that repeats a random promotion, and keep the yield test free of the root's shared error
+- test(search-claim): simulate each contrast's level and power, censored costs, estimate coverage and judge error; export the claim's power check
+- Rewrite the noise floor, screen and pooled-estimate simulations against the new semantics
+- test(campaign): pin the seeded claim and screen figures of the search plan
+- test(organization): price the constructed lead run's spend as the reader requires
+- Read operator yield from first rungs, classify screen drops from decisions, and split the noise floor into within- and between-run parts
+- fix(campaign): count the claim's test cells by the designs that beat the root
+- fix(search-claim): fix each contrast's form in the plan, censor costs at a shared horizon, and bound judge error by the evaluator admission rule
+- fix(organization): read a driving member's own tokens from the tree it owns
+- style(campaign): format the search plan module
+- test(organization): read Runtime roles as the reader projects them
+- style(organization): apply the formatter
+- fix(organization): score each arm by its own design and read records without guessing
+- feat(search): design search and runOptimization reserve sealed units in the shared final-evidence ledger
+- fix(search): an A/A header reserves no final units
+- test(search): prove the noise floor, estimates and screen lenses through the shipped command; pin the benchmark manifest
+- style(later-fix): biome layout for the reading contract and its test
+- feat(search): a pool-only design search runs no train feedback cells
+- test(search-claim): double the simulation replicates and pin the benchmark sources
+- test(campaign): drive the screen calibration through placed nodes
+- style(search-claim): apply the formatter and fix a quoted rule text
+- fix(search): the noise-floor record carries the header judge as recorded, and formatter output
+- docs(organization): say what a team is
+- feat(search): noise floor from an A/A search, pooled node estimates, and a random-promotion share for the screen
+- style(search): keep the search claim spread on one line
+- feat(later-fix): read-confirmed later fixes: churn checks, one typed reading per blame pair
+- fix(search): name the pool's follow-on proposer and the optimization result's search claim
+- test(search): runOptimization opens the same search by default and the full path on request
+- feat(campaign): plan a search before its first cell and report planned against realized
+- feat(search-claim): claim forms for contrasts, estimates, outcomes and judge error
+- test(organization): decide a declared design from a run record, and cover the rollout-ledger source
+- fix(team-shape): keep the not-observable literal on the structure's exchanges
+- feat(search): pool intake, design nodes and a full-path design search preset
+- feat(organization): describe the organization a run record shows and score cells as assigned
 
 - `runDesignSearch` runs a pool of designs through one path: it states its plan when the search opens, sizes it with a noise floor of the control (`runDesignNoiseFloor`, new) when one is given, screens with the `asha` random-promotion share, claims in the header's claim form with the judge's error on planted items, and returns the plan against the realized ledger, pooled estimates, the screen's false-drop rate and, with run records, each design's organization as assigned and as formed. See `docs/design-search.md`.
 - The noise floor decides each comparison through the claim's own paired test (`searchClaimPairedTest`), so it moves with the claim's decision rule. A continuous noise floor needs at least 2 comparison units.
