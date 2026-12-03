@@ -1,6 +1,7 @@
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -173,6 +174,64 @@ describe.skipIf(!harborAndDocker)('a Harbor case environment on a real docker ho
     },
     180_000,
   )
+
+  it('reacquires the exact Docker image after its campaign process is interrupted', async () => {
+    const root = await dataset()
+    const coord = await mkdtemp(join(tmpdir(), 'eval-harbor-restart-'))
+    roots.push(coord)
+    const retentionKey = randomUUID().replaceAll('-', '').repeat(2)
+    const adapter = createHarborBenchmarkAdapter({
+      id: 'case-env',
+      datasetDir: root,
+      source: { name: 'synthetic-case-env', revision: 'local' },
+      grade: gradeHarborPatch({ jobsDir: join(root, 'jobs'), timeoutMs: 600_000 }),
+    })
+    const [task] = await adapter.loadAll()
+    const child = spawn(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        join(import.meta.dirname, 'fixtures/harbor-case-pass.ts'),
+        root,
+        coord,
+        '0',
+        'interrupt',
+        retentionKey,
+      ],
+      { stdio: 'ignore' },
+    )
+    const stopped = once(child, 'close')
+    try {
+      const pin = join(coord, 'prepared-interrupt')
+      await expect
+        .poll(() => readFile(pin, 'utf8').catch(() => null), { timeout: 180_000 })
+        .toContain(`-retained-${retentionKey}`)
+      const tag = await readFile(pin, 'utf8')
+      const image = docker('image', 'inspect', '-f', '{{.Id}}', tag).trim()
+      expect(child.kill('SIGTERM')).toBe(true)
+      await expect(stopped).resolves.toEqual([143, null])
+
+      // An ordinary owner can grade and release the case between campaign attempts.
+      await prepareCaseEnvironment(task!)
+      await releaseCaseEnvironment(task!)
+      const resumed = await prepareCaseEnvironment(task!, {
+        retentionKey,
+        expectedImageId: image,
+        freeFloorBytes: Number.MAX_SAFE_INTEGER,
+      })
+      expect(resumed).toBe(tag)
+      expect(docker('image', 'inspect', '-f', '{{.Id}}', resumed).trim()).toBe(image)
+      expect(await adapter.evaluate(task!, { patch: PATCH })).toMatchObject({ score: 1 })
+    } finally {
+      if (child.exitCode === null) child.kill('SIGTERM')
+      await stopped
+      await releaseCaseEnvironment(task!, { retentionKey })
+    }
+    expect(docker('images', '--format', '{{.Repository}}:{{.Tag}}')).not.toContain(
+      `-retained-${retentionKey}`,
+    )
+  }, 900_000)
 
   // The 2026-11-14 factory v4 runs: two improve passes graded the same cases on one host, and the
   // pass that finished a case first removed the image the other's judge then failed to pull.

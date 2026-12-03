@@ -40,6 +40,8 @@ export interface CaseEnvironmentOptions {
   maxLive?: number
   /** Reacquire this exact Docker image ID. A missing image cannot be replaced by a rebuild. */
   expectedImageId?: string
+  /** SHA-256 hex key owned by an exclusively locked campaign that may resume in another process. */
+  retentionKey?: string
   /** How long a paused build waits before reading free space again. Default 60 s. */
   recheckMs?: number
   /** Where pause lines go. Default `console.error`. */
@@ -53,7 +55,12 @@ export class HarborCaseEnvironmentFault extends Error {}
 export const dockerHostEnv = (host?: string): NodeJS.ProcessEnv =>
   host ? { ...process.env, DOCKER_HOST: `ssh://${host}` } : process.env
 
-type CaseEnvironment = { host?: string; image: Promise<string>; environment?: string | null }
+type CaseEnvironment = {
+  host?: string
+  image: Promise<string>
+  environment?: string | null
+  retentionKey?: string
+}
 const live = new Map<string, CaseEnvironment>()
 const parked = new Map<string, CaseEnvironment>()
 const waiters: (() => void)[] = []
@@ -81,6 +88,13 @@ async function caseImage(item: HarborTaskItem): Promise<{ repository: string; di
     repository: `harbor-case/${item.payload.dir.toLowerCase()}`,
     digest: digest.slice('sha256:'.length, 'sha256:'.length + 16),
   }
+}
+
+function retainedCaseTag(digest: string, retentionKey: string): string {
+  if (!/^[0-9a-f]{64}$/u.test(retentionKey)) {
+    throw new HarborCaseEnvironmentFault('Harbor retention key must be a SHA-256 hex digest')
+  }
+  return `${digest}-retained-${retentionKey}`
 }
 
 /**
@@ -118,12 +132,15 @@ async function build(item: HarborTaskItem, options: CaseEnvironmentOptions): Pro
     recheckMs = 60_000,
     signal,
     expectedImageId,
+    retentionKey,
   } = options
   const log = options.log ?? ((line: string) => console.error(line))
   const env = dockerHostEnv(host)
   const { repository, digest } = await caseImage(item)
   const owner = `${MACHINE}-${process.pid}-${randomBytes(2).toString('hex')}`
-  const image = `${repository}:${digest}-${owner}`
+  const tag =
+    retentionKey === undefined ? `${digest}-${owner}` : retainedCaseTag(digest, retentionKey)
+  const image = `${repository}:${tag}`
   if (expectedImageId) {
     // Retag by content before inspecting abandoned tags. A stopped owner may hold the last tag.
     try {
@@ -141,17 +158,20 @@ async function build(item: HarborTaskItem, options: CaseEnvironmentOptions): Pro
   }
   // A dead pass's image is reclaimed before the space check; a live owner's image of the same
   // environment is shared under a new tag, since sharing it takes no space.
-  for (const tag of (await reclaimDead(repository, env)).filter((t) => t.startsWith(`${digest}-`)))
+  for (const retained of (await reclaimDead(repository, env)).filter((t) =>
+    t.startsWith(`${digest}-`),
+  ))
     if (
-      await execute('docker', ['tag', `${repository}:${tag}`, image], { env }).then(
+      retained === tag ||
+      (await execute('docker', ['tag', `${repository}:${retained}`, image], { env }).then(
         () => true,
         () => false,
-      )
+      ))
     )
       return image
   for (let free = await freeBytes(host); free < freeFloorBytes; free = await freeBytes(host)) {
     const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(1)
-    if ([...parked.values()].some((entry) => entry.host === host)) {
+    if (retentionKey !== undefined || [...parked.values()].some((entry) => entry.host === host)) {
       throw new HarborCaseEnvironmentFault(
         `Harbor cannot prepare ${item.id} with ${gib(free)} GiB free and a ${gib(freeFloorBytes)} GiB floor while retaining earlier cases for exact comparison`,
       )
@@ -163,15 +183,27 @@ async function build(item: HarborTaskItem, options: CaseEnvironmentOptions): Pro
   }
   const context = join(item.payload.taskDir, 'environment')
   // An image another owner built from the same environment comes back from the build cache.
-  await execute('docker', ['build', '-q', '-t', image, context], { env, maxBuffer: 1 << 26 })
-  if (
-    [...parked.values()].some((entry) => entry.host === host) &&
-    (await freeBytes(host)) < freeFloorBytes
-  ) {
-    await execute('docker', ['image', 'rm', image], { env })
-    throw new HarborCaseEnvironmentFault(
-      `Harbor case ${item.id} would cross the Docker host free-space floor`,
-    )
+  await execute('docker', ['build', '-q', '-t', image, context], {
+    env,
+    signal,
+    maxBuffer: 1 << 26,
+  })
+  if (retentionKey !== undefined || [...parked.values()].some((entry) => entry.host === host)) {
+    try {
+      if ((await freeBytes(host)) < freeFloorBytes)
+        throw new HarborCaseEnvironmentFault(
+          `Harbor case ${item.id} would cross the Docker host free-space floor`,
+        )
+    } catch (error) {
+      try {
+        await execute('docker', ['image', 'rm', image], { env })
+      } catch (cleanup) {
+        throw new HarborCaseEnvironmentFault(`Harbor could not retire over-budget image ${image}`, {
+          cause: new AggregateError([error, cleanup]),
+        })
+      }
+      throw error
+    }
   }
   return image
 }
@@ -181,7 +213,7 @@ export async function prepareCaseEnvironment(
   item: HarborTaskItem,
   options: CaseEnvironmentOptions = {},
 ): Promise<string> {
-  const { expectedImageId, host, maxLive = 2, signal } = options
+  const { expectedImageId, host, maxLive = 2, retentionKey, signal } = options
   if (!Number.isSafeInteger(maxLive) || maxLive < 1) {
     throw new HarborCaseEnvironmentFault('Harbor needs at least one live case slot')
   }
@@ -206,10 +238,17 @@ export async function prepareCaseEnvironment(
   signal?.throwIfAborted()
   const existing = live.get(key) ?? parked.get(key)
   const environment = item.payload.assetIdentity?.components.environment
-  if (existing && (existing.host !== host || existing.environment !== environment)) {
-    throw new HarborCaseEnvironmentFault(`Harbor case ${item.id} changed its host or environment`)
+  if (
+    existing &&
+    (existing.host !== host ||
+      existing.environment !== environment ||
+      existing.retentionKey !== retentionKey)
+  ) {
+    throw new HarborCaseEnvironmentFault(
+      `Harbor case ${item.id} changed its host, environment or owner`,
+    )
   }
-  const entry = existing ?? { host, environment, image: build(item, options) }
+  const entry = existing ?? { host, environment, retentionKey, image: build(item, options) }
   parked.delete(key)
   live.set(key, entry)
   entry.image.catch(() => {
@@ -253,16 +292,25 @@ export function parkCaseEnvironment(item: HarborTaskItem): void {
  */
 export async function releaseCaseEnvironment(
   item: HarborTaskItem,
-  options: { host?: string } = {},
+  options: Pick<CaseEnvironmentOptions, 'host' | 'retentionKey'> = {},
 ) {
   const entry = live.get(item.payload.taskDir) ?? parked.get(item.payload.taskDir)
+  if (entry && entry.retentionKey !== options.retentionKey)
+    throw new HarborCaseEnvironmentFault(`Harbor cannot retire another owner's case ${item.id}`)
   live.delete(item.payload.taskDir)
   parked.delete(item.payload.taskDir)
   wake()
   const env = dockerHostEnv(entry?.host ?? options.host)
   const image = await entry?.image.catch(() => undefined)
-  if (image) await execute('docker', ['image', 'rm', image], { env }).catch(() => undefined)
-  await reclaimDead((await caseImage(item)).repository, env)
+  const { repository, digest } = await caseImage(item)
+  const tags = await reclaimDead(repository, env)
+  if (options.retentionKey !== undefined) {
+    const tag = retainedCaseTag(digest, options.retentionKey)
+    if (!tags.includes(tag)) return
+    await execute('docker', ['image', 'rm', `${repository}:${tag}`], { env })
+  } else {
+    if (image) await execute('docker', ['image', 'rm', image], { env }).catch(() => undefined)
+  }
   const dockerfile = await readFile(join(item.payload.taskDir, 'environment/Dockerfile'), 'utf8')
   const marker = /^RUN\s+(.*?)\s*\\?$/mu.exec(dockerfile)?.[1]
   if (!marker) return
