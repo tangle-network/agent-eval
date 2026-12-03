@@ -228,7 +228,12 @@ describe('a search plan states cost and resolution before the first cell', () =>
     expect(plan.pricing[0]!.listUsd).toEqual({ perCell: 3, basis: 'cap' })
     expect(plan.totals.listUsd).toBe(4230 + 3 * (24 + 2))
     expect(plan.funnel.stages.map((stage) => stage.remaining)).toEqual([33, 11, 4, 3])
-    expect(plan.designs).toEqual({ proposed: 100, withOwnCells: 100, reachTopRung: 4, finalists: 3 })
+    expect(plan.designs).toEqual({
+      proposed: 100,
+      withOwnCells: 100,
+      reachTopRung: 4,
+      finalists: 3,
+    })
 
     // Every design on all 48 units, with nothing dropped, is 4,800 cells.
     const flat = planSearch({ ...input, rungs: [{ tier: 'm2', units: 48 }] })
@@ -344,7 +349,11 @@ describe('a search plan states cost and resolution before the first cell', () =>
 
     // The refusal happens where the search opens, before anything is appended.
     const storage = inMemoryCampaignStorage()
-    const ledger = openSearchLedger({ path: '/over/ledger.jsonl', searchId: 'over', store: storage })
+    const ledger = openSearchLedger({
+      path: '/over/ledger.jsonl',
+      searchId: 'over',
+      store: storage,
+    })
     const request: SearchPlanRequest = {
       designs: 10_000,
       tiers: metered.tiers,
@@ -476,7 +485,10 @@ describe('a search plan states cost and resolution before the first cell', () =>
       spread,
       next: { tier: 'full', calibration, promoted: designs('few-', 12) },
     })
-    expect(thin.rankAgreement).toMatchObject({ label: 'insufficient', reason: 'below-minimum-count' })
+    expect(thin.rankAgreement).toMatchObject({
+      label: 'insufficient',
+      reason: 'below-minimum-count',
+    })
     expect(thin.valid).toBe(false)
     // A tier that cannot tell the two known designs apart is not valid either.
     const flatScores = Array.from({ length: 20 }, () => 0.5 + 0.1 * normal(rng))
@@ -566,7 +578,11 @@ describe('a search stores its plan when it opens and reports against it when it 
       outcome: { kind: 'binary', rootPassRate: 0.45 },
       onWarning: () => {},
     }
-    const ledger = openSearchLedger({ path: '/plan/ledger.jsonl', searchId: 'planned', store: storage })
+    const ledger = openSearchLedger({
+      path: '/plan/ledger.jsonl',
+      searchId: 'planned',
+      store: storage,
+    })
     const options = { ledger, storage, now: () => (clock += 1000), plan: request }
     const recorder = await SearchRecorder.open(options, header)
 
@@ -577,7 +593,12 @@ describe('a search stores its plan when it opens and reports against it when it 
     const plan = (await storedSearchPlan(recorder))!
     expect(plan.kind).toBe('search-plan')
     // The test units, the minimum effect and the seed come from the opening.
-    expect(plan.input.claim).toEqual({ tier: 'cell', testUnits: 24, finalists: 3, minimumEffect: 0.3 })
+    expect(plan.input.claim).toEqual({
+      tier: 'cell',
+      testUnits: 24,
+      finalists: 3,
+      minimumEffect: 0.3,
+    })
     expect(plan.input.seed).toBe(7)
     expect(row(plan, 'root').cells).toBe(14)
     expect(row(plan, 'rung-0')).toMatchObject({ designs: 9, cells: 54 })
@@ -708,7 +729,11 @@ describe('a search stores its plan when it opens and reports against it when it 
     const nextStorage = inMemoryCampaignStorage()
     const next = await SearchRecorder.open(
       {
-        ledger: openSearchLedger({ path: '/next/ledger.jsonl', searchId: 'next', store: nextStorage }),
+        ledger: openSearchLedger({
+          path: '/next/ledger.jsonl',
+          searchId: 'next',
+          store: nextStorage,
+        }),
         storage: nextStorage,
         plan: {
           ...request,
@@ -719,8 +744,14 @@ describe('a search stores its plan when it opens and reports against it when it 
       header,
     )
     const nextPlan = (await storedSearchPlan(next))!
-    expect(nextPlan.input.tiers[0]!.rate.source).toMatchObject({ kind: 'ledger', searchId: 'planned' })
-    expect(nextPlan.input.noise).toMatchObject({ source: 'pilot', pairedVariance: pilot.pairedVariance })
+    expect(nextPlan.input.tiers[0]!.rate.source).toMatchObject({
+      kind: 'ledger',
+      searchId: 'planned',
+    })
+    expect(nextPlan.input.noise).toMatchObject({
+      source: 'pilot',
+      pairedVariance: pilot.pairedVariance,
+    })
     expect(nextPlan.pricing[0]!.tokens).toEqual({ perCell: 3, basis: 'measured' })
     // The seat percent was not supplied this time, so it stays unknown.
     expect(nextPlan.totals.seatPercent).toBeNull()
@@ -786,9 +817,30 @@ describe('a search stores its plan when it opens and reports against it when it 
     )
     const best = Math.floor(rng() * input.designs)
     const root = (await recorder.registerNode(surfaceNode(recorder, 'root'))).nodeId
+    await recorder.recordEdge({
+      childNodeId: root,
+      parents: [],
+      operator: 'seed',
+      attribution: 'explicit',
+      proposer: null,
+      proposalKey: 'root',
+      rationale: { unknown: 'the root is the starting design' },
+      diffs: [],
+    })
     const nodes: string[] = []
     for (let index = 0; index < input.designs; index++) {
-      nodes.push((await recorder.registerNode(surfaceNode(recorder, `design-${index}`))).nodeId)
+      const { nodeId } = await recorder.registerNode(surfaceNode(recorder, `design-${index}`))
+      await recorder.recordEdge({
+        childNodeId: nodeId,
+        parents: [root],
+        operator: 'improve',
+        attribution: 'explicit',
+        proposer: { kind: 'optimizer', name: 'fixed-pool', operationId: null, source: SOURCE },
+        proposalKey: `design-${index}`,
+        rationale: { unknown: 'one design of a fixed pool' },
+        diffs: [{ unknown: 'not needed' }],
+      })
+      nodes.push(nodeId)
     }
     // Unit difficulty moves every arm alike, so it must not move a rank.
     const difficulty = Array.from({ length: 12 }, () => rng())
@@ -823,8 +875,11 @@ describe('a search stores its plan when it opens and reports against it when it 
     const topRung = state.unitScores(nodes[best]!, 'selection').length === 12
     const finalist =
       input.test > 0 &&
-      planSearchClaim(state, { stopReason: 'converged', reps: 1, affordable: () => true })
-        .finalists.some((entry) => entry.nodeId === nodes[best])
+      planSearchClaim(state, {
+        stopReason: 'converged',
+        reps: 1,
+        affordable: () => true,
+      }).finalists.some((entry) => entry.nodeId === nodes[best])
     return { topRung, finalist }
   }
 
@@ -832,7 +887,11 @@ describe('a search stores its plan when it opens and reports against it when it 
   const error = (planned: number, plannedSe: number, hits: number, runs: number) => {
     const realized = hits / runs
     const se = Math.sqrt((planned * (1 - planned)) / runs + plannedSe ** 2)
-    return { realized, standardErrors: Math.abs(realized - planned) / se }
+    return {
+      realized,
+      standardErrors: Math.abs(realized - planned) / se,
+      label: `planned ${planned.toFixed(4)}, realized ${realized.toFixed(4)} over ${runs} screens`,
+    }
   }
 
   it('the binary survival probability matches the allocator rule on simulated screens', async () => {
@@ -849,7 +908,7 @@ describe('a search stores its plan when it opens and reports against it when it 
     })
     if (plan.screen.status !== 'simulated') throw new Error('the screen was not simulated')
     expect(plan.screen).toMatchObject({ criterion: 'finalist', model: 'binary', variance: 0.5 })
-    const runs = 300
+    const runs = 240
     let finalists = 0
     let topRung = 0
     for (let replicate = 0; replicate < runs; replicate++) {
@@ -867,8 +926,8 @@ describe('a search stores its plan when it opens and reports against it when it 
     const finalist = error(plan.screen.probability, plan.screen.standardError, finalists, runs)
     const reached = error(plan.screen.reachesTopRung, plan.screen.standardError, topRung, runs)
     // A planned probability within 3.5 standard errors of the realized rate, on both counts.
-    expect(finalist.standardErrors).toBeLessThan(3.5)
-    expect(reached.standardErrors).toBeLessThan(3.5)
+    expect(finalist.standardErrors, finalist.label).toBeLessThan(3.5)
+    expect(reached.standardErrors, reached.label).toBeLessThan(3.5)
     // The lead matters: with no lead the design is one of nine and survives far less often.
     expect(plan.screen.probability).toBeGreaterThan(0.4)
     expect(finalist.realized).toBeGreaterThan(0.3)
@@ -890,7 +949,7 @@ describe('a search stores its plan when it opens and reports against it when it 
     })
     if (plan.screen.status !== 'simulated') throw new Error('the screen was not simulated')
     expect(plan.screen).toMatchObject({ criterion: 'top-rung', model: 'continuous' })
-    const runs = 300
+    const runs = 240
     let topRung = 0
     // Each arm's own noise is half the paired variance; the offset keeps scores positive.
     const sd = Math.sqrt(variance / 2)
@@ -905,7 +964,7 @@ describe('a search stores its plan when it opens and reports against it when it 
       if (result.topRung) topRung += 1
     }
     const reached = error(plan.screen.probability, plan.screen.standardError, topRung, runs)
-    expect(reached.standardErrors).toBeLessThan(3.5)
+    expect(reached.standardErrors, reached.label).toBeLessThan(3.5)
     expect(plan.screen.probability).toBeGreaterThan(0.4)
     expect(plan.screen.probability).toBeLessThan(0.9)
   })

@@ -150,8 +150,8 @@ export interface SearchPlanRung {
   units: number
 }
 
+/** `binary` is pass or fail per unit, scored 0 or `scale` (default 1). */
 export type SearchPlanOutcome =
-  /** Pass or fail per unit: 0 or `scale` (default 1). */
   | { kind: 'binary'; scale?: number; rootPassRate: number }
   | { kind: 'continuous' }
 
@@ -624,7 +624,9 @@ function planRows(
     const units =
       input.rungs.reduce((sum, rung) => sum + (rung.tier === tierId ? rung.units : 0), 0) +
       (tierId === first ? input.trainUnits : 0)
-    rows.push(row(rungTiers.length === 1 ? 'root' : `root:${tierId}`, 'root', null, tierId, 1, units))
+    rows.push(
+      row(rungTiers.length === 1 ? 'root' : `root:${tierId}`, 'root', null, tierId, 1, units),
+    )
   }
   input.rungs.forEach((rung, index) => {
     rows.push(row(`rung-${index}`, 'rung', index, rung.tier, counts.perRung[index]!, rung.units))
@@ -633,7 +635,14 @@ function planRows(
     if (count === 0) return
     const next = input.rungs[index + 1]!
     rows.push(
-      row(`random-promotion-${index + 1}`, 'random-promotion', index + 1, next.tier, count, next.units),
+      row(
+        `random-promotion-${index + 1}`,
+        'random-promotion',
+        index + 1,
+        next.tier,
+        count,
+        next.units,
+      ),
     )
   })
   if (input.trainUnits > 0) {
@@ -696,9 +705,7 @@ function exceeded(input: SearchPlanResolvedInput, totals: SearchPlanTotals) {
     limits.push(`${round(totals.days!)} days against a limit of ${input.limits.days}`)
   }
   if (over(totals.listUsd, input.limits.listUsd)) {
-    limits.push(
-      `${round(totals.listUsd!)} list dollars against a limit of ${input.limits.listUsd}`,
-    )
+    limits.push(`${round(totals.listUsd!)} list dollars against a limit of ${input.limits.listUsd}`)
   }
   if (over(totals.seatPercent, input.limits.seatPercent)) {
     limits.push(
@@ -749,7 +756,10 @@ function plannedVariance(
   }
   if (input.outcome.kind === 'binary') {
     const { rootPassRate, scale } = input.outcome
-    return { value: (2 * rootPassRate * (1 - rootPassRate) * scale * scale) / reps, source: 'assumed' }
+    return {
+      value: (2 * rootPassRate * (1 - rootPassRate) * scale * scale) / reps,
+      source: 'assumed',
+    }
   }
   return null
 }
@@ -886,7 +896,8 @@ function planScreen(input: SearchPlanResolvedInput, finalists: number): SearchPl
   if (effect === null) {
     return {
       status: 'unknown',
-      reason: 'the claim declares no minimumEffect, so the best design has no stated lead to simulate',
+      reason:
+        'the claim declares no minimumEffect, so the best design has no stated lead to simulate',
     }
   }
   const variance = plannedVariance(input)
@@ -975,7 +986,8 @@ function simulateScreen(input: {
     const base = binary.rootPassRate * (1 - binary.rootPassRate)
     open = base > 0 ? Math.min(1, discordance / base) : 1
     // The open share is at least what the best design needs to show its lead.
-    if (binary.rootPassRate < 1) open = Math.max(open, Math.min(1, lift / (1 - binary.rootPassRate)))
+    if (binary.rootPassRate < 1)
+      open = Math.max(open, Math.min(1, lift / (1 - binary.rootPassRate)))
     bestRate = open > 0 ? Math.min(1, binary.rootPassRate + lift / open) : binary.rootPassRate
   }
   const normal = (sd: number) => drawValue({ kind: 'normal', mean: 0, sd }, rng)
@@ -1193,7 +1205,9 @@ export interface SearchPlanRequest
   extends Omit<SearchPlanInput, 'tiers' | 'rungs' | 'claim' | 'noise' | 'seed'> {
   tiers: ReadonlyArray<
     Omit<SearchPlanTier, 'rate' | 'validity'> & {
-      rate: SearchPlanRate | { fromLedger: SearchStateView; lane: string; seatPercentPerCell?: number }
+      rate:
+        | SearchPlanRate
+        | { fromLedger: SearchStateView; lane: string; seatPercentPerCell?: number }
       validity?: SearchTierValidityRecord | SearchTierValidityInput
     }
   >
@@ -1221,9 +1235,9 @@ export async function openSearchPlan(
   if (request.tiers.length === 0) throw new ValidationError('openSearchPlan: at least one tier')
   const tiers: SearchPlanTier[] = []
   for (const tier of request.tiers) {
-    const { rate, validity, ...rest } = tier
+    const { rate, validity, ...stated } = tier
     tiers.push({
-      ...rest,
+      ...stated,
       rate:
         'fromLedger' in rate
           ? searchLaneRate(rate.fromLedger, rate.lane, {
@@ -1572,7 +1586,9 @@ export function searchPlanReport(
   const { planned: was, realized: is } = report.claim
   if (was && is) {
     if (is.finalists !== was.finalists) {
-      report.deviations.push(`claim: ${is.finalists} finalists tested against ${was.finalists} planned`)
+      report.deviations.push(
+        `claim: ${is.finalists} finalists tested against ${was.finalists} planned`,
+      )
     }
     if (is.variance !== null && is.variance !== was.variance) {
       report.deviations.push(
@@ -1732,10 +1748,9 @@ export async function measureSearchTierValidity(
     { confidence, threshold: 0, ...(rules.seed === undefined ? {} : { seed: rules.seed }) },
   )
   const costs = [better.usdPerCell, worse.usdPerCell]
-  const costRatio =
-    costs.every((cost): cost is number => cost !== undefined && cost > 0)
-      ? Math.max(...costs) / Math.min(...costs)
-      : null
+  const costRatio = costs.every((cost): cost is number => cost !== undefined && cost > 0)
+    ? Math.max(...costs) / Math.min(...costs)
+    : null
   const equalCost =
     rules.maxCostRatio === undefined ? null : costRatio !== null && costRatio <= rules.maxCostRatio
   const reasons: string[] = []
@@ -2005,7 +2020,9 @@ function resolveInput(input: SearchPlanInput): SearchPlanResolvedInput {
 
 function integer(owner: string, name: string, value: number, least: number): void {
   if (!Number.isSafeInteger(value) || value < least) {
-    throw new ValidationError(`${owner}: ${name} must be an integer of at least ${least}, got ${value}`)
+    throw new ValidationError(
+      `${owner}: ${name} must be an integer of at least ${least}, got ${value}`,
+    )
   }
 }
 
