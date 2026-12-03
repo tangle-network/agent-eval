@@ -13,11 +13,18 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import {
   createHarborBenchmarkAdapter,
   gradeHarborPatch,
+  parkCaseEnvironment,
   prepareCaseEnvironment,
   releaseCaseEnvironment,
 } from '../../src/benchmarks/index'
 
-const [datasetDir, coord, index, count] = process.argv.slice(2) as [string, string, string, string]
+const [datasetDir, coord, index, count, retentionKey] = process.argv.slice(2) as [
+  string,
+  string,
+  string,
+  string,
+  string?,
+]
 const pass = Number(index)
 const PATCH = `diff --git a/greeting.txt b/greeting.txt
 --- a/greeting.txt
@@ -47,7 +54,16 @@ const adapter = createHarborBenchmarkAdapter<{ patch: string }>({
   grade: gradeHarborPatch({ jobsDir: join(coord, `jobs-${pass}`), timeoutMs: 600_000, retries: 0 }),
 })
 const [task] = await adapter.loadAll()
-const image = await prepareCaseEnvironment(task!)
+const image = await prepareCaseEnvironment(task!, { retentionKey })
+if (count === 'interrupt') {
+  process.once('SIGTERM', () => {
+    parkCaseEnvironment(task!)
+    process.exit(143)
+  })
+  await writeFile(join(coord, 'prepared-interrupt'), image)
+  await until([join(coord, 'interruption-did-not-arrive')])
+  throw new Error('expected interruption')
+}
 if (count === 'crash') {
   console.log(JSON.stringify({ pass, image }))
   process.exit(0)
@@ -65,7 +81,7 @@ try {
       ),
     )
 } finally {
-  await releaseCaseEnvironment(task!)
+  await releaseCaseEnvironment(task!, { retentionKey })
   if (pass === 0) await writeFile(join(coord, 'released-0'), '')
 }
 console.log(JSON.stringify({ pass, image, scores }))
