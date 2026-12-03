@@ -225,9 +225,7 @@ function parseArgs(argv: readonly string[]): OrganizationArgs {
   }
   if (compared) {
     if (args.design !== null) {
-      throw new Error(
-        'with populations each arm has its own design: --design <arm>=<design.json>',
-      )
+      throw new Error('with populations each arm has its own design: --design <arm>=<design.json>')
     }
     const arms = [args.baseline!, args.treatment!]
     const stray = [...args.designByArm.keys()].filter((arm) => !arms.includes(arm))

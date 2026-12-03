@@ -36,10 +36,10 @@ import {
 } from '../src/experiment/index'
 import { hashCanonical } from '../src/ledger-core/canonical'
 import { InMemoryOutcomeStore } from '../src/meta-eval'
+import type { OrganizationReport } from '../src/organization/command'
 import { harnessSessionRefs, harnessSessionRolloutLines, type RolloutLine } from '../src/rollout'
 import { wilson } from '../src/statistics'
 import { makeRng } from '../src/statistics/internal'
-import type { OrganizationReport } from '../src/organization/command'
 import {
   checkOrganizationInvariants,
   isUnavailable,
@@ -95,7 +95,9 @@ async function runtimeRecord(runDir: string): Promise<OrganizationRecord> {
 }
 
 /** The structure-only journal whose labels record this many agents. */
-async function journalFiles(agents: number): Promise<{ run: string; spawn: string; coord: string }> {
+async function journalFiles(
+  agents: number,
+): Promise<{ run: string; spawn: string; coord: string }> {
   const labels = JSON.parse(await readFile(join(JOURNALS, 'labels.json'), 'utf8')) as {
     runs: Record<string, { agents: number }>
   }
@@ -599,9 +601,7 @@ describe('a trace is not split into members by guesswork', () => {
       oneTrace([...team(['loop-a', 'loop-b']), agentSpan('stray', 'gone', 'stray')]),
     ).values
     expect(orphan).toMatchObject({ members: 4, roots: 1, 'unplaced-members': 1 })
-    expect(orphan.depth).toEqual(
-      unavailableBecause('1 of 4 members are not placed under a parent'),
-    )
+    expect(orphan.depth).toEqual(unavailableBecause('1 of 4 members are not placed under a parent'))
     const unowned = organizationFeatures(
       oneTrace([...team(['loop-a', 'loop-b']), callSpan('loose-call', '', 9, 1)]),
     ).values
@@ -856,14 +856,38 @@ describe('a design declares invariants and each cell records whether they formed
   })
 
   it.each([
-    ['an operator it does not know', { id: 'x', left: { value: 1 }, op: 'about', right: { value: 1 } }],
-    ['a feature id it does not know', { id: 'x', left: { feature: 'reads.cross-teams' }, op: 'eq', right: { value: 0 } }],
-    ['a feature id that is only a property of every object', { id: 'x', left: { feature: 'toString' }, op: 'eq', right: { value: 0 } }],
-    ['a field an invariant does not have', { id: 'x', left: { value: 1 }, op: 'eq', right: { value: 1 }, note: 'kept' }],
-    ['a field a term does not have', { id: 'x', left: { count: {}, distinkt: 'output' }, op: 'eq', right: { value: 1 } }],
-    ['a field a selector does not have', { id: 'x', left: { count: { rol: 'worker' } }, op: 'eq', right: { value: 1 } }],
-    ['a term it does not know', { id: 'x', left: { sharedContexts: { a: {}, b: {} } }, op: 'eq', right: { value: 0 } }],
-    ['a distinct key it does not know', { id: 'x', left: { count: {}, distinct: 'answer' }, op: 'eq', right: { value: 1 } }],
+    [
+      'an operator it does not know',
+      { id: 'x', left: { value: 1 }, op: 'about', right: { value: 1 } },
+    ],
+    [
+      'a feature id it does not know',
+      { id: 'x', left: { feature: 'reads.cross-teams' }, op: 'eq', right: { value: 0 } },
+    ],
+    [
+      'a feature id that is only a property of every object',
+      { id: 'x', left: { feature: 'toString' }, op: 'eq', right: { value: 0 } },
+    ],
+    [
+      'a field an invariant does not have',
+      { id: 'x', left: { value: 1 }, op: 'eq', right: { value: 1 }, note: 'kept' },
+    ],
+    [
+      'a field a term does not have',
+      { id: 'x', left: { count: {}, distinkt: 'output' }, op: 'eq', right: { value: 1 } },
+    ],
+    [
+      'a field a selector does not have',
+      { id: 'x', left: { count: { rol: 'worker' } }, op: 'eq', right: { value: 1 } },
+    ],
+    [
+      'a term it does not know',
+      { id: 'x', left: { sharedContexts: { a: {}, b: {} } }, op: 'eq', right: { value: 0 } },
+    ],
+    [
+      'a distinct key it does not know',
+      { id: 'x', left: { count: {}, distinct: 'answer' }, op: 'eq', right: { value: 1 } },
+    ],
   ])('refuses %s instead of reading the invariant as unknown', (_what, invariant) => {
     expect(parseOrganizationInvariants([invariant]).succeeded).toBe(false)
   })
@@ -1277,7 +1301,12 @@ describe('a search cell joins to the run record of the organization that ran in 
       )!
       expect(undeclared.declared).toBe(false)
       expect(undeclared.features.members).toEqual({ n: 2, missing: 0, mean: 2 })
-      expect(undeclared.formation).toMatchObject({ formed: 0, notFormed: 0, unknown: 2, rate: null })
+      expect(undeclared.formation).toMatchObject({
+        formed: 0,
+        notFormed: 0,
+        unknown: 2,
+        rate: null,
+      })
 
       // A cell whose record was not read stays in both denominators.
       const partial = organizationLens(state, {
@@ -1578,7 +1607,14 @@ describe('agent-eval supervisor-run organization', () => {
       expect(read.search!.nodes.map((node) => node.declared)).toEqual([true, true, true])
       expect(
         read.search!.nodes.flatMap((node) => node.detail.map((cell) => cell.joinedBy)).sort(),
-      ).toEqual(['cell-run-id', 'cell-run-id', 'cell-run-id', 'cell-run-id', 'trace-id', 'trace-id'])
+      ).toEqual([
+        'cell-run-id',
+        'cell-run-id',
+        'cell-run-id',
+        'cell-run-id',
+        'trace-id',
+        'trace-id',
+      ])
       expect(read.search!.nodes.map((node) => node.formation.formed)).toEqual([2, 2, 1])
 
       // Rows take their unit from the unit map, else from the pair key of the row that
@@ -1728,9 +1764,7 @@ describe('agent-eval supervisor-run organization', () => {
 
       const twice = await run([`run=${TEAM_OF_ONE}`, `run=${TEAM_OF_FOUR}`])
       expect(twice.code).toBe(1)
-      expect(report(twice.out).errors[0]!.message).toBe(
-        'a second record has the id run; name one',
-      )
+      expect(report(twice.out).errors[0]!.message).toBe('a second record has the id run; name one')
       expect(report(twice.out).records.map((row) => row.features.values.members)).toEqual([2])
 
       const unsealed = join(dir, 'plan.json')

@@ -247,7 +247,8 @@ export function formationRate(
   const squares = [...cellsPerUnit.values()].reduce((sum, size) => sum + size * size, 0)
   const effectiveCells = assigned === 0 ? 0 : Math.floor((assigned * assigned) / squares)
   // Whole counts at the effective size: successes rounded down for the lower limit, up for the upper.
-  const scaled = (successes: number) => (assigned === 0 ? 0 : (successes * effectiveCells) / assigned)
+  const scaled = (successes: number) =>
+    assigned === 0 ? 0 : (successes * effectiveCells) / assigned
   return {
     ...counts,
     assigned,

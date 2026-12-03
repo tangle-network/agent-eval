@@ -14,12 +14,7 @@
  * concurrency with: one definition of a parent, a wave and a peak.
  */
 
-import {
-  acyclicParents,
-  ancestorChain,
-  childrenByParent,
-  treeFanOut,
-} from '../analyst/team-shape'
+import { acyclicParents, ancestorChain, childrenByParent, treeFanOut } from '../analyst/team-shape'
 import {
   integrateLive,
   liveCountSeries,
@@ -216,9 +211,7 @@ function structure(tree: OrganizationTree, n: number): Record<string, Measured<n
     'fan-out.max': blocked ?? fanOut.max,
     'fan-out.mean':
       blocked ??
-      (delegating === 0
-        ? unavailable('no member has children')
-        : tree.parentOf.size / delegating),
+      (delegating === 0 ? unavailable('no member has children') : tree.parentOf.size / delegating),
     'delegating-member-share': blocked ?? share(delegating, n, 'members'),
     teams: blocked ?? (oneRoot === null ? needsOneRoot : fanOut.leads.length),
   }

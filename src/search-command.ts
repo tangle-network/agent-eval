@@ -258,7 +258,9 @@ function showLenses(
  * the ledger, where `SearchRecorder` writes them. Bytes that do not hash to the
  * reference's digest and length read as unavailable, never as content.
  */
-export function ledgerBlobReader(ledgerPath: string): (ref: SearchArtifactRef) => unknown | undefined {
+export function ledgerBlobReader(
+  ledgerPath: string,
+): (ref: SearchArtifactRef) => unknown | undefined {
   const cache = new Map<string, unknown>()
   return (ref) => {
     if (cache.has(ref.sha256)) return cache.get(ref.sha256)

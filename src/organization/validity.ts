@@ -92,9 +92,11 @@ export interface OrganizationFeatureValidity {
   floors: { minJoined: number; minUnits: number; minMinority: number }
   rows: { total: number; preCut: number; postCut: number; units: number }
   /** Each feature against each planned outcome. */
-  pairs: Array<Pick<MeasureOutcomeValidity, 'outcome' | 'label' | 'reason' | 'direction'> & {
-    feature: string
-  }>
+  pairs: Array<
+    Pick<MeasureOutcomeValidity, 'outcome' | 'label' | 'reason' | 'direction'> & {
+      feature: string
+    }
+  >
   /** Features the study labels `predicts` for at least one outcome. */
   admitted: string[]
   report: MeasureValidityReport
