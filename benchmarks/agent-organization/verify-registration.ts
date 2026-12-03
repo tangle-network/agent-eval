@@ -8,6 +8,18 @@ import { verifySealedExperiment } from '../../src/experiment/define'
 async function verify() {
   const dir = new URL('./', import.meta.url)
   const read = (file: string) => readFileSync(new URL(file, dir))
+  const coding = JSON.parse(read('real-work-calibration/protocol.json').toString())
+  assert.equal(await verifySealedExperiment(coding), true)
+  const codingPins = coding.spec.arms[0].pins
+  assert.equal(createHash('sha256').update(read('real-work-calibration/protocol.md')).digest('hex'), codingPins.protocolSha256)
+  assert.equal(codingPins.solverCells, 1)
+  const math = JSON.parse(read('math-calibration.json').toString())
+  const soloCosts = math.solo.map((cell: { producingTurnUsd: number }) => cell.producingTurnUsd)
+  const largerSoloCost = Math.max(...soloCosts)
+  assert.ok(math.peers.observedTotalUsdLowerBound > largerSoloCost)
+  assert.equal(math.identifiedMedianUsd, largerSoloCost)
+  assert.equal(math.identifiedRoundedCutoffUsd, Math.ceil(4 * largerSoloCost) / 4)
+  assert.ok(math.peers.firstCorrectProducingTurnUsdLowerBound > math.identifiedRoundedCutoffUsd)
   const initial = JSON.parse(read('initial/protocol.json').toString())
   const current = JSON.parse(read('protocol.json').toString())
   const journal = read('protocol-amendments.jsonl').toString().trim().split('\n').map(line => JSON.parse(line))

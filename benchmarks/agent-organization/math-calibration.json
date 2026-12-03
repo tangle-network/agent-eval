@@ -1,0 +1,46 @@
+{
+  "case": "october/p33",
+  "use": "calibration-only",
+  "solo": [
+    {
+      "seedOrder": 1,
+      "answerMatch": true,
+      "blindProof": "valid",
+      "producingTurnUsd": 0.7281104,
+      "sandboxUsd": 0.05363032
+    },
+    {
+      "seedOrder": 2,
+      "answerMatch": true,
+      "blindProof": "valid",
+      "producingTurnUsd": 1.4028752,
+      "sandboxUsd": 0.079592015
+    }
+  ],
+  "peers": {
+    "frozenRelease": "8191159a028816b3b25e276cd5f3817d8c77a20a",
+    "selectedAnswerMatch": true,
+    "correctRecordedCandidates": 3,
+    "participants": 5,
+    "nativeRequestsObserved": 92,
+    "completeNativeCaptures": 4,
+    "messagesDelivered": 11,
+    "observedTotalUsdLowerBound": 3.5780576,
+    "firstCorrectPublicationUsdLowerBound": 2.094488,
+    "firstCorrectProducingTurnUsdLowerBound": 2.69684,
+    "totalUsdUpperBound": null,
+    "sandboxUsd": 0.209843316,
+    "nativeTokensObserved": 3110238
+  },
+  "identifiedMedianUsd": 1.4028752,
+  "identifiedRoundedCutoffUsd": 1.5,
+  "allThreeCompletePrices": false,
+  "qualifiedAtIdentifiedCutoff": {
+    "solo": [
+      true,
+      true
+    ],
+    "peers": false
+  },
+  "pairedEffectEstimated": false
+}
