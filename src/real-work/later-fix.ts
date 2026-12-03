@@ -327,11 +327,51 @@ export function laterFixPair(
 
 export type LaterFixChurn = 'format' | 'rename'
 
-const squash = (text: string): string => text.replace(/'/g, '"').replace(/[\s;,]+/g, '')
+const LITERAL = /'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g
+const SEPARATORS = /[\s;,]+/g
+
+/**
+ * Drops whitespace and separators outside string literals and unifies the
+ * quote around each literal. A literal's contents are kept as written: a
+ * changed string value is a behaviour change, not formatting.
+ */
+function squash(text: string): string {
+  let out = ''
+  let position = 0
+  for (const match of text.matchAll(LITERAL)) {
+    out += text.slice(position, match.index).replace(SEPARATORS, '')
+    out += `"${match[0].slice(1, -1)}"`
+    position = match.index + match[0].length
+  }
+  return out + text.slice(position).replace(SEPARATORS, '')
+}
+
 const TOKEN = /[A-Za-z_$][A-Za-z0-9_$]*|\d+|\S/g
 const IDENT = /^[A-Za-z_$]/
+/** Words whose substitution changes behaviour (`false` to `true`), never a rename. */
+const KEYWORDS = new Set(
+  (
+    'true false null undefined NaN Infinity this super new return typeof instanceof void delete in of ' +
+    'let const var if else for while do switch case break continue throw try catch finally async await ' +
+    'yield function class extends import export from as default None True False self and or not is ' +
+    'def pass lambda nil'
+  ).split(' '),
+)
 
-function renamedTo(before: string, after: string, mapping: Map<string, string>): boolean {
+/**
+ * Whether `after` is `before` under the mapping extended consistently. A pair
+ * joins the mapping only when it looks like a rename: neither side is a
+ * keyword, the old name is gone from the later merge's added lines, and the
+ * new name appears nowhere in the code the later merge replaced. Swapping a
+ * wrong variable for an existing correct one fails the last test.
+ */
+function renamedTo(
+  before: string,
+  after: string,
+  mapping: Map<string, string>,
+  added: ReadonlySet<string>,
+  replaced: ReadonlySet<string>,
+): boolean {
   const left = before.match(TOKEN) ?? []
   const right = after.match(TOKEN) ?? []
   if (left.length !== right.length) return false
@@ -341,6 +381,8 @@ function renamedTo(before: string, after: string, mapping: Map<string, string>):
     const to = right[index] as string
     if (from === to) continue
     if (!IDENT.test(from) || !IDENT.test(to)) return false
+    if (KEYWORDS.has(from) || KEYWORDS.has(to)) return false
+    if (added.has(from) || replaced.has(to)) return false
     const known = trial.get(from)
     if (known !== undefined && known !== to) return false
     trial.set(from, to)
@@ -349,26 +391,35 @@ function renamedTo(before: string, after: string, mapping: Map<string, string>):
   return true
 }
 
+const tokensOf = (lines: readonly string[]): Set<string> =>
+  new Set(lines.flatMap((line) => line.match(TOKEN) ?? []))
+
 /**
  * Why the pair is churn and no reading is needed, or null. `format`: every
- * removed line reappears among the later patch's added lines once
- * whitespace, quote style and trailing separators are ignored. `rename`: every
- * removed line reappears under one consistent identifier mapping.
+ * removed line reappears among the later patch's added lines once whitespace,
+ * separators and quote style outside string literals are ignored. `rename`:
+ * every removed line reappears under one consistent mapping of identifiers
+ * that were renamed, not swapped for names already in use.
  */
 export function churnOnly(pair: LaterFixPair): LaterFixChurn | null {
   const removed = pair.removedLines
   if (removed.length === 0) return null
-  const plus = pair.later.patch
-    .split('\n')
-    .filter((raw) => raw.startsWith('+') && !raw.startsWith('+++'))
-    .map((raw) => raw.slice(1))
+  const plus: string[] = []
+  const before: string[] = []
+  for (const raw of pair.later.patch.split('\n')) {
+    if (raw.startsWith('+++') || raw.startsWith('---')) continue
+    if (raw.startsWith('+')) plus.push(raw.slice(1))
+    else if (raw.startsWith('-') || raw.startsWith(' ')) before.push(raw.slice(1))
+  }
   if (plus.length === 0) return null
   const squashed = new Set(plus.map(squash))
   if (removed.every((line) => squashed.has(squash(line.text)))) return 'format'
+  const added = tokensOf(plus)
+  const replaced = tokensOf(before)
   const mapping = new Map<string, string>()
   if (
     removed.every((line) =>
-      plus.some((after) => renamedTo(line.text.trim(), after.trim(), mapping)),
+      plus.some((after) => renamedTo(line.text.trim(), after.trim(), mapping, added, replaced)),
     ) &&
     mapping.size > 0
   ) {
@@ -460,13 +511,23 @@ export function parseLaterFixReading(reply: string): LaterFixReading | null {
     !(LATER_FIX_CATEGORIES as readonly string[]).includes(category)
   )
     return null
-  const text = (key: string) => (typeof row[key] === 'string' ? (row[key] as string) : '')
+  const fields = { earlier_line: row.earlier_line, defect: row.defect, correction: row.correction }
+  for (const value of Object.values(fields)) {
+    if (value !== undefined && value !== null && typeof value !== 'string') return null
+  }
+  const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+  // A fix without its evidence is no reading at all: the outcome stays unknown, never a measured no.
+  if (
+    row.verdict === 'fix' &&
+    (text(fields.defect).trim() === '' || text(fields.earlier_line).trim() === '')
+  )
+    return null
   return {
     verdict: row.verdict,
     category: category as LaterFixReading['category'],
-    earlierLine: text('earlier_line'),
-    defect: text('defect'),
-    correction: text('correction'),
+    earlierLine: text(fields.earlier_line),
+    defect: text(fields.defect),
+    correction: text(fields.correction),
   }
 }
 

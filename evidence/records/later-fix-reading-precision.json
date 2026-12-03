@@ -5,13 +5,18 @@
   "domain": "real-work",
   "instrument": "readConfirmedFixes / confirmLaterFix (blame-read-confirmed): churnOnly format and rename checks, then a single model reading accepted only on verdict fix, category defect-fix or revert, a named defect and an earlier_line quoted from the removed lines; labels from two blind readers on different model families, a third family settling their disagreements",
   "command": null,
-  "arms": ["fix-word marker", "churn checks only", "churn checks + Codex reading", "churn checks + Sonnet reading"],
+  "arms": [
+    "fix-word marker",
+    "churn checks only",
+    "churn checks + Codex reading",
+    "churn checks + Sonnet reading"
+  ],
   "n": {
     "value": 120,
     "unit": "blame pairs",
     "detail": "fresh seeded sample (seed 20261204) of 2,142 blame pairs over 2,170 merged changes in 24 repositories; none drawn from the 40-pair development set (seed 20261203)"
   },
-  "result": "Labels: the two readers agreed on 109/120 (kappa 0.782); the third reader settled the 11 disagreements (5 fix, 6 not). Base rate 35/120 fixes (29.2%, Wilson 21.8-37.8%), so the fix-word marker alone is 29.2% precise. Codex-read confirmer: 34/36 confirmed pairs are fixes, precision 94.4% (Wilson 81.9-98.5%), recall 34/35. Sonnet-read confirmer: 31/37, precision 83.8% (Wilson 68.9-92.3%), recall 31/35. Against the reader independent of the confirmer's family alone, Codex-read is 30/36 (Wilson 68.1-92.1%). Planted negatives (10 format-only, 10 rename-only later merges under fix titles): 20/20 rejected by the churn checks before any reading. Verified known positives (reverts and later text naming the earlier change as the cause): Sonnet-read confirmed 15/16. Per repository, the Codex-read confirmer's false confirmations fall in two repositories (36 and 4 pairs); every other repository with a confirmation is 100% precise, each on 1-6 pairs.",
+  "result": "Labels: the two readers agreed on 109/120 (kappa 0.782); the third reader settled the 11 disagreements (5 fix, 6 not). Base rate 35/120 fixes (29.2%, Wilson 21.8-37.8%), so the fix-word marker alone is 29.2% precise. Codex-read confirmer: 34/36 confirmed pairs are fixes, precision 94.4% (Wilson 81.9-98.5%), recall 34/35. Sonnet-read confirmer: 31/37, precision 83.8% (Wilson 68.9-92.3%), recall 31/35. Against the reader independent of the confirmer's family alone, Codex-read is 30/36 (Wilson 68.1-92.1%). Planted negatives (10 format-only, 10 rename-only later merges under fix titles): 0/20 confirmed; 18 settled by the churn checks before any reading, and the 2 whose formatting changed text inside string literals were read and rejected (Sonnet reading). Verified known positives (reverts and later text naming the earlier change as the cause): Sonnet-read confirmed 15/16. Per repository, the Codex-read confirmer's false confirmations fall in two repositories (36 and 4 pairs); every other repository with a confirmation is 100% precise, each on 1-6 pairs.",
   "evidenceState": "MEASURED-ONCE",
   "artifacts": [
     "src/real-work/later-fix.ts",
@@ -29,5 +34,5 @@
     "Recall is measured only against the blame pairs; a fix that does not delete the earlier change's lines is outside the instrument"
   ],
   "sourceRepo": "agent-eval",
-  "notes": "Readings ran on flat-rate subscription seats, so no per-call spend exists to record. The reading prompt in the measurement is byte-identical to LATER_FIX_READING_INSTRUCTIONS."
+  "notes": "Readings ran on flat-rate subscription seats, so no per-call spend exists to record. The reading prompt in the measurement is byte-identical to LATER_FIX_READING_INSTRUCTIONS. Churn rules tightened after review of PR #1515 (string-literal contents kept in format checks; renames exclude keywords and names already in use; a fix reading without its evidence is unknown): the shipped precision and recall are unchanged, the churn-only baseline moved from 116 to 117 confirmed pairs, and 2 planted format negatives moved from churn to reading on the same sample."
 }

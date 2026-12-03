@@ -225,6 +225,76 @@ describe('read-confirmed later fix on recorded agent-eval pairs', () => {
     }
   })
 
+  it('reads a changed keyword or string value instead of calling it churn', async () => {
+    const pair = byId('p048')
+    const target = 'scripts/adopt-stack.mjs'
+    const rewrites: Array<[string, string, string]> = [
+      [
+        'fix: default alreadyAdmits to true',
+        "async function fixture(acceptsMajor, peerOnly, manager = 'npm', alreadyAdmits = false) {",
+        "async function fixture(acceptsMajor, peerOnly, manager = 'npm', alreadyAdmits = true) {",
+      ],
+      [
+        'fix: drop the separator from the stable module text',
+        `    save(source, 'index.js', api + "export const stableApi = () => 'compatible';\\n")`,
+        `    save(source, 'index.js', api + "export const stableApi = () => 'compatible'\\n")`,
+      ],
+    ]
+    for (const [title, from, to] of rewrites) {
+      const commits = replayEarlier(pair)
+      const path = join(commits.repo, target)
+      const lines = readFileSync(path, 'utf8').split('\n')
+      expect(lines.filter((line) => line === from)).toHaveLength(1)
+      writeFileSync(path, lines.map((line) => (line === from ? to : line)).join('\n'))
+      const merge = commit(commits.repo, title, pair.later.mergedAt)
+      const calls: string[] = []
+      const result = await readConfirmedFixes(
+        commits.repo,
+        changesOf(pair, commits, {
+          ref: 'tangle-network/agent-eval#90002',
+          merge,
+          text: title,
+          mergedAt: pair.later.mergedAt,
+        }),
+        {
+          observedAt: OBSERVED,
+          read: async (_system, user) => {
+            calls.push(user)
+            return JSON.stringify({
+              verdict: 'fix',
+              category: 'defect-fix',
+              earlier_line: from.trim(),
+              defect: 'the earlier value was wrong',
+              correction: 'the later merge changes the value',
+            })
+          },
+        },
+      )
+      expect(calls).toHaveLength(1)
+      expect(result.pairs[0]?.confirmation).toMatchObject({ confirmed: true, by: 'reading' })
+      expect(result.outcomes.find((row) => row.ref === pair.earlier.ref)?.hotfixed).toBe(true)
+    }
+  })
+
+  it('keeps a fix reading without its defect or quoted line unknown', async () => {
+    const pair = byId('p048')
+    const commits = replayEarlier(pair)
+    git(commits.repo, ['apply', '--whitespace=nowarn'], { input: pair.patches.later })
+    const later = commit(commits.repo, pair.later.text, pair.later.mergedAt)
+    for (const reply of [
+      { verdict: 'fix', category: 'defect-fix' },
+      { verdict: 'fix', category: 'defect-fix', defect: 'wrong range', earlier_line: 42 },
+    ]) {
+      const result = await readConfirmedFixes(
+        commits.repo,
+        changesOf(pair, commits, { ...pair.later, merge: later }),
+        { observedAt: OBSERVED, read: async () => JSON.stringify(reply) },
+      )
+      expect(result.pairs[0]?.confirmation.by).toBe('unreadable')
+      expect(result.outcomes.find((row) => row.ref === pair.earlier.ref)?.hotfixed).toBeNull()
+    }
+  })
+
   it('reads an unparseable reply as unknown, never as no fix', async () => {
     const pair = byId('p048')
     const commits = replayEarlier(pair)
