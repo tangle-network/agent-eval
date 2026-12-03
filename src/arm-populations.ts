@@ -35,6 +35,17 @@ export interface ArmFormationCounts {
   unknown: number
 }
 
+/** One assigned cell's formation, with the independent unit it belongs to. */
+export interface ArmFormationCell {
+  /**
+   * The independent unit behind the cell, such as its task. Cells of one unit
+   * are not independent trials: whether a design forms depends on the task.
+   */
+  unit: string
+  state: FormationState
+  invariants?: Record<string, FormationState>
+}
+
 /** How often an arm's assigned design formed, over every assigned cell. */
 export interface ArmFormationRate extends ArmFormationCounts {
   assigned: number
@@ -43,11 +54,24 @@ export interface ArmFormationRate extends ArmFormationCounts {
   /** The rate if every undecided cell had not formed, and if every one had. */
   bounds: { lower: number; upper: number }
   /**
-   * Interval for the rate over assigned cells that holds whatever decided
-   * which cells are undecided: the Wilson lower limit with undecided cells
-   * counted as not formed, and the upper limit with them counted as formed.
+   * Interval for the rate over assigned cells. It holds whatever decided which
+   * cells are undecided: the lower limit counts them as not formed, the upper
+   * limit as formed. It holds whatever ties the cells of one unit together:
+   * the trials are `effectiveCells`, the assigned cells counted as if each
+   * unit's cells formed or failed together, which is the number of units when
+   * every unit holds the same number of cells. Each limit is the Wilson limit
+   * at whole counts, rounded toward the wider interval. With one cell per unit
+   * it is the Wilson interval over cells.
    */
-  interval: { lower: number; upper: number; confidence: number }
+  interval: {
+    lower: number
+    upper: number
+    confidence: number
+    /** Distinct independent units among the assigned cells. */
+    units: number
+    /** (Σ cells per unit)² ÷ Σ (cells per unit)², rounded down. */
+    effectiveCells: number
+  }
   /** The same counts for each invariant any observed cell reports. */
   byInvariant: Record<string, ArmFormationCounts>
 }
@@ -109,7 +133,7 @@ function checkObservation(row: PairedArmRow): void {
       throw new TypeError('Invalid formation state')
     if (row.formation.reason !== undefined && typeof row.formation.reason !== 'string')
       throw new TypeError('Invalid formation reason')
-    const invariants = (row.formation as ArmFormationVerdict).invariants
+    const invariants = row.formation.invariants
     if (invariants !== undefined) {
       if (invariants === null || typeof invariants !== 'object' || Array.isArray(invariants))
         throw new TypeError('Invalid formation invariants')
@@ -168,21 +192,29 @@ export function prepareArmPopulations(
     const asFormed = asAssigned.filter(
       (row): row is PairedArmRow => row?.formation?.formed === true,
     )
-    const formation = {
-      formed: asFormed.length,
-      notFormed: asAssigned.filter((r) => r?.formation?.formed === false).length,
-      unknown: asAssigned.filter((r) => r?.formation?.formed == null).length,
-    }
+    // The pair key is the independent unit: reps of one pair key are cells of one unit.
+    const rate = formationRate(
+      declared.map(([key, entry]): ArmFormationCell => {
+        const verdict = actual.get(key)?.formation
+        return {
+          unit: entry.pairKey,
+          state:
+            verdict?.formed === true
+              ? 'formed'
+              : verdict?.formed === false
+                ? 'not-formed'
+                : 'unknown',
+          ...(verdict?.invariants === undefined ? {} : { invariants: verdict.invariants }),
+        }
+      }),
+      options.formationConfidence ?? DEFAULT_FORMATION_CONFIDENCE,
+    )
     return {
       arm,
       assignments: declared.map(([, r]) => r),
       missingObservations: asAssigned.filter((r) => r === undefined).length,
-      formation,
-      formationRate: formationRate(
-        formation,
-        asAssigned.map((row) => (row?.formation as ArmFormationVerdict | undefined)?.invariants),
-        options.formationConfidence ?? DEFAULT_FORMATION_CONFIDENCE,
-      ),
+      formation: { formed: rate.formed, notFormed: rate.notFormed, unknown: rate.unknown },
+      formationRate: rate,
       asAssigned: summarize(asAssigned, metricNames),
       asFormed: summarize(asFormed, metricNames),
     }
@@ -192,27 +224,30 @@ export function prepareArmPopulations(
 
 /**
  * One arm's formation rate over its assigned cells. A cell with no observation
- * or no verdict is undecided for every invariant: it is never read as formed
- * and never dropped from the denominator.
+ * or no verdict is undecided, for the design and for every invariant: it is
+ * never read as formed and never dropped from the denominator.
  */
 export function formationRate(
-  counts: ArmFormationCounts,
-  invariantsByCell: readonly (Record<string, FormationState> | undefined)[] = [],
+  cells: readonly ArmFormationCell[],
   confidence: number = DEFAULT_FORMATION_CONFIDENCE,
 ): ArmFormationRate {
-  const assigned = counts.formed + counts.notFormed + counts.unknown
-  const names = [...new Set(invariantsByCell.flatMap((cell) => Object.keys(cell ?? {})))].sort()
+  const count = (states: readonly FormationState[]): ArmFormationCounts => ({
+    formed: states.filter((state) => state === 'formed').length,
+    notFormed: states.filter((state) => state === 'not-formed').length,
+    unknown: states.filter((state) => state === 'unknown').length,
+  })
+  const counts = count(cells.map((cell) => cell.state))
+  const assigned = cells.length
+  const names = [...new Set(cells.flatMap((cell) => Object.keys(cell.invariants ?? {})))].sort()
   const byInvariant = Object.fromEntries(
-    names.map((name) => {
-      const states = invariantsByCell.map((cell) => cell?.[name] ?? 'unknown')
-      const formed = states.filter((state) => state === 'formed').length
-      const notFormed = states.filter((state) => state === 'not-formed').length
-      return [
-        name,
-        { formed, notFormed, unknown: Math.max(assigned, states.length) - formed - notFormed },
-      ]
-    }),
+    names.map((name) => [name, count(cells.map((cell) => cell.invariants?.[name] ?? 'unknown'))]),
   )
+  const cellsPerUnit = new Map<string, number>()
+  for (const cell of cells) cellsPerUnit.set(cell.unit, (cellsPerUnit.get(cell.unit) ?? 0) + 1)
+  const squares = [...cellsPerUnit.values()].reduce((sum, size) => sum + size * size, 0)
+  const effectiveCells = assigned === 0 ? 0 : Math.floor((assigned * assigned) / squares)
+  // Whole counts at the effective size: successes rounded down for the lower limit, up for the upper.
+  const scaled = (successes: number) => (assigned === 0 ? 0 : (successes * effectiveCells) / assigned)
   return {
     ...counts,
     assigned,
@@ -222,9 +257,12 @@ export function formationRate(
         ? { lower: 0, upper: 1 }
         : { lower: counts.formed / assigned, upper: (counts.formed + counts.unknown) / assigned },
     interval: {
-      lower: wilson(counts.formed, assigned, confidence).lower,
-      upper: wilson(counts.formed + counts.unknown, assigned, confidence).upper,
+      lower: wilson(Math.floor(scaled(counts.formed)), effectiveCells, confidence).lower,
+      upper: wilson(Math.ceil(scaled(counts.formed + counts.unknown)), effectiveCells, confidence)
+        .upper,
       confidence,
+      units: cellsPerUnit.size,
+      effectiveCells,
     },
     byInvariant,
   }

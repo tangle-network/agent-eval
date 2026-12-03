@@ -98,6 +98,10 @@ Commands:
         Report one Runtime or loops supervisor run directory. The status comes
         from Runtime's own result.json / failure.json; every missing measurement
         stays named. Exits 1 when the directory cannot be read.
+  supervisor-run organization [[<id>=]<runDir>...] [--journal|--sessions|--rollouts|--spans <source>]... [--design [<arm>=]<design.json>]... [--observations <rows.json> --assignments <roster.json> --baseline <arm> --treatment <arm>] [--search <ledger.jsonl>] [--validity-plan <sealed.json>]
+        Describe the organization each run record shows as features, check each
+        arm's declared invariants, and report arms as assigned with formation
+        as an outcome. Run with --help for every source and flag.
   search ship <search-ledger.jsonl> --run-kind optimization|eval [--content full|digests]
         Ship a search ledger and its blobs to the hosted store in TANGLE_INGEST_URL,
         starting from the store's head. Run with --help for the environment it reads.

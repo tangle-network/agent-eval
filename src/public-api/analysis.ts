@@ -55,7 +55,16 @@ export type {
   EvidenceRef,
   ProposalFinding,
 } from '../analyst/types'
-export type { ArmAssignment, ArmPopulationReading, ArmPopulationSummary } from '../arm-populations'
+export type {
+  ArmAssignment,
+  ArmFormationCell,
+  ArmFormationCounts,
+  ArmFormationRate,
+  ArmFormationVerdict,
+  ArmPopulationReading,
+  ArmPopulationSummary,
+  FormationState,
+} from '../arm-populations'
 export type { WelchTestResult, WelchTestStatus } from '../baseline'
 export type { BenchmarkEvaluation } from '../benchmarks/types'
 export type {

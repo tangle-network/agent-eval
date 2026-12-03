@@ -3,16 +3,17 @@
  *
  * A design is a program; what it built is only visible afterwards, in the
  * record of the run. This module reads that record into one source-neutral
- * shape, from the three general sources the package reads:
+ * shape, from the general sources the package reads:
  *
  *   - a Runtime run record (`SupervisorRunSources`): the spawn journal gives
  *     members, parents, instants, spend, delivered-output references and
  *     continued sessions; the coordination log gives messages; the journal's
- *     delivered `data` edges give reads. Structure comes from
+ *     delivered `data` edges give deliveries. Structure comes from
  *     `readTeamStructure`, spend from `parseSupervisorTree`: one parser each.
+ *   - a spawn journal and coordination log alone: the same structure, no spend.
  *   - harness sessions and any other `tangle.rollout.v1` rows: one member per
  *     row, joined by `parent_rollout_id`.
- *   - OpenTelemetry spans: one member per agent the spans name.
+ *   - OpenTelemetry spans of one trace: one member per agent instance.
  *
  * Every field a source cannot show is `unavailable` with the reason, never a
  * zero or an empty list. An empty list is a measurement: the source can show
@@ -24,9 +25,11 @@ import {
   NOT_OBSERVABLE,
   readTeamStructure,
   type TeamShapeInput,
+  type TeamStructureDelivery,
   teamShapeInputFromSources,
 } from '../analyst/team-shape'
 import type { RolloutLine } from '../rollout/schema'
+import { ROLLOUT_END_KEYS, ROLLOUT_START_KEYS } from '../supervisor-run/integrity-tree'
 import { parseSupervisorTree } from '../supervisor-run/source-facts'
 import {
   isUnavailable,
@@ -39,6 +42,7 @@ import {
   LLM_INPUT_TOKEN_ATTR_KEYS,
   LLM_OUTPUT_TOKEN_ATTR_KEYS,
 } from '../trace/attribute-vocabulary'
+import { summarizeExecutionMeasurements } from '../trace/execution-measurements'
 import { projectOtlpFlatLine, spanEpochMillis } from '../trace-analyst/otlp-span'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
 
@@ -62,15 +66,19 @@ export interface OrganizationMember {
   endedAt: number | null
   /** Tokens of the member's own model calls. */
   tokens: Measured<OrganizationTokens>
-  /** Tokens of the member and everything under it, when the source reports that instead. */
+  /** Tokens of the member and everything under it. For a member with no children it equals `tokens`. */
   subtreeTokens: Measured<OrganizationTokens>
   /**
    * Identities of the conversations the member worked in. Two members that
    * share one read the same context: a continued session, a copied context.
    */
   contexts: Measured<readonly string[]>
-  /** Reference to what the member delivered; equal references are the same answer. */
-  output: string | null
+  /**
+   * Reference to what the member delivered; equal references are the same
+   * answer. Null when the member ended and delivered nothing. Unavailable when
+   * the source records no deliveries or the member has not ended.
+   */
+  output: Measured<string | null>
 }
 
 export interface OrganizationMessage {
@@ -81,8 +89,8 @@ export interface OrganizationMessage {
   kind: string
 }
 
-/** `reader` received state that `owner` produced. */
-export interface OrganizationRead {
+/** Something `owner` produced reached `reader`. */
+export interface OrganizationTransfer {
   owner: Measured<string>
   reader: Measured<string>
   at: number | null
@@ -93,10 +101,25 @@ export interface OrganizationRecord {
   runRecordId: string
   source: OrganizationSourceKind
   members: readonly OrganizationMember[]
+  /** First and last instant the record covers, in epoch milliseconds. */
+  window: Measured<{ from: number; to: number }>
   messages: Measured<readonly OrganizationMessage[]>
-  reads: Measured<readonly OrganizationRead[]>
+  /** Payloads the run's graph bound from one member's output to another's input. */
+  deliveries: Measured<readonly OrganizationTransfer[]>
+  /**
+   * One member reading state another stored. No source this module reads
+   * records it; a caller that has such a record fills it.
+   */
+  reads: Measured<readonly OrganizationTransfer[]>
   /** Members the source marks as judges of the run's work. */
   judges: Measured<readonly string[]>
+  /**
+   * What the reading could not settle about the record as a whole; null when
+   * settled. `members`: the record does not say how its activity splits into
+   * members, so every feature that depends on the split is unavailable.
+   * `tokens`: tokens were spent that no member accounts for, so no total is.
+   */
+  caveats: { members: string | null; tokens: string | null }
 }
 
 export type OrganizationRecordOutcome =
@@ -108,11 +131,34 @@ const fail = (message: string): OrganizationRecordOutcome => ({
   error: { message },
 })
 
-/** A structure-only journal and coordination log: members, parents, messages and reads, no spend. */
+const NO_CAVEATS: OrganizationRecord['caveats'] = { members: null, tokens: null }
+
+const NO_STORED_READS = unavailable('the source records no member reading state another stored')
+
+function transfers(
+  deliveries: readonly TeamStructureDelivery[] | typeof NOT_OBSERVABLE,
+): OrganizationRecord['deliveries'] {
+  if (deliveries === NOT_OBSERVABLE) {
+    return unavailable('the journal holds no data edge row, so it cannot show a delivery')
+  }
+  return deliveries.map((row) => ({
+    owner:
+      row.owner === NOT_OBSERVABLE
+        ? unavailable('the source node is not bound to one member')
+        : row.owner,
+    reader:
+      row.reader === NOT_OBSERVABLE
+        ? unavailable('the destination is not a member of this record')
+        : row.reader,
+    at: row.at,
+  }))
+}
+
+/** A spawn journal and coordination log alone: members, parents, messages and deliveries, no spend. */
 export function organizationRecordFromJournal(input: TeamShapeInput): OrganizationRecordOutcome {
   const structure = readTeamStructure(input)
   if (!structure.succeeded) return structure
-  const { agents, exchanges, reads } = structure.value
+  const { agents, exchanges, deliveries, window } = structure.value
   const noSpend = unavailable('a journal read for structure alone carries no spend')
   return {
     succeeded: true,
@@ -131,9 +177,15 @@ export function organizationRecordFromJournal(input: TeamShapeInput): Organizati
         endedAt: agent.settledAt,
         tokens: noSpend,
         subtreeTokens: noSpend,
-        contexts: [agent.id],
-        output: null,
+        contexts: unavailable(
+          'a journal read for structure alone does not say which sessions a member continued',
+        ),
+        output: unavailable('a journal read for structure alone carries no delivered output'),
       })),
+      window:
+        window === null
+          ? unavailable('no row of the record carries an instant')
+          : { from: Date.parse(window.from), to: Date.parse(window.to) },
       messages:
         exchanges === NOT_OBSERVABLE
           ? unavailable('the run kept no coordination log')
@@ -146,30 +198,18 @@ export function organizationRecordFromJournal(input: TeamShapeInput): Organizati
               at: row.at,
               kind: row.type,
             })),
-      reads:
-        reads === NOT_OBSERVABLE
-          ? unavailable('the journal holds no edge rows, so it cannot show a read')
-          : reads.map((row) => ({
-              owner:
-                row.owner === NOT_OBSERVABLE
-                  ? unavailable('the source node is not one labelled member')
-                  : row.owner,
-              reader:
-                row.reader === NOT_OBSERVABLE
-                  ? unavailable('the destination is not a member of this record')
-                  : row.reader,
-              at: row.at,
-            })),
+      deliveries: transfers(deliveries),
+      reads: NO_STORED_READS,
       judges: unavailable('a spawn journal names no judge'),
+      caveats: NO_CAVEATS,
     },
   }
 }
 
 /**
  * A run read through a supervisor-run reader: the journal's structure with its
- * spend, outputs and continued sessions. A member whose spawn row names no
- * role takes the supervisor-run reading of the tree: the root and any member
- * that delegates is a `supervisor`, every other member a `worker`.
+ * spend, outputs and continued sessions. A role is the spawn row's own word;
+ * none is inferred from the member's place in the tree.
  */
 export function organizationRecordFromSources(
   sources: SupervisorRunSources,
@@ -184,6 +224,7 @@ export function organizationRecordFromSources(
   const delegating = new Set(
     structure.value.members.flatMap((m) => (typeof m.parent === 'string' ? [m.parent] : [])),
   )
+  const recordsOutputs = tree.closes.some((close) => close.outRef !== null)
   const rootTokens = (): Measured<OrganizationTokens> => {
     if (sources.limits.managerTokens !== null) return unavailable(sources.limits.managerTokens)
     if (tree.brain.tokensUnknownCount > 0) {
@@ -202,51 +243,67 @@ export function organizationRecordFromSources(
     if (!close.spend.tokensKnown) return unavailable('the settled row reports no token count')
     return { input: close.spend.tokens.input, output: close.spend.tokens.output }
   }
-  const contextsOf = (id: string, seen = new Set<string>()): string[] => {
-    if (seen.has(id)) return []
-    seen.add(id)
-    const continued = spawnById.get(id)?.continues ?? null
-    return continued === null ? [id] : [id, ...contextsOf(continued, seen)]
+  const contextsOf = (id: string): Measured<readonly string[]> => {
+    const contexts: string[] = []
+    const seen = new Set<string>()
+    for (let at: string | null = id; at !== null && !seen.has(at); ) {
+      const spawn = spawnById.get(at)
+      if (spawn === undefined) {
+        return unavailable(`the record holds no valid spawn row for ${at}`)
+      }
+      seen.add(at)
+      contexts.push(at)
+      at = spawn.continues
+    }
+    return contexts
   }
+  const from = tree.startedAt ?? tree.firstEventAt
+  const to = tree.completedAt ?? tree.lastEventAt
   return {
     succeeded: true,
     value: {
       ...structure.value,
       source: 'runtime-run',
+      window: from === null || to === null ? structure.value.window : { from, to },
       members: structure.value.members.map((member) => {
-        const spawn = spawnById.get(member.id)
         const close = closeById.get(member.id)
         const isRoot = member.id === tree.rootId
         const settled = settledTokens(member.id)
         return {
           ...member,
-          role:
-            spawn?.role ??
-            member.role ??
-            (isRoot || delegating.has(member.id) ? 'supervisor' : 'worker'),
-          label: spawn?.label || member.label,
+          role: member.role ?? spawnById.get(member.id)?.role ?? null,
+          label: member.label ?? (spawnById.get(member.id)?.label || null),
           endedAt: member.endedAt ?? close?.at ?? null,
+          // The settled spend of a member that delegates covers the work under it.
           tokens: isRoot
             ? rootTokens()
             : delegating.has(member.id)
               ? unavailable(
-                  'the settled spend of a member that delegates covers its subtree; the record does not separate its own',
+                  'the settled spend of a member that delegates covers the work under it; the record does not separate its own',
                 )
               : settled,
           subtreeTokens: isRoot ? unavailable('the root settles no subtree spend') : settled,
           contexts: contextsOf(member.id),
-          output: close?.outRef ?? null,
+          output: !recordsOutputs
+            ? unavailable('no settled row of this record names a delivered output')
+            : close === undefined
+              ? unavailable('the member has no settled row')
+              : close.outRef,
         }
       }),
+      judges: unavailable('a Runtime journal names no judge'),
     },
   }
 }
 
-function instant(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return value
-  if (typeof value === 'string') {
-    const ms = Date.parse(value)
-    return Number.isNaN(ms) ? null : ms
+function firstInstant(metrics: Record<string, unknown>, keys: readonly string[]): number | null {
+  for (const key of keys) {
+    const value = metrics[key]
+    if (typeof value === 'number' && Number.isFinite(value)) return value
+    if (typeof value === 'string') {
+      const ms = Date.parse(value)
+      if (!Number.isNaN(ms)) return ms
+    }
   }
   return null
 }
@@ -262,6 +319,9 @@ export function organizationRecordFromRollouts(
   if (lines.length === 0) return fail(`no rollout rows for ${runRecordId}`)
   const ids = new Set(lines.map((line) => line.rollout_id))
   if (ids.size !== lines.length) return fail(`duplicate rollout ids in ${runRecordId}`)
+  const hasChildren = new Set(
+    lines.flatMap((line) => (line.parent_rollout_id === null ? [] : [line.parent_rollout_id])),
+  )
   const own = new Map<string, Measured<readonly string[]>>()
   for (const line of lines) {
     const sessions = (line.provenance.attempts ?? []).flatMap((attempt) => [
@@ -278,7 +338,6 @@ export function organizationRecordFromRollouts(
     )
   }
   const members: OrganizationMember[] = lines.map((line) => {
-    const metrics = line.outcome.metrics
     const parent = line.parent_rollout_id
     const mine = own.get(line.rollout_id)!
     const copied = line.messages.some((message) => message.is_copied_context === true)
@@ -290,6 +349,17 @@ export function organizationRecordFromRollouts(
           ? unavailable('the row copied context from a parent whose conversations are not recorded')
           : [...new Set([...mine, ...inherited])]
     const { tokens_in: input, tokens_out: output } = line.cost
+    const reported: Measured<OrganizationTokens> =
+      input === null || output === null
+        ? unavailable('the row reports no token count')
+        : { input, output }
+    // A writer may put a delegating row's own calls or the work under it in its cost block.
+    const ambiguous =
+      parent !== null && hasChildren.has(line.rollout_id)
+        ? unavailable(
+            'a row with a parent and children does not say whether its tokens are its own or the work under it',
+          )
+        : null
     return {
       id: line.rollout_id,
       parent:
@@ -300,156 +370,292 @@ export function organizationRecordFromRollouts(
             : unavailable(`parent row ${parent} is not in this record`),
       role: line.role,
       label: null,
-      startedAt: instant(metrics.spawned_at) ?? instant(metrics.started_at),
-      endedAt: instant(metrics.settled_at) ?? instant(metrics.completed_at),
-      tokens:
-        input === null || output === null
-          ? unavailable('the row reports no token count')
-          : { input, output },
-      subtreeTokens: unavailable('a rollout row reports its own tokens only'),
+      startedAt: firstInstant(line.outcome.metrics, ROLLOUT_START_KEYS),
+      endedAt: firstInstant(line.outcome.metrics, ROLLOUT_END_KEYS),
+      tokens: ambiguous ?? reported,
+      subtreeTokens:
+        ambiguous ??
+        (hasChildren.has(line.rollout_id)
+          ? unavailable('a root row reports its own tokens only')
+          : reported),
       contexts,
-      output: null,
+      output: unavailable('rollout rows carry no reference to what a member delivered'),
     }
   })
+  const roots = members.filter((member) => member.parent === null)
+  const root = roots.length === 1 ? roots[0]! : null
   return {
     succeeded: true,
     value: {
       runRecordId,
       source: 'rollouts',
       members,
+      window:
+        root === null
+          ? unavailable(`the record has ${roots.length} root rows, so no one row bounds the run`)
+          : root.startedAt === null || root.endedAt === null
+            ? unavailable('the root row carries no start or no end instant')
+            : { from: root.startedAt, to: root.endedAt },
       messages: unavailable('rollout rows carry no exchange between members'),
-      reads: unavailable('rollout rows carry no read between members'),
+      deliveries: unavailable('rollout rows carry no delivery between members'),
+      reads: NO_STORED_READS,
       judges: members.filter((member) => member.role === 'judge').map((member) => member.id),
+      caveats: NO_CAVEATS,
     },
   }
 }
 
+function instantsOf(stamps: readonly string[]): number[] {
+  return stamps.flatMap((stamp) => {
+    const at = spanEpochMillis(stamp)
+    return at === null ? [] : [at]
+  })
+}
+
+/** What marks a span as an agent instance's: its agent name, or its own name when it is an evaluator. */
+function spanTag(span: TraceAnalystSpan): string | null {
+  if (span.kind === 'EVALUATOR') return JSON.stringify(['judge', span.agent_name ?? span.name])
+  return span.agent_name === null ? null : JSON.stringify(['agent', span.agent_name])
+}
+
 /**
- * OpenTelemetry spans of one run. A member is an agent a span names; a span
- * that names none belongs to its nearest ancestor that does. An evaluator span
- * is a judge under its own name.
+ * OpenTelemetry spans of one trace. A member is one agent instance: the
+ * topmost span that names an agent, with every span under it that names the
+ * same agent or none. An evaluator span is a judge, a member of its own.
+ * Instances that carry one `agent.loop.id` are one member. Spans of several
+ * traces are several records (`organizationRecordsFromOtlpText`).
  */
 export function organizationRecordFromSpans(
   runRecordId: string,
   spans: readonly TraceAnalystSpan[],
 ): OrganizationRecordOutcome {
+  const traces = new Set(spans.map((span) => span.trace_id))
+  if (traces.size > 1) {
+    return fail(`spans of ${runRecordId} come from ${traces.size} traces; a record reads one`)
+  }
   const byId = new Map(spans.map((span) => [span.span_id, span]))
-  const named = (span: TraceAnalystSpan): string | null =>
-    span.agent_name ?? (span.kind === 'EVALUATOR' ? span.name : null)
-  const memberOf = (span: TraceAnalystSpan): string | null => {
-    const seen = new Set<string>()
-    for (let at: TraceAnalystSpan | undefined = span; at !== undefined; ) {
-      if (seen.has(at.span_id)) return null
-      seen.add(at.span_id)
-      const name = named(at)
-      if (name !== null) return name
-      at = at.parent_span_id === null ? undefined : byId.get(at.parent_span_id)
-    }
-    return null
-  }
-  const parentMemberOf = (span: TraceAnalystSpan, self: string): string | null => {
+  if (byId.size !== spans.length) return fail(`duplicate span ids in ${runRecordId}`)
+
+  // The nearest ancestor that names an agent: found, not reachable (with the reason), or none above.
+  type Above = { span: TraceAnalystSpan } | { gap: string } | null
+  const taggedAbove = (span: TraceAnalystSpan): Above => {
     const seen = new Set<string>([span.span_id])
-    let at = span.parent_span_id === null ? undefined : byId.get(span.parent_span_id)
-    while (at !== undefined && !seen.has(at.span_id)) {
-      seen.add(at.span_id)
-      const name = named(at)
-      if (name !== null && name !== self) return name
-      at = at.parent_span_id === null ? undefined : byId.get(at.parent_span_id)
+    for (let parentId = span.parent_span_id; parentId !== null; ) {
+      const parent = byId.get(parentId)
+      if (parent === undefined) return { gap: `ancestor span ${parentId} is not in this capture` }
+      if (seen.has(parentId)) return { gap: `the parents of span ${parentId} form a loop` }
+      if (spanTag(parent) !== null) return { span: parent }
+      seen.add(parentId)
+      parentId = parent.parent_span_id
     }
     return null
   }
+  // The span that names the agent a span works for: itself, or its nearest ancestor that names one.
+  const holderOf = (span: TraceAnalystSpan): TraceAnalystSpan | null => {
+    if (spanTag(span) !== null) return span
+    const above = taggedAbove(span)
+    return above !== null && 'span' in above ? above.span : null
+  }
+  // The topmost span of the instance a span that names an agent belongs to.
+  const instanceRoot = new Map<string, TraceAnalystSpan>()
+  const rootOf = (span: TraceAnalystSpan): TraceAnalystSpan => {
+    const path = [span]
+    const onPath = new Set([span.span_id])
+    let top = instanceRoot.get(span.span_id) ?? span
+    while (!instanceRoot.has(top.span_id)) {
+      const above = taggedAbove(top)
+      if (above === null || 'gap' in above || spanTag(above.span) !== spanTag(top)) break
+      if (onPath.has(above.span.span_id)) break
+      top = instanceRoot.get(above.span.span_id) ?? above.span
+      onPath.add(top.span_id)
+      path.push(top)
+    }
+    top = instanceRoot.get(top.span_id) ?? top
+    for (const visited of path) instanceRoot.set(visited.span_id, top)
+    return top
+  }
+  const loopId = (root: TraceAnalystSpan): string | null => {
+    const value = root.attributes[ATTR.loopId]
+    return typeof value === 'string' && value.length > 0 ? value : null
+  }
+  const memberIdOf = (root: TraceAnalystSpan): string => {
+    const loop = loopId(root)
+    return loop === null ? root.span_id : `loop:${loop}`
+  }
+
   interface Draft {
-    parent: string | null
-    judge: boolean
-    startedAt: number | null
-    endedAt: number | null
-    tokens: OrganizationTokens | null
-    contexts: Set<string>
+    roots: TraceAnalystSpan[]
+    spans: TraceAnalystSpan[]
   }
   const drafts = new Map<string, Draft>()
+  const ownerOf = new Map<string, string>()
+  let unownedTokenSpans = 0
   const ordered = [...spans].sort(
     (a, b) => (spanEpochMillis(a.start_time) ?? 0) - (spanEpochMillis(b.start_time) ?? 0),
   )
   for (const span of ordered) {
-    const id = memberOf(span)
-    if (id === null) continue
-    let draft = drafts.get(id)
-    if (draft === undefined) {
-      draft = {
-        parent: null,
-        judge: false,
-        startedAt: null,
-        endedAt: null,
-        tokens: null,
-        contexts: new Set(),
+    const holder = holderOf(span)
+    if (holder === null) {
+      if (
+        firstNumberAttr(span.attributes, LLM_INPUT_TOKEN_ATTR_KEYS) !== null ||
+        firstNumberAttr(span.attributes, LLM_OUTPUT_TOKEN_ATTR_KEYS) !== null
+      ) {
+        unownedTokenSpans += 1
       }
-      drafts.set(id, draft)
+      continue
     }
-    if (named(span) === id) {
-      draft.parent ??= parentMemberOf(span, id)
-      if (span.kind === 'EVALUATOR') draft.judge = true
-    }
-    const start = spanEpochMillis(span.start_time)
-    const end = spanEpochMillis(span.end_time)
-    if (start !== null) draft.startedAt = Math.min(start, draft.startedAt ?? start)
-    if (end !== null) draft.endedAt = Math.max(end, draft.endedAt ?? end)
-    const input = firstNumberAttr(span.attributes, LLM_INPUT_TOKEN_ATTR_KEYS)
-    const output = firstNumberAttr(span.attributes, LLM_OUTPUT_TOKEN_ATTR_KEYS)
-    if (input !== null || output !== null) {
-      draft.tokens = {
-        input: (draft.tokens?.input ?? 0) + (input ?? 0),
-        output: (draft.tokens?.output ?? 0) + (output ?? 0),
-      }
-    }
-    const conversation = span.attributes[ATTR.conversationId]
-    if (typeof conversation === 'string' && conversation.length > 0) {
-      draft.contexts.add(conversation)
-    }
+    const root = rootOf(holder)
+    const id = memberIdOf(root)
+    const draft = drafts.get(id) ?? { roots: [], spans: [] }
+    drafts.set(id, draft)
+    if (!draft.roots.includes(root)) draft.roots.push(root)
+    draft.spans.push(span)
+    ownerOf.set(span.span_id, id)
   }
   if (drafts.size === 0) return fail(`no span of ${runRecordId} names an agent`)
+
+  const parentOf = (id: string, draft: Draft): Measured<string | null> => {
+    const above = taggedAbove(draft.roots[0]!)
+    if (above === null) return null
+    if ('gap' in above) return unavailable(above.gap)
+    const parent = ownerOf.get(above.span.span_id)
+    return parent === undefined || parent === id
+      ? unavailable('the instance starts under a span of its own loop')
+      : parent
+  }
+  const parents = new Map([...drafts].map(([id, draft]) => [id, parentOf(id, draft)]))
+  const hasChildren = new Set(
+    [...parents.values()].flatMap((parent) => (typeof parent === 'string' ? [parent] : [])),
+  )
+  // Instances that share a name and a parent, with no loop id to say whether they are one member.
+  const unsplit = new Map<string, number>()
+  for (const [id, draft] of drafts) {
+    const root = draft.roots[0]!
+    if (loopId(root) !== null) continue
+    const key = JSON.stringify([spanTag(root), parents.get(id)])
+    unsplit.set(key, (unsplit.get(key) ?? 0) + 1)
+  }
+  const ambiguous = [...unsplit.values()].filter((count) => count > 1)
+
+  const members = [...drafts].map(([id, draft]): OrganizationMember => {
+    const root = draft.roots[0]!
+    const measured = summarizeExecutionMeasurements(
+      draft.spans.map((span) => ({
+        id: span.span_id,
+        ...(span.parent_span_id === null ? {} : { parentId: span.parent_span_id }),
+        attributes: span.attributes,
+        kind: span.kind,
+      })),
+    )
+    const starts = instantsOf(draft.spans.map((span) => span.start_time))
+    const ends = instantsOf(draft.spans.map((span) => span.end_time))
+    const conversations = new Set(
+      draft.spans.flatMap((span) => {
+        const value = span.attributes[ATTR.conversationId]
+        return typeof value === 'string' && value.length > 0 ? [value] : []
+      }),
+    )
+    let tokens: Measured<OrganizationTokens>
+    let subtreeTokens: Measured<OrganizationTokens> = unavailable(
+      'spans report each call, not a total for the members under one',
+    )
+    if (measured.modelCallCount > 0) {
+      tokens =
+        measured.tokenUsage.tokensKnown === false
+          ? unavailable('a model call of this member reports no token count')
+          : { input: measured.tokenUsage.input, output: measured.tokenUsage.output }
+    } else if (measured.aggregate !== undefined) {
+      const total = {
+        input: measured.aggregate.tokenUsage.input,
+        output: measured.aggregate.tokenUsage.output,
+      }
+      if (hasChildren.has(id)) {
+        tokens = unavailable(
+          'the spans of this member report one total that covers the members under it',
+        )
+        subtreeTokens = total
+      } else tokens = total
+    } else tokens = unavailable('no span of this member reports tokens')
+    if (!hasChildren.has(id)) subtreeTokens = tokens
+    return {
+      id,
+      parent: parents.get(id)!,
+      role: root.kind === 'EVALUATOR' ? 'judge' : null,
+      label: root.agent_name ?? root.name,
+      startedAt: starts.length === 0 ? null : Math.min(...starts),
+      endedAt: ends.length === 0 ? null : Math.max(...ends),
+      tokens,
+      subtreeTokens,
+      contexts:
+        conversations.size === 0
+          ? unavailable('no span of this member carries a conversation id')
+          : [...conversations],
+      output: unavailable('the span projection carries no reference to what a member delivered'),
+    }
+  })
+  const instants = instantsOf(spans.flatMap((span) => [span.start_time, span.end_time]))
+  const noLinks = 'the span projection keeps no link between spans'
   return {
     succeeded: true,
     value: {
       runRecordId,
       source: 'spans',
-      members: [...drafts].map(([id, draft]) => ({
-        id,
-        parent: draft.parent,
-        role: draft.judge ? 'judge' : null,
-        label: null,
-        startedAt: draft.startedAt,
-        endedAt: draft.endedAt,
-        tokens: draft.tokens ?? unavailable('no span of this member reports tokens'),
-        subtreeTokens: unavailable('spans report each call, not a subtree total'),
-        contexts:
-          draft.contexts.size === 0
-            ? unavailable('no span of this member carries a conversation id')
-            : [...draft.contexts],
-        output: null,
-      })),
-      messages: unavailable('the span projection carries no link between members'),
-      reads: unavailable('the span projection carries no read between members'),
-      judges: [...drafts].filter(([, draft]) => draft.judge).map(([id]) => id),
+      members,
+      window:
+        instants.length === 0
+          ? unavailable('no span of the trace carries an instant')
+          : { from: Math.min(...instants), to: Math.max(...instants) },
+      messages: unavailable(`${noLinks}, so it cannot show a message between members`),
+      deliveries: unavailable(`${noLinks}, so it cannot show a delivery between members`),
+      reads: NO_STORED_READS,
+      judges: members.filter((member) => member.role === 'judge').map((member) => member.id),
+      caveats: {
+        members:
+          ambiguous.length === 0
+            ? null
+            : `${ambiguous.reduce((sum, count) => sum + count, 0)} agent instances share a name and a parent with no loop id, so the trace does not say whether they are one member or several`,
+        tokens:
+          unownedTokenSpans === 0
+            ? null
+            : `${unownedTokenSpans} spans report tokens that the capture places under no agent`,
+      },
     },
   }
 }
 
-/** Flat OTLP span lines (JSONL), as an exporter writes them. */
-export function organizationRecordFromOtlpText(
-  runRecordId: string,
-  text: string,
-): OrganizationRecordOutcome {
-  const spans: TraceAnalystSpan[] = []
+export interface OtlpOrganizationRecords {
+  /** One reading per trace in the text, in the order each trace first appears. */
+  traces: Array<{ traceId: string; outcome: OrganizationRecordOutcome }>
+  /** Lines that are not a JSON span row. */
+  unreadableLines: number
+}
+
+/**
+ * Flat OTLP span lines (JSONL), as an exporter writes them: one record per
+ * trace, its run record id the trace id.
+ */
+export function organizationRecordsFromOtlpText(text: string): OtlpOrganizationRecords {
+  const byTrace = new Map<string, TraceAnalystSpan[]>()
+  let unreadableLines = 0
   for (const line of text.split('\n')) {
     if (!line.trim()) continue
+    let span: TraceAnalystSpan | null = null
     try {
       const raw: unknown = JSON.parse(line)
-      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue
-      const span = projectOtlpFlatLine(raw as Record<string, unknown>)
-      if (span !== null) spans.push(span)
+      if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+        span = projectOtlpFlatLine(raw as Record<string, unknown>)
+      }
     } catch {
-      // A line that is not JSON is not a span; the reading goes on without it.
+      span = null
     }
+    if (span === null) unreadableLines += 1
+    else byTrace.set(span.trace_id, [...(byTrace.get(span.trace_id) ?? []), span])
   }
-  return organizationRecordFromSpans(runRecordId, spans)
+  return {
+    traces: [...byTrace].map(([traceId, spans]) => ({
+      traceId,
+      outcome: organizationRecordFromSpans(traceId, spans),
+    })),
+    unreadableLines,
+  }
 }

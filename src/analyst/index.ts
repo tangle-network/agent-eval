@@ -470,9 +470,9 @@ export type {
   TeamShapeOutcome,
   TeamStructure,
   TeamStructureAgent,
+  TeamStructureDelivery,
   TeamStructureExchange,
   TeamStructureOutcome,
-  TeamStructureRead,
 } from './team-shape'
 export {
   classifyTeamShape,

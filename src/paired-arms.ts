@@ -28,6 +28,7 @@
 import type { FindingTreatment } from './analyst/finding-composition'
 import {
   type ArmAssignment,
+  type ArmFormationVerdict,
   type ArmPopulationReading,
   prepareArmPopulations,
 } from './arm-populations'
@@ -57,8 +58,11 @@ export interface PairedArmRow {
   arm: string
   /** Binary outcome; omit or null when no pass/fail outcome was observed. */
   pass?: boolean | null
-  /** Actual formation verdict from the execution owner; absence/null stays unknown. */
-  formation?: { formed: boolean | null; reason?: string }
+  /**
+   * Actual formation verdict from the execution owner; absence/null stays
+   * unknown. `invariants` keeps each declared invariant's own state.
+   */
+  formation?: ArmFormationVerdict
   /** Recorded treatment provenance; assigned bundles live on the independent roster. */
   treatment?: FindingTreatment[]
   /** Named finite measurements; null/absent readings are unknown, not zero. */
@@ -254,6 +258,8 @@ export interface PairedMetricDelta {
 export interface ComparePairedArmsOptions extends PairArmsOptions {
   /** Supply all expected seeds to report as-assigned and as-formed populations. */
   assignments?: readonly ArmAssignment[]
+  /** Level of each arm's formation-rate interval. Default `DEFAULT_FORMATION_CONFIDENCE`. */
+  formationConfidence?: number
   /** Metrics to compare. Default: every metric name observed on any matched
    *  pair, sorted. A name that appears on no pair is still reported (with
    *  `n = 0`) so a misspelled metric is visible instead of vanishing. */

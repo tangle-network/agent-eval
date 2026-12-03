@@ -2,15 +2,12 @@
  * Organization features: what a run record shows about the organization that
  * ran, the invariants a design declares against it, the join from a search
  * cell to its run record, and the validity plan the feature set has to pass.
+ * The command that drives them is `agent-eval supervisor-run organization`
+ * (`./command`).
  */
 
 export {
-  ORGANIZATION_USAGE,
-  type OrganizationRecordReport,
-  type OrganizationReport,
-  runOrganizationCommand,
-} from './command'
-export {
+  isOrganizationFeatureId,
   ORGANIZATION_FEATURE_SET_VERSION,
   ORGANIZATION_FEATURES,
   type OrganizationFeatureDefinition,
@@ -21,7 +18,7 @@ export {
   organizationFeatures,
   organizationTree,
   roleTokenShareFeatureId,
-  sharedContextPairs,
+  sharesContext,
 } from './features'
 export {
   checkOrganizationInvariants,
@@ -38,33 +35,37 @@ export {
 export {
   type OrganizationMember,
   type OrganizationMessage,
-  type OrganizationRead,
   type OrganizationRecord,
   type OrganizationRecordOutcome,
   type OrganizationSourceKind,
   type OrganizationTokens,
+  type OrganizationTransfer,
+  type OtlpOrganizationRecords,
   organizationRecordFromJournal,
-  organizationRecordFromOtlpText,
   organizationRecordFromRollouts,
   organizationRecordFromSources,
   organizationRecordFromSpans,
+  organizationRecordsFromOtlpText,
 } from './record'
 export {
   type NodeOrganization,
   type NodeOrganizationCell,
+  type NodeOrganizationPopulation,
   ORGANIZATION_ATTRIBUTION_KEY,
   ORGANIZATION_ATTRIBUTION_SCHEMA,
   type OrganizationDesignAttribution,
   type OrganizationLensData,
-  organizationAttribution,
+  type OrganizationLensInput,
   organizationLens,
   readOrganizationAttribution,
   searchNodeOrganizationAttributions,
 } from './search-join'
 export {
   ORGANIZATION_MEASURE_PREFIX,
+  type OrganizationFeatureValidity,
   type OrganizationFeatureValidityInput,
   organizationFeatureChange,
+  organizationFeatureValidity,
   organizationFeatureValidityPlan,
   organizationMeasureId,
 } from './validity'

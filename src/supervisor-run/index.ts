@@ -19,7 +19,13 @@
 
 export * from '../organization'
 export { analyzeSupervisorRunSources } from './analyze'
-export { type LiveStep, liveCountSeries, liveSteps } from './analyze-orchestration'
+export {
+  integrateLive,
+  type LiveStep,
+  liveCountSeries,
+  liveSteps,
+  liveWaves,
+} from './analyze-orchestration'
 export type { ClaudeCodeReaderOptions } from './claude-code-reader'
 export {
   analyzeSupervisorRunIntegrity,

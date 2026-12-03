@@ -4,24 +4,35 @@
  *
  * An invariant is data: two terms and a comparison. A term is a number, a
  * feature, a count of members a selector picks (optionally of their distinct
- * outputs, labels, roles, parents or teams), or the number of member pairs
- * across two selections that share a conversation. "One team per distinct
- * candidate answer" is a count of teams equal to a count of distinct outputs;
- * "no reads across teams" is the feature `reads.cross-team` equal to zero.
+ * outputs, labels, roles, parents or teams), whether two selections share a
+ * conversation (1 or 0), or the share of the organization's tokens a selection
+ * spent. "One team per distinct candidate answer" is a count of teams equal to
+ * a count of distinct outputs; "nothing delivered across teams" is the feature
+ * `deliveries.cross-team` equal to zero; "the judge did not read the judged
+ * members' context" is `sharesContext` equal to zero.
  *
  * A cell reads `formed`, `not-formed` or `unknown` for each invariant.
  * `unknown` means the record cannot show a term, and says which. It is never
  * folded into either answer: an arm's formation rate counts it as undecided
  * (`src/arm-populations.ts`).
+ *
+ * An invariant is a check that the assigned design was built, not a measure
+ * of how good the run was, so it needs no admission by a validity study. A
+ * feature used to rank, select or predict does (`./validity`).
+ *
+ * Declarations are parsed strictly: a field, feature id or operator the
+ * parser does not know fails the whole list, so a misspelt invariant never
+ * reads as one the record cannot decide.
  */
 
 import type { ArmFormationVerdict, FormationState } from '../arm-populations'
 import { isUnavailable, type Measured, unavailable } from '../supervisor-run/types'
 import {
+  isOrganizationFeatureId,
   type OrganizationFeatures,
   type OrganizationTree,
   organizationTree,
-  sharedContextPairs,
+  sharesContext,
 } from './features'
 import type { OrganizationMember, OrganizationRecord } from './record'
 
@@ -36,13 +47,18 @@ export interface MemberSelector {
   delegating?: boolean
 }
 
-export type InvariantDistinct = 'output' | 'label' | 'role' | 'parent' | 'team'
+const INVARIANT_DISTINCT = ['output', 'label', 'role', 'parent', 'team'] as const
+export type InvariantDistinct = (typeof INVARIANT_DISTINCT)[number]
 
 export type InvariantTerm =
   | { value: number }
+  /** A fixed feature id, or `tokens.share.<role>`. */
   | { feature: string }
   | { count: MemberSelector; distinct?: InvariantDistinct }
-  | { sharedContexts: { a: MemberSelector; b: MemberSelector } }
+  /** 1 when a member `a` selects shares a conversation with one `b` selects, else 0. */
+  | { sharesContext: { a: MemberSelector; b: MemberSelector } }
+  /** The selected members' own tokens ÷ the organization's total tokens. */
+  | { tokenShare: MemberSelector }
 
 export const INVARIANT_OPERATORS = ['eq', 'ne', 'lt', 'lte', 'gt', 'gte'] as const
 export type InvariantOperator = (typeof INVARIANT_OPERATORS)[number]
@@ -94,42 +110,55 @@ function parseSelector(value: unknown, at: string): MemberSelector {
   return selector
 }
 
+/** Refuses any field outside `allowed`, so a misspelt field is an error, not a term that is ignored. */
+function onlyFields(value: Record<string, unknown>, allowed: readonly string[], at: string): void {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) throw new TypeError(`${at}.${key} is not a field of ${at}`)
+  }
+}
+
 function parseTerm(value: unknown, at: string): InvariantTerm {
   if (!isObject(value)) throw new TypeError(`${at} must be an object`)
-  if ('value' in value) {
+  if (Object.hasOwn(value, 'value')) {
+    onlyFields(value, ['value'], at)
     if (typeof value.value !== 'number' || !Number.isFinite(value.value))
       throw new TypeError(`${at}.value must be a finite number`)
     return { value: value.value }
   }
-  if ('feature' in value) {
-    if (typeof value.feature !== 'string' || !value.feature)
-      throw new TypeError(`${at}.feature must be a feature id`)
+  if (Object.hasOwn(value, 'feature')) {
+    onlyFields(value, ['feature'], at)
+    if (typeof value.feature !== 'string' || !isOrganizationFeatureId(value.feature))
+      throw new TypeError(`${at}.feature ${JSON.stringify(value.feature)} is not a feature id`)
     return { feature: value.feature }
   }
-  if ('count' in value) {
+  if (Object.hasOwn(value, 'count')) {
+    onlyFields(value, ['count', 'distinct'], at)
     const distinct = value.distinct
-    if (
-      distinct !== undefined &&
-      !['output', 'label', 'role', 'parent', 'team'].includes(distinct as string)
-    ) {
-      throw new TypeError(`${at}.distinct must be output, label, role, parent or team`)
+    if (distinct !== undefined && !(INVARIANT_DISTINCT as readonly unknown[]).includes(distinct)) {
+      throw new TypeError(`${at}.distinct must be one of ${INVARIANT_DISTINCT.join(', ')}`)
     }
     return {
       count: parseSelector(value.count, `${at}.count`),
       ...(distinct === undefined ? {} : { distinct: distinct as InvariantDistinct }),
     }
   }
-  if ('sharedContexts' in value) {
-    const pair = value.sharedContexts
-    if (!isObject(pair)) throw new TypeError(`${at}.sharedContexts must be an object`)
+  if (Object.hasOwn(value, 'sharesContext')) {
+    onlyFields(value, ['sharesContext'], at)
+    const pair = value.sharesContext
+    if (!isObject(pair)) throw new TypeError(`${at}.sharesContext must be an object`)
+    onlyFields(pair, ['a', 'b'], `${at}.sharesContext`)
     return {
-      sharedContexts: {
-        a: parseSelector(pair.a, `${at}.sharedContexts.a`),
-        b: parseSelector(pair.b, `${at}.sharedContexts.b`),
+      sharesContext: {
+        a: parseSelector(pair.a, `${at}.sharesContext.a`),
+        b: parseSelector(pair.b, `${at}.sharesContext.b`),
       },
     }
   }
-  throw new TypeError(`${at} must be a value, feature, count or sharedContexts term`)
+  if (Object.hasOwn(value, 'tokenShare')) {
+    onlyFields(value, ['tokenShare'], at)
+    return { tokenShare: parseSelector(value.tokenShare, `${at}.tokenShare`) }
+  }
+  throw new TypeError(`${at} must be a value, feature, count, sharesContext or tokenShare term`)
 }
 
 /** Invariants as a design declares them in JSON. A malformed list fails whole. */
@@ -139,6 +168,7 @@ export function parseOrganizationInvariants(value: unknown): Parsed<Organization
     const invariants = value.map((raw, index): OrganizationInvariant => {
       const at = `invariants[${index}]`
       if (!isObject(raw)) throw new TypeError(`${at} must be an object`)
+      onlyFields(raw, ['id', 'description', 'left', 'op', 'right'], at)
       if (typeof raw.id !== 'string' || !raw.id.trim()) throw new TypeError(`${at}.id is required`)
       if (!(INVARIANT_OPERATORS as readonly unknown[]).includes(raw.op))
         throw new TypeError(`${at}.op must be one of ${INVARIANT_OPERATORS.join(', ')}`)
@@ -168,8 +198,14 @@ function select(
   tree: OrganizationTree,
   selector: MemberSelector,
 ): Measured<OrganizationMember[]> {
-  if (selector.depth !== undefined && tree.unplaced.length > 0) {
-    return unavailable(`${tree.unplaced.length} members are not placed, so depth cannot select`)
+  // An unplaced member is somebody's child at some depth the record does not name.
+  if (
+    (selector.depth !== undefined || selector.delegating !== undefined) &&
+    tree.unplaced.length > 0
+  ) {
+    return unavailable(
+      `${tree.unplaced.length} members are not placed under a parent, so depth and delegation cannot select`,
+    )
   }
   return record.members.filter(
     (member) =>
@@ -190,29 +226,57 @@ function termValue(
 ): Measured<number> {
   if ('value' in term) return term.value
   if ('feature' in term) {
-    return features.values[term.feature] ?? unavailable(`no feature named ${term.feature}`)
+    // A role's share is a feature only of a record that names the role.
+    return Object.hasOwn(features.values, term.feature)
+      ? features.values[term.feature]!
+      : unavailable(`the record shows no feature ${term.feature}`)
   }
-  if ('sharedContexts' in term) {
-    const a = select(record, tree, term.sharedContexts.a)
+  if ('sharesContext' in term) {
+    const a = select(record, tree, term.sharesContext.a)
     if (isUnavailable(a)) return a
-    const b = select(record, tree, term.sharedContexts.b)
-    return isUnavailable(b) ? b : sharedContextPairs(a, b)
+    const b = select(record, tree, term.sharesContext.b)
+    if (isUnavailable(b)) return b
+    const shared = sharesContext(a, b)
+    return isUnavailable(shared) ? shared : shared ? 1 : 0
+  }
+  if ('tokenShare' in term) {
+    const members = select(record, tree, term.tokenShare)
+    if (isUnavailable(members)) return members
+    const total = features.values['tokens.total']
+    if (total === undefined || isUnavailable(total)) {
+      return total ?? unavailable('the record shows no token total')
+    }
+    if (total === 0) return unavailable('no tokens to take a share of')
+    let spent = 0
+    for (const member of members) {
+      if (isUnavailable(member.tokens)) {
+        return unavailable(`selected member ${member.id} reports no tokens of its own`)
+      }
+      spent += member.tokens.input + member.tokens.output
+    }
+    return spent / total
   }
   const members = select(record, tree, term.count)
   if (isUnavailable(members)) return members
-  if (term.distinct === undefined) return members.length
-  const keyOf = (member: OrganizationMember): string | null => {
-    if (term.distinct === 'output') return member.output
-    if (term.distinct === 'label') return member.label
-    if (term.distinct === 'role') return member.role
-    if (term.distinct === 'team') return tree.teamOf(member.id)
-    return tree.parentOf.get(member.id) ?? null
+  const distinct = term.distinct
+  if (distinct === undefined) return members.length
+  // A key, `null` when the member has none (it adds no distinct value), or the reason it is not known.
+  const keyOf = (member: OrganizationMember): Measured<string | null> => {
+    if (distinct === 'output') return member.output
+    if (distinct === 'label') return member.label ?? unavailable('the source names no label')
+    if (distinct === 'role') return member.role ?? unavailable('the source names no role')
+    if (distinct === 'team') {
+      const team = tree.teamOf(member.id)
+      return team === undefined ? unavailable('the record does not place the member') : team
+    }
+    if (tree.roots.includes(member.id)) return null
+    return tree.parentOf.get(member.id) ?? unavailable('the record does not place the member')
   }
   const keys = members.map(keyOf)
-  const missing = keys.filter((key) => key === null).length
+  const missing = keys.filter((key) => isUnavailable(key)).length
   return missing > 0
-    ? unavailable(`${missing} of ${members.length} selected members carry no ${term.distinct}`)
-    : new Set(keys).size
+    ? unavailable(`${missing} of ${members.length} selected members show no ${distinct}`)
+    : new Set(keys.filter((key) => key !== null)).size
 }
 
 const HOLDS: Record<InvariantOperator, (left: number, right: number) => boolean> = {

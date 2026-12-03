@@ -5,13 +5,34 @@
  * Each feature is one number or `unavailable` with the reason the record
  * cannot show it. A count the record can show and found none of is `0`; a
  * share whose denominator is zero is unavailable, because nothing was there
- * to take a share of. A feature is a measure: before anything is decided on
- * one it has to pass `organizationFeatureValidityPlan` like any other.
+ * to take a share of. A feature describes a run. Before one is used to rank,
+ * select or predict, it has to be admitted by the validity study its plan
+ * seals (`./validity`).
+ *
+ * The tree reductions are the ones `team-shape` classifies with, and the
+ * live-count reductions the ones the supervisor-run report measures
+ * concurrency with: one definition of a parent, a wave and a peak.
  */
 
-import { liveCountSeries, liveSteps } from '../supervisor-run/analyze-orchestration'
+import {
+  acyclicParents,
+  ancestorChain,
+  childrenByParent,
+  treeFanOut,
+} from '../analyst/team-shape'
+import {
+  integrateLive,
+  liveCountSeries,
+  liveSteps,
+  liveWaves,
+} from '../supervisor-run/analyze-orchestration'
 import { isUnavailable, type Measured, unavailable } from '../supervisor-run/types'
-import type { OrganizationMember, OrganizationRecord, OrganizationTokens } from './record'
+import type {
+  OrganizationMember,
+  OrganizationRecord,
+  OrganizationTokens,
+  OrganizationTransfer,
+} from './record'
 
 /** Travels with every reading; a changed definition changes it. */
 export const ORGANIZATION_FEATURE_SET_VERSION = '1'
@@ -30,13 +51,16 @@ export const ORGANIZATION_FEATURES = [
   { id: 'fan-out.root', description: 'Children of the root.' },
   { id: 'fan-out.max', description: 'Most children under one member.' },
   { id: 'fan-out.mean', description: 'Children per member that has any.' },
-  { id: 'delegating-share', description: 'Members with children ÷ members.' },
+  { id: 'delegating-member-share', description: 'Members with children ÷ members.' },
   { id: 'teams', description: 'Children of the root that have children of their own.' },
   { id: 'fan-out.peak-live', description: 'Most non-root members live at one instant.' },
-  { id: 'fan-out.mean-live', description: 'Non-root members live, averaged over the run.' },
+  {
+    id: 'fan-out.mean-live',
+    description: "Non-root members live, averaged over the record's window.",
+  },
   {
     id: 'fan-out.peak-at-share',
-    description: 'When the peak was first reached, as a share of the run: 0 at its start.',
+    description: 'When the peak was first reached, as a share of the window: 0 at its start.',
   },
   {
     id: 'fan-out.waves',
@@ -57,7 +81,13 @@ export const ORGANIZATION_FEATURES = [
   { id: 'messages.up-share', description: 'Messages from a descendant to its ancestor.' },
   { id: 'messages.lateral-share', description: 'Messages between members with the same parent.' },
   { id: 'messages.cross-team-share', description: 'Messages between two teams.' },
-  { id: 'reads.total', description: "Deliveries of one member's state to another." },
+  {
+    id: 'deliveries.total',
+    description: "Payloads the run's graph bound from one member's output to another's input.",
+  },
+  { id: 'deliveries.cross-team', description: 'Deliveries whose two ends are in two teams.' },
+  { id: 'deliveries.cross-team-share', description: 'Cross-team deliveries ÷ deliveries.' },
+  { id: 'reads.total', description: 'Reads by one member of state another stored.' },
   { id: 'reads.cross-team', description: 'Reads whose owner and reader are in two teams.' },
   { id: 'reads.cross-team-share', description: 'Cross-team reads ÷ reads.' },
   { id: 'judge.count', description: 'Members the record marks as judges.' },
@@ -69,9 +99,19 @@ export const ORGANIZATION_FEATURES = [
 
 export type OrganizationFeatureId = (typeof ORGANIZATION_FEATURES)[number]['id']
 
+const ROLE_SHARE_PREFIX = 'tokens.share.'
+
 /** Feature id of one role's share of the tokens. */
 export function roleTokenShareFeatureId(role: string): string {
-  return `tokens.share.${role}`
+  return `${ROLE_SHARE_PREFIX}${role}`
+}
+
+/** Whether an id names a feature: a fixed one, or a role's share of the tokens. */
+export function isOrganizationFeatureId(id: string): boolean {
+  return (
+    ORGANIZATION_FEATURES.some((feature) => feature.id === id) ||
+    (id.startsWith(ROLE_SHARE_PREFIX) && id.length > ROLE_SHARE_PREFIX.length)
+  )
 }
 
 export interface OrganizationFeatures {
@@ -92,47 +132,47 @@ export interface OrganizationTree {
   parentOf: ReadonlyMap<string, string>
   childrenOf: ReadonlyMap<string, readonly string[]>
   roots: readonly string[]
+  /** Members with no usable parent: none stated, one outside the record, or one on a loop. */
   unplaced: readonly string[]
-  /** Hops to a root; undefined for a member under an unplaced one. */
+  /** Hops to a root; undefined for a member that is unplaced or under one. */
   depthOf(id: string): number | undefined
   /**
    * The team the member is in: the child of a root it is, or is under, when
-   * that child has children of its own. Null for a root, for a member that
-   * works alone under a root, and for an unplaced chain.
+   * that child has children of its own. Null for a root and for a member that
+   * works alone under a root. Undefined when the record does not place the
+   * member under a root, so its team is not known.
    */
-  teamOf(id: string): string | null
+  teamOf(id: string): string | null | undefined
   isAncestor(ancestor: string, id: string): boolean
 }
 
 export function organizationTree(record: OrganizationRecord): OrganizationTree {
   const byId = new Map(record.members.map((member) => [member.id, member]))
-  const parentOf = new Map<string, string>()
-  const children = new Map<string, string[]>()
+  const stated = new Map<string, string>()
   const roots: string[] = []
-  const unplaced: string[] = []
   for (const member of record.members) {
-    if (member.parent === null) roots.push(member.id)
-    else if (isUnavailable(member.parent) || !byId.has(member.parent)) unplaced.push(member.id)
-    else {
-      parentOf.set(member.id, member.parent)
-      children.set(member.parent, [...(children.get(member.parent) ?? []), member.id])
+    const parent = member.parent
+    if (parent === null) roots.push(member.id)
+    else if (!isUnavailable(parent) && parent !== member.id && byId.has(parent)) {
+      stated.set(member.id, parent)
     }
   }
+  const { parentOf } = acyclicParents(stated)
+  const childrenOf = childrenByParent(parentOf)
   const rootSet = new Set(roots)
+  const unplaced = record.members
+    .filter((member) => !rootSet.has(member.id) && !parentOf.has(member.id))
+    .map((member) => member.id)
+  // The member and its ancestors up to a root; undefined when the chain ends anywhere else.
   const chain = (id: string): string[] | undefined => {
-    const path = [id]
-    const seen = new Set(path)
-    for (let at = parentOf.get(id); at !== undefined; at = parentOf.get(at)) {
-      if (seen.has(at)) return undefined
-      seen.add(at)
-      path.push(at)
-    }
+    if (!byId.has(id)) return undefined
+    const path = ancestorChain(parentOf, id)
     return rootSet.has(path[path.length - 1]!) ? path : undefined
   }
   return {
     byId,
     parentOf,
-    childrenOf: children,
+    childrenOf,
     roots,
     unplaced,
     depthOf: (id) => {
@@ -141,8 +181,9 @@ export function organizationTree(record: OrganizationRecord): OrganizationTree {
     },
     teamOf: (id) => {
       const path = chain(id)
-      const lead = path === undefined || path.length < 2 ? undefined : path[path.length - 2]
-      return lead !== undefined && children.has(lead) ? lead : null
+      if (path === undefined) return undefined
+      const lead = path.length < 2 ? undefined : path[path.length - 2]
+      return lead !== undefined && childrenOf.has(lead) ? lead : null
     },
     isAncestor: (ancestor, id) => {
       const path = chain(id)
@@ -155,28 +196,31 @@ const share = (part: number, whole: number, of: string): Measured<number> =>
   whole === 0 ? unavailable(`no ${of} to take a share of`) : part / whole
 
 function structure(tree: OrganizationTree, n: number): Record<string, Measured<number>> {
-  const unplacedReason = `${tree.unplaced.length} of ${n} members are not placed under a parent`
-  const depths = [...tree.byId.keys()].map((id) => tree.depthOf(id))
-  const counts = [...tree.childrenOf.values()].map((ids) => ids.length)
+  // An unplaced member is somebody's child the record does not name, so no count of children holds.
+  const blocked =
+    tree.unplaced.length === 0
+      ? null
+      : unavailable(`${tree.unplaced.length} of ${n} members are not placed under a parent`)
   const oneRoot = tree.roots.length === 1 ? tree.roots[0]! : null
-  const rootChildren = oneRoot === null ? [] : (tree.childrenOf.get(oneRoot) ?? [])
   const needsOneRoot = unavailable(`the record has ${tree.roots.length} roots`)
+  // `max` is over every member, whichever root is named.
+  const fanOut = treeFanOut(tree.childrenOf, oneRoot ?? '')
+  const delegating = tree.childrenOf.size
+  const depths = [...tree.byId.keys()].map((id) => tree.depthOf(id) ?? 0)
   return {
     members: n,
     roots: tree.roots.length,
     'unplaced-members': tree.unplaced.length,
-    depth: depths.some((d) => d === undefined)
-      ? unavailable(unplacedReason)
-      : Math.max(0, ...(depths as number[])),
-    'fan-out.root': oneRoot === null ? needsOneRoot : rootChildren.length,
-    'fan-out.max': Math.max(0, ...counts),
+    depth: blocked ?? Math.max(0, ...depths),
+    'fan-out.root': blocked ?? (oneRoot === null ? needsOneRoot : fanOut.rootChildren.length),
+    'fan-out.max': blocked ?? fanOut.max,
     'fan-out.mean':
-      counts.length === 0 ? 0 : counts.reduce((sum, count) => sum + count, 0) / counts.length,
-    'delegating-share': counts.length / n,
-    teams:
-      oneRoot === null
-        ? needsOneRoot
-        : rootChildren.filter((id) => (tree.childrenOf.get(id)?.length ?? 0) > 0).length,
+      blocked ??
+      (delegating === 0
+        ? unavailable('no member has children')
+        : tree.parentOf.size / delegating),
+    'delegating-member-share': blocked ?? share(delegating, n, 'members'),
+    teams: blocked ?? (oneRoot === null ? needsOneRoot : fanOut.leads.length),
   }
 }
 
@@ -197,63 +241,48 @@ function overTime(
   if (others.length === 0) {
     const none = unavailable('the record has no member under a root')
     return {
-      values: {
-        ...all(none),
-        'fan-out.peak-live': 0,
-        'fan-out.mean-live': 0,
-        'fan-out.waves': 0,
-      },
+      values: { ...all(none), 'fan-out.peak-live': 0, 'fan-out.mean-live': 0, 'fan-out.waves': 0 },
       series: [],
     }
   }
-  const undated = others.filter((member) => member.startedAt === null).length
-  if (undated > 0) {
-    const reason = unavailable(`${undated} of ${others.length} members carry no start instant`)
-    return { values: all(reason), series: reason }
-  }
-  const instants = record.members.flatMap((member) =>
-    [member.startedAt, member.endedAt].filter((at): at is number => at !== null),
-  )
-  const from = Math.min(...instants)
-  const to = Math.max(...instants)
-  const steps = liveSteps(
-    others.map((member) => member.startedAt),
-    others.map((member) => member.endedAt),
-  )
-  const series = liveCountSeries(steps)
-  let peak = 0
-  let peakAt = from
-  let area = 0
-  for (const [index, point] of series.entries()) {
-    if (point.live > peak) {
-      peak = point.live
-      peakAt = point.at
-    }
-    area += point.live * ((series[index + 1]?.at ?? to) - point.at)
-  }
-  let waves = 0
-  let endedSinceWave = true
-  for (const step of steps) {
-    if (step.delta === -1) endedSinceWave = true
-    else if (endedSinceWave) {
-      waves += 1
-      endedSinceWave = false
+  // A member with no end would count as live to the end of the window, whatever it did.
+  for (const [field, noun] of [
+    ['startedAt', 'start'],
+    ['endedAt', 'end'],
+  ] as const) {
+    const missing = others.filter((member) => member[field] === null).length
+    if (missing > 0) {
+      const reason = unavailable(
+        `${missing} of ${others.length} members under a root carry no ${noun} instant`,
+      )
+      return { values: all(reason), series: reason }
     }
   }
-  const firstEnd = Math.min(...others.flatMap((m) => (m.endedAt === null ? [] : [m.endedAt])))
-  const span = to - from
-  const noSpan = unavailable('every instant in the record is the same')
-  return {
-    values: {
-      'fan-out.peak-live': peak,
-      'fan-out.mean-live': span === 0 ? noSpan : area / span,
-      'fan-out.peak-at-share': span === 0 ? noSpan : (peakAt - from) / span,
-      'fan-out.waves': waves,
-      'fan-out.late-start-share':
-        others.filter((member) => member.startedAt! > firstEnd).length / others.length,
-    },
-    series,
+  const starts = others.map((member) => member.startedAt!)
+  const ends = others.map((member) => member.endedAt!)
+  const steps = liveSteps(starts, ends)
+  const { waves } = liveWaves(steps)
+  const firstEnd = Math.min(...ends)
+  const values: Record<string, Measured<number>> = {
+    'fan-out.waves': waves,
+    'fan-out.late-start-share': starts.filter((at) => at > firstEnd).length / others.length,
   }
+  if (isUnavailable(record.window)) {
+    values['fan-out.peak-live'] = integrateLive(steps, null, null).peak
+    values['fan-out.mean-live'] = record.window
+    values['fan-out.peak-at-share'] = record.window
+  } else {
+    // The window never ends inside a member's life.
+    const from = Math.min(record.window.from, ...starts)
+    const to = Math.max(record.window.to, ...ends)
+    const { peak, peakAt, liveMs } = integrateLive(steps, from, to)
+    const noSpan = unavailable('every instant in the record is the same')
+    values['fan-out.peak-live'] = peak
+    values['fan-out.mean-live'] = to === from ? noSpan : liveMs / (to - from)
+    values['fan-out.peak-at-share'] =
+      to === from || peakAt === null ? noSpan : (peakAt - from) / (to - from)
+  }
+  return { values, series: liveCountSeries(steps) }
 }
 
 function tokens(
@@ -276,7 +305,8 @@ function tokens(
   const oneRoot = tree.roots.length === 1 ? tree.roots[0]! : null
   // Every member's own tokens, or the root's own plus each of its children's subtree total.
   let total: Measured<OrganizationTokens> = missing
-  if (own.size === n) total = sum([...own.values()])
+  if (record.caveats.tokens !== null) total = unavailable(record.caveats.tokens)
+  else if (own.size === n) total = sum([...own.values()])
   else if (oneRoot !== null && own.has(oneRoot) && tree.unplaced.length === 0) {
     const subtrees = (tree.childrenOf.get(oneRoot) ?? []).map(
       (id) => tree.byId.get(id)!.subtreeTokens,
@@ -299,7 +329,7 @@ function tokens(
   }
   return {
     values: {
-      'tokens.reporting-share': own.size / n,
+      'tokens.reporting-share': share(own.size, n, 'members'),
       'tokens.total': isUnavailable(total) ? total : total.input + total.output,
       'tokens.output-share': of(isUnavailable(total) ? total : total.output),
       'tokens.root-share': of(
@@ -310,11 +340,13 @@ function tokens(
             : unavailable('the root reports no tokens of its own'),
       ),
       'tokens.leaf-share': of(
-        leafTokens.length === leaves.length
-          ? sum(leafTokens).input + sum(leafTokens).output
-          : unavailable(
-              `${leaves.length - leafTokens.length} of ${leaves.length} members with no children report no tokens`,
-            ),
+        tree.unplaced.length > 0
+          ? unavailable(`${tree.unplaced.length} of ${n} members are not placed under a parent`)
+          : leafTokens.length === leaves.length
+            ? sum(leafTokens).input + sum(leafTokens).output
+            : unavailable(
+                `${leaves.length - leafTokens.length} of ${leaves.length} members with no children report no tokens`,
+              ),
       ),
       ...Object.fromEntries(
         roles.map((role) => [
@@ -327,84 +359,126 @@ function tokens(
   }
 }
 
-function exchanges(record: OrganizationRecord, tree: OrganizationTree) {
-  const values: Record<string, Measured<number>> = {}
+/**
+ * How many of the edges join two teams. An edge with an end outside every
+ * team joins none, whatever its other end is; the count is unavailable only
+ * when an edge with an end the record does not place could be one.
+ */
+function crossTeam(
+  tree: OrganizationTree,
+  edges: readonly (readonly [Measured<string>, Measured<string>])[],
+  noun: string,
+): Measured<number> {
+  let crossing = 0
+  let undecided = 0
+  for (const ends of edges) {
+    const [a, b] = ends.map((end) => (isUnavailable(end) ? undefined : tree.teamOf(end)))
+    if (a === null || b === null) continue
+    if (a === undefined || b === undefined) undecided += 1
+    else if (a !== b) crossing += 1
+  }
+  return undecided > 0
+    ? unavailable(
+        `${undecided} of ${edges.length} ${noun} have an end the record does not place in or out of a team`,
+      )
+    : crossing
+}
+
+function transferFeatures(
+  tree: OrganizationTree,
+  name: 'deliveries' | 'reads',
+  rows: Measured<readonly OrganizationTransfer[]>,
+): Record<string, Measured<number>> {
+  if (isUnavailable(rows)) {
+    return {
+      [`${name}.total`]: rows,
+      [`${name}.cross-team`]: rows,
+      [`${name}.cross-team-share`]: rows,
+    }
+  }
+  const crossing = crossTeam(
+    tree,
+    rows.map((row) => [row.owner, row.reader] as const),
+    name,
+  )
+  return {
+    [`${name}.total`]: rows.length,
+    [`${name}.cross-team`]: crossing,
+    [`${name}.cross-team-share`]: isUnavailable(crossing)
+      ? crossing
+      : share(crossing, rows.length, name),
+  }
+}
+
+function messageFeatures(
+  record: OrganizationRecord,
+  tree: OrganizationTree,
+): Record<string, Measured<number>> {
   const shares = ['down', 'up', 'lateral', 'cross-team'].map((name) => `messages.${name}-share`)
   if (isUnavailable(record.messages)) {
-    for (const id of ['messages.total', 'messages.per-member', ...shares]) {
-      values[id] = record.messages
-    }
-  } else {
-    const rows = record.messages
-    values['messages.total'] = rows.length
-    values['messages.per-member'] = rows.length / record.members.length
-    const unjoined = rows.filter((row) => isUnavailable(row.from)).length
-    const counts = { down: 0, up: 0, lateral: 0, 'cross-team': 0 }
-    for (const row of rows) {
-      if (isUnavailable(row.from)) continue
-      if (tree.isAncestor(row.from, row.to)) counts.down += 1
-      else if (tree.isAncestor(row.to, row.from)) counts.up += 1
-      const parent = tree.parentOf.get(row.to)
-      if (parent !== undefined && row.from !== row.to && parent === tree.parentOf.get(row.from)) {
-        counts.lateral += 1
-      }
-      const [a, b] = [tree.teamOf(row.from), tree.teamOf(row.to)]
-      if (a !== null && b !== null && a !== b) counts['cross-team'] += 1
-    }
-    for (const [name, count] of Object.entries(counts)) {
-      values[`messages.${name}-share`] =
-        unjoined > 0
-          ? unavailable(`${unjoined} of ${rows.length} senders are not joined to a member`)
-          : share(count, rows.length, 'messages')
+    const reason = record.messages
+    return Object.fromEntries(
+      ['messages.total', 'messages.per-member', ...shares].map((id) => [id, reason]),
+    )
+  }
+  const rows = record.messages
+  const unjoined = rows.filter((row) => isUnavailable(row.from)).length
+  const counts = { down: 0, up: 0, lateral: 0 }
+  for (const row of rows) {
+    if (isUnavailable(row.from)) continue
+    if (tree.isAncestor(row.from, row.to)) counts.down += 1
+    else if (tree.isAncestor(row.to, row.from)) counts.up += 1
+    const parent = tree.parentOf.get(row.to)
+    if (parent !== undefined && row.from !== row.to && parent === tree.parentOf.get(row.from)) {
+      counts.lateral += 1
     }
   }
-  if (isUnavailable(record.reads)) {
-    for (const id of ['reads.total', 'reads.cross-team', 'reads.cross-team-share']) {
-      values[id] = record.reads
-    }
-  } else {
-    const rows = record.reads
-    values['reads.total'] = rows.length
-    const unjoined = rows.filter((r) => isUnavailable(r.owner) || isUnavailable(r.reader)).length
-    const crossing = rows.filter((row) => {
-      if (isUnavailable(row.owner) || isUnavailable(row.reader)) return false
-      const [a, b] = [tree.teamOf(row.owner), tree.teamOf(row.reader)]
-      return a !== null && b !== null && a !== b
-    }).length
-    const blocked = unavailable(`${unjoined} of ${rows.length} reads are not joined to two members`)
-    values['reads.cross-team'] = unjoined > 0 ? blocked : crossing
-    values['reads.cross-team-share'] =
-      unjoined > 0 ? blocked : share(crossing, rows.length, 'reads')
+  const crossing = crossTeam(
+    tree,
+    rows.map((row) => [row.from, row.to] as const),
+    'messages',
+  )
+  const directed = (count: number): Measured<number> =>
+    unjoined > 0
+      ? unavailable(`${unjoined} of ${rows.length} senders are not joined to a member`)
+      : share(count, rows.length, 'messages')
+  return {
+    'messages.total': rows.length,
+    'messages.per-member': share(rows.length, record.members.length, 'members'),
+    'messages.down-share': directed(counts.down),
+    'messages.up-share': directed(counts.up),
+    'messages.lateral-share': directed(counts.lateral),
+    'messages.cross-team-share': isUnavailable(crossing)
+      ? crossing
+      : share(crossing, rows.length, 'messages'),
   }
-  return values
 }
 
 /**
- * Whether two selections of members share a conversation: `true` when a pair
- * does, `false` when every context is known and none is shared, unavailable
- * when a missing context could hide one.
+ * Whether a member of one selection shares a conversation with a member of
+ * the other: true when a pair does, false when every conversation is recorded
+ * and none is shared, unavailable when an unrecorded one could hide a pair.
  */
-export function sharedContextPairs(
+export function sharesContext(
   a: readonly OrganizationMember[],
   b: readonly OrganizationMember[],
-): Measured<number> {
-  let pairs = 0
+): Measured<boolean> {
   let hidden = 0
   for (const left of a) {
     for (const right of b) {
       if (left.id === right.id) continue
       if (isUnavailable(left.contexts) || isUnavailable(right.contexts)) hidden += 1
       else if (left.contexts.some((id) => (right.contexts as readonly string[]).includes(id))) {
-        pairs += 1
+        return true
       }
     }
   }
-  return hidden > 0 && pairs === 0
+  return hidden > 0
     ? unavailable(`${hidden} pairs include a member whose conversations are not recorded`)
-    : pairs
+    : false
 }
 
-function judges(record: OrganizationRecord): Record<string, Measured<number>> {
+function judgeFeatures(record: OrganizationRecord): Record<string, Measured<number>> {
   if (isUnavailable(record.judges)) {
     return { 'judge.count': record.judges, 'judge.shared-context-share': record.judges }
   }
@@ -419,33 +493,43 @@ function judges(record: OrganizationRecord): Record<string, Measured<number>> {
   }
   let sharing = 0
   for (const judge of judging) {
-    const pairs = sharedContextPairs([judge], judged)
-    if (isUnavailable(pairs)) {
-      return { 'judge.count': judging.length, 'judge.shared-context-share': pairs }
+    const shared = sharesContext([judge], judged)
+    if (isUnavailable(shared)) {
+      return { 'judge.count': judging.length, 'judge.shared-context-share': shared }
     }
-    if (pairs > 0) sharing += 1
+    if (shared) sharing += 1
   }
   return { 'judge.count': judging.length, 'judge.shared-context-share': sharing / judging.length }
 }
+
+/** Features that hold however the record's activity splits into members. */
+const SPLIT_FREE = new Set(['tokens.total', 'tokens.output-share'])
 
 /** Every feature of one record. */
 export function organizationFeatures(record: OrganizationRecord): OrganizationFeatures {
   const tree = organizationTree(record)
   const time = overTime(record, tree)
   const spend = tokens(record, tree)
+  const values: Record<string, Measured<number>> = {
+    ...structure(tree, record.members.length),
+    ...time.values,
+    ...spend.values,
+    ...messageFeatures(record, tree),
+    ...transferFeatures(tree, 'deliveries', record.deliveries),
+    ...transferFeatures(tree, 'reads', record.reads),
+    ...judgeFeatures(record),
+  }
+  const unsplit = record.caveats.members === null ? null : unavailable(record.caveats.members)
+  if (unsplit !== null) {
+    for (const id of Object.keys(values)) if (!SPLIT_FREE.has(id)) values[id] = unsplit
+  }
   return {
     runRecordId: record.runRecordId,
     source: record.source,
     version: ORGANIZATION_FEATURE_SET_VERSION,
-    values: {
-      ...structure(tree, record.members.length),
-      ...time.values,
-      ...spend.values,
-      ...exchanges(record, tree),
-      ...judges(record),
-    },
-    tokensByRole: spend.byRole,
-    fanOutOverTime: time.series,
+    values,
+    tokensByRole: unsplit ?? spend.byRole,
+    fanOutOverTime: unsplit ?? time.series,
   }
 }
 
