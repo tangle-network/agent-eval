@@ -12,6 +12,7 @@ import {
 import { isTerminal } from './search-kernel-close'
 import type { RunSearchOptions, SearchExecutor, SearchLane } from './search-kernel-contract'
 import { CLAIM_OPERATION, USD_TOLERANCE } from './search-kernel-contract'
+import { resolveSearchClaimForm } from './search-ledger-constraints'
 import type { SearchRecorder } from './search-ledger-recording'
 import type { SearchCloseReason, SearchReservation } from './search-ledger-types'
 import { type SearchCell, type SearchStateView, searchCellId } from './search-state'
@@ -23,7 +24,11 @@ interface SearchClaimHost {
   readonly options: {
     readonly allocation: SearchAllocator
     readonly executor: Pick<SearchExecutor<unknown>, 'place'>
-    readonly proposer: { readonly childrenPerProposal?: number }
+    readonly proposer: {
+      readonly childrenPerProposal?: number
+      readonly intakeChildren?: number
+      readonly intakeReservationUsd?: number
+    }
     readonly beforeClaim?: RunSearchOptions<unknown>['beforeClaim']
   }
   readonly lanes: ReadonlyMap<string, SearchLane>
@@ -53,13 +58,33 @@ export class SearchKernelClaim {
     if (header.splits.selection.tasks.length === 0) {
       refuse('no selection split to choose its finalists on')
     }
-    if (header.objective.claim.minimumEffect === undefined) {
+    const form = resolveSearchClaimForm(header)
+    // The cost outcome registers its own minimum effect, a net share of units.
+    if (
+      form.outcome.kind !== 'cost-to-first-correct' &&
+      header.objective.claim.minimumEffect === undefined
+    ) {
       refuse('its claim declares no minimumEffect for the power check')
     }
     if ('unknown' in header.objective.judge) {
       refuse(
         'its judge is not pinned; a claim with an unknown judge cannot ship, and a resumed search could mix two judges',
       )
+    }
+    if (form.outcome.kind === 'repeated') {
+      const perUnit = new Map<string, number>()
+      for (const task of header.splits.test.tasks) {
+        perUnit.set(
+          task.unitId,
+          (perUnit.get(task.unitId) ?? 0) + this.host.options.allocation.reps,
+        )
+      }
+      const fewest = Math.min(...perUnit.values())
+      if (fewest < form.outcome.minReps) {
+        refuse(
+          `its claim reads ${form.outcome.minReps} runs of every test unit and the allocation gives a unit ${fewest}`,
+        )
+      }
     }
     const { maxUsd, reservedClaimUsd } = header.budget
     if (maxUsd === null) return
@@ -68,10 +93,11 @@ export class SearchKernelClaim {
       testTasks,
       reps: this.host.options.allocation.reps,
       cellUsd,
+      finalists: form.maxFinalists,
     })
     if (reservedClaimUsd + USD_TOLERANCE < need) {
       refuse(
-        `its claim reserve $${reservedClaimUsd} is below the $${need} the root and 3 finalists need on ${testTasks} test tasks at $${cellUsd} a cell`,
+        `its claim reserve $${reservedClaimUsd} is below the $${need} the root and ${form.maxFinalists} finalists need on ${testTasks} test tasks at $${cellUsd} a cell`,
       )
     }
     const rootCells = this.host.options.allocation.plan(
@@ -79,10 +105,17 @@ export class SearchKernelClaim {
       this.host.state.rootNodeId!,
       0,
     ).length
+    // The first screening round is the larger of one proposal and the intake,
+    // whose children are all screened before the first proposal, and the
+    // intake's own price.
+    const { childrenPerProposal, intakeChildren, intakeReservationUsd } = this.host.options.proposer
     const screens =
-      (this.host.options.proposer.childrenPerProposal ?? 1) *
+      Math.max(childrenPerProposal ?? 1, intakeChildren ?? 0) *
       this.host.options.allocation.screenSize(this.host.state)
-    const round = this.host.operationReservation().usd + (rootCells + screens) * cellUsd
+    const round =
+      this.host.operationReservation().usd +
+      (intakeReservationUsd ?? 0) +
+      (rootCells + screens) * cellUsd
     if (maxUsd - reservedClaimUsd + USD_TOLERANCE < round) {
       refuse(
         `its cap $${maxUsd} less the claim reserve $${reservedClaimUsd} does not cover the root and one screening round ($${round})`,
@@ -244,6 +277,7 @@ export class SearchKernelClaim {
     const { claim, decisions } = decideSearchClaim(this.host.state, plan)
     const decided = new Set(decisions.map((decision) => decision.nodeId))
     const root = this.host.state.rootNodeId!
+    const { maxFinalists } = resolveSearchClaimForm(this.host.state.header!)
     const rest = this.host.state
       .nodes()
       .filter((node) => !decided.has(node.nodeId) && !isTerminal(node))
@@ -257,7 +291,7 @@ export class SearchKernelClaim {
             : null,
           rule: SEARCH_CLAIM_RULE_NAME,
           reason: scored
-            ? 'not a finalist: the claim tests at most 3 nodes that scored every selection unit and beat the root, best selection mean first'
+            ? `not a finalist: the claim tests at most ${maxFinalists} nodes that scored every selection unit and beat the root, best selection mean first`
             : 'the search stopped before this node was measured on the selection split',
         }
       })

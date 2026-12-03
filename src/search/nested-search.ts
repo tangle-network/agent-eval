@@ -26,6 +26,7 @@
  * configuration.
  */
 
+import { searchConfigCodec } from '../campaign/search-design'
 import type {
   RunSearchOptions,
   SearchArtifactCodec,
@@ -126,33 +127,6 @@ export function nestedSearchResourceJudge(budget: NestedSearchResourceBudget): S
 export function nestedSearchId(containment: NestedSearchContainment): string {
   const { searchId, cellId, attempt } = containment
   return `nested_${hashCanonical({ searchId, cellId, attempt }).slice('sha256:'.length, 'sha256:'.length + 32)}`
-}
-
-/**
- * The codec for a plain JSON configuration: the node is the configuration's
- * canonical JSON, and the diff names each top-level key whose value changed.
- */
-export function searchConfigCodec<TConfig>(): SearchArtifactCodec<TConfig> {
-  return {
-    node: (recorder, config) => {
-      const artifact = recorder.blob('search-config', config)
-      return {
-        artifactDigest: hashCanonical(config),
-        artifact,
-        surfaces: [{ surfaceId: 'search-config', kind: 'runtime-config', artifact }],
-      }
-    },
-    diff: (recorder, parent, child) => {
-      const before = asRecord(parent)
-      const after = asRecord(child)
-      const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()
-      const changes = keys
-        .filter((key) => hashCanonical(before[key] ?? null) !== hashCanonical(after[key] ?? null))
-        .map((key) => ({ key, from: before[key] ?? null, to: after[key] ?? null }))
-      return recorder.blob('diff', { kind: 'search-config-diff', changes })
-    },
-    load: (recorder, node) => recorder.readBlob(node.artifact) as TConfig,
-  }
 }
 
 /**
@@ -339,10 +313,4 @@ function nestedOutcome(
     }
   }
   return { status: 'passed', score: score.lift, metrics }
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : { value }
 }

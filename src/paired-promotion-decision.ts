@@ -49,6 +49,7 @@
 import { minimumPairsForPairedDeltaTest, pairedDeltaTest } from './paired-delta-test'
 import {
   BOOTSTRAP_GATE_MIN_N,
+  meanConfidenceInterval,
   type PairedBootstrapResult,
   pairedBinaryScale,
   pairedDeltaTieFraction,
@@ -116,6 +117,20 @@ export interface PairedPromotionDecisionOptions {
    * (`paired-promotion-power.test.ts`). Cannot accompany `binaryScale`.
    */
   continuous?: boolean
+  /**
+   * Hold a mean decision to a Student-t interval as well: the lower bound of
+   * the t interval on the paired differences, at the same confidence, must
+   * also clear the threshold. For a caller that divides its confidence among
+   * many decisions. A percentile bootstrap of a mean is close to the sample
+   * mean plus or minus z standard errors, and the gap between z and t grows
+   * as the tail narrows: `BOOTSTRAP_GATE_MIN_N` records 3.80 % against a
+   * nominal 2.5 % at 20 pairs, before any division of the confidence. The t
+   * interval is exact for normal differences and keeps its level for
+   * symmetric ones, which paired differences are under a null of
+   * exchangeable arms. Applies on the mean path only: a two-point outcome
+   * already has an exact veto, and it cannot accompany `'median'`. Default off.
+   */
+  studentTVeto?: boolean
 }
 
 export interface PairedPromotionDecision {
@@ -159,8 +174,8 @@ export interface PairedPromotionDecision {
   exactTestVetoes: boolean
   /** The deciding interval clears the threshold, ignoring the other two guards. */
   clearsThreshold: boolean
-  /** `sufficient && !indeterminate && clearsThreshold && !exactTestVetoes` —
-   *  the whole rule. */
+  /** `sufficient && !indeterminate && clearsThreshold && !exactTestVetoes`,
+   *  and not `studentTVetoes` when that veto was asked for: the whole rule. */
   promote: boolean
   /** What `delta` measures, for a reason string. */
   label: 'success-rate' | 'mean' | 'median'
@@ -168,6 +183,13 @@ export interface PairedPromotionDecision {
   indeterminateCause: string
   /** Sentence naming the test when the exact sign test decided; else empty. */
   methodDetail: string
+  /** The Student-t interval on the mean paired difference, at `confidence`.
+   *  Present only under `studentTVeto`; null off the mean path and below two
+   *  pairs, where there is no spread to estimate. */
+  studentT?: { low: number; high: number; degreesOfFreedom: number } | null
+  /** The Student-t interval does not clear the threshold. Present only under
+   *  `studentTVeto`; `promote` then also needs it false. */
+  studentTVetoes?: boolean
 }
 
 /** The shape facts that pick the estimator, without computing an interval. */
@@ -372,6 +394,26 @@ export function decidePairedPromotion(
   const exactTestVetoes =
     core.mcnemar !== null && threshold >= 0 && !(core.mcnemar.pValue < 1 - confidence)
 
+  let student: Pick<PairedPromotionDecision, 'studentT' | 'studentTVetoes'> = {}
+  if (options.studentTVeto) {
+    if (options.statistic === 'median') {
+      throw new Error('decidePairedPromotion: studentTVeto requires the mean statistic, not median')
+    }
+    if (core.statistic === 'mean_bootstrap') {
+      const interval = meanConfidenceInterval(
+        after.map((value, index) => value - before[index]!),
+        confidence,
+      )
+      const studentT =
+        interval.low === null || interval.high === null
+          ? null
+          : { low: interval.low, high: interval.high, degreesOfFreedom: n - 1 }
+      student = { studentT, studentTVetoes: studentT === null || !(studentT.low > threshold) }
+    } else {
+      student = { studentT: null, studentTVetoes: false }
+    }
+  }
+
   return {
     n,
     threshold,
@@ -383,8 +425,14 @@ export function decidePairedPromotion(
     indeterminate,
     indeterminateCause,
     exactTestVetoes,
-    promote: sufficient && !indeterminate && core.clearsThreshold && !exactTestVetoes,
+    promote:
+      sufficient &&
+      !indeterminate &&
+      core.clearsThreshold &&
+      !exactTestVetoes &&
+      student.studentTVetoes !== true,
     ...core,
+    ...student,
   }
 }
 

@@ -63,6 +63,103 @@ either empty arm gives a null delta and full difference support. This interval a
 independent binomial observations; repeated attempts do not become independent trials.
 Reference: [Newcombe (1998), method 10 and Table II](https://doi.org/10.1002/(SICI)1097-0258(19980430)17:8%3C873::AID-SIM779%3E3.0.CO;2-I).
 
+## Censored costs and the claim's family
+
+A cost to the first correct answer has no value on a unit where no run was correct: the run
+spent something and stopped, and the true cost lies past it. A mean is not identified past the
+cap, so a mean-based paired test either drops those units or reads the cap as the cost. Both
+favour the arm that fails cheaply.
+
+`censoredPairedContrast` orders each pair only where the data decide the order (Gehan's rule:
+two observed values by size, an observed value before a censored one only when it is at or
+below the stopping point, everything else unordered) and tests the ordered pairs with the exact
+sign test, with Tango's score interval on the net share of pairs. We chose it over a
+Kaplan-Meier difference, a restricted mean and a Cox model for three reasons. Its level is
+exact whenever the arms are exchangeable within a pair, at any share of censored observations
+and under any stopping rule that treats the arms alike, so it needs no model of the censoring.
+It reads units, so paired units stay paired and repeats inside a unit stay inside it. And its
+output is a paired binary contrast, which the one paired decision rule already decides, so the
+search claim adds no second rule. The cost is power: a pair the cap leaves unordered carries
+nothing, and the effect is a net share of units, not a ratio of costs.
+
+The stopping rule must treat the arms alike. `costToFirstEvent` censors a unit with no correct
+run at the horizon its runs could have spent, runs times the cap, and not at what it did spend.
+Censored at its own spend, an arm that gives up early is censored before the other arm's
+answers, so it loses none of those pairs while its own answers still win, and the test favours
+the cheap failure. Without a cap the horizon is infinite and every answer orders before a
+failure. The seeded checks are in `tests/campaign/search-claim-outcomes.integration.test.ts`,
+which prints the rates: at 30, 45 and 60 percent censoring the contrast alone (40 pairs, 4,000
+null cohorts each) and the whole claim (600 null searches each) ship no more often than 0.05;
+a null where one arm fails cheaply and the other spends the cap stays at 0.05; and the claim
+reaches the power its plan computed.
+
+A repeated outcome reads the mean of a unit's scored runs as one observation, so the paired
+test resamples units and never runs: runs of one unit share the unit's difficulty, and treating
+them as independent would shrink every interval by the square root of the repeat count. A unit
+with fewer scored runs than the registered count is not read, and a decision needs every run of
+every deciding unit scored, so an arm cannot win by losing its hard runs.
+
+The search claim divides its confidence with `bonferroniConfidence` over the contrasts that
+decide: one per deciding finalist against the root, two per pair of finalists when the pairs
+decide (either may be declared better), one for a top-k set when it decides. A contrast that
+cannot reach its power is an estimate and takes no share, so registering a pairwise contrast
+that the test split cannot resolve does not cost the finalists their power against the root.
+The plan fixes which contrasts decide before any test cell runs, from selection data alone.
+Holm would reject more, but the claim fixes each contrast's confidence before any test cell
+runs and reports an interval at that confidence, which a step-down procedure cannot give. A
+percentile bootstrap keeps at least 16 resamples beyond each end of its interval, so a larger
+family draws more resamples instead of reading its bound from a handful of draws.
+
+A continuous decision also needs the Student-t interval of the mean paired difference to clear
+zero (`studentTVeto`). A percentile bootstrap of a mean is about the sample mean plus or minus
+z standard errors, and the gap between z and t grows as each contrast's tail narrows: at 20
+units and a family of 10 every contrast sits at confidence 0.995, where the bootstrap alone
+rejects too often. An estimate reports the Student-t interval itself, which covers the mean at
+its confidence for normal differences at any number of units, where a percentile bootstrap
+covers about 90 in 100 at 8 units. The null and power checks for pairwise and set contrasts,
+on continuous and pass-or-fail outcomes, are in
+`tests/campaign/search-claim-contrasts.integration.test.ts`.
+
+Judge error is read by the rule that admits an evaluator (`evaluatorErrorRate`): each distinct
+plant is one independent unit however many cells graded it, a plant the judge erred on in any
+grading is an error, an ungraded plant counts as an error in the upper bound, and a bounded
+rate passes only when its exact upper bound is at or under the registered limit. Counting
+gradings instead would let one plant graded in every cell pass any bound. A claim ships only
+when the root's and the selected finalist's judges each pass every registered bound and graded
+the same plant sets.
+
+## The noise floor, the plan and the design search
+
+The noise floor (`runNoiseFloor`) decides each comparison of two copies of one design through
+the claim's own paired test, `searchClaimPairedTest`: the same estimator, the same resample
+count at the same confidence (`searchClaimResamples`), and, on a continuous outcome, the same
+Student-t veto. Its false-win rate is therefore the claim's false-win rate on that path, not
+that of a looser test beside it; a test the claim changes changes the floor with it. A
+continuous comparison needs at least 2 units, as the claim's does.
+
+The plan sizes the claim with the floor's paired variance and compares the claim's minimum
+effect with the floor's difference at the search's test units, using the figure with both
+intervals at their upper bounds (`noiseFloorDifference`). The upper figure is the conservative
+choice: a minimum effect only above the point estimate of the floor is not yet shown to be
+above the path's noise. The flag `under-noise-floor` says so, and refuses only under
+`refuseUnresolvable`, which is off by default.
+
+The plan counts what the claim does when no finalist count reaches power from the header's
+claim form. Under `onUnresolvable: 'estimate'` the claim tests one finalist and reports its
+effect as an estimate, so the plan counts one; a comparison run outside the kernel, which tests
+every finalist as an estimate, is planned as `test-every`. The `asha` random-promotion share is
+planned as an expected count, the share of the designs expected to finish outside each rung's
+top, because the draw is taken per node before its rank is read.
+
+A design search reports two readings of each design that stay apart. The estimate to report is
+a finalist's test gain, or another design's selection mean partially pooled toward its peers,
+which removes the best-of-N overstatement of a raw mean. The organization reading is primary
+as assigned, over every assigned cell: dropping the cells where a design did not form compares
+the survivors of two different filters. The as-formed score describes the cells that formed
+and never decides a comparison; the formation rate is reported beside the score as an outcome
+of the design. `tests/campaign/design-search-end-to-end.integration.test.ts` checks both on
+seeded designs whose true effects and formation are known.
+
 ## Association across many measures
 
 `clusteredAssociation` tests whether a score predicts an outcome when rows share independent units:

@@ -33,6 +33,7 @@ export type { SeriesDistribution } from '../statistics'
 export {
   type AshaOptions,
   asha,
+  type SearchAllocationSchedule,
   type SearchAllocationView,
   type SearchAllocator,
   type SearchCellPlan,
@@ -100,6 +101,42 @@ export type {
   CrossSurfaceSelections,
   CrossSurfaceTaskRow,
 } from './cross-surface-types'
+// ── Design search: a pool of designs through the kernel's full path ─────
+export {
+  drawSearchTasks,
+  kernelSearchOpening,
+  type OpenKernelSearchOptions,
+  openKernelSearch,
+  type RunDesignNoiseFloorOptions,
+  type RunDesignSearchOptions,
+  type RunDesignSearchResult,
+  type RunOptimizationSearchOptions,
+  readSearchHeaderRecord,
+  runDesignNoiseFloor,
+  runDesignSearch,
+  SEARCH_DESIGN_ROLE,
+  SEARCH_TASK_DRAW_ROLE,
+  type SearchDesign,
+  type SearchDesignFactor,
+  type SearchDesignFactors,
+  type SearchIntakeBlob,
+  type SearchIntakeRequest,
+  type SearchKernelPreflight,
+  type SearchLaneBlockReport,
+  type SearchLaneBlocks,
+  type SearchPoolCandidate,
+  type SearchPoolProposerOptions,
+  type SearchTaskDraw,
+  type SearchTaskDrawOptions,
+  type SearchTaskDrawResult,
+  type SearchTaskDrawVerification,
+  searchDesignCodec,
+  searchIntakeIndex,
+  searchLaneBlockReport,
+  searchLaneBlocks,
+  searchPoolProposer,
+  verifySearchTaskDraw,
+} from './design-search'
 // ── Per-node statistics of a search ─────────────────────────────────────
 export {
   type EstimateNodeCellsInput,
@@ -153,6 +190,7 @@ export {
   countUnusedFinalUnits,
   type FinalEvidencePolicy,
   type FinalEvidenceUse,
+  finalUnitsHeldElsewhere,
   prepareSearchFinalEvidence,
   withFinalEvidenceSources,
 } from './final-evidence'
@@ -431,10 +469,17 @@ export {
   type PlanSearchClaimInput,
   planSearchClaim,
   SEARCH_CLAIM_RULE,
+  type SearchClaimContrastKind,
   type SearchClaimDecision,
+  type SearchClaimPairedTest,
   type SearchClaimPlan,
+  type SearchClaimPowerInput,
   type SearchClaimVerification,
+  searchClaimConfidence,
   searchClaimDecision,
+  searchClaimPairedTest,
+  searchClaimPower,
+  searchClaimResamples,
   searchClaimReserveUsd,
   verifySearchClaim,
 } from './search-claim'
@@ -455,6 +500,7 @@ export {
 export {
   type RunSearchOptions,
   runSearch,
+  SEARCH_KERNEL_SOURCE,
   type SearchArtifactCodec,
   type SearchCellResult,
   type SearchCellWork,
@@ -542,6 +588,16 @@ export {
   type SearchUnknown,
   validateSearchLedgerEvent,
 } from './search-ledger'
+// ── Claim forms: the header's claim settings and the family they make ──
+export {
+  DEFAULT_SEARCH_CLAIM_MAX_FINALISTS,
+  DEFAULT_SEARCH_JUDGE_ERROR_CONFIDENCE,
+  type ResolvedSearchClaimForm,
+  resolveSearchClaimForm,
+  searchClaimDecidingAll,
+  searchClaimFamily,
+  searchClaimSetSize,
+} from './search-ledger-constraints'
 export {
   type AllocateSearchCellInput,
   developmentClaim,
@@ -557,6 +613,64 @@ export {
   surfaceDiff,
   surfaceNode,
 } from './search-ledger-recording'
+export type {
+  SearchClaimContrast,
+  SearchClaimDeciding,
+  SearchClaimForm,
+  SearchClaimGradingStratum,
+  SearchClaimJudgeError,
+  SearchClaimOutcome,
+  SearchClaimPlantRate,
+} from './search-ledger-types'
+// ── Search plan: cost and resolution before the first cell, against the ledger at close ──
+export {
+  measureSearchTierValidity,
+  planSearch,
+  renderSearchPlan,
+  renderSearchPlanReport,
+  SEARCH_PLAN_DEFAULTS,
+  SEARCH_PLAN_RULE,
+  type SearchPlan,
+  type SearchPlanBlobReader,
+  type SearchPlanFigures,
+  type SearchPlanFlag,
+  type SearchPlanFlagCode,
+  type SearchPlanInput,
+  type SearchPlanLimits,
+  type SearchPlanNoise,
+  type SearchPlanOutcome,
+  type SearchPlanProportion,
+  type SearchPlanRate,
+  SearchPlanRefusedError,
+  type SearchPlanReport,
+  type SearchPlanReportFigure,
+  type SearchPlanReportRow,
+  type SearchPlanReportUnavailable,
+  type SearchPlanRequest,
+  type SearchPlanResolution,
+  type SearchPlanResolutionAt,
+  type SearchPlanResolvedInput,
+  type SearchPlanRow,
+  type SearchPlanRung,
+  type SearchPlanScreen,
+  type SearchPlanSettings,
+  type SearchPlanStage,
+  type SearchPlanTier,
+  type SearchPlanTierPrice,
+  type SearchPlanTotals,
+  SearchPlanUnsoundError,
+  type SearchTierDesignScores,
+  type SearchTierValidityInput,
+  type SearchTierValidityRecord,
+  type SearchTierValidityRules,
+  searchLaneRate,
+  searchNoiseFloorNoise,
+  searchPilotNoise,
+  searchPlanRefusal,
+  searchPlanReport,
+  storedSearchPlan,
+  storedSearchPlanReport,
+} from './search-plan'
 export {
   type AideOptions,
   aide,
@@ -698,3 +812,41 @@ export {
   type Worktree,
   type WorktreeAdapter,
 } from './worktree'
+
+// ── Noise floor, pooled estimates and the screen's random-promotion share ──
+
+export { SEARCH_RANDOM_PROMOTION_RULE, searchRandomPromotionDrawn } from './allocation'
+export {
+  type SearchNodeStage,
+  type SearchPooling,
+  type SearchReportedEstimate,
+  type SearchReportedEstimates,
+  searchNodeStages,
+  searchReportedEstimates,
+} from './estimate-node'
+export {
+  formatNoiseFloor,
+  isNoiseFloorSearch,
+  measureNoiseFloor,
+  NOISE_FLOOR_EXPANSION,
+  NOISE_FLOOR_REPLICATION_SOURCE,
+  NOISE_FLOOR_RULE,
+  type NoiseFloorArm,
+  type NoiseFloorComparison,
+  type NoiseFloorMeasure,
+  type NoiseFloorOptions,
+  type NoiseFloorRate,
+  type NoiseFloorRecord,
+  type NoiseFloorSettings,
+  noiseFloor,
+  noiseFloorDifference,
+  noiseFloorExpansion,
+  noiseFloorSettings,
+} from './noise-floor'
+export {
+  type NoiseFloorOpeningOptions,
+  type NoiseFloorRun,
+  noiseFloorOpening,
+  type RunNoiseFloorOptions,
+  runNoiseFloor,
+} from './presets/run-noise-floor'

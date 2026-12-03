@@ -101,6 +101,55 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     return surfaceCodec.load(this.recorder, state.node(nodeId)!)
   }
 
+  /** Every scenario a cell may name: the train scenarios, then any the
+   * search's selection and test splits declare. */
+  scenarios(): TScenario[] {
+    const { search } = this.opts
+    const heldOut = [...(search?.selectionScenarios ?? []), ...(search?.testScenarios ?? [])]
+    return heldOut.length === 0 ? this.opts.scenarios : [...this.opts.scenarios, ...heldOut]
+  }
+
+  /** The train scenarios the allocator planned for a node, in the run's order. */
+  trainScenarios(state: SearchStateView, nodeId: string): TScenario[] {
+    const planned = new Set(
+      state
+        .cells({ nodeId })
+        .filter((cell) => cell.split === 'train')
+        .map((cell) => cell.taskId),
+    )
+    return this.opts.scenarios.filter((scenario) => planned.has(scenario.id))
+  }
+
+  /**
+   * The train scenarios a node's coverage is read over. While train is the
+   * ranked split every node is designed to run every scenario, as it always
+   * was; with a selection split, a node runs the train scenarios the allocator
+   * planned for it as the proposer's feedback, which may be few or none.
+   */
+  designedScenarios(state: SearchStateView, nodeId: string): TScenario[] {
+    return rankedOnSelection(state) ? this.trainScenarios(state, nodeId) : this.opts.scenarios
+  }
+
+  /** The settled selection and test cells of every node: measured, and read
+   * by no proposer-facing campaign. */
+  heldOutCells(state: SearchStateView): CampaignCellResult<TArtifact>[] {
+    const cells: CampaignCellResult<TArtifact>[] = []
+    for (const node of state.nodes()) {
+      const settled = state
+        .cells({ nodeId: node.nodeId })
+        .filter((cell) => cell.split !== 'train' && cell.attempts > 0)
+      if (settled.length === 0) continue
+      const surface = this.surface(state, node.nodeId)
+      const dir = this.nodeDir(surface, node.nodeId === state.rootNodeId)
+      const known = this.cells.get(node.nodeId)
+      for (const { taskId, rep } of settled) {
+        const cell = known?.get(`${taskId}:${rep}`) ?? this.storedCell(dir, surface, taskId, rep)
+        if (cell) cells.push(cell)
+      }
+    }
+    return cells
+  }
+
   /** Nodes proposal `expansion` registered, in the order it returned them. */
   expansionNodes(state: SearchStateView, expansion: number): string[] {
     const blob = this.proposal(state, expansion)
@@ -121,7 +170,7 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
    * adopted: the stop that interrupted the earlier process may have caused it.
    */
   async adoptCell(work: SearchCellWork<MutableSurface>): Promise<SearchCellResult | null> {
-    if (work.stage === 'root' && this.premeasured) return this.premeasuredCell(work)
+    if (this.isPremeasured(work)) return this.premeasuredCell(work)
     const dir = this.nodeDir(work.artifact, work.stage === 'root')
     const cached = this.storage.read(cellCachePath(dir, `${work.taskId}:${work.rep}`))
     const cell =
@@ -137,7 +186,7 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     work: SearchCellWork<MutableSurface>,
     scenarios: ReadonlyMap<string, TScenario>,
   ): Promise<SearchCellResult> {
-    if (work.stage === 'root' && this.premeasured) return this.premeasuredCell(work)
+    if (this.isPremeasured(work)) return this.premeasuredCell(work)
     if (!scenarios.has(work.taskId)) {
       throw new Error(`runOptimization: cell ${work.cellId} names unknown scenario ${work.taskId}`)
     }
@@ -153,8 +202,9 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     return campaignCellSearchResult(cell, { execution: this.execution, lane: work.lane })
   }
 
-  /** The node's campaign over the cells the ledger settled: the cells this
-   * process ran, else their cached results or failure receipts. */
+  /** The node's campaign over the train cells the ledger settled: the cells
+   * this process ran, else their cached results or failure receipts. Train is
+   * what the proposer reads; selection and test cells are never in it. */
   campaign(state: SearchStateView, nodeId: string): CampaignResult<TArtifact, TScenario> {
     const root = nodeId === state.rootNodeId
     if (root && this.premeasured) return this.premeasured
@@ -162,7 +212,7 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     const dir = this.nodeDir(surface, root)
     const settled = state
       .cells({ nodeId })
-      .filter((cell) => cell.attempts > 0)
+      .filter((cell) => cell.split === 'train' && cell.attempts > 0)
       .map((cell) => ({ taskId: cell.taskId, rep: cell.rep }))
     const key = settled
       .map(({ taskId, rep }) => `${taskId}:${rep}`)
@@ -214,7 +264,7 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     const reps = this.opts.reps ?? 1
     const coverage = campaignCoverage(
       campaign.cells,
-      this.opts.scenarios,
+      this.designedScenarios(state, nodeId),
       reps,
       (this.opts.judges?.length ?? 0) > 0,
     )
@@ -245,7 +295,8 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     const scored: ParetoParent[] = []
     for (const node of state.nodes()) {
       if (node.status === 'invalid' || node.cellCount === 0) continue
-      const cells = state.cells({ nodeId: node.nodeId })
+      const cells = state.cells({ nodeId: node.nodeId }).filter((cell) => cell.split === 'train')
+      if (cells.length === 0) continue
       if (cells.some((cell) => cell.attempts === 0 && cell.cancelled === null)) continue
       if (cells.some((cell) => cell.score === null)) continue
       const campaign = this.campaign(state, node.nodeId)
@@ -299,6 +350,9 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
         candidates,
         promoted:
           next !== leader && nodeIds.includes(next) ? [surfaceHash(this.surface(state, next))] : [],
+        // The policy ranks on selection when the search has that split; the
+        // record says so, since its candidates carry train evidence only.
+        ...(rankedOnSelection(state) ? { promotedOn: 'selection' as const } : {}),
       })
       leader = next
     }
@@ -311,12 +365,16 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     expansion: number,
   ): GenerationCandidate {
     const campaign = this.campaign(state, nodeId)
+    const designed = this.designedScenarios(state, nodeId)
     const coverage = campaignCoverage(
       campaign.cells,
-      this.opts.scenarios,
+      designed,
       this.opts.reps ?? 1,
       (this.opts.judges?.length ?? 0) > 0,
     )
+    // Under a selection split a node with no designed train cell has no train
+    // evidence to be eligible on.
+    const eligible = coverage.complete && (designed.length > 0 || !rankedOnSelection(state))
     const breakdown = campaignBreakdown(campaign, this.evidence())
     const child = this.proposal(state, expansion)!.children.find(
       (entry) => state.nodeIdForDigest(entry.node.artifactDigest) === nodeId,
@@ -324,7 +382,7 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     return {
       surfaceHash: surfaceHash(this.surface(state, nodeId)),
       composite: campaignMeanCompositeOrNull(campaign),
-      eligibleForPromotion: coverage.complete,
+      eligibleForPromotion: eligible,
       coverage: {
         expectedCells: coverage.expectedCellIds.length,
         scorableCells: coverage.scorableCellIds.length,
@@ -390,10 +448,12 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
       policy: _policy,
       searchLedger: _searchLedger,
       describeArtifact: _describeArtifact,
+      search: _search,
       ...campaignOptions
     } = this.opts
     return runCampaign<TScenario, TArtifact>({
       ...campaignOptions,
+      scenarios: this.scenarios(),
       signal: input.signal ?? this.opts.signal,
       costLedger: this.costLedger,
       costPhase: input.costPhase,
@@ -404,6 +464,11 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
       resumable: true,
       maxConcurrency: 1,
     })
+  }
+
+  /** The premeasured baseline holds the root's train cells and no other. */
+  private isPremeasured(work: SearchCellWork<MutableSurface>): boolean {
+    return work.stage === 'root' && work.split === 'train' && this.premeasured !== undefined
   }
 
   private premeasuredCell(work: SearchCellWork<MutableSurface>): SearchCellResult {
@@ -457,7 +522,7 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
 
   private manifestFor(surface: MutableSurface): string {
     return computeManifestHash({
-      scenarios: this.opts.scenarios,
+      scenarios: this.scenarios(),
       judges: this.opts.judges ?? [],
       dispatchRef: surfaceDispatchRef(surface, this.opts.dispatchRef),
       seed: this.opts.seed ?? 42,
@@ -470,6 +535,11 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
     cells.set(`${cell.scenarioId}:${cell.rep}`, cell)
     this.cells.set(nodeId, cells)
   }
+}
+
+/** Whether the search's policy ranks on a selection split rather than on train. */
+function rankedOnSelection(state: SearchStateView): boolean {
+  return state.header!.splits.selection.tasks.length > 0
 }
 
 /** A scored campaign as a frontier member: per-scenario composite objectives. */

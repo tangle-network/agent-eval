@@ -22,7 +22,7 @@ import {
   trainProposalMethodYield,
 } from '../search/lenses/operator-yield'
 import { BOOTSTRAP_GATE_MIN_N } from '../statistics'
-import { estimateNode } from './estimate-node'
+import { estimateNode, searchPosterior } from './estimate-node'
 import { SearchLedgerError } from './search-ledger-errors'
 import type { NodeEstimate, SearchSplit } from './search-ledger-types'
 import {
@@ -118,10 +118,21 @@ export function renderSearchSummary(state: SearchStateView, options: SearchSumma
     .filter(({ estimate }) => estimate.delta !== null)
     .sort((a, b) => signed(b.estimate, direction) - signed(a.estimate, direction))
     .slice(0, limit)
+  // The leaders were picked for their raw means, which overstate them; each
+  // line also states the mean partially pooled toward the node's peers on the
+  // same split (`searchPosterior`), never a test-split number.
+  const pooled =
+    split === 'test'
+      ? new Map<string, number>()
+      : pooledDeltas(state, split, direction === 'maximize' ? 1 : -1)
   lines.push('', `Leading nodes (vs root, ${split} split):`)
   if (leading.length === 0) lines.push('  none measured yet')
-  for (const { node, estimate } of leading)
-    lines.push(`  ${nodeLine(node)}: ${formatEstimate(estimate)}`)
+  for (const { node, estimate } of leading) {
+    const shrunk = pooled.get(node.nodeId)
+    const pooledText =
+      shrunk === undefined ? '' : `; pooled Δ=${(shrunk >= 0 ? '+' : '') + shrunk.toFixed(4)}`
+    lines.push(`  ${nodeLine(node)}: ${formatEstimate(estimate)}${pooledText}`)
+  }
 
   const discarded = others
     .filter(
@@ -143,6 +154,21 @@ export function renderSearchSummary(state: SearchStateView, options: SearchSumma
   }
 
   return lines.join('\n')
+}
+
+/** Each pooled node's partially pooled mean difference from the root, in the
+ * metric's own units, for nodes pooling moved. */
+function pooledDeltas(
+  state: SearchStateView,
+  split: 'train' | 'selection',
+  sign: number,
+): Map<string, number> {
+  const deltas = new Map<string, number>()
+  for (const node of searchPosterior(state, { split }).nodes) {
+    const shrunken = node.shrunkenMean ?? null
+    if ((node.shrinkage ?? 0) > 0 && shrunken !== null) deltas.set(node.nodeId, sign * shrunken)
+  }
+  return deltas
 }
 
 function headerLine(state: SearchStateView): string {

@@ -651,10 +651,15 @@ describe('searchClaimDecision', () => {
       // objective's own units, so a minimized score's interval is the negation.
       expect(decision.delta).toBeGreaterThan(0.4)
       expect(direction === 'maximize' ? decision.delta : -decision.delta).toBe(finalist.test!.delta)
-      expect(
-        direction === 'maximize' ? [decision.low, decision.high] : [-decision.high, -decision.low],
-      ).toEqual(finalist.test!.interval)
-      expect(decision.method).toBe(finalist.test!.method)
+      // On a continuous outcome the claim records the Student-t interval, which
+      // the decision also had to clear beside its paired bootstrap.
+      expect(finalist.test!.method).toBe('student-t')
+      expect(decision.method).toBe('bootstrap-ci')
+      expect(decision.studentTVetoes).toBe(false)
+      const t = decision.studentT!
+      expect(direction === 'maximize' ? [t.low, t.high] : [-t.high, -t.low]).toEqual(
+        finalist.test!.interval,
+      )
       expect(decision.n).toBe(24)
     },
   )

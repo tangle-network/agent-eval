@@ -1,6 +1,7 @@
 /** Statistics surface; internal module paths are not public. */
 
 export * from './agreement-irr'
+export * from './censored-paired'
 export * from './cluster'
 export * from './clustered-association'
 export * from './clustered-paired'
@@ -12,6 +13,7 @@ export * from './inference'
 export * from './multiplicity'
 export * from './paired-binary'
 export * from './paired-tests'
+export * from './partial-pooling'
 export * from './power-and-mde'
 export * from './random'
 export * from './rank-tests'

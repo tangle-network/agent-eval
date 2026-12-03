@@ -31,6 +31,7 @@ import {
   type LedgerTrustedHeadRemoval,
 } from '../ledger-core'
 import { MemoryLedgerJournal, replayLedgerText } from '../ledger-core/journal'
+import { judgePlantRecordSchema } from '../meta-eval/plants'
 import { isMixedModelList, MIXED_MODELS, modelHasSnapshot } from '../run-record'
 import {
   SearchLedgerConflictError,
@@ -44,6 +45,7 @@ import {
   type SearchArtifactRef,
   type SearchLedgerEntry,
   type SearchLedgerEvent,
+  type SearchOpenedEvent,
   type SearchTask,
 } from './search-ledger-types'
 import { SearchState, type SearchStateView } from './search-state'
@@ -216,13 +218,21 @@ const MetricsSchema = z.record(NON_EMPTY, FINITE_NUMBER).superRefine((metrics, c
 })
 
 const OutcomeSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('passed'), score: FINITE_NUMBER, metrics: MetricsSchema }).strict(),
+  z
+    .object({
+      status: z.literal('passed'),
+      score: FINITE_NUMBER,
+      metrics: MetricsSchema,
+      judgePlants: judgePlantRecordSchema.optional(),
+    })
+    .strict(),
   z
     .object({
       status: z.literal('failed'),
       score: FINITE_NUMBER,
       metrics: MetricsSchema,
       failure: FailureReasonSchema,
+      judgePlants: judgePlantRecordSchema.optional(),
     })
     .strict(),
   z
@@ -278,6 +288,60 @@ const TaskSchema = z
 
 const SplitTasksSchema = z.object({ taskSetDigest: HASH, tasks: z.array(TaskSchema) }).strict()
 
+const RATE = z.number().min(0).max(1)
+/** An error-rate limit, as `EvaluatorAdmissionPolicy` takes it. */
+const ERROR_LIMIT = z.number().finite().min(0).lt(1)
+
+const ClaimOutcomeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('score') }).strict(),
+  z.object({ kind: z.literal('repeated'), minReps: z.number().int().min(2).safe() }).strict(),
+  z
+    .object({
+      kind: z.literal('cost-to-first-correct'),
+      correctAt: FINITE_NUMBER,
+      meter: z.enum(['usd', 'tokens']),
+      capPerCell: z.number().finite().positive().optional(),
+      minimumEffect: z.number().gt(0).max(1),
+    })
+    .strict(),
+])
+
+const ClaimFormSchema = z
+  .object({
+    maxFinalists: POSITIVE_INT.optional(),
+    contrasts: z
+      .object({
+        pairwise: z.boolean().optional(),
+        topK: z.number().int().min(2).safe().optional(),
+      })
+      .strict()
+      .optional(),
+    onUnresolvable: z.enum(['estimate', 'refuse']).optional(),
+    outcome: ClaimOutcomeSchema.optional(),
+    judgeError: z
+      .object({
+        confidence: z.number().gt(0).lt(1).optional(),
+        maxFalseAcceptanceRate: ERROR_LIMIT.optional(),
+        maxFalseRejectionRate: ERROR_LIMIT.optional(),
+      })
+      .strict()
+      .optional(),
+    grading: z
+      .object({
+        byUnit: z.record(NON_EMPTY, NON_EMPTY).superRefine((methods, ctx) => {
+          for (const key of Object.keys(methods)) {
+            if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+              ctx.addIssue({ code: 'custom', message: `unsafe unit id ${key}` })
+            }
+          }
+        }),
+        primary: z.array(NON_EMPTY).min(1).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict()
+
 const SearchOpenedSchema = z
   .object({
     ...EventBaseShape,
@@ -298,6 +362,7 @@ const SearchOpenedSchema = z
         direction: z.enum(['maximize', 'minimize']),
         judge: z.union([SourceRefSchema, UnknownRefSchema]),
         claim: evaluationClaimSchema,
+        claimForm: ClaimFormSchema.optional(),
       })
       .strict(),
     splits: z
@@ -533,40 +598,58 @@ const ClaimEstimatorSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('binary'), scale: z.number().finite().positive() }).strict(),
 ])
 
+const ClaimPowerSchema = z.union([
+  z
+    .object({
+      adequate: z.boolean(),
+      minimumEffect: z.number().finite().positive(),
+      powerAtMinimumEffect: z.number().min(0).max(1),
+      targetPower: z.number().gt(0).max(1),
+      units: NON_NEGATIVE_INT,
+      finalists: POSITIVE_INT,
+      family: POSITIVE_INT.optional(),
+      pooledVariance: z.number().finite().nonnegative(),
+      estimator: ClaimEstimatorSchema,
+    })
+    .strict(),
+  UnknownRefSchema,
+])
+
+const ClaimTestSchema = z
+  .object({
+    pairs: NON_NEGATIVE_INT,
+    confidence: CONFIDENCE,
+    method: z.enum(['score-interval', 'student-t', 'bootstrap-ci', 'exact-sign']),
+    delta: FINITE_NUMBER,
+    interval: z.tuple([FINITE_NUMBER, FINITE_NUMBER]),
+    form: z.enum(['decision', 'estimate']).optional(),
+  })
+  .strict()
+
+const ClaimPlantRateSchema = z
+  .object({
+    gradings: NON_NEGATIVE_INT,
+    plants: NON_NEGATIVE_INT,
+    errors: NON_NEGATIVE_INT,
+    undecided: NON_NEGATIVE_INT,
+    rate: RATE.nullable(),
+    interval: z.tuple([RATE, RATE]).nullable(),
+    limit: ERROR_LIMIT.nullable(),
+    verdict: z.enum(['pass', 'fail', 'inconclusive']).nullable(),
+  })
+  .strict()
+
 const ClaimSchema = z
   .object({
     rule: SourceRefSchema,
     confidence: CONFIDENCE,
-    power: z.union([
-      z
-        .object({
-          adequate: z.boolean(),
-          minimumEffect: z.number().finite().positive(),
-          powerAtMinimumEffect: z.number().min(0).max(1),
-          targetPower: z.number().gt(0).max(1),
-          units: NON_NEGATIVE_INT,
-          finalists: POSITIVE_INT,
-          pooledVariance: z.number().finite().nonnegative(),
-          estimator: ClaimEstimatorSchema,
-        })
-        .strict(),
-      UnknownRefSchema,
-    ]),
+    power: ClaimPowerSchema,
     finalists: z.array(
       z
         .object({
           nodeId: NODE_ID,
           estimate: NodeEstimateSchema.nullable(),
-          test: z
-            .object({
-              pairs: NON_NEGATIVE_INT,
-              confidence: CONFIDENCE,
-              method: z.enum(['score-interval', 'bootstrap-ci', 'exact-sign']),
-              delta: FINITE_NUMBER,
-              interval: z.tuple([FINITE_NUMBER, FINITE_NUMBER]),
-            })
-            .strict()
-            .nullable(),
+          test: ClaimTestSchema.nullable(),
           promote: z.boolean(),
         })
         .strict(),
@@ -574,6 +657,75 @@ const ClaimSchema = z
     selected: NODE_ID.nullable(),
     decision: z.enum(['ship', 'hold', 'test-cannot-resolve']),
     reason: NON_EMPTY,
+    form: z.enum(['decision', 'estimate']).optional(),
+    deciding: z
+      .object({ finalists: NON_NEGATIVE_INT, pairwise: z.boolean(), set: z.boolean() })
+      .strict()
+      .optional(),
+    family: POSITIVE_INT.optional(),
+    estimator: ClaimEstimatorSchema.optional(),
+    outcome: ClaimOutcomeSchema.optional(),
+    contrasts: z
+      .array(
+        z.discriminatedUnion('kind', [
+          z
+            .object({
+              kind: z.literal('pairwise'),
+              nodeId: NODE_ID,
+              against: NODE_ID,
+              test: ClaimTestSchema.nullable(),
+              better: NODE_ID.nullable(),
+            })
+            .strict(),
+          z
+            .object({
+              kind: z.literal('set'),
+              nodes: z.array(NODE_ID).min(2),
+              against: NODE_ID,
+              test: ClaimTestSchema.nullable(),
+              promote: z.boolean(),
+            })
+            .strict(),
+        ]),
+      )
+      .optional(),
+    contrastPower: z
+      .object({ pairwise: ClaimPowerSchema.optional(), set: ClaimPowerSchema.optional() })
+      .strict()
+      .optional(),
+    judgeError: z
+      .array(
+        z
+          .object({
+            nodeId: NODE_ID,
+            cells: NON_NEGATIVE_INT,
+            plantSets: z.array(HASH),
+            intervalConfidence: CONFIDENCE,
+            falseAcceptance: ClaimPlantRateSchema,
+            falseRejection: ClaimPlantRateSchema,
+          })
+          .strict(),
+      )
+      .optional(),
+    grading: z
+      .array(
+        z
+          .object({
+            method: NON_EMPTY,
+            units: NON_NEGATIVE_INT,
+            primary: z.boolean(),
+            finalists: z.array(
+              z.object({ nodeId: NODE_ID, test: ClaimTestSchema.nullable() }).strict(),
+            ),
+          })
+          .strict(),
+      )
+      .optional(),
+    censoring: z
+      .array(
+        z.object({ nodeId: NODE_ID, units: NON_NEGATIVE_INT, censored: NON_NEGATIVE_INT }).strict(),
+      )
+      .optional(),
   })
   .strict()
 
@@ -886,6 +1038,7 @@ function normalizeEvent(event: SearchLedgerEvent): SearchLedgerEvent {
       return {
         ...event,
         artifacts,
+        objective: normalizeObjective(event.objective),
         splits: {
           ...event.splits,
           train: { ...event.splits.train, tasks: sortTasks(event.splits.train.tasks) },
@@ -909,6 +1062,21 @@ function normalizeEvent(event: SearchLedgerEvent): SearchLedgerEvent {
       }
     default:
       return { ...event, artifacts }
+  }
+}
+
+/** The primary grading methods are a set, so the header keeps them sorted. */
+function normalizeObjective(
+  objective: SearchOpenedEvent['objective'],
+): SearchOpenedEvent['objective'] {
+  const primary = objective.claimForm?.grading?.primary
+  if (primary === undefined) return objective
+  return {
+    ...objective,
+    claimForm: {
+      ...objective.claimForm,
+      grading: { ...objective.claimForm!.grading!, primary: [...primary].sort(compareStrings) },
+    },
   }
 }
 

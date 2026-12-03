@@ -19,7 +19,19 @@
  * Full doctrine: docs/experiment.md.
  */
 
-export type { ArmAssignment, ArmPopulationReading, ArmPopulationSummary } from '../arm-populations'
+export {
+  ARM_POPULATIONS,
+  type ArmAssignment,
+  type ArmFormationCell,
+  type ArmFormationCounts,
+  type ArmFormationRate,
+  type ArmFormationVerdict,
+  type ArmPopulationReading,
+  type ArmPopulationSummary,
+  DEFAULT_FORMATION_CONFIDENCE,
+  type FormationState,
+  formationRate,
+} from '../arm-populations'
 export {
   type PowerPreflight,
   type PowerPreflightOptions,

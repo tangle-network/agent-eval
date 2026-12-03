@@ -12,6 +12,7 @@
 import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { errorMessage } from '../errors'
+import { ORGANIZATION_USAGE, runOrganizationCommand } from '../organization/command'
 import { analyzeSupervisorRun } from './reader'
 import { renderSupervisorRunHeadline, renderSupervisorRunMarkdown } from './render'
 import { ROLLOUTS_USAGE, runRolloutsCommand } from './rollouts-command'
@@ -21,7 +22,8 @@ export type SupervisorRunReportFormat = 'headline' | 'markdown' | 'json'
 const FORMATS: readonly SupervisorRunReportFormat[] = ['headline', 'markdown', 'json']
 
 const SUPERVISOR_RUN_USAGE = `usage: agent-eval supervisor-run report <runDir> [--format headline|markdown|json]
-       ${ROLLOUTS_USAGE.replace('usage: ', '')}`
+       ${ROLLOUTS_USAGE.replace('usage: ', '')}
+       ${ORGANIZATION_USAGE.replace('usage: ', '')}`
 
 /** Output sinks, injectable so tests read the exact bytes a terminal would. */
 export interface SupervisorRunCommandIo {
@@ -97,6 +99,13 @@ export async function runSupervisorRunCommand(
       return 0
     }
     return runRolloutsCommand(rest, io)
+  }
+  if (verb === 'organization') {
+    if (rest.includes('--help') || rest.includes('-h')) {
+      io.stdout(`${ORGANIZATION_USAGE}\n`)
+      return 0
+    }
+    return runOrganizationCommand(rest, io)
   }
   if (verb !== 'report') {
     io.stderr(`unknown supervisor-run subcommand "${verb}"\n${SUPERVISOR_RUN_USAGE}\n`)

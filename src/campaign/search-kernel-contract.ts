@@ -54,10 +54,12 @@ const KERNEL_DEFINITION = {
   resume:
     'an unrecorded operation is recorded failed at an unknown cost with floor 0; a recorded proposal is finished from its stored output; an unsettled cell is offered to adopt before it runs',
   writers: 'one kernel per ledger file on a host, by a pid lock beside the ledger',
+  intake:
+    'a proposer that declares an intake is asked once, after the root and before the first cell is allocated, for the artifacts the caller already holds, under a reservation of its declared intake price that the cap must admit; its output is stored on an intake-<n> operation with the count returned and the digests dropped as the root or as repeats; each remaining child is registered as a seed with no parent, in an order drawn from the search seed over the children sorted by artifact digest; an intake that returns more distinct children than it declared is recorded failed and refused, as is a codec whose digest disagrees with the node it stores; a recorded intake is finished from its stored output; a search that allocated a cell takes no new intake, and a resumed proposer whose intake identity changed is refused; a declared intake larger than the node budget is refused, and the claim prices the first screening round as the larger of one proposal and the declared intake, plus the intake price',
   divergence:
     'a node whose train mean over shared units rises above its parent while its descriptive or bootstrap selection interval against the parent lies wholly on the worse side is decided invalid when its cells finish',
   claim:
-    'with a test split: after expansion stops, the claim plan is stored on the claim operation, the finalists are decided, beforeClaim records or refuses exposure on the sealed roster before test allocation or resumed dispatch, the root and finalist test cells run together, and the claim decides; the kernel refuses to start a claim without a selection split, a minimumEffect, a pinned judge, or (under a cap) a claim reserve for the root and 3 finalists plus a cap for one screening round',
+    'with a test split: after expansion stops, the claim plan is stored on the claim operation, the finalists are decided, beforeClaim records or refuses exposure on the sealed roster before test allocation or resumed dispatch, the root and finalist test cells run together, and the claim decides; the kernel refuses to start a claim without a selection split, a minimumEffect (of the claim, or of the cost outcome), a pinned judge, or (under a cap) a claim reserve for the root and as many finalists as the claim form allows (3 unless the header names a limit) plus a cap for one screening round; under a repeated outcome it also refuses an allocation that gives a test unit fewer runs than the claim reads',
   close:
     'the allocator prunes the nodes left waiting on a rung, except the policy leader; then, with a test split, the claim decides; without one, the policy leader is selected when it has a scored cell; every other undecided node is rejected',
   complete:
@@ -163,6 +165,11 @@ export interface SearchExecutor<TArtifact> {
 export interface SearchArtifactCodec<TArtifact> {
   /** The artifact as a content-addressed node; stores its bytes. */
   node(recorder: SearchRecorder, artifact: TArtifact): RegisterSearchNodeInput
+  /** The digest `node` registers the artifact under, computed without storing
+   * anything, so a caller can name an artifact before a search opens. When a
+   * codec has it, the kernel refuses an intake child whose stored node carries
+   * another digest. Optional. */
+  digest?(artifact: TArtifact): SearchLedgerHash
   /** The parent-to-child diff, stored as a blob, or why there is none. */
   diff(
     recorder: SearchRecorder,
@@ -187,6 +194,17 @@ export interface SearchProposalRequest<TArtifact> {
   parents: ReadonlyArray<{ nodeId: string; artifact: TArtifact }>
   /** The node the search keeps now. */
   leader: string
+  signal: AbortSignal
+}
+
+/** What the kernel hands a proposer when it takes the artifacts the caller already holds. */
+export interface SearchIntakeRequest<TArtifact> {
+  /** `intake-<n>`: the operation the intake is recorded on. */
+  operationId: string
+  /** The seeded root: the control every child is compared with. */
+  root: { nodeId: string; artifact: TArtifact }
+  /** The search seed. The kernel orders the returned children from it. */
+  seed: number
   signal: AbortSignal
 }
 
@@ -244,6 +262,22 @@ export interface SearchProposerPort<TArtifact> {
   /** Children one proposal usually returns, to price an expansion's screens
    * before it runs. Default 1. */
   readonly childrenPerProposal?: number
+  /** The most distinct children `intake` returns, so the kernel can refuse a
+   * node budget or a claim budget that cannot hold them before anything is
+   * recorded. An intake that returns more is refused. Default 0. */
+  readonly intakeChildren?: number
+  /** Dollars the intake is held at under the cap while it runs; the kernel
+   * refuses an intake the cap cannot admit. Default 0: an intake that costs
+   * nothing, such as a pool the caller already wrote. */
+  readonly intakeReservationUsd?: number
+  /**
+   * The artifacts the caller already holds: candidates written before the
+   * search, each run as a node with no parent. Called once, after the root is
+   * registered and before any cell is allocated; never again on the same
+   * ledger once its result is recorded. A `stop` in the result is ignored: an
+   * intake does not end expansion.
+   */
+  intake?(request: SearchIntakeRequest<TArtifact>): Promise<SearchProposalResult<TArtifact>>
   propose(request: SearchProposalRequest<TArtifact>): Promise<SearchProposalResult<TArtifact>>
 }
 
@@ -318,6 +352,28 @@ export interface SearchProposalBlob {
   }>
 }
 
+/** The stored output of an intake: enough to register its children again. */
+export interface SearchIntakeBlob {
+  kind: 'search-intake'
+  /** The proposer the intake came from; a resumed search refuses another. */
+  proposer: Omit<SearchProposer, 'operationId'>
+  /** The search seed the registration order was drawn from. */
+  seed: number
+  /** Children the intake returned, before repeats were dropped. */
+  returned: number
+  /** Digests of returned children that were not registered: the root's, and
+   * each one returned again after its first, in the order returned. */
+  dropped: SearchLedgerHash[]
+  /** Children in registration order. */
+  children: Array<{
+    node: RegisterSearchNodeInput
+    label: string
+    rationale: string
+    attribution: Readonly<Record<string, unknown>> | null
+    invalid: string | null
+  }>
+}
+
 /** Empty results converge unless they only retire a method within a portfolio. */
 export function searchProposalStopped(proposal: {
   children: readonly unknown[]
@@ -329,6 +385,12 @@ export function searchProposalStopped(proposal: {
     (proposal.children.length === 0 &&
       !proposal.dispatch?.some(({ methodStop }) => methodStop !== undefined))
   )
+}
+
+/** The intake index a kernel operation id encodes, or null. */
+export function searchIntakeIndex(operationId: string): number | null {
+  const match = /^intake-(\d+)$/.exec(operationId)
+  return match ? Number(match[1]) : null
 }
 
 /** The expansion index a kernel operation id encodes, or null. */

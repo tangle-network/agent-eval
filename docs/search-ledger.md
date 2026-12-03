@@ -71,7 +71,7 @@ The same code runs in the producer's journal, the kernel, and the Intelligence v
 - **Graph:** a node exists before an edge or cell names it, and a cell's node already has an edge. On a node's first edge every parent was registered before the node and already has an edge, so the lineage is acyclic. A parent in another search appears only on a `derive` edge that matches `derivedFrom`.
 - **Re-proposal:** identical content is a second edge into the existing node, counted as a re-proposal and never measured again. It may come from any node the search holds, including the node itself (a proposal that changed nothing) or a node registered after it (a revert). Such a parent is not lineage: it does not enter the node's `parents` or the parent's `children`, and ancestry follows an edge only through parents registered before the child.
 - **Splits:** a task belongs to one split and one unit. With `heldOutUnits`, no test unit appears in train or selection. Stages match splits: `claim` cells run on test, `screen` and `rung` on selection.
-- **Seal:** only the root (the first registered node) and nodes decided `finalist` run test cells. The root is never a finalist, at most 3 nodes are, and none is added once a claim cell exists.
+- **Seal:** only the root (the first registered node) and nodes decided `finalist` run test cells. The root is never a finalist, at most `claimForm.maxFinalists` nodes are (3 when the header names none), and none is added once a claim cell exists.
 - **Claim start:** once a node is decided `finalist`, the search only claims: no operation, node, edge or non-claim cell follows.
 - **Parents:** a node decided `invalid` (by admission or by the divergence rule) never appears as a parent on a later edge.
 - **Attempts:** attempts count from 1 without gaps. A `passed` or `failed` outcome is final; only a retryable `errored` outcome admits another attempt.
@@ -135,6 +135,59 @@ Its variance is the search's pooled between-unit variance of those improvements 
 The root sits at exactly 0, and the pooled variance stays null until some node shares 2 units with the root.
 Posterior numbers steer spend and claim nothing; a claim comes from the sealed test split.
 
+### Reporting a node that was picked for its score
+
+The best of N nodes by mean overstates its node: it was picked partly for its error.
+Each posterior therefore also carries `shrunkenMean`, the mean partially pooled toward the node's peers, and `shrinkage`, the share of its deviation that pooling removed.
+A node's deviation is its gain minus its peers' mean gain, unit by unit, over the units a peer also scored.
+That removes the unit's difficulty and the root's error, which every peer shares and pooling cannot reduce.
+The deviations go through `partialPooling` (`/statistics`): the between-node variance is estimated by the method of moments, and each deviation keeps the share of it that is not sampling error.
+A deviation from the mean of m peers keeps 1 - 1/m of a gain's variance, so units few peers shared carry less error than units many did.
+When the nodes differ by no more than their errors explain, every node is reported at its peers' mean; when they differ by much more, each keeps almost all of its own.
+Under `asha` a later rung's peers are the nodes the screen kept, so a survivor is pooled toward survivors there; `tests/campaign/search-pooled-estimates.integration.test.ts` measures the error of the kept node's pooled and raw means under `uniform` and under `asha`.
+The root and nodes decided invalid are outside the pool, and `pooling` is null when fewer than 2 nodes share a unit or their gains show no error.
+
+`searchReportedEstimates(state)` is what a report states for each node, beside the raw mean.
+A node that ran test cells is reported at its gain over the root on them (`retest`): no rank or promotion read those units.
+The claim does read them to decide, so the node it shipped carries `retest.conditioned`: its test gain had to clear 0 and, among several finalists, was the largest on the same units.
+For that node `conditioned.pooled` is its test gain partially pooled toward the other finalists' test gains, and `reported` is that value (`source: 'retest-pooled'`); with one finalist there is nothing to pool toward and the bias of the clearing step stays.
+Any other node is reported at `shrunken`.
+`source` says which one `reported` is.
+`renderSearchSummary` prints the pooled difference beside each leading node's raw one.
+`searchNodeStages(state, nodeId, split)` splits a node's scored units by the promotion that opened them, so a reader can separate the units a promotion read from the units it bought; a rank decision that confirms a rung a random promotion already opened opens no stage.
+
+### The noise floor
+
+A difference between two nodes means something only above the path's own noise.
+`runNoiseFloor({ recorder, design, codec, executor })` (`/campaign`) measures that noise with an A/A search: one design runs as the root and as several copies through the kernel, on the executor, lanes and judge of the search it backs.
+Each copy is its own node under its own digest, the allocator is `uniform`, and the root keeps the lead.
+`noiseFloorOpening(opening, { replicates, reps, finalists, comparisonUnits, keepTrain })` derives the A/A header from the backed search's header: same subject, objective, judge, identity and selection tasks, with no test split and without the claim's `requiredFinalUnits`, so the units a claim is sealed on stay unseen and the A/A reserves none of them.
+It carries over what the claim decides with in the expansion policy's name, `noise-floor-replicates(units=…,confidence=…,estimator=…)`: the backed test unit count, the confidence `1 - 0.05 / finalists`, and `continuous` when the claim cannot use the two-point estimator.
+`replicates` defaults to 2 and may not be lower, because the root runs before every copy and is compared with none.
+Train is dropped when the backed search ranks on selection, unless `keepTrain`; `maxCells` is the A/A's exact cell count.
+The executor must run every copy: one that answers a repeated design from a cache measures no noise, and the record says so in `identicalCopies`.
+
+`noiseFloor(state)` reads the A/A ledger into a `NoiseFloorRecord` at the settings its header carries, so reading the ledger again, or `agent-eval search show <ledger> --noise-floor`, gives the same record.
+`--comparison-units=<n>` and `--confidence=<c>` read it at other settings.
+
+| Field | What it is |
+|---|---|
+| `pairedDifference.variance` | per-unit variance of a difference between two runs, each run's own mean removed: twice the residual mean square of copies by units, with a percentile-bootstrap interval over units |
+| `pairedDifference.betweenRuns` | variance of a whole-run offset between two runs (a lane, the order, a judge drift), from 3 or more copies, with an interval from the F distribution; null with 2 |
+| `pairedDifference.meanDifference` | later minus earlier copy over the compared pairs, with an interval |
+| `rootOffset` | the root minus the copies, per unit: the root ran first, so this is how far order moves a run |
+| `falseWin.win` | how often `decidePairedPromotion`, called as the search claim calls it, promotes the later copy over the earlier one; nominal half of `1 - confidence` |
+| `falseWin.eitherDirection` | how often either copy is promoted over the other; nominal `1 - confidence` |
+| `falseWin.resampled` | the decision's one-sided false-win rate with units swapped between the copies at random (`signFlips` draws, default 500): exact for copies of one design, and precise from one run |
+| `excess`, `shortfall` | per rate: `above` or `below` when its Wilson interval excludes the nominal rate, `not-above` or `not-below` when it excludes `resolveMultiple` (default 2) times or over it, null when this run cannot tell; `decidedToResolve` says how many decided comparisons can |
+| `divergence` | copies the divergence rule decided invalid: false alarms between copies of one design, kept among the copies and counted |
+| `claimRule`, `pipeline` | the claim revision the decision mirrors, and `decision-only`: the record runs the claim's paired decision, not its finalist ranking or test cells |
+| `source` | the A/A search, its root and its ledger head: the triple a header's `derivedFrom` takes |
+
+Copies are paired in registration order, and each pair is compared on consecutive blocks of `comparisonUnits` units.
+A comparison the decision cannot make (too few units, an interval with no width) is undecided and outside every rate, which is null when nothing was decided.
+`noiseFloorDifference(record, units)` gives the smallest mean difference over `units` units that is more than noise: `withinRun` from the per-unit noise alone, `estimate` with the between-run variance added, which does not shrink as units grow, and `upper` at both intervals' upper bounds, the figure a plan sizes a claim against.
+
 ## The agent's view
 
 `renderSearchSummary(state, { split, limit? })` turns a `SearchStateView` into compact text: the leading nodes against the root with their estimates, the most recently discarded nodes with the measurement that discarded them, and a log of recent proposals — as AIDE's journal summary does.
@@ -167,10 +220,10 @@ No lens imputes a value below the design's honesty thresholds: an unknown cost o
 Every sample a lens summarizes is staged by `estimateNode`'s own `searchEstimateMethod`: `none` below 2 (no mean; one observation is no estimate), `insufficient` below 6 (a mean, no interval), `descriptive` below 20 and `bootstrap` from 20, each interval naming its method and n.
 Every order a lens reports, such as a cluster id, sorts by UTF-16 code unit, so a fixed ledger gives the same JSON on every host.
 
-### All eight lenses, one page
+### All ten lenses, one page
 
-`src/search/lenses/` holds eight lenses total; the table below is every one of them, the signal a `SearchPolicy` can read from it, and the one-line methodology it motivates (search-tree-design §12).
-Five of the eight feed a shipped consumer today: four (`operatorYield`, `landscape`, `skillManifold`, `metaSearch`) into a `SearchPolicy` or allocator, one (`editCredit`) into agent-runtime SkillOpt rather than a `SearchPolicy`. `tree`, `front` and `taskMatrix` expose their signal to `agent-eval search show`, Intelligence, discovery lab and VerticalBench with no built-in policy consumer yet — the design names their intended use, and the Wiring column says which are still only that.
+`src/search/lenses/` holds ten lenses total; the table below is every one of them, the signal a `SearchPolicy` can read from it, and the one-line methodology it motivates (search-tree-design §12).
+Five of the ten feed a shipped consumer today: four (`operatorYield`, `landscape`, `skillManifold`, `metaSearch`) into a `SearchPolicy` or allocator, one (`editCredit`) into agent-runtime SkillOpt rather than a `SearchPolicy`. `tree`, `front`, `taskMatrix`, `reportedEstimates` and `screenFalseDrop` expose their signal to `agent-eval search show`, Intelligence, discovery lab and VerticalBench with no built-in policy consumer yet — the design names their intended use, and the Wiring column says which are still only that.
 
 | Lens | `search show` flag | Signal | Motivates | Wiring |
 |---|---|---|---|---|
@@ -181,10 +234,12 @@ Five of the eight feed a shipped consumer today: four (`operatorYield`, `landsca
 | `editCredit` | `--edit-credit` | `reusableHunks` | extract reusable edits as inline skills; stop re-proposing dead ones | **wired to SkillOpt, not a `SearchPolicy`** — `data.skillCandidates` feeds agent-runtime `improve({ surface: 'skills' })` directly (PR #868) |
 | `landscape` | `--landscape` | `plateau` | draft fresh from the root when the climb has plateaued | **wired, opt-in** — `draftOnPlateau(base)` wraps any policy (e.g. `draftOnPlateau(aide())`); off by default, no quality gain detected in simulation yet (PR #869) |
 | `skillManifold` | `--skill-manifold` | `nextUnit` | adaptive testing: measure the cell that best separates the leaders next | **wired, opt-in** — `asha({ extend: nextUnitExtension(skillCalibration(lens)) })`; off by default, saved ~9 of ~600 cells per search with no quality loss in simulation (PR #869) |
+| `reportedEstimates` | `--estimates` | `reportedEstimates.node` | report the node the search stands behind at an estimate that does not carry the winner's curse | not wired — a view signal; the estimates come from `searchReportedEstimates` |
+| `screenFalseDrop` | `--screen` | `screenFalseDrop.rate` | size the first rung and the random-promotion share from how often the screen drops a node it should have kept | not wired — a view signal; it has a sample only when the search ran `asha({ randomPromotion })` |
 | `metaSearch` | `--meta` | `metaSearch.bestPolicyConfiguration` | tune the climber itself: an outer search whose cells are inner searches, ranked by held-out lift per known dollar | **wired** — `runNestedSearch` scores each outer cell with this signal (PR #867) |
 
 Every lens is a pure function of `SearchStateView` — no clock, no `Math.random`, no record type but the ledger's own (`editCredit` also reads content blobs, and the caller verifies them against their digest).
-`agent-eval search show <ledger>` takes any combination of the first seven flags in one call; `--meta` takes one or more ledger paths in place of a single lens flag, because a meta-search score compares searches, not nodes within one.
+`agent-eval search show <ledger>` takes any combination of the first nine flags in one call; `--meta` takes one or more ledger paths in place of a single lens flag, because a meta-search score compares searches, not nodes within one.
 
 **Verified on a real ledger** (`scripts/import-vb-climb.ts` import of `climb-gen1-20260924T151217Z`, a real VerticalBench GEPA climb — 2 nodes, 4 settled cells, every cell's cost unknown because that climb's observation log predates per-cell measurements):
 
@@ -227,11 +282,13 @@ The two `--wired` behaviors above (`incumbentWithOperatorBandit`, `draftOnPlatea
 | Lens | Reports | Signal |
 |---|---|---|
 | `tree(state)` | a tidy tree of nodes and edges — the base view every other lens sits beside; a node with unknown-cost cells shows its known spend, its proven floor and how many cells are unknown, never a total | `tree.nodeCount` (drives no policy) |
-| `operatorYield(state, { split? })` | each edge operator's proposals, re-proposals, outcome counts and yield: a node's gain over the root from `searchPosterior` (`estimateNode`'s tree-wide contrast) divided by the known cost of producing and screening it — its even share of the proposal operation's cost over that operation's child edges, plus its cells allocated before its first decision (the first rung and the train feedback); cells of later rungs and the claim are the allocator's and the claim's choice, so they are not charged to the operator; a node counts once, under the operator of the edge that registered it, and a re-proposal adds a proposal but no outcome or sample; a node is excluded from yield when it was decided invalid, shares fewer than 2 units with the root, or its proposal or a screen cell has an unknown, unrecorded or zero cost | `operatorYield.weights`: an operator's yield mean once it has 6 or more yield-eligible nodes (`MIN_OUTCOMES_FOR_WEIGHT`), else `null` |
+| `operatorYield(state, { split? })` | each edge operator's proposals, re-proposals, outcome counts and yield: a node's gain over the root on the units it ran before any promotion (its first rung; every unit under `uniform`), divided by the known cost of producing and screening it. Every child runs its first rung whatever the screen later does with it, so an operator's yield is the mean over all its children, and an operator whose children score below the root keeps a negative weight. The cost is its even share of the proposal operation's cost over that operation's child edges, plus its cells allocated before its first decision (the first rung and the train feedback); cells of later rungs and the claim are the allocator's and the claim's choice, so they are not charged to the operator; a node counts once, under the operator of the edge that registered it, and a re-proposal adds a proposal but no outcome or sample; a node is excluded from yield when it was decided invalid, shares fewer than 2 of those units with the root, or its proposal or a screen cell has an unknown, unrecorded or zero cost | `operatorYield.weights`: an operator's yield mean once it has 6 or more yield-eligible nodes (`MIN_OUTCOMES_FOR_WEIGHT`), else `null` |
+| `reportedEstimates(state, { split? })` | every node's raw mean improvement over the root, the same mean partially pooled toward its peers with its shrinkage, its gain on test units where it ran them, and the estimate to report; the selected node, the claim's finalists, and the best raw mean among the most-measured nodes | `reportedEstimates.node`: the selected node, else the best-measured node, with the estimate to state for it, or `null` |
+| `screenFalseDrop(state)` | per rung, from recorded decisions: the nodes the rank advanced, the nodes the random-promotion share moved, the moved nodes the rank never advanced (the sample of what the screen dropped), drawn nodes a limit kept on the rung, and how many sampled nodes beat the kept nodes' median gain on the units the next rung adds, which the screen never read | `screenFalseDrop.rate`: false drops over sampled dropped nodes across rungs, with a bootstrap interval over kept and sampled nodes in `data`; `null` without a sample |
 | `front(state, { split?, axes? })` | the Pareto frontier over per-unit mean score and known cost per attempted cell on the split (reusing `paretoFrontier`), with room for caller-declared extra axes; a node's total spend depends on how far the allocator measured it, so it is shown but is not an axis; a node decided invalid, scored on fewer than 2 units, with an unknown-cost cell on the split, or with a non-finite extra axis is excluded from every frontier pass, with the reason | `front.membership`: 1 for a node on the frontier, 0 otherwise (including an excluded node) |
 | `taskMatrix(state, { split? })` | at most 200 nodes, evenly sampled in registration order when the ledger is larger, and their observed units; each axis is single-linkage clustered on the root-mean-square difference over shared scores, cutoff at the sample's own median pairwise distance; sampled results report `data.sampling` counts and the cap in `data.method` | `taskMatrix.specialistGain`: per unit cluster, the best sampled node's mean minus the mean of sampled node means, in the objective's direction, among nodes not decided invalid that scored every unit of the cluster; `null` with the reason, and omitted from the signal, below 2 such nodes or 6 units |
 
-`agent-eval search show <ledger> [--tree] [--operator-yield] [--front] [--task-matrix]` prints each lens's text form below the search summary, so an agent reading the CLI sees the same numbers Intelligence, discovery lab, VerticalBench and agent-runtime `improve()` would render from the same JSON.
+`agent-eval search show <ledger> [--tree] [--operator-yield] [--front] [--task-matrix] [--estimates] [--screen]` prints each lens's text form below the search summary, so an agent reading the CLI sees the same numbers Intelligence, discovery lab, VerticalBench and agent-runtime `improve()` would render from the same JSON.
 
 The task matrix evaluates each node pair and each unit pair at most twice.
 Its 200-node cap bounds node-distance calls to 39,800, under 1% of the 3,998,000 calls for 2,000 nodes.
@@ -404,6 +461,15 @@ The ports:
 - **Proposer:** `propose({ parents, operator, leader })` returns children with a label, a rationale and optional typed `attribution`, plus the operation's accounting.
   If a port runs several configured methods, it can attach `method: { kind, name, source }` to each child. The edge keeps that method and the kernel's operation ID; absent a method, it keeps the port's identity. Choose a distinct name for each method whose returns you want to track separately.
   Its output is stored as a `proposal` blob on `operation-recorded` before any child is registered.
+  A proposer may also declare `intake(request)`: the artifacts the caller wrote before the search.
+  The kernel asks once, after the root is registered and before it allocates any cell, and stores the output as an `intake` blob on an `intake-<n>` operation.
+  Each child becomes a node with a `seed` edge: no parent, no proposer, and `intake-<n>:<position>` as its proposal key.
+  The kernel orders the children itself, by a seeded permutation of their artifact digests, so the registration order does not depend on how the caller listed them.
+  `intakeChildren` declares the most distinct children the intake returns: the kernel refuses a `maxNodes` that cannot hold them, a search with a test split refuses a cap that cannot screen them, and an intake that returns more is recorded failed and stops the search.
+  `intakeReservationUsd` (default 0) is the intake's own price: the operation starts under that reservation, the cap must admit it, and the claim's first-round check counts it.
+  The stored intake records how many children the intake returned and the digest of each one it dropped: a repeat, or the root returned again.
+  When the codec declares `digest(artifact)`, a child whose stored digest differs from it is refused.
+  `searchPoolProposer({ candidates, codec, followOn })` is the port for a fixed pool; it names each candidate by `codec.digest`, the same digest its node gets, its revision covers those digests, and `followOn` names a proposer that derives further children once the pool is screened.
 - **Codec:** `node(recorder, artifact)` content-addresses an artifact, `diff` stores the parent-to-child diff, and `load` reads a node's artifact back.
 - **Policy:** `expand(view)` returns parents and an operator, or null to wait; `leader(view)` names the node the search keeps.
   The view holds the policy split (selection, or train when a search has none) and no test cell: per-unit scores, paired estimates, every node's lineage, status and defect count (`nodes()`), and each node's posterior on its improvement over the root (`posterior`, from `searchPosterior`, computed once per ledger state).
@@ -436,6 +502,8 @@ The ports:
   A node with an unscored unit ranks last and never advances.
   There is no barrier: a node outside the top waits, and at close it is decided `pruned` with its rank.
   These are rank decisions: they spend budget and claim nothing.
+  `asha` is a screen: it ranks raw means on a few units with no interval, so it drops some nodes that are better than the ones it keeps, at a rate nothing controls. Validity lives in the claim, on units the screen never read.
+  `asha({ randomPromotion })` (default 0, off) measures a share of each rung's finishers one rung further whatever their rank. A node's draw is fixed by the search seed, the node and the rung and is taken before its rank is read; a drawn node that finishes outside the top advances under the rule `random-promotion` (`SEARCH_RANDOM_PROMOTION_RULE`) without a rank on the next rung. If a later finisher moves it into the top, the rank advances it too, as a second `advanced` decision under the allocator's name; otherwise it is pruned at close. A rung ranks only the nodes the rank brought there, so the rank keeps the same nodes it would without the share, and the drawn nodes the rank never advanced are a random sample of the nodes the screen dropped. The `screenFalseDrop` lens reads them to say how often the screen dropped a node that, measured one rung further, beat the median node it kept.
   Without a selection split, `asha` ranks the train split, as the policy does.
 
 **Budget.**
@@ -463,6 +531,8 @@ The ledger is the only checkpoint.
 Running the kernel again on an open ledger replays it and continues.
 An operation that started without a result is recorded `failed` with an unknown cost and a floor of 0, and the next proposal runs under a new operation id.
 A recorded proposal whose children were not all registered is finished from its stored output.
+An intake follows the same two rules, and it is never taken twice: a ledger with a recorded intake registers the children that record names, whatever pool the restarted caller passes.
+A restarted proposer whose intake identity differs from the recorded one is refused, as is a first intake on a ledger that already allocated a cell; a changed pool is a derived search.
 A cell the ledger shows unsettled is offered to `executor.adopt` before its first dispatch, so an attempt that finished before the restart is recorded once and not run again.
 Aborting the `signal` pauses the search: in-flight cells are aborted, a scored result that still arrives is recorded, an attempt that ends in an error while the search stops stays unsettled (the error may be the interruption), and the ledger stays open.
 One kernel runs a ledger file at a time on a host: a second one is refused by a pid lock beside the ledger, and a killed holder's lock is reclaimed.
@@ -483,6 +553,88 @@ A hill climb under `uniform` waits for every screen, so its resumed search equal
 `--defect-rate X` makes a share of children fail every cell as a defect, which `aide` debugs.
 Every simulated run re-derives each `advanced` and `pruned` decision from the ledger just before it.
 It also rebuilds the policy's view from the ledger just before each proposal started and checks that the policy returns the recorded parents, operator and selection evidence.
+
+### Open a search: `openKernelSearch`
+
+`openKernelSearch` is the one path from a preset's options to an opened ledger.
+Each part of the full path is an option that is off by default: `splits.selection` and `splits.test` are empty, every limit in `budget` is unset, and `reservedClaimUsd` is 0.
+On a ledger with no header it first runs the kernel's start on a copy of the opening held in memory, with the root, codec, lanes and proposer sizing the caller passes as `preflight`: a search the kernel would refuse before its first cell (an unpinned judge, a reserve or cap that cannot cover the claim and one screening round, an intake that `maxNodes` cannot hold, a seed above 32 bits) is refused before the ledger is written or a sealed unit is reserved.
+`heldOutUnits` is computed from the splits.
+`records` binds JSON records to the header by digest and stores them with the search's blobs; the header names each by `urn:sha256:<digest>`, with no path, so a ledger moved with its blobs opens to the same header.
+
+`runOptimization` opens through it.
+Its `search` option exposes what it used to fix: `allocation` (default `uniform({ reps })`), `selectionScenarios` and `testScenarios` (default none) and `reservedClaimUsd` (default 0).
+`search.finalEvidence` is the operator's shared final-evidence policy; the recorder reserves the test scenarios in it when the search opens, and refuses a new comparison or certification search with test scenarios that has none.
+A caller that sets none of them gets the header it always got from this kernel revision.
+With a selection split the proposer reads only the train cells the allocator planned for each candidate, and the leader and the parents follow the policy's ranking on selection; each generation record then says `promotedOn: 'selection'`, its candidates' `composite` and coverage describe those train cells, and `emitLoopProvenance`, whose record is a chain of train-composite promotions, refuses it.
+The settled selection and test cells are returned as `heldOutCells` and counted in the run's cost.
+With a test split the search closes with its claim, which `RunOptimizationResult.searchClaim` returns; a pool of more than 3 candidates is claimed on its top 3 by selection rank.
+`runImprovementLoop` passes `search` through, refuses `testScenarios`, `reservedClaimUsd` and `finalEvidence` there (its holdout comparison is its one claim), refuses selection scenarios that are also holdout scenarios, and counts selection scenarios as development evidence for its claim.
+
+**Kernel revision.** `SEARCH_KERNEL_SOURCE.revision` digests the kernel's definition, and the header records it.
+A ledger opened under another revision is a different search and cannot be continued: since intake reservations entered the definition, a `runOptimization` run directory opened by an earlier release is refused with `a changed search is a derived search`.
+Start such a run in a new run directory, or pass a new `searchLedger`.
+
+### Run a pool of designs: `runDesignSearch`
+
+A design is a program another package runs.
+This package stores it, gives it a digest and measures it through a callback; it never reads what the design means.
+`searchDesignCodec` registers a design under the existing `runtime-config` kind, in a blob whose role is `design`.
+The node's digest is the canonical JSON of `spec`.
+`factors` is an optional typed record of named features, stored with the node and outside its digest: the kernel never interprets it.
+
+`runDesignSearch` turns every part of the kernel's path on for a control and a pool of designs; [design-search.md](design-search.md) gives its purpose, every setting with its default, and what its results do not claim:
+
+```ts
+import { openSearchLedger, runDesignSearch, verifySearchClaim } from '@tangle-network/agent-eval/campaign'
+
+const result = await runDesignSearch({
+  ledger: openSearchLedger({ path, searchId }),
+  subject: 'team/structure',
+  control,                       // SearchDesign: { spec, label, factors? }
+  pool,                          // designs written before the search
+  tasks: { dataset, tasks, units: { train: 0, selection: 12, test: 24 } },
+  seed,
+  objective: { metric, direction: 'maximize', judge, claim },
+  identity: { agent, model },
+  lanes,
+  run: (work) => runTeam(work.artifact.spec, work.taskId),
+  adopt: (work) => finishedAttempt(work.runId),
+  budget: { maxUsd: 250 },
+  finalEvidence: { ledger: sharedFinalEvidence, requestId: searchId, evaluatorDigest },
+})
+verifySearchClaim(result.state)  // { status: 'verified' }
+```
+
+- **Task draw.** `drawSearchTasks` shuffles the dataset's units from the seed and takes the test units first, then selection, then train; every task of a unit goes with its unit, and a draw larger than the dataset's open units is refused.
+  `exclude` names units no split may take, and the record keeps the excluded units the dataset holds.
+  A new `runDesignSearch` excludes every unit the shared final-evidence ledger holds for another search (`finalUnitsHeldElsewhere`), so a second search on the same dataset draws its test units from the rest; a resume takes the exclusions from its stored draw, so the splits do not move as the shared record grows.
+  The header carries the draw before any cell exists: `identity.benchmark` is the dataset revision, `policy.seed` the seed, the splits the drawn tasks, and a `task-draw` record holds the dataset's tasks, the sizes and the drawn units.
+  `verifySearchTaskDraw(header, record)` makes the draw again from the record and compares; the preset runs it on every open.
+- **Pool intake.** Every pool design is registered through the proposer port's intake, in the kernel's seeded order, before any cell is allocated.
+  A pool design that repeats the control or another design is refused.
+- **Plan.** The search states its plan as it opens (`openSearchPlan`): the pool, and what a follow-on proposer may add, as the designs; the allocator; one tier on the lanes priced at the dearest lane's cell; a continuous outcome; the dataset's unused units; and the noise floor when `noiseFloor` is given. `plan` replaces any of these, and `plan: false` opens without one. `result.plan` holds the plan and its report against the closed ledger.
+- **Noise floor.** `runDesignNoiseFloor(options, { ledger })` runs the control's A/A on the same draw, lanes and executor, from `kernelSearchOpening` through `noiseFloorOpening`, at the claim form's finalist count and the allocator's repeats; its record, passed as `noiseFloor`, sizes the plan's claim and flags a minimum effect under the floor.
+- **Screen.** `asha(options.allocation)` screens on the selection split, with its `randomPromotion` share when one is set; `result.screen` is the `screenFalseDrop` lens.
+  Train cells are a proposer's feedback and never enter a rank, so `trainUnits` defaults to 0 unless a follow-on `proposer` is given.
+- **Claim.** The test units are run once, on the control and at most `objective.claimForm.maxFinalists` finalists (3 by default), and the search closes with the claim in the header's form: a pool larger than that is claimed only on its best by selection rank, never on every design against the control. Cells that grade planted items beside the real answer (`gradeWithPlants`) carry the judge's error into the claim.
+- **Readings.** `result.estimates` is the `reportedEstimates` lens: a finalist at its test gain, any other design at its selection mean pooled toward its peers. With `organization`, each pool design's invariants ride on its intake's attribution record and `result.organization` is the `organizationLens`: per design, the score as assigned and as formed, the formation rate and the organization features.
+- **Sealed units.** `finalEvidence` is the operator's shared final-evidence policy, described under [Run a search: the kernel](#run-a-search-the-kernel).
+  The preset hands the recorder the drawn test tasks as the final roster and the train and selection tasks as development; each task is one scenario whose id is the task id and whose unit is written where the claim's `independentUnit` reads it, so that path may not start with `id` or `kind`.
+  The recorder reserves the test units before it writes the opening, so a draw whose test units an earlier search reserved is refused, and a new comparison or certification search on a file ledger is refused without the policy.
+- **Dollar cap.** `budget.maxUsd` is required, and `reservedClaimUsd` defaults to the claim's full need at the dearest lane's cell price (`searchClaimReserveUsd`).
+  `maxNodes` defaults to the control plus the pool, so the search closes with reason `max-nodes` once the pool is measured; with a follow-on `proposer` it is unset.
+- **Lane blocks.** `searchLaneBlocks` places every cell of one task unit on one lane, whichever node runs it, so no comparison between arms on a unit mixes two lanes.
+  Units take the lanes' slots in a seeded order, a lane of capacity c offering c slots; a unit that already has cells in the ledger keeps their lane.
+  `searchLaneBlockReport(state)` reads from a ledger which lanes each unit's cells were placed on.
+
+**What a restart keeps.**
+Calling `runDesignSearch` again with the same options on the same ledger continues the search; that includes the `finalEvidence` policy it was opened with.
+A cell whose `cell-settled` event is in the ledger is replayed and never run again.
+A cell that was allocated and not settled is offered to `adopt` before its first dispatch: when the executor still holds the result of that `runId`, the kernel records it without running the attempt.
+An unsettled cell the executor holds no result for runs again under the same attempt number, so the preset's default `adopt`, which holds nothing, reruns every attempt that was in flight.
+The kernel keeps no record of attempts between `cell-allocated` and `cell-settled`; retaining a finished attempt across a kill is the executor's part.
+Under `asha` a restart that changes the order cells finish in can change which design is advanced; the claim is made from the test cells alone and verifies either way.
 
 ## Geometry lenses: `landscape` and `skillManifold`
 
@@ -522,40 +674,153 @@ The extension is off by default.
 `agent-eval search show <ledger> --landscape --skill-manifold` prints both lenses as text; `--landscape` reads surface texts from `blobs/` beside the ledger and checks each digest.
 `scripts/search-sim.ts plateau` compares `incumbent` with `draftOnPlateau(incumbent)` by seed, and `scripts/search-sim.ts adaptive` compares `asha` with the extension.
 
+## Plan before spend
+
+A search states what it will cost and what it can resolve before its first cell, and reports planned against realized when it closes.
+`planSearch(input)` is seeded arithmetic over stated inputs; [`src/campaign/search-plan.ts`](../src/campaign/search-plan.ts) owns the rules, and `SEARCH_PLAN_RULE` digests them.
+
+Inputs: the number of designs; the tiers (a cell size, its lane and its per-cell caps); each lane's measured rate (cells per day, and tokens, list dollars, percent of a seat window and box minutes per cell); `eta`; the units and tasks each rung adds; the test units; the repetitions; the attempts a cell is priced at; the claim's minimum effect; a noise record; infrastructure dollars per cell or per box minute, and the balance; the unused task units.
+A rate is supplied, or read from an earlier ledger with `searchLaneRate(state, lane)`; the noise is supplied, or read with `searchPilotNoise(state)` from the split that search ranked on.
+
+Outputs:
+
+- **Rows.** The cells of the root, each rung, the random promotions, the train feedback and the claim, each priced in tokens, list dollars, seat percent, infrastructure dollars and days.
+  A figure no lane measured and no cap prices is `null`, and `totals.unknownCells` counts the cells it leaves out: unknown, never zero.
+  Days add up over the rows, because a rung follows the rung below it.
+- **Three counts.** `asha` has no barrier: a design advances the moment it ranks in the top `1/eta` of the nodes that have finished its rung so far, the root among them, so the designs that advance differ from, and usually outnumber, those a rank taken once would let through.
+  A row's `designs` and `cells` are the expected count, the mean of the seeded screens run under that rule, with the central 95% as `range`.
+  `barrier` is the count a hand sizing uses, `floor((d + 1) / eta)` of the `d` designs of a rung once all of them have finished.
+  `upper` holds no design back, which is the most the rule can allocate; a cell limit on the search (`budget.maxCells`) caps it.
+  `totals` carries the expected figures with the same figures at `barrier` and `upper`.
+- **Designs.** How many designs enter each rung, as a funnel, and how many the stated limits and the balance admit with rung 0 cells of their own.
+- **The claim.** The power of the claim's own decision at the minimum effect for each finalist count, the smallest effect that reaches the target power, the units that must all agree, and the test units the minimum effect needs: `unitsForMinimumEffect` by the claim's own simulated power, beside `unitsByNormalApproximation`, which is a lower bound.
+  `settings.sizingMaxUnits` bounds the counts that sizing simulates; it is unbounded by default, and a continuous claim sized at tens of thousands of units simulates for minutes.
+  `claim.test` says what the claim will do: `run` when a finalist count reaches the target power (the claim tests the largest such count), and `test-cannot-resolve` when none does.
+  The kernel then runs no test cell and closes with the root, so the plan counts no claim cell.
+  A claim that runs tests only finalists that beat the root on the top rung, and none when no design does, so the claim row's expected count is the mean over the seeded screens; its `barrier` and `upper` counts are the root and every finalist the claim may test.
+  `claim.underpowered` says what a claim does when no finalist count reaches the target power: `no-test` closes it `test-cannot-resolve` with no test cell; `estimate` is the kernel claim under `claimForm.onUnresolvable: 'estimate'`, planned as a test of 1 finalist whose effect is reported with an interval; `test-every` is a comparison run outside the kernel, planned at every finalist as an estimate.
+  `SearchRecorder.open` sets it, and the finalist count, from the header's claim form.
+  `claim.finalists` describes the claim and does not set it.
+- **The screen.** The probability that the truly best design is measured on every unit, that it ranks within the claim's finalists, and that it goes to test, with each rung's share, and the probability that the claim runs its test at all (`testRuns`); simulated under the least favourable arrangement, where it leads every other design and the root by exactly the minimum effect.
+  `settings.screenSimulations` sets the number of simulated screens (2000 by default); each probability carries its Monte Carlo error.
+
+Flags and the settings that turn them into refusals (`SEARCH_PLAN_DEFAULTS` holds the defaults):
+
+| Flag | Raised when | Refuses when |
+| --- | --- | --- |
+| `over-balance` | the upper infrastructure dollars exceed the stated balance | `refuseOverBalance`, on by default |
+| `balance-unchecked` | a balance is stated and some cells have no infrastructure price | `refuseOverBalance`, on by default |
+| `check-on-shared-host` | the per-cell check runs on a host other work shares | `refuseSharedCheckHost`, on by default |
+| `cannot-resolve` | the planned finalist count does not reach the target power, or the claim cannot be made | `refuseUnresolvable` and no finalist count reaches it; off by default, which records what the claim will do |
+| `under-noise-floor` | the plan reads a noise floor and the claim's minimum effect is under its difference at the test units | `refuseUnresolvable`, off by default |
+| `contrasts-unplanned` | the claim form registers pairwise or top-k contrasts, which the plan does not size; the claim decides at its own power check which of them decide | never |
+| `selection-on-unvalidated-tier` | a rung on a tier other than the claim's has no record that covers it | `refuseUnvalidatedSelection`, off by default |
+| `unaffordable` | the expected totals exceed a stated limit on days, list dollars, seat percent, cells or nodes | `refuseUnaffordable`, off by default; never when only the upper totals exceed it |
+| `limit-unchecked` | a limit is stated and some cells have no rate for it | `refuseUnaffordable`, off by default |
+| `pool-shortfall` | the search needs more task units than are unused | `refusePoolShortfall`, off by default |
+| `balance-unknown`, `unmetered`, `planning-only`, `noise-not-measured` | a figure cannot be checked or priced, the plan budgets what no allocator runs, or an earlier ledger gave no variance | never |
+
+A limit refusal is a `SearchPlanRefusedError` (a `LimitExceededError`); a refusal of the design (`cannot-resolve`, `under-noise-floor`, `selection-on-unvalidated-tier`) is a `SearchPlanUnsoundError` (a `ValidationError`). Both carry the plan.
+
+A tier validity record (`measureSearchTierValidity`) holds two measurements: the spread between two known-different designs on the tier, by the paired decision, at equal cost (their dollars per cell are known, and within `maxCostRatio` when that rule is set); and the rank agreement with the tier above over randomly promoted designs, by a sealed measure validity study whose direction a few calibration designs fix.
+The claim's tier is the reference and needs no record.
+A rung on any other tier needs a valid record of that tier whose rank agreement names the next tier of the plan and rests on at least `tierMinPromoted` promoted designs (30 by default); the flag says which condition failed.
+Rungs on several tiers and stated per-rung counts of random promotions (`randomPromotions`) are planning only: no allocator assigns a rung to a cell size or promotes a stated number at random, so the designs a validity record needs are gathered by running them on both tiers by hand. The plan flags both as `planning-only`.
+The `asha` random-promotion share is run, and planned: the plan reads it from the allocator's schedule and adds to each rung the share of the designs expected to finish outside the top below it.
+
+`SearchRecorder.open({ ledger, plan }, opening)` makes the plan from the search itself: the rungs, `eta`, feedback, repetitions and random-promotion share from the allocator's `schedule(header)` (`plan.allocation` is the allocator the search runs, and must be the one the header names), the test units, minimum effect and seed from the header, the finalists and what an underpowered claim does from the header's claim form, and the limits on cells, nodes, list dollars and days from the header's budget.
+`plan.noise` is stated, an earlier search's pilot variance (`{ fromLedger: state }`), or a noise floor (`{ fromNoiseFloor: record }`) of the design on the same path: `searchNoiseFloorNoise(record, testUnits)` takes its paired variance and the floor's difference at the test units (`noiseFloorDifference`: the `upper` figure, else `estimate`, else `withinRun`).
+A tier's `lanes` names the lanes beside its rate's lane that run its cells at the same size, so a search blocked across several lanes reports no lane deviation.
+It stores the plan as the `search-plan` artifact of `search-opened`.
+A refused plan throws before the header is validated against other searches, before the sealed-unit reservation and before anything is appended, so it leaves the ledger and the final-evidence journal untouched; every flag goes to `plan.onWarning`.
+A resumed search keeps the plan it opened with.
+`SearchRecorder.close` stores `searchPlanReport(plan, state)` as the `search-plan-report` artifact of `search-closed`: planned and realized cells and designs per rung with the lanes they ran on, days, tokens, list dollars and infrastructure dollars, the claim as planned and as made, and every deviation in words.
+A search that ranks on its train split has its train cells reported as rung cells; one with a selection split has them reported as feedback.
+Realized infrastructure dollars are the ledger's recorded box minutes at the plan's `infrastructure.usdPerBoxMinute`, and `null` without that price. A ledger records no seat window, so the realized seat percent is `null`.
+When the plan cannot be compared (its blob is gone, or it was made under another revision of the rule) the artifact records why, and the search still closes.
+`storedSearchPlan(state, read)` and `storedSearchPlanReport(state, read)` read both back, and `agent-eval search show <ledger>` prints them after the summary.
+
+`runOptimization` states a plan for every search it opens: the most designs it will propose (`populationSize × maxGenerations`), its allocator, one tier on its lane, and a continuous outcome.
+`searchLedger.plan` adds rates, prices, a balance or settings, and `searchLedger.plan: false` opens without a plan.
+The result carries the plan and its report as `searchPlan`.
+
 ## The claim
 
 A search that declares a test split ends in its claim, made once, on test data no node was selected on.
 `runSearch` refuses to start such a search without a selection split, a claim `minimumEffect`, and a pinned judge.
-Under a cap it also refuses a `reservedClaimUsd` below `searchClaimReserveUsd({ testTasks, reps, cellUsd })`, the hold for the root and 3 finalists on every test task, or a cap that cannot also cover the root and one screening round.
+Under a cap it also refuses a `reservedClaimUsd` below `searchClaimReserveUsd({ testTasks, reps, cellUsd, finalists })`, the hold for the root and the header's finalist limit (3 when it names none) on every test task, or a cap that cannot also cover the root and one screening round.
 Size the reserve at the hold the lane will take: an estimate lane holds 1.5 times the p99 of its settled cells once 20 settled.
 
 When expansion stops, the kernel:
 
-1. **Fixes the design.** `planSearchClaim` ranks the finalists: at most 3 non-root nodes, not invalid, that scored every selection unit and beat the root's mean on them, best selection mean first.
+1. **Fixes the design.** `planSearchClaim` ranks the finalists: at most `claimForm.maxFinalists` non-root nodes (3 by default), not invalid, that scored every selection unit and beat the root's mean on them, best selection mean first.
    Under `asha` these are nodes that finished the top rung.
    It fixes the estimator (binary when every unit is one task at one repeat and every pre-test score is 0 or one value, else continuous).
    It checks power: `pairedPromotionPower` simulates the claim's own `decidePairedPromotion` call at a true improvement of `minimumEffect`, with the search's pooled between-unit selection variance, on the test units, at the Bonferroni confidence.
-   It keeps the largest k whose power reaches 0.8 and whose test cells the unspent claim reserve and headroom cover.
+   It keeps the largest k whose test cells the unspent claim reserve and headroom cover and at which every registered contrast reaches power 0.8.
    The plan is stored as the `claim-plan` blob on the `claim` operation before any test cell exists.
 2. **Seals the family.** Each planned finalist is decided `finalist` with its selection estimate against the root.
    From here the search only claims: no node advances to another rung.
 3. **Runs the test together.** When provided, `beforeClaim` must complete before any test allocation or resumed dispatch. The root's and the finalists' test cells are allocated task by task and dispatched before anything else, so drift over a long search cannot bias the pairs. They run past the deadline, on the reserve held since the start.
-4. **Decides.** `decideSearchClaim` tests each finalist against the root with `decidePairedPromotion` on per-unit test means at confidence `1 - 0.05 / k`, requiring every test unit.
+4. **Decides.** `decideSearchClaim` tests each finalist against the root with `decidePairedPromotion` on per-unit test outcomes at confidence `1 - 0.05 / family`, requiring every deciding unit. The family is k when the header registers no other contrast.
    The promoted finalist with the largest improvement is `selected` and the claim is `ship`; otherwise the claim is `hold` and the root is kept.
    Every other open node is `rejected` with its selection estimate against the root.
 
-When the power check fails (a continuous claim needs at least 20 test units to be decided at all) or the reserve cannot cover one finalist, the claim closes as `test-cannot-resolve` and spends nothing on test cells.
+When the reserve cannot cover one finalist, the claim closes as `test-cannot-resolve` and spends nothing on test cells.
+When the power check fails (a continuous claim needs at least 20 test units to be decided at all), `claimForm.onUnresolvable` decides what happens, as [the claim's forms](#the-claims-forms) describe.
 The claim records its rule (`SEARCH_CLAIM_RULE`, whose revision digests every parameter), the family-wise confidence, the power check, each finalist's test estimate and deciding interval, and its reason.
 `verifySearchClaim(state)` makes the claim again from the closed ledger alone and compares it byte for byte: the power check, the finalists, each finalist's test estimate and interval, the selection, the decision and the reason.
 It reads no blob, so a store that keeps digests only can run it.
 The finalists are the nodes decided `finalist`, in decision order; whether the budget covered k finalists' test cells is read from the claim cells that ran.
 It returns `verified`, `mismatch` with the differences, or `unknown` for a claim another rule revision made.
-The projector checks the claim's structure (every finalist named, the Bonferroni confidence of each test, a ship's held-out units and pinned judge) but not its numbers, so a store keeps what `verifySearchClaim` derives, never the producer's claim as written.
+The projector checks the claim's structure (every finalist named, the Bonferroni confidence of each test and contrast, every registered contrast present, nothing promoted from an estimate, a ship's held-out units, pinned judge and judge error under its registered bound) but not its numbers, so a store keeps what `verifySearchClaim` derives, never the producer's claim as written.
 `runSearch` runs it on every close and on every rerun of a closed ledger, throws on `mismatch`, and returns it as `SearchRunResult.claimVerification`.
 `searchClaimDecision(state, nodeId)` returns the `PairedPromotionDecision` the claim made for one tested finalist, made again from the closed ledger: the root as control, the improvement as `delta`, at the finalist's Bonferroni confidence, with the claim's estimator, resamples and seed.
 It throws unless the result reproduces the claim's recorded test for that finalist, and returns null for a node the claim did not test.
 A consumer that promotes the selected finalist cites this decision with the claim, rather than deciding again from the same cells at another confidence or seed.
 A judge change is a changed `search-opened` header, which `SearchRecorder.open` refuses; it starts a derived search instead of mixing verdicts.
+
+<a id="claim-forms"></a>
+
+### The claim's forms
+
+`objective.claimForm` in the header names the claim's settings. Every field is optional, and a header without it makes the claim described above.
+`resolveSearchClaimForm` is the one reading of it, for the claim, the kernel and replay.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `maxFinalists` | 3 | Finalists the claim may test. Each adds a row of test cells to the reserve. |
+| `contrasts.pairwise` | off | Tests every pair of finalists against each other in both directions and records the better node, or neither. |
+| `contrasts.topK` | none | Tests the per-unit mean of the best `topK` finalists against the root as one set, when at least 2 finalists go to test. |
+| `onUnresolvable` | `estimate`; `refuse` when the header reserves sealed final evidence | What a contrast that cannot reach power 0.8 becomes. An estimate would spend reserved final units on a claim that decides nothing, so a search with `finalEvidence` refuses unless the header says `estimate`. |
+| `outcome` | `score` | What is read from each test unit. |
+| `judgeError` | no bound | The judge error a shipped claim tolerates. |
+| `grading` | none | The grading method of every test unit, and the methods that decide. |
+
+**One family.** The plan fixes, before any test cell runs, which contrasts decide, and records it as `deciding: { finalists, pairwise, set }`: the best `finalists` against the root, every pair of finalists, and the set.
+`searchClaimFamily` counts the decisions the 0.05 is divided among: one per deciding finalist against the root, two per pair of finalists when the pairs decide, one for the set when it decides. An estimate takes no share.
+Every test and contrast is made at `1 - 0.05 / family`, and the claim records `family`.
+A contrast beyond finalist against root is reported under `contrasts`; only a finalist's test against the root can ship a claim.
+Each kind of contrast has its own power check, with the selection variance of the differences it tests, recorded under `contrastPower`: in the claim's family when it decides, and in that family with it added when it is an estimate. `searchClaimPower` is the one power function the plan uses.
+A continuous decision needs both the paired bootstrap and the Student-t interval to clear 0; the recorded interval is the Student-t one.
+
+**Estimates.** A registered pairwise or set contrast needs 2 finalists, so when 2 or more candidates exist the claim tests at least 2.
+With either setting the claim first takes the largest covered k at which every registered contrast decides and reaches its power in that family.
+With `onUnresolvable: 'estimate'` and no such k, it takes the covered design with the most deciding registered pairwise and set contrasts, then the most deciding finalists against the root, best first, then the fewest finalists, such that every deciding contrast reaches its power in the family of the deciding contrasts. Every other contrast is an estimate: the paired effect and its Student-t interval at the family's confidence, which promotes nothing.
+With nothing that decides, the claim tests the fewest finalists, reports every contrast as an estimate, and is `hold` with `form: 'estimate'`, keeping the root.
+With `onUnresolvable: 'refuse'` and no such k, the claim closes `test-cannot-resolve`, names the contrast that falls short, and spends nothing on test cells.
+
+**Outcomes.**
+`{ kind: 'repeated', minReps }` reads each unit's mean over at least `minReps` scored runs. Runs average inside the unit and the paired test resamples whole units, so repeats never count as independent units. `runSearch` refuses to start when the allocation gives a test unit fewer runs. A decision needs every run of every deciding unit scored; an estimate reads what was scored.
+`{ kind: 'cost-to-first-correct', correctAt, meter, capPerCell, minimumEffect }` reads what a node spent on a unit's runs, in repeat then task order, up to its first correct answer. A run past `capPerCell` is cut at the cap without an answer, and a unit with no correct run is censored at its runs times `capPerCell`, a horizon every node shares, or at infinity without a cap; censoring at what a node spent would favour the node that fails cheaply. Nodes are compared by which reached a correct answer more cheaply on each unit; `delta` is the net share of units and `minimumEffect` is the share the test must resolve. Finalists are ranked the same way on selection, so a node as accurate as the root but cheaper goes to test. The claim records how many units each node left censored. [Statistics decisions](design/statistics-decisions.md) records why this test.
+`meter: 'usd'` needs a known dollar cost on every attempt; `meter: 'tokens'` reads input, cached and output tokens. A unit with an unscored run or an unknown cost is not read, and a claim needs every deciding unit.
+
+**Judge error.** A scored cell may record how its judge graded planted items as a `judgePlants` record on its outcome ([plants](plants.md)): the plant set's digest, the manifest's seal, and each plant's expected and observed verdict. `SearchCell.judgePlants` holds it.
+The claim reads each node's scored test cells with `judgeErrorFromRecords` and records, for the root and every finalist, the false-acceptance and false-rejection rates, the plant sets graded, and exact intervals. The rule is the one that admits an evaluator: each distinct plant is one unit however many cells graded it, a plant the judge erred on in any grading is an error, and an ungraded plant counts as an error in the upper bound.
+Under `judgeError: { maxFalseAcceptanceRate, maxFalseRejectionRate, confidence }` (joint confidence 0.95 by default, at least one bound required) a claim ships only when the root's and the selected finalist's judges each pass every bounded rate, its upper bound at or under the limit, and graded the same plant sets. A node with no plants is unmeasured, which blocks the ship. The projector refuses a ship that breaks the bound, whoever wrote the claim.
+
+**Grading methods.** `grading.byUnit` names how each test unit's answer is graded, for example `exact`, `numeric` or `model`. The claim then reports, per method, each finalist against the root on those units as an estimate.
+With `grading.primary`, the claim decides, and sizes its power, on the units whose method is listed; every test unit still runs.
 
 `compareOptimizationMethods` keeps its own held-out comparison for black-box methods such as GEPA, which return one winner and never see the test split.
 A method's search ledger closes before the comparison starts, so the comparison cannot add claim cells to it.
@@ -629,7 +894,11 @@ Those claims need the sealed test split, the claim's power check, and held-out e
 - `src/campaign/search-ledger-types.ts`: the event and audit types.
 - `src/campaign/search-ledger.ts`: schemas, canonical ordering, the codec, and `FileSearchLedger`.
 - `src/campaign/search-state.ts`: `SearchState`, the invariants and read model, and the id functions.
-- `src/campaign/estimate-node.ts`: `estimateNode`, `estimateNodeFromCells` and `searchPosterior`.
+- `src/campaign/estimate-node.ts`: `estimateNode`, `estimateNodeFromCells`, `searchPosterior`, `searchReportedEstimates` and `searchNodeStages`.
+- `src/statistics/partial-pooling.ts`: `partialPooling`, the pooling `searchPosterior` shrinks with.
+- `src/campaign/noise-floor.ts`: `noiseFloor`, `measureNoiseFloor`, `noiseFloorDifference` and the `NoiseFloorRecord`.
+- `src/campaign/presets/run-noise-floor.ts`: `runNoiseFloor`, the A/A search, and `noiseFloorOpening`.
+- `src/search/lenses/reported-estimates.ts` and `screen-false-drop.ts`: the `reportedEstimates` and `screenFalseDrop` lenses.
 - `src/campaign/search-summary.ts`: `renderSearchSummary` and `searchProposerView`.
 - `src/search/lenses/edit-credit.ts`: `editCredit` and `editCreditText`.
 - `src/campaign/search-ledger-recording.ts`: `SearchRecorder` and the surface helpers.
@@ -637,10 +906,13 @@ Those claims need the sealed test split, the claim's power check, and held-out e
 - `src/campaign/search-claim.ts`: `planSearchClaim`, `decideSearchClaim`, `verifySearchClaim`, `searchClaimDecision` and `searchClaimReserveUsd`.
 - `src/search/lenses/landscape.ts`, `plateau.ts` and `skill-manifold.ts`: the geometry lenses, the plateau score and the unit extension.
 - `src/campaign/search-policy.ts`: `SearchPolicy`, `incumbent`, `incumbentWithOperatorBandit`, `crowdedFrontierParent`, `aide` and `beam`.
-- `src/campaign/allocation.ts`: `SearchAllocator`, `uniform` and `asha`.
+- `src/campaign/allocation.ts`: `SearchAllocator`, `uniform`, `asha` and `SEARCH_RANDOM_PROMOTION_RULE`.
 - `src/campaign/presets/run-optimization.ts`: `runOptimization` as a search on the kernel.
 - `src/campaign/gepa-search-import.ts`: the GEPA population and evaluation importers.
 - `src/campaign/search-history-receipt.ts`: receipts and admission.
 - `src/search/lenses/meta-search.ts`: `metaSearch`, `metaSearchScore`, `searchPolicyGenome` and `renderMetaSearchText`.
-- `src/search/nested-search.ts`: `runNestedSearch`, `nestedSearchId` and `searchConfigCodec`.
+- `src/search/nested-search.ts`: `runNestedSearch` and `nestedSearchId`.
+- `src/campaign/search-design.ts`: `searchConfigCodec`, the JSON config codec, and `searchDesignCodec`, the design codec built on it.
+- `src/campaign/search-kernel-opening.ts`: `openKernelSearch` and its preflight.
+- `src/campaign/search-task-draw.ts` and `src/campaign/presets/run-design-search.ts`: the task draw and `runDesignSearch`.
 - `src/ledger-core/`: hashing, locking, durable appends, chain verification, and the trusted-head pin.

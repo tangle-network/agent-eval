@@ -126,6 +126,14 @@ export async function runImprovementLoop<TScenario extends Scenario, TArtifact>(
           finalEvidence: captureClaimEvidencePolicy(opts.claim, opts.finalEvidence),
           scenarios: structuredClone(opts.scenarios),
           holdoutScenarios: structuredClone(opts.holdoutScenarios),
+          ...(opts.search?.selectionScenarios
+            ? {
+                search: {
+                  ...opts.search,
+                  selectionScenarios: structuredClone(opts.search.selectionScenarios),
+                },
+              }
+            : {}),
         }
       : {}),
   }
@@ -159,6 +167,25 @@ export async function runImprovementLoop<TScenario extends Scenario, TArtifact>(
       )}]) — a shared scenario leaks the held-out gate axis into the optimization, inflating reported lift.`,
     )
   }
+  // The loop's one verdict is the comparison on holdoutScenarios. A sealed
+  // search claim would be a second verdict on the same run, and a selection
+  // scenario the gate also measures would pick the winner on the gate's units.
+  const { search } = opts
+  if (search?.testScenarios?.length || search?.finalEvidence || search?.reservedClaimUsd) {
+    throw new Error(
+      'runImprovementLoop: the loop claims on holdoutScenarios, so search.testScenarios, search.finalEvidence and search.reservedClaimUsd, which seal a second claim in the same run, must be unset; runOptimization makes a sealed search claim on its own',
+    )
+  }
+  const selectionScenarios = search?.selectionScenarios ?? []
+  const onHoldout = selectionScenarios.filter((s) => holdoutIds.has(s.id)).map((s) => s.id)
+  if (onHoldout.length > 0) {
+    const overlap = onHoldout.join(', ')
+    throw new Error(
+      `runImprovementLoop: search.selectionScenarios and holdoutScenarios must be disjoint (overlap: [${overlap}]) — the search would choose its winner on the units the gate then measures it on.`,
+    )
+  }
+  // Every scenario the search ranks or trains on is development evidence.
+  const developmentScenarios = [...opts.scenarios, ...selectionScenarios]
 
   if (typeof opts.runDir !== 'string' || opts.runDir.trim().length === 0) {
     throw new Error('runImprovementLoop: runDir is required and must be a non-empty string')
@@ -184,7 +211,7 @@ export async function runImprovementLoop<TScenario extends Scenario, TArtifact>(
   // ── (1) optimization loop produces a winner ────────────────────────
   opts.gate.admitHeldOut?.(opts.holdoutScenarios)
   if (opts.claim?.generalization === 'new-units') {
-    assertIndependentEvaluationSplit(opts.claim, opts.holdoutScenarios, opts.scenarios)
+    assertIndependentEvaluationSplit(opts.claim, opts.holdoutScenarios, developmentScenarios)
   }
   if (opts.finalEvidence) {
     if (opts.holdout === 'deferred')
@@ -193,7 +220,7 @@ export async function runImprovementLoop<TScenario extends Scenario, TArtifact>(
       opts.finalEvidence,
       opts.claim,
       opts.holdoutScenarios,
-      opts.scenarios,
+      developmentScenarios,
     )
   }
   const optimization = await runOptimization({ ...opts, dispatchTimeoutMs, costLedger })
