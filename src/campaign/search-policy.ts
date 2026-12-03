@@ -695,8 +695,8 @@ function hillClimb(spec: {
 }
 
 /**
- * The leader every built-in policy keeps: it starts at the root, and a
- * screened node that dodged no unit takes the lead when it scored every unit
+ * The quality leader starts at the root. A screened node that dodged no unit
+ * takes the lead when it scored every unit
  * the leader scored and its mean on them beats the leader's by more than
  * `minImprovement`. A leader with no scored unit, such as a root whose every
  * cell ended unscored, holds no evidence, so the first such node takes the

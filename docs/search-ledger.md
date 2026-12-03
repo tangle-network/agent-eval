@@ -474,12 +474,13 @@ The ports:
 - **Policy:** `expand(view)` returns parents and an operator, or null to wait; `leader(view)` names the node the search keeps.
   The view holds the policy split (selection, or train when a search has none) and no test cell: per-unit scores, paired estimates, every node's lineage, status and defect count (`nodes()`), and each node's posterior on its improvement over the root (`posterior`, from `searchPosterior`, computed once per ledger state).
   The kernel refuses an expansion without a parent or with a parent whose screen has not finished; an invalid node is never screened, so it is never a parent.
-  Every built-in policy keeps the same leader: a node leads when it dodged no unit (no cell ran and ended unscored), scored every unit the leader scored, and beats the leader's mean on them.
+  Built-in policies default to a common quality rule: a node leads when it dodged no unit (no cell ran and ended unscored), scored every unit the leader scored, and beats the leader's mean on them.
   A node measured on fewer units than the leader, such as one an allocator has only screened, cannot take the lead on less evidence.
   A leader with no scored unit, such as a root whose every cell ended unscored, holds no evidence, and the first node that dodged no unit takes the lead from it.
   `incumbent({ patience, minImprovement })` is the hill climb: it expands the leader once every earlier child is screened.
   With `minImprovement`, a node takes the lead only when its mean beats the leader's by more than that margin, in the metric's units.
   `crowdedFrontierParent({ seed })` draws the parent from the Pareto frontier by a seeded crowded tournament.
+  With `resources` and `selectResourceAdvance: true`, it can select a candidate that ties on every paired unit, improves at least one configured resource measure, and worsens none. See [parent and candidate selection](./campaign-proposers.md#choose-the-parent).
   `aide({ drafts, debugProbability, maxDebugDepth, stallAfter })` (defaults 5, 0.5, 3, 4) is AIDE's policy with three changes for noisy scores.
   It drafts whole alternatives from the root until `drafts` nodes were drafted.
   Then, with probability `debugProbability`, it debugs a buggy leaf whose chain holds fewer than `maxDebugDepth` debug edges; a node is buggy when at least half of its final cells outside the test split `failed`, and an `errored` cell never makes it buggy.
