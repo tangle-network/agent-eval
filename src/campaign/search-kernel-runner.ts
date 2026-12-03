@@ -383,6 +383,14 @@ export class SearchKernel<TArtifact> {
       }
       if (cell.stage !== 'claim' && this.lanes.pastDeadline()) {
         if (!adopt || (await executor.workState?.(work)) === 'not-started') return null
+        controller.signal.throwIfAborted()
+        const receipt = await executor.settleExpired?.(work)
+        if (receipt) {
+          if (receipt.outcome.status === 'errored' && receipt.outcome.error.retryable) {
+            throw new Error(`search run ${work.runId} returned a retryable deadline settlement`)
+          }
+          return receipt
+        }
         throw new Error(
           `search run ${work.runId} has no terminal receipt or proof of no work at its deadline; resume to reconcile it`,
         )

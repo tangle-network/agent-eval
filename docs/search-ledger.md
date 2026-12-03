@@ -36,8 +36,10 @@ exposes that reset on reopening the lane. The kernel leaves the cell unsettled a
 other available lanes. After reset it offers the same run ID for adoption before dispatch.
 At the development deadline, an interrupted cell may already have incurred spend. The
 kernel accepts a finished receipt through `adopt`, or cancels when the executor's
-`workState` confirms that exact attempt never started. If work started or its status
-is unknown, the search stops with the cell and its hold open for later reconciliation.
+`workState` confirms that exact attempt never started. Otherwise the optional
+`settleExpired(work)` hook can finalize existing accounting for that run ID and return
+its durable terminal receipt. The hook must not dispatch new work. A missing receipt
+or a retryable outcome leaves the cell and its hold open for later reconciliation.
 Reserved claim cells retain their existing deadline exemption.
 
 ## Events

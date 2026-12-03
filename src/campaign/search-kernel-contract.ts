@@ -153,6 +153,10 @@ export interface SearchExecutor<TArtifact> {
   workState?(
     work: SearchCellWork<TArtifact>,
   ): 'not-started' | 'started' | 'unknown' | Promise<'not-started' | 'started' | 'unknown'>
+  /** Only after a development deadline: finalize existing work for this exact
+   * run without dispatching new work. Return its durable terminal receipt
+   * (including incurred spend), or null when terminal accounting is unavailable. */
+  settleExpired?(work: SearchCellWork<TArtifact>): Promise<SearchCellResult | null>
 }
 
 /** How a search stores, compares and restores its artifacts. */

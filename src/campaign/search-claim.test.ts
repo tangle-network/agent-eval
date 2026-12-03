@@ -203,6 +203,9 @@ it('parks a refused cell until reset and resumes the same run after aborting ado
       if (adopted.length === 1) controller.abort(new Error('stop during adoption'))
       return null
     },
+    async settleExpired() {
+      throw new Error('deadline settlement outside a development deadline')
+    },
   }
   await expect(runSearch({ ...options, executor, signal: controller.signal })).rejects.toThrow(
     'stop during adoption',
@@ -240,6 +243,9 @@ it('cancels an unstarted development cell when its deadline passes during adopti
       return null
     },
     workState: () => 'not-started',
+    async settleExpired() {
+      throw new Error('deadline settlement after proof of no work')
+    },
   }
   const result = await runSearch({ ...options, executor, now: () => now })
   expect(dispatches).toBe(1)
@@ -257,8 +263,8 @@ it('keeps a paused metered run and its hold across the deadline until its receip
     deadline,
   })
   let reset: number | undefined
-  let measured: SearchCellResult
-  let receipted = false
+  let measured!: SearchCellResult
+  const reconciled: string[] = []
   const dispatched: string[] = []
   const adopted: string[] = []
   const executor: SearchExecutor<string> = {
@@ -276,7 +282,7 @@ it('keeps a paused metered run and its hold across the deadline until its receip
     },
     async adopt(work) {
       adopted.push(work.runId)
-      return receipted ? measured : null
+      return null
     },
   }
   const run = (port: SearchExecutor<string>) =>
@@ -285,14 +291,44 @@ it('keeps a paused metered run and its hold across the deadline until its receip
   await expect(run(executor)).rejects.toThrow('no terminal receipt')
   const started: SearchExecutor<string> = { ...executor, workState: () => 'started' }
   await expect(run(started)).rejects.toThrow('no terminal receipt')
+  const settleWith = (result: SearchCellResult | null): SearchExecutor<string> => ({
+    ...started,
+    async settleExpired(work) {
+      expect(now).toBeGreaterThanOrEqual(Date.parse(deadline))
+      reconciled.push(work.runId)
+      return result
+    },
+  })
+  const controller = new AbortController()
+  const interrupted: SearchExecutor<string> = {
+    ...settleWith(null),
+    workState() {
+      controller.abort(new Error('abort before deadline settlement'))
+      return 'started'
+    },
+  }
+  await expect(
+    runSearch({ ...options, executor: interrupted, now: () => now, signal: controller.signal }),
+  ).rejects.toThrow('abort before deadline settlement')
+  expect(reconciled).toHaveLength(0)
+  await expect(run(settleWith(null))).rejects.toThrow('no terminal receipt')
+  const retryable: SearchCellResult = {
+    ...measured,
+    outcome: {
+      status: 'errored',
+      metrics: {},
+      error: { code: 'pending', message: 'usage is still pending', retryable: true },
+    },
+  }
+  await expect(run(settleWith(retryable))).rejects.toThrow('retryable deadline settlement')
   const open = await options.recorder.state()
   expect(open.closed).toBeFalsy()
   expect(open.cells()[0]).toMatchObject({ attempts: 0, cancelled: null })
   expect(open.audit.spend.openReservationUsd).toBe(3)
-  receipted = true
-  const result = await run(started)
+  const result = await run(settleWith(measured))
   expect(dispatched).toHaveLength(1)
-  expect(adopted).toEqual([dispatched[0], dispatched[0], dispatched[0]])
+  expect(adopted).toEqual(Array(6).fill(dispatched[0]))
+  expect(reconciled).toEqual(Array(3).fill(dispatched[0]))
   expect(result.state.cells()[0]).toMatchObject({ attempts: 1, cancelled: null })
   expect(result.state.audit.spend).toMatchObject({ committedUsd: 2, openReservationUsd: 0 })
   expect(result.reason).toBe('deadline')
