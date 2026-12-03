@@ -1,0 +1,297 @@
+path	bytes	blob	kind
+.claude/skills/agent-eval/SKILL.md	9961	fd1d70a80d780a41bf996c1d1936517b152dd67b	instruction
+AGENTS.md	8611	3f1a02d35d1557bccc1652490c3f13bf9bfe6832	instruction
+CLAUDE.md	11	43c994c2d3617f947bcb5adf1933e21dabe46bb5	instruction
+CONTEXT.md	3408	e7c98842b8f51022a25b193b314ef56d76cf4fe4	instruction
+README.md	11859	4aef3f1c567826398fa6b1c98a46f56b1acdff62	readme
+clients/python/README.md	16376	18d23498c10dbbb3b7290f430909f9ee030f08be	readme
+docs/adapters-observability.md	8782	e0bcd8f4a776cb15ddbc50db01a92f080eca6026	documentation
+docs/adopt-stack.md	2146	3fcf951f3e314822c125bbb80352bf2b9892597f	documentation
+docs/app-grade.md	5126	0c88f29d803caaf175083eaf845e1892a5932a0b	documentation
+docs/behavioral-trace-questions.md	9606	e433a3c0545046197177600836173a04fea8cf10	documentation
+docs/building-doctrine.md	5128	a550d093ec27854de1aee615b797f7f3c6550524	documentation
+docs/campaign-coverage.md	1720	3218a4a898146e3885d2c1bbd394c7b8c4b0b91e	documentation
+docs/campaign-proposers.md	47549	d263cd949961dc852e943c90820bcecf4117be25	documentation
+docs/changes/evaluation-definition-identity.md	1608	1082ae983b9ff9774d4816c1776d32813292fc91	documentation
+docs/changes/jev-evidence-review.md	1341	3719b83bd4dd54840fb4f75ff6a29cf8fa8ee239	documentation
+docs/changes/jev-product-adoption.md	1228	3c6ff747845f891cb607470d4eae0715009ca594	documentation
+docs/changes/jev-recorded-evidence.md	2065	326e5bf22918f1eac00911e05609405d6181b237	documentation
+docs/changes/llm-call-pacing.md	2773	c1e1e3545031dd2617e3bd09d4990b5e7f030e96	documentation
+docs/changes/llm-physical-attempts.md	1821	b6648b43e29dcfc7dd19eaab2b3621b1151bfb4e	documentation
+docs/changes/probability-policy-audit.md	4565	387514c7c31fa7084667d3a1abc75897ac08ef23	documentation
+docs/changes/shared-model-request-lifetime.md	1930	97e1b3c0aa946f4e2548f9636caabb1f7fb2845d	documentation
+docs/changes/systemone-provider-neutral.md	2522	79dfc92a567d905231320df661fc76aa3f220bfa	documentation
+docs/charter.md	6534	56628dc17aed42086c69a6403757918c27d2d9a2	documentation
+docs/code-agent-intake.md	3973	933f46ac0910c36b3cb30b510c0985234b7e346f	documentation
+docs/concepts.md	37232	cfed4fffb5d17015ce3ec1997c82ae62ac804e7a	documentation
+docs/control-runtime.md	9468	a187f0a0da9311f7ab8da2c564f86ddb9c3ee8ba	documentation
+docs/customer-journeys.md	5094	707e23ba6f52b951ecafe80a8f7eaa4fa078c75d	documentation
+docs/design-search.md	9487	3e2409b5e3bd7ba0e1cacc2dc834e5038c770b50	documentation
+docs/design.md	4655	79075c0817a6fcb142faa855ce19e0a8e24cb9de	documentation
+docs/design/loop-taxonomy.md	5524	c5797271a8648a60df0edc633231d2b447769c71	documentation
+docs/design/mlbenchmarks-book-review.md	42596	6791e4f783c234f4705fe8f2214b284516450a6b	documentation
+docs/design/mlbenchmarks-review/observations.json	21627	085f7892ebb41d505c8643b475908cdabb7acc51	supporting artifact
+docs/design/mlbenchmarks-review/probes.mts	17474	452ef049600049fdf496503d9dc21401ef1ac14d	supporting artifact
+docs/design/mlbenchmarks-review/sources.json	8608	ae6f19b057f039967e43d3737a134ba4e541ac0d	supporting artifact
+docs/design/statistics-decisions.md	16781	d27e1e19c18060a6bda84d24b51608086a14d598	documentation
+docs/diagnosis.md	3022	d745732114a00fbede49116020a3016e1dba6276	documentation
+docs/distributed-driver.md	7590	2fd5fa97d1e4ecad501840e93060fe677292f16a	documentation
+docs/eval-fixtures.md	3419	c940f0d5452b466cb793b25513e44534c97bb32c	documentation
+docs/eval-surface-map.md	16970	8f115ce6e31ee5241d88162240cf278ee780d750	documentation
+docs/evaluation-integrity.md	18642	e13d15463f2faf5f069d0f96c02bdf9070ca922e	documentation
+docs/evaluator-construction.md	5264	142dedbfaf6eba4252a5e05a79eb4db04d945a76	documentation
+docs/experiment.md	23438	d3103f5819fa8c48aef975c3222f13784a1c4047	documentation
+docs/feature-guide.md	11351	c61e199fc99b10946e49f567afcd51ed552ca980	documentation
+docs/feedback-trajectories.md	9883	9db8289bd9e139874baa129b66935c66f4e91a8b	documentation
+docs/finding-layers.md	14583	976427b65b5f864d517b1abdd13f816f027b96fd	documentation
+docs/hosted-ingest-spec.md	6768	c6a95c466b6a7c1cf35ebb3fe7f0fdea3152959c	documentation
+docs/http-dispatch.md	3140	5d3af93dee41631db2d637d90ca36d26a2b50711	documentation
+docs/insight-report.md	12664	20b00fa8aabbcbacba1a0e0029b4383c18d39296	documentation
+docs/integration-launch-gates.md	2291	e8543d84bb447ea903812162554d550c9d3ff73f	documentation
+docs/knowledge-readiness.md	2477	c87292eadbd103809c4da6be8163b1f10010f569	documentation
+docs/multi-turn-optimization.md	7366	c0c222c633ecf7f78827aa564fa0b29a1ffe246d	documentation
+docs/multishot-golden-records.md	7502	e01f2802adb84a0201f99467bc1068d4fe09e990	documentation
+docs/organization-features.md	10749	ad5e06038fdbccc88fab07f7ce57d8ce395a8df0	documentation
+docs/outcome-validity.md	21034	39afc1451dc0c63bc6aed56d83f11b71eca4a85d	documentation
+docs/plants.md	12417	3463029a74729964055da6a07e8afd39eaa18eaf	documentation
+docs/prime-analyst.md	9432	5651503236b6bc4e8166c727b1e219a16fa87380	documentation
+docs/produced-state.md	1626	e144524c46158215812e0dbc373d622acd35746e	documentation
+docs/product-eval-adoption.md	7159	fe96991676aff4d41cada4744569d19f4b28b282	documentation
+docs/profile-json-identity.md	1908	cb712c17816562395e450dd7899c0be778ba3b95	documentation
+docs/proofs/campaign-attempt-retention-20261001/README.md	4023	3d3a4923cffff8a4bde8c5179cfec921601d5683	documentation
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-judge-attribution/attribution_0/attempts/e7949644-3d60-4ab9-817e-f80d0a48f5d8/attempt-1/artifacts/capture.json	60	f7009e4eef056a29d3c53d1f3831057b4eccbc12	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-judge-attribution/attribution_0/attempts/e7949644-3d60-4ab9-817e-f80d0a48f5d8/attempt-1/identity.json	290	b30178b1fbee524c73ef5d9925c3e942f5166488	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-judge-attribution/attribution_0/attempts/e7949644-3d60-4ab9-817e-f80d0a48f5d8/attempt-1/result.json	541	90286a370858a273028aac564f892d07a175eb19	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-judge-attribution/attribution_0/attempts/e7949644-3d60-4ab9-817e-f80d0a48f5d8/attempt-1/trace/spans.jsonl	0	e69de29bb2d1d6434b8b29ae775ad8c2e48c5391	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-judge-attribution/attribution_0/cached-result.json	541	90286a370858a273028aac564f892d07a175eb19	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-judge-attribution/attribution_0/latest-attempt.json	66	2fa78b7bb9b99e07f4474f5c12562d58dcc94c86	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-legacy/capture-retention_0/attempts/7c7718f6-c85e-4867-9e3a-13ef9513de80/attempt-1/artifacts/captured-response.json	84	8a2941d2e9e98bea81e99d1d1582b72f38d788fc	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-legacy/capture-retention_0/attempts/7c7718f6-c85e-4867-9e3a-13ef9513de80/attempt-1/identity.json	302	be05108706d7d120eb790795e505c2102efe10ed	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-legacy/capture-retention_0/attempts/7c7718f6-c85e-4867-9e3a-13ef9513de80/attempt-1/result.json	432	093f439c9ecf4e1fcfd140605a7fb121fe891d42	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-legacy/capture-retention_0/attempts/7c7718f6-c85e-4867-9e3a-13ef9513de80/attempt-1/trace/spans.jsonl	100	5deb6193e7b4ba42fb867834f3871c0b10caa729	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-legacy/capture-retention_0/cached-result.json	493	1d4e03462a3d4278b67033709871f6bb8691d67b	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-legacy/capture-retention_0/captured-response.json	174	dd9615d46942af564ac31f74d0b680d5737aff14	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-legacy/capture-retention_0/failure-receipt.json	2258	a82bfe26d82f7b4aadb06c2d14d6a877d9ecc1d0	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-legacy/capture-retention_0/latest-attempt.json	66	d67c72b7a6d9a00a3aa5da5ee9a522e23a814b30	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-legacy/capture-retention_0/spans.jsonl	114	25b72dc2b1a564a299d86ab81e84314b9a9a2fe2	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/baseline/capture-retention_0/attempts/3652118b-e1dc-4b17-bc15-6b802dc71eb1/attempt-1/artifacts/captured-response.json	85	9659e3ad6a2254d77fbe302ac6aba9b4714af3d7	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/baseline/capture-retention_0/attempts/3652118b-e1dc-4b17-bc15-6b802dc71eb1/attempt-1/identity.json	302	084d8cd70980b0130b59914ea6987f99edb8b256	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/baseline/capture-retention_0/attempts/3652118b-e1dc-4b17-bc15-6b802dc71eb1/attempt-1/result.json	556	0cf019c5e0aaf5cf19476e6d130e9eaa5c146915	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/baseline/capture-retention_0/attempts/3652118b-e1dc-4b17-bc15-6b802dc71eb1/attempt-1/trace/spans.jsonl	129	d186a1ccb201dd27cc2e4bd23750f00d2131249e	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/baseline/capture-retention_0/cached-result.json	556	0cf019c5e0aaf5cf19476e6d130e9eaa5c146915	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/baseline/capture-retention_0/latest-attempt.json	66	7871439024e40c673d61efd2b27303c1c401f9d2	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/candidates/42b3fec6b7e55008/capture-retention_0/attempts/40e411fe-ad12-4e6b-a279-2cf07c356a2f/attempt-1/artifacts/captured-response.json	93	382ec37624da55d0be75bbf805f5118c8a61383f	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/candidates/42b3fec6b7e55008/capture-retention_0/attempts/40e411fe-ad12-4e6b-a279-2cf07c356a2f/attempt-1/failure-receipt.json	2218	6e74e4d91d04131557c8164ffadc86f5528da2df	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/candidates/42b3fec6b7e55008/capture-retention_0/attempts/40e411fe-ad12-4e6b-a279-2cf07c356a2f/attempt-1/identity.json	302	fff03ea1c56471bb6c3250a83f9339e94ca4a7b5	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/candidates/42b3fec6b7e55008/capture-retention_0/attempts/40e411fe-ad12-4e6b-a279-2cf07c356a2f/attempt-1/result.json	484	417c4f24f255c5ded2ac09e62e14eba462179547	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/candidates/42b3fec6b7e55008/capture-retention_0/attempts/40e411fe-ad12-4e6b-a279-2cf07c356a2f/attempt-1/trace/spans.jsonl	137	58d4d54e6d6c8f8e91960e7e66b75ea5b1bdc50f	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/candidates/42b3fec6b7e55008/capture-retention_0/latest-attempt.json	66	9cc78a33f42aa0404067bda5402728e214a41541	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/candidates/87740cc101602a08/capture-retention_0/attempts/9e7da63e-2d19-4ec1-a5ec-ec804e2b0f40/attempt-1/artifacts/captured-response.json	94	014c88ba348b8e6f2ea7d28bb2760c3b7b3907f4	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/candidates/87740cc101602a08/capture-retention_0/attempts/9e7da63e-2d19-4ec1-a5ec-ec804e2b0f40/attempt-1/identity.json	302	56a142f24ba0a46db5b2c27a1e6cbdf51c7c1fff	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/candidates/87740cc101602a08/capture-retention_0/attempts/9e7da63e-2d19-4ec1-a5ec-ec804e2b0f40/attempt-1/result.json	565	d76dc640fc3a75c2961a8c31bbe4906d4a22c63c	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/candidates/87740cc101602a08/capture-retention_0/attempts/9e7da63e-2d19-4ec1-a5ec-ec804e2b0f40/attempt-1/trace/spans.jsonl	138	8d621149f39e3a9ab2f230170eaad2b98a758980	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/candidates/87740cc101602a08/capture-retention_0/cached-result.json	565	d76dc640fc3a75c2961a8c31bbe4906d4a22c63c	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/candidates/87740cc101602a08/capture-retention_0/latest-attempt.json	66	1a065805a25b95b56692919900ecb8f440c5c4c0	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/first-interruption.json	903	aedb04e03972c9888fc87451bf6fc6c849cdaf46	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/search/blobs/19147243d263e55b1eaf1c940691947382a7cce17c5f49e4a4da765a473d2a55.json	249	dfe397398f1cd84923abcafe1068f0fb5a43bc74	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/search/blobs/5dd0d871d559d1c55b2ac04b3fbd26d62f7c9e25d7632d4542502cd292818fc0.json	1280	f8ed42105850bc0730fb0513fd6a2f510e3dd2c5	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/search/blobs/5de45d632937e75ff90fec9f1f2ec425904d3632da71f6b26f83b1e1eb8cde5a.json	47	a4257d13c8c48eedf87ec1c3554dc428c043c7b7	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/search/blobs/6caba627806e499aa3d9e156aec9d5a731a3ef30e29756d343b85b7217c77c11.json	55	eba57f42c0676e75770be083a37b14675cfcc1c6	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/search/blobs/ce2770851b3b7651f27cedcbad0372b9191e9a9b016665987e3ddd2ad53012b5.json	1280	4c0f904f3b0242a07e8d6a4d0db3d5395fc08101	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/search/blobs/d8ac4ba8d9844afb4defa5cd277fe3cb944d99e58cf41c07d3ae199b6f467966.json	56	c90ec76474c99f595e3106380fb12a0d0c130c71	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/search/blobs/f59a02035fe96ea2f5582dd715d2e3ad8c184ae959310978962f1ac0780753bd.json	250	9e393e347f4db6308c4964ba370c4aa236cc946e	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/search/ledger.jsonl	22813	9ec00d400eeb768037dcd855a27eb5c4166b5162	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-optimization/search/ledger.jsonl.head	102	d138035e882e9d60ae7b9222344e8da9474bc248	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-path-guard/capture-retention_0/attempts/3c8272d6-d35b-477e-9d08-085261b8dc64/attempt-1/artifacts/capture.json	17	d505917ca7b868a3842480bd8c5f90a52b3254e4	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-path-guard/capture-retention_0/attempts/3c8272d6-d35b-477e-9d08-085261b8dc64/attempt-1/identity.json	302	5725e9f3a502e57a191f57ece9b128fbd95bd6d0	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-path-guard/capture-retention_0/attempts/3c8272d6-d35b-477e-9d08-085261b8dc64/attempt-1/result.json	649	439fe9942d9edad008b860272b5a9ac3394d4180	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-path-guard/capture-retention_0/attempts/3c8272d6-d35b-477e-9d08-085261b8dc64/attempt-1/trace/spans.jsonl	0	e69de29bb2d1d6434b8b29ae775ad8c2e48c5391	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-path-guard/capture-retention_0/cached-result.json	649	439fe9942d9edad008b860272b5a9ac3394d4180	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-path-guard/capture-retention_0/latest-attempt.json	66	9e4535564d7804ac672bc58bea8bc8b1edfd61cd	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-resume/capture-retention_0/attempts/2b022ccb-adb3-4468-8c21-48ee82d0634a/attempt-1/artifacts/captured-response.json	174	05a61cd37eec66fe736bbfd69f79b6c7792ffb17	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-resume/capture-retention_0/attempts/2b022ccb-adb3-4468-8c21-48ee82d0634a/attempt-1/failure-receipt.json	2651	57327a37fed1e4cb896144e9024a8399129303f3	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-resume/capture-retention_0/attempts/2b022ccb-adb3-4468-8c21-48ee82d0634a/attempt-1/identity.json	302	aaa502503a47ea9291be88707be9911443900233	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-resume/capture-retention_0/attempts/2b022ccb-adb3-4468-8c21-48ee82d0634a/attempt-1/result.json	616	623309389cc187b6a5f4c03ee9a5feb76ad56642	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-resume/capture-retention_0/attempts/2b022ccb-adb3-4468-8c21-48ee82d0634a/attempt-1/trace/spans.jsonl	295	bb119898d1f4610aa5f74e0862942f473dfcc7da	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-resume/capture-retention_0/attempts/c4859951-1e7c-4d23-b89a-0ca8fa79e2cf/attempt-1/artifacts/captured-response.json	174	fe39dee8ce3209623d1800a493ad4086b3bcaf83	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-resume/capture-retention_0/attempts/c4859951-1e7c-4d23-b89a-0ca8fa79e2cf/attempt-1/identity.json	302	0d44aab672350b9873ab77fa7d696e62cb6bd9e5	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-resume/capture-retention_0/attempts/c4859951-1e7c-4d23-b89a-0ca8fa79e2cf/attempt-1/result.json	680	3f4e3696c4d57299d0da1459d0135d03d473fd06	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-resume/capture-retention_0/attempts/c4859951-1e7c-4d23-b89a-0ca8fa79e2cf/attempt-1/trace/spans.jsonl	295	e0091b4771aca0b246ebfb3e8212a5ce59baddc3	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-resume/capture-retention_0/cached-result.json	680	3f4e3696c4d57299d0da1459d0135d03d473fd06	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-resume/capture-retention_0/latest-attempt.json	66	fb5fb95c540127878231a0f1e8315e73c0721065	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-resume/observation.json	20473	cfa0b4e62e9aee9be204d682d1d96f0f9b5432fe	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-retry/capture-retention_0/attempts/74c13884-d47e-4b6d-a823-5bd44ee0e6cb/attempt-1/artifacts/captured-response.json	174	25848dbca10006b6170ca146f30fe847413ae12f	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-retry/capture-retention_0/attempts/74c13884-d47e-4b6d-a823-5bd44ee0e6cb/attempt-1/failure-receipt.json	2650	09f13770c29609b931802c325a1543c158d50668	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-retry/capture-retention_0/attempts/74c13884-d47e-4b6d-a823-5bd44ee0e6cb/attempt-1/identity.json	302	c856756178ed579ea89383b946f2ffd24fd702a8	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-retry/capture-retention_0/attempts/74c13884-d47e-4b6d-a823-5bd44ee0e6cb/attempt-1/result.json	616	966c59607444247da9b6bfaa2bb313d52acf8e11	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-retry/capture-retention_0/attempts/74c13884-d47e-4b6d-a823-5bd44ee0e6cb/attempt-1/trace/spans.jsonl	295	caedd7005bf2d5394b41b269ad83286c81d2f7c4	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-retry/capture-retention_0/attempts/74c13884-d47e-4b6d-a823-5bd44ee0e6cb/attempt-2/artifacts/captured-response.json	174	218e8136d62eacd12aa9b3ee9447293f2ee5e98e	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-retry/capture-retention_0/attempts/74c13884-d47e-4b6d-a823-5bd44ee0e6cb/attempt-2/identity.json	302	a7ebbc5d81c2ed6abbe53f9efc226ba0f3c199c4	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-retry/capture-retention_0/attempts/74c13884-d47e-4b6d-a823-5bd44ee0e6cb/attempt-2/result.json	737	21e82ca1d9234153fde80281eecda4bdd9b1285c	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-retry/capture-retention_0/attempts/74c13884-d47e-4b6d-a823-5bd44ee0e6cb/attempt-2/trace/spans.jsonl	295	9f9981cce5d2c9bd053317f091005cda626fb98f	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-retry/capture-retention_0/cached-result.json	737	21e82ca1d9234153fde80281eecda4bdd9b1285c	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-retry/capture-retention_0/latest-attempt.json	66	5099bf63618df15b0e74e2404f0bc92be993bc0f	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-retry/observation.json	17691	ed46c87b0bd89c09c49c3b5207476fa54e02d3b0	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/after-summary.json	66048	37a21935a43ebcf714d9cd284fcc9499d02728a0	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/judge-attribution.json	4269	52109fd57eb42421f7dff75f221c2b219bd5bf8a	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/qualification.log	425	4d283eb3410af29c90ab7c1df7e8f5b8b8ea3e10	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/qualify.mjs	9660	f63805558676de79b220e025ee426ed38f221828	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/reproduce.mjs	2819	e3d00f5a0e35285fef5436098c62ff5285a0afce	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/reproduction-resume/capture-retention_0/cached-result.json	435	aec6d150e8374ade2ab1eb7c96b3d06de8ead58e	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/reproduction-resume/capture-retention_0/captured-response.json	114	a0c0c7c4348bd97919469d47ca0c24e46a5196a1	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/reproduction-resume/capture-retention_0/failure-receipt.json	2259	b9a5787a046dbece4ef761620afe08c0bbe8f535	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/reproduction-resume/capture-retention_0/spans.jsonl	173	d198e2ea968e70842219b3f191c43d7d86be0df7	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/reproduction-resume/observer-retained-captures.json	723	a205d81f28a8710402a350340d6a70633119b2b7	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/reproduction-retry/capture-retention_0/cached-result.json	453	a1295c59b767496b4ab0ce4eda6904ea05518292	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/reproduction-retry/capture-retention_0/captured-response.json	114	bc4ed9e02fc0eed7f2b1aa0458d0d290cafa4d9e	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/reproduction-retry/capture-retention_0/failure-receipt.attempt-1.json	2259	a6149bca0d97a2145cefc46282b167dd5fddb1a2	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/reproduction-retry/capture-retention_0/spans.jsonl	173	ad26c4a8542a6afafa604490cb8a8969a22f536f	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/reproduction-retry/observer-retained-captures.json	721	bc64ad69f948e5c0aa8ddf7f5923eae72711f966	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/reproduction-summary.json	11944	22bab82a99c272944d1ff35a3ca3f91aa3cf1eb5	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/reproduction.log	410	782939fd76dc5c84138a9ff63ea00a93118c3648	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/source-and-build.json	79503	eaa7702b10d832dc34c8dce5559117b7f0a19fd7	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/typecheck.log	15	f5b99e8a88f3351bff2d974f340241915d097a47	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/current/verify-package.log	9755	451441f0255aefd1e9cb484e955e5861fd3a37d3	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-legacy/capture-retention_0/attempts/33d57ccb-d4d8-4c23-92e3-c1ddf7db6058/attempt-1/artifacts/captured-response.json	84	47a946546a5d3f06ef5785531272b812734fda8e	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-legacy/capture-retention_0/attempts/33d57ccb-d4d8-4c23-92e3-c1ddf7db6058/attempt-1/identity.json	302	34a29c3848af23dd4b1119a898253b53763008e1	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-legacy/capture-retention_0/attempts/33d57ccb-d4d8-4c23-92e3-c1ddf7db6058/attempt-1/result.json	432	22b051d2c69664163a7cd6c5dddbd5cdf26ff7c5	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-legacy/capture-retention_0/attempts/33d57ccb-d4d8-4c23-92e3-c1ddf7db6058/attempt-1/trace/spans.jsonl	100	3dcaad5cb8e0ab025c6de28ff31c25f7575db976	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-legacy/capture-retention_0/cached-result.json	493	1d4e03462a3d4278b67033709871f6bb8691d67b	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-legacy/capture-retention_0/captured-response.json	174	dd9615d46942af564ac31f74d0b680d5737aff14	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-legacy/capture-retention_0/failure-receipt.json	2258	a82bfe26d82f7b4aadb06c2d14d6a877d9ecc1d0	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-legacy/capture-retention_0/latest-attempt.json	66	ceba8c443f8db88af2e674ef2287d7e71cdcd9ec	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-legacy/capture-retention_0/spans.jsonl	114	25b72dc2b1a564a299d86ab81e84314b9a9a2fe2	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-optimization/baseline/capture-retention_0/attempts/6b25a1d2-5324-445b-b59d-bdc7381cd4b4/attempt-1/artifacts/captured-response.json	85	726f7f703041906d3fd2832138ad11e27d31f6e9	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-optimization/baseline/capture-retention_0/attempts/6b25a1d2-5324-445b-b59d-bdc7381cd4b4/attempt-1/identity.json	302	9558112870e0b508e97853a924ed7c5ad482157d	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-optimization/baseline/capture-retention_0/attempts/6b25a1d2-5324-445b-b59d-bdc7381cd4b4/attempt-1/result.json	433	65428cfcbfcecc6d6514fe3463221005c76899a9	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-optimization/baseline/capture-retention_0/attempts/6b25a1d2-5324-445b-b59d-bdc7381cd4b4/attempt-1/trace/spans.jsonl	129	ac0ddfed43d97d1f8db3567fef6ef209b59b40bf	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-optimization/baseline/capture-retention_0/cached-result.json	433	65428cfcbfcecc6d6514fe3463221005c76899a9	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-optimization/baseline/capture-retention_0/latest-attempt.json	66	9a658f383ea05d0c742ff6a072355978c3ca4d34	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-optimization/first-interruption.json	127	e92fa2b4d52ef66fe84d231eb7e19af09579c3bc	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-optimization/search/blobs/5de45d632937e75ff90fec9f1f2ec425904d3632da71f6b26f83b1e1eb8cde5a.json	47	a4257d13c8c48eedf87ec1c3554dc428c043c7b7	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-optimization/search/ledger.jsonl	7709	b13d84edc4cf8af6e6411e23db3f8b8be5c14370	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-optimization/search/ledger.jsonl.head	101	eb626fcb5ee76225e3b919d053d0bcd396267d6b	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-path-guard/capture-retention_0/attempts/723fa9c6-099e-437c-bddf-a4cbd28a8508/attempt-1/artifacts/capture.json	17	d505917ca7b868a3842480bd8c5f90a52b3254e4	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-path-guard/capture-retention_0/attempts/723fa9c6-099e-437c-bddf-a4cbd28a8508/attempt-1/identity.json	302	dfdeb540d331c507599dfa080e32d150657c2d83	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-path-guard/capture-retention_0/attempts/723fa9c6-099e-437c-bddf-a4cbd28a8508/attempt-1/result.json	649	b456beab1c54c86c772e6ae6175017488b3f748a	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-path-guard/capture-retention_0/attempts/723fa9c6-099e-437c-bddf-a4cbd28a8508/attempt-1/trace/spans.jsonl	0	e69de29bb2d1d6434b8b29ae775ad8c2e48c5391	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-path-guard/capture-retention_0/cached-result.json	649	b456beab1c54c86c772e6ae6175017488b3f748a	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-path-guard/capture-retention_0/latest-attempt.json	66	5795727f433e604e7e9716e6947e415729c90e01	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-resume/capture-retention_0/attempts/06db3429-c5c6-42c1-8623-08e2da1f563e/attempt-1/artifacts/captured-response.json	174	f94a5a5bbccb0251705784c42292e72505a62673	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-resume/capture-retention_0/attempts/06db3429-c5c6-42c1-8623-08e2da1f563e/attempt-1/failure-receipt.json	2202	43a33369a331863de99bc536fd14f6be06b582da	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-resume/capture-retention_0/attempts/06db3429-c5c6-42c1-8623-08e2da1f563e/attempt-1/identity.json	302	634f0689a50e1296d87b162017c46101ae124033	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-resume/capture-retention_0/attempts/06db3429-c5c6-42c1-8623-08e2da1f563e/attempt-1/result.json	504	af076769a7ef310927290d2919688e3dcad9b984	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-resume/capture-retention_0/attempts/06db3429-c5c6-42c1-8623-08e2da1f563e/attempt-1/trace/spans.jsonl	173	0cf992093634e0704b04044271f53bc3a6e08923	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-resume/capture-retention_0/attempts/d49f7e40-c4d2-4cb6-98d1-5e49f45c6e2c/attempt-1/artifacts/captured-response.json	174	3f171b839d8fba8d869690fa240e0b8935716bc0	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-resume/capture-retention_0/attempts/d49f7e40-c4d2-4cb6-98d1-5e49f45c6e2c/attempt-1/identity.json	302	cb0cb240dceedef255db3c5b0616b66e5bf842f7	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-resume/capture-retention_0/attempts/d49f7e40-c4d2-4cb6-98d1-5e49f45c6e2c/attempt-1/result.json	568	1af280eb748f04951f30e3bb30d99e719f7e9b09	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-resume/capture-retention_0/attempts/d49f7e40-c4d2-4cb6-98d1-5e49f45c6e2c/attempt-1/trace/spans.jsonl	173	f0c63cacedd734df9e8499fa6e0a2d334e9a03c6	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-resume/capture-retention_0/cached-result.json	568	1af280eb748f04951f30e3bb30d99e719f7e9b09	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-resume/capture-retention_0/latest-attempt.json	66	c9998bed7939faf2a279efe785d6a25f6918cb62	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-resume/observation.json	16126	342f036d590357d82ab63fc63d16677a0da53340	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-retry/capture-retention_0/attempts/cf34f352-67e5-4e8b-a510-0e896bcc96fc/attempt-1/artifacts/captured-response.json	174	7b1d2406f9b961cce1f45075eb7be5c3f0bab56d	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-retry/capture-retention_0/attempts/cf34f352-67e5-4e8b-a510-0e896bcc96fc/attempt-1/failure-receipt.json	2201	62f709d9c3e62a6c4df2537da813e5bf9d5ba92d	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-retry/capture-retention_0/attempts/cf34f352-67e5-4e8b-a510-0e896bcc96fc/attempt-1/identity.json	302	93ec10151cf425ed64fcd49d3103c9919111776a	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-retry/capture-retention_0/attempts/cf34f352-67e5-4e8b-a510-0e896bcc96fc/attempt-1/result.json	504	a4bb2fdb55b7560a76f1191753e52eae1aefd5c3	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-retry/capture-retention_0/attempts/cf34f352-67e5-4e8b-a510-0e896bcc96fc/attempt-1/trace/spans.jsonl	173	46780bb6c50cf506e5a4a7c8f9b3b6159dc376df	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-retry/capture-retention_0/attempts/cf34f352-67e5-4e8b-a510-0e896bcc96fc/attempt-2/artifacts/captured-response.json	174	6980324c2fd8e2b3f84441a6ed02025a4ad473b6	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-retry/capture-retention_0/attempts/cf34f352-67e5-4e8b-a510-0e896bcc96fc/attempt-2/identity.json	302	5349d5f3891b777abbee9956c9998e66c6c16b7e	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-retry/capture-retention_0/attempts/cf34f352-67e5-4e8b-a510-0e896bcc96fc/attempt-2/result.json	586	df5bc81481905ecdf02d68a58860cab380a81c97	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-retry/capture-retention_0/attempts/cf34f352-67e5-4e8b-a510-0e896bcc96fc/attempt-2/trace/spans.jsonl	173	713862b236f9ae04a137537a9219a7f2537652dc	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-retry/capture-retention_0/cached-result.json	586	df5bc81481905ecdf02d68a58860cab380a81c97	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-retry/capture-retention_0/latest-attempt.json	66	1e5770b3bc1846eea5909e3c995682db65b45f44	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/after-retry/observation.json	13751	a5cbcc025b1865152d885622c830d388afff70c9	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/before-resume/capture-retention_0/cached-result.json	493	1d4e03462a3d4278b67033709871f6bb8691d67b	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/before-resume/capture-retention_0/captured-response.json	174	dd9615d46942af564ac31f74d0b680d5737aff14	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/before-resume/capture-retention_0/failure-receipt.json	2258	a82bfe26d82f7b4aadb06c2d14d6a877d9ecc1d0	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/before-resume/capture-retention_0/spans.jsonl	114	25b72dc2b1a564a299d86ab81e84314b9a9a2fe2	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/before-resume/observation.json	6487	06068e39f2b4e2c57ad8640b19d94fe49c276797	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/before-retry/capture-retention_0/cached-result.json	509	8db724a197dfa677813fb38900e7b9bf1cf770d3	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/before-retry/capture-retention_0/captured-response.json	174	165f57ddb5b01e9951d3571ae5440ffe9d8c15cb	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/before-retry/capture-retention_0/failure-receipt.attempt-1.json	2258	8d0bcf293a8c1412a55be695bae4e6daf71d3fee	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/before-retry/capture-retention_0/spans.jsonl	114	b73ed86d37ee5691becda5c80b729d17361c78b2	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/before-retry/observation.json	4052	6854f4fc36d216e27df008cd561e016f0fb200d9	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/before-summary.json	11201	c431d3e85acb9b539f643b043b068118ff75a096	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/build.attribution.log	42366	76c6f1d86ee3d4bc804f9455f9f667ad05096dce	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/build.final.log	42366	9f5f05bbf1be97fac0fc6871d6160b27dd507213	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/build.log	42529	8e5e128f26831deb5a29b4641b143bc5042ef370	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/qualification.log	604	f45f5f0f9f60843e1ba4eb0db5eabc242a9e1a2f	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/qualification.wrong-root.log	473	8e432fdc8bfeb725a6ec3561332cab62cf7856e1	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/qualify.mjs	8498	f6e4bf77481536b0d461b609de5333e061f950a7	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/artifacts/predecessor/qualify.wrong-root.mjs	8489	ac393538b5590c0eb444db9eb695c2b58a47b8fb	supporting artifact
+docs/proofs/campaign-attempt-retention-20261001/manifest.json	37423	abd92cfde7dd0b30af4f18d9f843410bc566991d	supporting artifact
+docs/proofs/router-cache-usage-20261001/after.json	68696	9d48e83cdb3a5c1ff535779a893305c3c41a41dc	supporting artifact
+docs/proofs/router-cache-usage-20261001/component-projections.json	25504	b9d7f4b90d89d0b345017c1d54dbcbb039ba2972	supporting artifact
+docs/proofs/router-cache-usage-20261001/component-projections.nested-only.json	8859	d7ea15c328049b74c1303be2747f79af24e28179	supporting artifact
+docs/proofs/router-cache-usage-20261001/manifest.json	954	a1eb38f47b3be8f4923ac7773a82390e27ae02dd	supporting artifact
+docs/proofs/router-cache-usage-20261001/summary.json	2241	a38a160fa6a8e8d91a3e84d7a12351112bef9ef4	supporting artifact
+docs/proofs/router-cache-usage-20261001/summary.nested-only.json	1359	0b566714d5813aa0bfdcff515f6e892d487cad7e	supporting artifact
+docs/public-api.md	157149	da40258d3777e62663d14f4a8c9e6073e8186527	documentation
+docs/quickstart-external.md	10935	814b7cefc5a6ba92fe72aecc61259ccb64717e1b	documentation
+docs/real-work.md	15648	deb555d804f565685a14c294d4cdf64346964b0a	documentation
+docs/redaction.md	6752	f61cea6fb8643a7f468d19d10c91c8bd9c7deabb	documentation
+docs/research-report-methodology.md	9890	f86ba1a7fd49308656b288c475ac9711de0e4b6e	documentation
+docs/retained-dispatch.md	4342	210b124e73dbd3329ea8b34fb4751089763df8a0	documentation
+docs/rollout.md	45089	d888abda2943e808820b17d4079dfacc18c37edc	documentation
+docs/search-ledger.md	106433	ea3623172d920bb34c63abb50915a65df187b196	documentation
+docs/skill-eval.md	10159	2ca4caddc58e39af78af85a0f71ae26a0c78e82f	documentation
+docs/stages-and-paths.md	13044	f650077ce094fc066d32008b0156ac4d106faed8	documentation
+docs/statistical-evidence.md	7713	5368e320d12af08cc58c885db5959a80c0684473	documentation
+docs/systemone-behavior-review.md	13197	481a85d1692f30ea7a57b7505065d5cb5409b468	documentation
+docs/systemone-integrations.md	4236	61309187e0ed206c1afb276eb1a03a46483266ca	documentation
+docs/systemone-replay.md	2505	d2169ebd08c2d563aa2009a1c05b080ebc0de410	documentation
+docs/systemone.md	21630	803c444f93a4b751412da7c0715716b2f3ef931a	documentation
+docs/trace-analysis.md	23441	e5049ebb092f5dbe345d4e649d2778a1f2e794f2	documentation
+docs/trace-contracts.md	10440	8648218fb13a8726514aa0a6545bb9f12279733b	documentation
+docs/trace-repair-admission.md	22789	5c6c5d9625ce20b481a4b3faaaeed9e32d2b6e57	documentation
+docs/trace-repair-analyst-arms.md	8340	c4a853a1b7e828424326c79cf6d4cbcbdaea3935	documentation
+docs/trace-repair-continuation.md	6030	b68f5a47749fe88c4eea71d9fc45f6b2a4d7d223	documentation
+docs/trace-repair-free-lunch.md	8335	fd08b9e819895c1db2f4d6b812fc1c2017900795	documentation
+docs/trace-repair-gated-stop.md	7509	f3c38e3c14129119a9c6ff3759085eef1dfc0984	documentation
+docs/trace-repair-grader.md	9952	544548e912ef52b30949d7f8888e4477bcadfda9	documentation
+docs/trajectory-optimization.md	2587	9e33c7c54a9c5c33878135957d0ce27856828efa	documentation
+docs/trajectory-replay.md	7728	f3c04a73a524222b5f8a230baf8559f9729cdf5a	documentation
+docs/verdicts.md	6730	19293cc0d298b02a665f510824d7b365d490647d	documentation
+docs/verification-strategies.md	8848	741eb4425899c95183e269579a5f0ccd239c1ea6	documentation
+docs/verified-labels-flywheel.md	5472	0d7ddf9c29a4b89d775c7d873401af7746abdb8d	documentation
+docs/wire-protocol.md	11000	df42475a991587fc954d1162dfc1be45378088e9	documentation
+docs/world.md	9242	016ba76b9ef8b5596732c06dc689b372683b8d4c	documentation
+evidence/README.md	2680	6965bf4bea91c4f87fd6fd81d827aff6aecdfd80	readme
+examples/README.md	6015	403ec34e69e473525a7b9061cd30432bf51621c3	readme
+examples/adapt-a-text-optimizer/README.md	2789	e3dd877a78a7bdcb845a8da3af2f0868ec53b797	readme
+examples/agent-engine-optimizer/README.md	5056	a6de8493f05566bfe1b852be110d245f98ae67e6	readme
+examples/analyze-existing-runs/README.md	2283	11a928acdab9851a90de06e1f8abe18171a09790	readme
+examples/benchmarks/README.md	12040	f2901dc7d70f69007f7a2d43e86f711ea6c911d5	readme
+examples/benchmarks/appworld/README.md	8034	8fa29b5016cfd65680ae840661ff685c71b3ff30	readme
+examples/benchmarks/research/README.md	17829	964e8db01a5693d28d6250e5bbbc03a704853780	readme
+examples/compare-optimization-methods/README.md	7505	ad7a43442120b10f1dac5e9f59679b7066f89aef	readme
+examples/custom-trace-analyst/README.md	2598	8c95e05c2dd10d3df94eb53c69ebec2053097ebe	readme
+examples/customer-feedback-loop/README.md	1874	1004992b88c474ee2985fe0645167de1819e6051	readme
+examples/customer-otel-traces/README.md	1938	2375d62ee5c1a05037ae7df8ba02b2bce45e31ea	readme
+examples/design-search/README.md	2515	1162fd95bbe88a0a57cf8aceb3b7a6eded0712d8	readme
+examples/distributed-driver/README.md	2836	0aafefe8c34bd82ac3eb312cd9fe0a82592d96e5	readme
+examples/eval-fixtures-quickstart/README.md	791	03bfed0d733bbb6a361b3467dbfa2b8fe91fce5e	readme
+examples/evaluate-a-change/README.md	1757	a6dd3f8143f89c4886d3cfedab1c76351377d896	readme
+examples/evaluation-integrity/README.md	1442	2215d2b7cfe56ba8842447aeecbcc94faae3ef09	readme
+examples/fine-tune-with-prime-rl/README.md	6181	77e7be872e6a223c0ac0502479292bd7d6d057d2	readme
+examples/foreign-agent-quickstart/README.md	4500	9db4c8dffc5dcb59ce4496b81bb8b072cf0de753	readme
+examples/held-out-gate/README.md	1625	2b37546e473928d1f250e9ad688805e4c5969460	readme
+examples/hosted-ingest-server/README.md	2197	446ef883d5e659c1a72e2421111a484e97cd5a72	readme
+examples/measure-validity/README.md	5726	3c8e5791a95cf86915e1e82ac67d1c1c24a28e74	readme
+examples/multi-turn-optimization/README.md	2160	d04c7bf7bf35b1d13f5350faa6dbf31c7983ec1b	readme
+examples/plan-before-you-spend/README.md	2499	cfb403691c4e9c028fa096098e3f007f8bd6b3ea	readme
+examples/profile-matrix-report/README.md	4653	bddf7069955e6f542e8c4d65cca486a6805c9e91	readme
+examples/profile-matrix/README.md	1807	20263e1299619a1f3618971cbef9da0f4f36c309	readme
+examples/publish-rl-dataset/README.md	4494	c984586ddc027ea4ca715db41908221063ef7be5	readme
+examples/same-sandbox-harness/README.md	1510	4d7f04ead4a18804288517ad6fa71fb33c58641c	readme
+examples/scorecard/README.md	1003	7659e0bd817dfffe200dbd448efd9bdf91804099	readme
+examples/sealed-experiment/README.md	2616	bbcd39bdb83df408b44a8c9783c16396c8439fe5	readme
+examples/self-improve-optimizer/README.md	5830	331421dc7350ad2ef12f4a07158dd7f0f58f2e52	readme
+examples/selfimprove-quickstart/README.md	2393	6583e924f57b0ee0e5509bd8c70a3b2ba1561967	readme
+examples/skill-eval/README.md	1204	8f0e175ec64c5165de434a59ddd7644174d856e3	readme
+examples/tinker-rollouts/README.md	4169	077b52c0647575e0857d35bc8a61b6bd6a6e4cac	readme
+examples/trajectory-optimization/README.md	1399	b935f209ba150e7215bd893a3f46a2a40ee053f9	readme
+examples/verify-without-an-answer-key/README.md	2709	886efca1d412c2df7c8fd289cddaeab1290f3d36	readme
+examples/world-launch-quarter/README.md	1973	36e96debefbb8c1051e4021d01e7479d883476a4	readme
+src/benchmarks/routing/README.md	2159	ad845a0906a3233f106f7e9234e89cdbd363e10f	readme
+tests/fixtures/agentrx-actor-boundary/README.md	1378	b914796936510679c5cc0667ee3c22ec8ed21a84	readme

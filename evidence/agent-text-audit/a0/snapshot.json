@@ -1,0 +1,13 @@
+{
+  "commit": "eb8cfd27c17e1cbc3e660d5de59fe287033e47c8",
+  "fileSizes": "Git blob bytes",
+  "boundary": ["docs/**", "all README files", "root instructions and vocabulary", "repository skills and cursor rules"],
+  "excludedRoots": ["archive", "benchmarks"],
+  "files": 296,
+  "proseFiles": 126,
+  "proseBytes": 1237530,
+  "supportingArtifacts": 170,
+  "supportingBytes": 705348,
+  "claimCoordinates": "inclusive 1-based lines in the pinned tree",
+  "claimReview": "Root instructions, repository skill, glossary and generated API census reviewed. Other prose pending."
+}
