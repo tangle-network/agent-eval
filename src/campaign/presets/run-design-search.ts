@@ -89,7 +89,7 @@ import {
 } from '../search-lane-blocks'
 import type { SearchLedger } from '../search-ledger'
 import { resolveSearchClaimForm } from '../search-ledger-constraints'
-import { readSearchBlob, searchOpeningHeader, SearchRecorder } from '../search-ledger-recording'
+import { readSearchBlob, SearchRecorder, searchOpeningHeader } from '../search-ledger-recording'
 import type {
   SearchArtifactRef,
   SearchClaimForm,
