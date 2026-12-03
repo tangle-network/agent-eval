@@ -1,0 +1,228 @@
+{
+  "run": "organization-historical-cap-audit-20261202a",
+  "basis": "completed attempts in recorded order, published cost field, final full-run cost; any eligible lone success is an oracle",
+  "totals": {
+    "firstLone": 4,
+    "fullThroughCap": 7,
+    "loneThroughCap": 8,
+    "teamThroughCap": 9
+  },
+  "cap": "12",
+  "rows": [
+    {
+      "firstLone": false,
+      "fullThroughCap": false,
+      "keyKind": "numeric",
+      "loneThroughCap": false,
+      "month": "september",
+      "problem": "p1",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": true,
+      "keyKind": "adjudication",
+      "loneThroughCap": false,
+      "month": "september",
+      "problem": "p9",
+      "teamThroughCap": true
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": true,
+      "keyKind": "numeric",
+      "loneThroughCap": false,
+      "month": "september",
+      "problem": "p12",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": true,
+      "fullThroughCap": false,
+      "keyKind": "numeric",
+      "loneThroughCap": true,
+      "month": "september",
+      "problem": "p25",
+      "teamThroughCap": true
+    },
+    {
+      "firstLone": true,
+      "fullThroughCap": true,
+      "keyKind": "adjudication",
+      "loneThroughCap": true,
+      "month": "september",
+      "problem": "p30",
+      "teamThroughCap": true
+    },
+    {
+      "firstLone": true,
+      "fullThroughCap": false,
+      "keyKind": "adjudication",
+      "loneThroughCap": true,
+      "month": "september",
+      "problem": "p37",
+      "teamThroughCap": true
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": false,
+      "keyKind": "adjudication",
+      "loneThroughCap": false,
+      "month": "september",
+      "problem": "p41",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": false,
+      "keyKind": "numeric",
+      "loneThroughCap": false,
+      "month": "september",
+      "problem": "p43",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": true,
+      "keyKind": "numeric",
+      "loneThroughCap": true,
+      "month": "september",
+      "problem": "p48",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": false,
+      "keyKind": "adjudication",
+      "loneThroughCap": false,
+      "month": "october",
+      "problem": "p11",
+      "teamThroughCap": true
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": false,
+      "keyKind": "adjudication",
+      "loneThroughCap": false,
+      "month": "october",
+      "problem": "p13",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": true,
+      "keyKind": "adjudication",
+      "loneThroughCap": true,
+      "month": "october",
+      "problem": "p15",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": false,
+      "keyKind": "adjudication",
+      "loneThroughCap": false,
+      "month": "october",
+      "problem": "p22",
+      "teamThroughCap": true
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": true,
+      "keyKind": "adjudication",
+      "loneThroughCap": true,
+      "month": "october",
+      "problem": "p24",
+      "teamThroughCap": true
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": false,
+      "keyKind": "adjudication",
+      "loneThroughCap": false,
+      "month": "october",
+      "problem": "p28",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": false,
+      "keyKind": "adjudication",
+      "loneThroughCap": false,
+      "month": "october",
+      "problem": "p29",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": false,
+      "keyKind": "adjudication",
+      "loneThroughCap": false,
+      "month": "october",
+      "problem": "p33",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": true,
+      "fullThroughCap": false,
+      "keyKind": "adjudication",
+      "loneThroughCap": true,
+      "month": "october",
+      "problem": "p38",
+      "teamThroughCap": true
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": false,
+      "keyKind": "adjudication",
+      "loneThroughCap": false,
+      "month": "october",
+      "problem": "p39",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": false,
+      "keyKind": "adjudication",
+      "loneThroughCap": false,
+      "month": "october",
+      "problem": "p40",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": false,
+      "keyKind": "adjudication",
+      "loneThroughCap": false,
+      "month": "october",
+      "problem": "p41",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": true,
+      "keyKind": "adjudication",
+      "loneThroughCap": true,
+      "month": "october",
+      "problem": "p42",
+      "teamThroughCap": false
+    },
+    {
+      "firstLone": false,
+      "fullThroughCap": false,
+      "keyKind": "adjudication",
+      "loneThroughCap": false,
+      "month": "october",
+      "problem": "p45",
+      "teamThroughCap": true
+    }
+  ],
+  "pins": {
+    "audit.py": "757340e41530c97910641b898e1591f2211903c2b46d79189d02ae3ca311333a",
+    "full_system.csv": "a081b908debff568c8020f99188baec2c768fefe5bdd88ed37548c11c124df27",
+    "keys.json": "c4b9d612f96dbba0f61de5a7aae0a0172d152fa58e85d7738297dd3553a696cb",
+    "panel.json": "1eb5c6b61e3e2c04cd94b76c3e28b8041690f384a50e7d0e8780f387e6a4ab0e",
+    "runs.csv": "0605de33ef73ffcdc8201b5aa0a8ac67ed441d1604eefbb4a96f34d3376af537",
+    "score.py": "10fec648d2eb992e71c945f9ea432259588674f02494c253226e79e1231fb677"
+  }
+}
