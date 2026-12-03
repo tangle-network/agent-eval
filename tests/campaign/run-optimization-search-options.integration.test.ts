@@ -117,7 +117,9 @@ it('opens the search it always opened when no search option is set', async () =>
   const header = events[0]!
   if (header.kind !== 'search-opened') throw new Error('the ledger does not start with its header')
   // The whole header, field by field: every value is what the run's options
-  // and defaults give, and only the clock is left out.
+  // and defaults give, and only the clock is left out. Its one artifact is the
+  // plan the loop states before its first cell, which a resume keeps and never
+  // compares.
   const trainTasks: SearchTask[] = train.map((scenario) => ({
     taskId: scenario.id,
     unitId: scenario.id,
@@ -128,7 +130,7 @@ it('opens the search it always opened when no search option is set', async () =>
   expect(opened).toEqual({
     kind: 'search-opened',
     eventId: 'search-opened',
-    artifacts: [],
+    artifacts: [expect.objectContaining({ role: 'search-plan' })],
     subject: 'defaults-probe',
     process: { name: 'runOptimization', executionRef: SEARCH_KERNEL_SOURCE },
     artifactKind: 'prompt',
