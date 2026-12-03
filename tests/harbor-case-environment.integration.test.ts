@@ -1,6 +1,7 @@
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -9,6 +10,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import {
   createHarborBenchmarkAdapter,
   gradeHarborPatch,
+  parkCaseEnvironment,
   prepareCaseEnvironment,
   releaseCaseEnvironment,
 } from '../src/benchmarks/index'
@@ -31,10 +33,10 @@ afterAll(() => Promise.all(roots.map((root) => rm(root, { recursive: true, force
 const MARK = `case-env-${randomUUID().slice(0, 8)}`
 
 /** A one-task Harbor dataset whose environment has two build steps. */
-async function dataset(): Promise<string> {
+async function dataset(id = 'prepared'): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'eval-harbor-case-env-'))
   roots.push(root)
-  const task = join(root, 'tasks', 'prepared')
+  const task = join(root, 'tasks', id)
   await mkdir(join(task, 'environment'), { recursive: true })
   await mkdir(join(task, 'tests'))
   await writeFile(
@@ -44,7 +46,7 @@ async function dataset(): Promise<string> {
   await writeFile(join(task, 'instruction.md'), 'Make greeting.txt say world.\n')
   await writeFile(
     join(task, 'environment/Dockerfile'),
-    `FROM alpine:3.20\nRUN apk add --no-cache bash git # ${MARK}\nWORKDIR /app\nRUN printf 'hello\\n' > greeting.txt\n`,
+    `FROM alpine:3.20\nRUN apk add --no-cache bash git # ${MARK}\nWORKDIR /app\nRUN printf 'hello\\n' > greeting.txt\nLABEL harbor.case=${id}\n`,
   )
   await writeFile(
     join(task, 'tests/test.sh'),
@@ -123,6 +125,119 @@ describe.skipIf(!harborAndDocker)('a Harbor case environment on a real docker ho
     expect(tags).not.toContain(nextImage)
     expect(docker('buildx', 'du', '--format', 'json')).not.toContain(MARK)
   }, 300_000)
+
+  it.each([1, 2])(
+    'reopens exact case images across two rounds with %i live slots',
+    async (maxLive) => {
+      const cases = await Promise.all(
+        [1, 2, 3].map(async (index) => {
+          const adapter = createHarborBenchmarkAdapter({
+            id: 'case-env',
+            datasetDir: await dataset(`prepared-${MARK}-${maxLive}-${index}`),
+            source: { name: 'synthetic-case-env', revision: 'local' },
+            grade: gradeHarborPatch(),
+          })
+          return (await adapter.loadAll())[0]!
+        }),
+      )
+      const options = { maxLive, signal: AbortSignal.timeout(120_000) }
+      const id = (image: string) => docker('image', 'inspect', '-f', '{{.Id}}', image).trim()
+      const tags = new Map<string, string>()
+      try {
+        await Promise.all(
+          cases.map(async (item) => {
+            const tag = await prepareCaseEnvironment(item, options)
+            tags.set(item.id, tag)
+            parkCaseEnvironment(item)
+          }),
+        )
+        const identities = new Map([...tags].map(([caseId, tag]) => [caseId, id(tag)]))
+        expect(new Set(identities.values()).size).toBe(3)
+        await Promise.all(
+          [...cases].reverse().map(async (item) => {
+            // With no build capacity, only the original Docker image can satisfy this round.
+            const tag = await prepareCaseEnvironment(item, {
+              ...options,
+              expectedImageId: identities.get(item.id),
+              freeFloorBytes: Number.MAX_SAFE_INTEGER,
+            })
+            expect(tag).toBe(tags.get(item.id))
+            expect(id(tag)).toBe(identities.get(item.id))
+            parkCaseEnvironment(item)
+          }),
+        )
+      } finally {
+        await Promise.all(cases.map((item) => releaseCaseEnvironment(item)))
+      }
+      const remaining = docker('images', '--format', '{{.Repository}}:{{.Tag}}')
+      for (const tag of tags.values()) expect(remaining).not.toContain(tag)
+    },
+    180_000,
+  )
+
+  it('reacquires the exact Docker image after its campaign process is interrupted', async () => {
+    const root = await dataset()
+    const coord = await mkdtemp(join(tmpdir(), 'eval-harbor-restart-'))
+    roots.push(coord)
+    const retentionKey = randomUUID().replaceAll('-', '').repeat(2)
+    const adapter = createHarborBenchmarkAdapter({
+      id: 'case-env',
+      datasetDir: root,
+      source: { name: 'synthetic-case-env', revision: 'local' },
+      grade: gradeHarborPatch({ jobsDir: join(root, 'jobs'), timeoutMs: 600_000 }),
+    })
+    const [task] = await adapter.loadAll()
+    const child = spawn(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        join(import.meta.dirname, 'fixtures/harbor-case-pass.ts'),
+        root,
+        coord,
+        '0',
+        'interrupt',
+        retentionKey,
+      ],
+      { stdio: 'ignore' },
+    )
+    const stopped = once(child, 'close')
+    try {
+      const pin = join(coord, 'prepared-interrupt')
+      await expect
+        .poll(() => readFile(pin, 'utf8').catch(() => null), { timeout: 180_000 })
+        .toContain(`-retained-${retentionKey}`)
+      const tag = await readFile(pin, 'utf8')
+      const image = docker('image', 'inspect', '-f', '{{.Id}}', tag).trim()
+      expect(child.kill('SIGTERM')).toBe(true)
+      await expect(stopped).resolves.toEqual([143, null])
+
+      // An ordinary owner can grade and release the case between campaign attempts.
+      await prepareCaseEnvironment(task!)
+      await releaseCaseEnvironment(task!)
+      await expect(
+        prepareCaseEnvironment(task!, {
+          retentionKey,
+          expectedImageId: `sha256:${'0'.repeat(64)}`,
+        }),
+      ).rejects.toThrow(/cannot restore/)
+      const resumed = await prepareCaseEnvironment(task!, {
+        retentionKey,
+        expectedImageId: image,
+        freeFloorBytes: Number.MAX_SAFE_INTEGER,
+      })
+      expect(resumed).toBe(tag)
+      expect(docker('image', 'inspect', '-f', '{{.Id}}', resumed).trim()).toBe(image)
+      expect(await adapter.evaluate(task!, { patch: PATCH })).toMatchObject({ score: 1 })
+    } finally {
+      if (child.exitCode === null) child.kill('SIGTERM')
+      await stopped
+      await releaseCaseEnvironment(task!, { retentionKey })
+    }
+    expect(docker('images', '--format', '{{.Repository}}:{{.Tag}}')).not.toContain(
+      `-retained-${retentionKey}`,
+    )
+  }, 900_000)
 
   // The 2026-11-14 factory v4 runs: two improve passes graded the same cases on one host, and the
   // pass that finished a case first removed the image the other's judge then failed to pull.
