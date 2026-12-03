@@ -333,14 +333,38 @@ const { state, leader, reason, claim } = await runSearch({
 })
 ```
 
-For final data shared across campaigns, call `prepareSearchFinalEvidence({ policy,
-recorder, claim, finalScenarios, developmentScenarios })` from `/campaign` before
-starting the kernel, and pass its `beforeClaim` to `runSearch`. The policy uses
-`openFinalEvidenceLedger` from `/experiment`; keep that ledger outside individual
-campaign directories. The helper reserves the final independent units before
-development, checks the claim and task-unit identities against the search header,
-and binds the reservation to this search. `receipt()` returns the current reservation
-and exposure record.
+For a sealed comparison, pass the registered count and the evaluator's scenario
+records when opening the search. Keep the operator's final-evidence ledger on
+shared durable storage across all searches, including searches over renamed
+datasets. Each family with its own required count needs its own admission.
+
+```ts
+opening.objective.claim.requiredFinalUnits = requiredUnits
+const recorder = await SearchRecorder.open({
+  ledger,
+  finalEvidence: {
+    policy: { ledger: sharedFinalEvidence, requestId, evaluatorDigest, sourceDigestByScenarioId },
+    finalScenarios,
+    developmentScenarios,
+  },
+}, opening)
+```
+
+A planner can call `countUnusedFinalUnits({ ledger: sharedFinalEvidence,
+sourceDigestByScenarioId }, claim, candidateScenarios)` from `/campaign` to
+read the current count. A competing search may reserve units after that read.
+Every new file-backed comparison or certification search with test tasks requires
+the shared policy. When the claim omits `requiredFinalUnits`, admission uses
+the number of distinct units in its fixed test roster. An explicit count requires
+the policy even for an empty roster. Legacy search ledgers can still be read
+and resumed under their original opening.
+The recorder counts distinct independent units in this fixed roster, subtracts
+prior reservations and development content, and refuses an undersupplied draw
+before writing its opening. It reserves every admitted unit and records the
+reservation hash in the search header. Opening the same search again requires
+the same policy, ledger history and roster. The kernel automatically records
+exposure before allocation. The existing `prepareSearchFinalEvidence` helper
+also supports a separately bound callback on legacy searches.
 
 The kernel calls `beforeClaim` after persisting the finalist plan and before any
 test allocation or resumed dispatch. The helper records the baseline and finalist
@@ -486,40 +510,63 @@ The extension is off by default.
 A search states what it will cost and what it can resolve before its first cell, and reports planned against realized when it closes.
 `planSearch(input)` is seeded arithmetic over stated inputs; [`src/campaign/search-plan.ts`](../src/campaign/search-plan.ts) owns the rules, and `SEARCH_PLAN_RULE` digests them.
 
-Inputs: the number of designs; the tiers (a cell size, its lane and its per-cell caps); each lane's measured rate (cells per day, tokens, list dollars and percent of a seat window per cell); `eta`; the units each rung adds (`searchPlanRungsForAsha` gives `asha`'s); the test units; the repetitions; the claim's minimum effect; a noise record; infrastructure dollars per cell and the balance; the unused task units.
-A rate is supplied, or read from an earlier ledger with `searchLaneRate(state, lane)`; the noise is supplied, or read with `searchPilotNoise(state)`.
+Inputs: the number of designs; the tiers (a cell size, its lane and its per-cell caps); each lane's measured rate (cells per day, and tokens, list dollars, percent of a seat window and box minutes per cell); `eta`; the units and tasks each rung adds; the test units; the repetitions; the attempts a cell is priced at; the claim's minimum effect; a noise record; infrastructure dollars per cell or per box minute, and the balance; the unused task units.
+A rate is supplied, or read from an earlier ledger with `searchLaneRate(state, lane)`; the noise is supplied, or read with `searchPilotNoise(state)` from the split that search ranked on.
 
 Outputs:
 
 - **Rows.** The cells of the root, each rung, the random promotions, the train feedback and the claim, each priced in tokens, list dollars, seat percent, infrastructure dollars and days.
   A figure no lane measured and no cap prices is `null`, and `totals.unknownCells` counts the cells it leaves out: unknown, never zero.
+  Days add up over the rows, because a rung follows the rung below it.
+- **Three counts.** `asha` has no barrier: a design advances the moment it ranks in the top `1/eta` of the nodes that have finished its rung so far, the root among them, so the designs that advance differ from, and usually outnumber, those a rank taken once would let through.
+  A row's `designs` and `cells` are the expected count, the mean of the seeded screens run under that rule, with the central 95% as `range`.
+  `barrier` is the count a hand sizing uses, `floor((d + 1) / eta)` of the `d` designs of a rung once all of them have finished.
+  `upper` holds no design back, which is the most the rule can allocate; a cell limit on the search (`budget.maxCells`) caps it.
+  `totals` carries the expected figures with the same figures at `barrier` and `upper`.
 - **Designs.** How many designs enter each rung, as a funnel, and how many the stated limits and the balance admit with rung 0 cells of their own.
-  Rung k + 1 takes `floor((d + 1) / eta)` of the `d` designs of rung k: the allocator ranks the root with them and the root takes no cells of its own.
-  The count is the one a rung gives once every design of it has finished; the kernel ranks as designs finish, so the report can show more.
-- **The claim.** The power of the claim's own decision (`searchClaimPower`) at the minimum effect for each finalist count, the smallest effect that reaches the target power, the units that must all agree, and the test units the minimum effect needs.
-- **The screen.** The probability that the truly best design becomes a finalist, simulated under the least favourable arrangement: it leads every other design and the root by exactly the minimum effect.
+- **The claim.** The power of the claim's own decision at the minimum effect for each finalist count, the smallest effect that reaches the target power, the units that must all agree, and the test units the minimum effect needs: `unitsForMinimumEffect` by the claim's own simulated power, beside `unitsByNormalApproximation`, which is a lower bound.
+  `settings.sizingMaxUnits` bounds the counts that sizing simulates; it is unbounded by default, and a continuous claim sized at tens of thousands of units simulates for minutes.
+  `claim.test` says what the claim will do: `run` when a finalist count reaches the target power (the claim tests the largest such count), and `test-cannot-resolve` when none does.
+  The kernel then runs no test cell and closes with the root, so the plan counts no claim cell.
+  A comparison run outside the kernel can state `claim.underpowered: 'estimate'`; its test is planned at every finalist as an estimate with an interval.
+  `claim.finalists` describes the claim and does not set it.
+- **The screen.** The probability that the truly best design is measured on every unit, that it ranks within the claim's finalists, and that it goes to test, with each rung's share; simulated under the least favourable arrangement, where it leads every other design and the root by exactly the minimum effect.
+  `settings.screenSimulations` sets the number of simulated screens (2000 by default); each probability carries its Monte Carlo error.
 
 Flags and the settings that turn them into refusals (`SEARCH_PLAN_DEFAULTS` holds the defaults):
 
 | Flag | Raised when | Refuses when |
 | --- | --- | --- |
-| `over-balance` | infrastructure dollars exceed the stated balance | `refuseOverBalance`, on by default |
+| `over-balance` | the upper infrastructure dollars exceed the stated balance | `refuseOverBalance`, on by default |
+| `balance-unchecked` | a balance is stated and some cells have no infrastructure price | `refuseOverBalance`, on by default |
 | `check-on-shared-host` | the per-cell check runs on a host other work shares | `refuseSharedCheckHost`, on by default |
-| `cannot-resolve` | the planned finalist count does not reach the target power | `onUnresolvable: 'refuse'` and no finalist count reaches it; the default `'estimate'` plans the test as an estimate with an interval |
-| `selection-on-unvalidated-tier` | a rung's tier has no valid validity record | `refuseUnvalidatedSelection`, off by default |
-| `unaffordable` | a stated limit on days, list dollars or seat percent is exceeded | `refuseUnaffordable`, off by default |
+| `cannot-resolve` | the planned finalist count does not reach the target power, or the claim cannot be made | `onUnresolvable: 'refuse'` and no finalist count reaches it; the default `'admit'` records what the claim will do |
+| `selection-on-unvalidated-tier` | a rung on a tier other than the claim's has no record that covers it | `refuseUnvalidatedSelection`, off by default |
+| `unaffordable` | the expected totals exceed a stated limit on days, list dollars, seat percent, cells or nodes | `refuseUnaffordable`, off by default; never when only the upper totals exceed it |
+| `limit-unchecked` | a limit is stated and some cells have no rate for it | `refuseUnaffordable`, off by default |
 | `pool-shortfall` | the search needs more task units than are unused | `refusePoolShortfall`, off by default |
-| `balance-unknown`, `unmetered` | a figure cannot be checked or priced | never |
+| `balance-unknown`, `unmetered`, `planning-only`, `noise-not-measured` | a figure cannot be checked or priced, the plan budgets what no allocator runs, or an earlier ledger gave no variance | never |
 
-A tier validity record (`measureSearchTierValidity`) holds two measurements: the spread between two known-different designs on the tier, by the paired decision, with their cost ratio; and the rank agreement with the tier above over at least 30 randomly promoted designs, by a sealed measure validity study whose direction a few calibration designs fix.
+A limit refusal is a `SearchPlanRefusedError` (a `LimitExceededError`); a refusal of the design (`cannot-resolve`, `selection-on-unvalidated-tier`) is a `SearchPlanUnsoundError` (a `ValidationError`). Both carry the plan.
 
-`SearchRecorder.open({ ledger, plan }, opening)` makes the plan from the opening (its test units, minimum effect and seed) and stores it as the `search-plan` artifact of `search-opened`.
-A refused plan throws `SearchPlanRefusedError` before anything is appended, and every flag goes to `plan.onWarning`.
+A tier validity record (`measureSearchTierValidity`) holds two measurements: the spread between two known-different designs on the tier, by the paired decision, at equal cost (their dollars per cell are known, and within `maxCostRatio` when that rule is set); and the rank agreement with the tier above over randomly promoted designs, by a sealed measure validity study whose direction a few calibration designs fix.
+The claim's tier is the reference and needs no record.
+A rung on any other tier needs a valid record of that tier whose rank agreement names the next tier of the plan and rests on at least `tierMinPromoted` promoted designs (30 by default); the flag says which condition failed.
+Rungs on several tiers and random promotions are planning only: no allocator assigns a rung to a cell size or promotes at random, so the designs a validity record needs are gathered by running them on both tiers by hand. The plan flags both as `planning-only`.
+
+`SearchRecorder.open({ ledger, plan }, opening)` makes the plan from the search itself: the rungs, `eta`, feedback and repetitions from the allocator's `schedule(header)` (`plan.allocation` is the allocator the search runs, and must be the one the header names), the test units, minimum effect and seed from the header, and the limits on cells, nodes, list dollars and days from the header's budget.
+It stores the plan as the `search-plan` artifact of `search-opened`.
+A refused plan throws before the header is validated against other searches, before the sealed-unit reservation and before anything is appended, so it leaves the ledger and the final-evidence journal untouched; every flag goes to `plan.onWarning`.
 A resumed search keeps the plan it opened with.
-`SearchRecorder.close` stores `searchPlanReport(plan, state)` as the `search-plan-report` artifact of `search-closed`: planned and realized cells and designs per rung, days, tokens and list dollars, the claim as planned and as made, and every deviation in words.
-A ledger records no seat window and no infrastructure dollars, so those realized figures are `null`.
-`storedSearchPlan` and `storedSearchPlanReport` read both back.
-`runOptimization` passes `searchLedger.plan` to the recorder.
+`SearchRecorder.close` stores `searchPlanReport(plan, state)` as the `search-plan-report` artifact of `search-closed`: planned and realized cells and designs per rung with the lanes they ran on, days, tokens, list dollars and infrastructure dollars, the claim as planned and as made, and every deviation in words.
+A search that ranks on its train split has its train cells reported as rung cells; one with a selection split has them reported as feedback.
+Realized infrastructure dollars are the ledger's recorded box minutes at the plan's `infrastructure.usdPerBoxMinute`, and `null` without that price. A ledger records no seat window, so the realized seat percent is `null`.
+When the plan cannot be compared (its blob is gone, or it was made under another revision of the rule) the artifact records why, and the search still closes.
+`storedSearchPlan(state, read)` and `storedSearchPlanReport(state, read)` read both back, and `agent-eval search show <ledger>` prints them after the summary.
+
+`runOptimization` states a plan for every search it opens: the most designs it will propose (`populationSize × maxGenerations`), its allocator, one tier on its lane, and a continuous outcome.
+`searchLedger.plan` adds rates, prices, a balance or settings, and `searchLedger.plan: false` opens without a plan.
+The result carries the plan and its report as `searchPlan`.
 
 ## The claim
 

@@ -18,14 +18,17 @@
  */
 
 import { createHash } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { EvaluationClaim } from '../experiment/claim'
 import { canonicalString } from '../ledger-core/canonical'
 import { type RunRecord, searchCellRunId } from '../run-record'
 import { REDACTION_VERSION, redactText } from '../trace/redact'
+import { bindSearchFinalEvidence, type SearchFinalEvidenceInput } from './final-evidence'
 import { createSearchHistoryReceipt, type SearchHistoryReceipt } from './search-history-receipt'
-import { type SearchLedger, validateSearchLedgerEvent } from './search-ledger'
+import type { RunSearchOptions } from './search-kernel-contract'
+import { FileSearchLedger, type SearchLedger, validateSearchLedgerEvent } from './search-ledger'
 import { MAX_LABEL_CHARS } from './search-ledger-constraints'
 import type {
   NodeEstimate,
@@ -56,20 +59,21 @@ import type {
   SearchUnknown,
 } from './search-ledger-types'
 import {
+  closingSearchPlanReport,
   openSearchPlan,
   SEARCH_PLAN_REPORT_ROLE,
   SEARCH_PLAN_ROLE,
-  type SearchPlan,
   type SearchPlanRequest,
-  searchPlanReport,
   warnSearchPlanNotRecorded,
 } from './search-plan'
 import {
+  SearchState,
   type SearchStateView,
   searchCellId,
   searchNodeId,
   searchTaskSetDigest,
 } from './search-state'
+import { acquireSingleRunLock, type SingleRunLock } from './single-run-lock'
 import { type CampaignStorage, fsCampaignStorage } from './storage'
 import { renderSurfaceDiff, surfaceContentHash } from './surface-identity'
 import type { MutableSurface } from './types'
@@ -97,8 +101,14 @@ export interface SearchRunIdentity {
 export interface SearchLedgerBinding {
   ledger: SearchLedger
   identity: SearchRunIdentity
-  /** The plan the search states before its first cell; see `SearchRecorderOptions.plan`. */
-  plan?: SearchPlanRequest
+  /**
+   * The plan the search states before its first cell; see
+   * `SearchRecorderOptions.plan`. A loop fills in what it knows of its own
+   * shape (the designs it will propose, its allocator, a tier on its lane,
+   * its outcome); the fields given here replace those. `false` opens the
+   * search without a plan.
+   */
+  plan?: Partial<SearchPlanRequest> | false
 }
 
 /** The default claim: development numbers over exactly the supplied tasks. */
@@ -115,7 +125,7 @@ export function developmentClaim(populationId: string): EvaluationClaim {
 /** The header of a search, with plain task lists; the recorder digests them. */
 export type SearchOpening = Omit<
   SearchOpenedEvent,
-  'kind' | 'eventId' | 'occurredAt' | 'artifacts' | 'splits'
+  'kind' | 'eventId' | 'occurredAt' | 'artifacts' | 'splits' | 'finalEvidence'
 > & {
   splits: {
     train: SearchTask[]
@@ -127,6 +137,8 @@ export type SearchOpening = Omit<
 
 export interface SearchRecorderOptions {
   ledger: SearchLedger
+  /** Admit this fixed test roster against the operator's shared final-evidence ledger. */
+  finalEvidence?: SearchFinalEvidenceInput
   /** Where content-addressed blobs are written. Default: `blobs/` beside the ledger. */
   blobDir?: string
   storage?: CampaignStorage
@@ -135,10 +147,11 @@ export interface SearchRecorderOptions {
   /**
    * What the search will cost and what it can resolve, stated before its first
    * cell. A new search stores the plan as the `search-plan` artifact of its
-   * header, and `open` throws `SearchPlanRefusedError`, appending nothing,
-   * when a setting refuses it. A resumed search keeps the plan it opened
-   * with. `close` stores the plan against the realized ledger as the
-   * `search-plan-report` artifact of `search-closed`.
+   * header. When a setting refuses the plan, `open` throws
+   * `SearchPlanRefusedError` (a limit) or `SearchPlanUnsoundError` (the
+   * design), having appended and reserved nothing. A resumed search keeps the
+   * plan it opened with. `close` stores the plan against the realized ledger
+   * as the `search-plan-report` artifact of `search-closed`.
    */
   plan?: SearchPlanRequest
 }
@@ -211,6 +224,8 @@ export class SearchRecorder {
   private readonly blobDir: string
   private readonly now: () => number
   private readonly tasks: ReadonlyMap<string, { split: SearchSplit; unitId: string }>
+  private boundEvidence?: Awaited<ReturnType<typeof bindSearchFinalEvidence>>
+  private finalExposed = false
   private lastStampMs: number
 
   private constructor(
@@ -241,7 +256,25 @@ export class SearchRecorder {
     opening: SearchOpening,
     artifacts: SearchArtifactRef[] = [],
   ): Promise<SearchRecorder> {
-    const state = await options.ledger.state()
+    // A protected opening spans two journals. Serialize openers of the same search
+    // while the final-evidence journal serializes different searches sharing units.
+    let lock: SingleRunLock | undefined
+    if (options.ledger instanceof FileSearchLedger) {
+      mkdirSync(dirname(options.ledger.path), { recursive: true })
+      lock = acquireSingleRunLock({ lockPath: `${options.ledger.path}.open.lock` })
+    }
+    try {
+      return await SearchRecorder.openRecorder(options, opening, artifacts)
+    } finally {
+      lock?.release()
+    }
+  }
+
+  private static async openRecorder(
+    options: SearchRecorderOptions,
+    opening: SearchOpening,
+    artifacts: SearchArtifactRef[],
+  ): Promise<SearchRecorder> {
     const event: SearchOpenedEvent = {
       ...opening,
       kind: 'search-opened',
@@ -264,36 +297,82 @@ export class SearchRecorder {
         heldOutUnits: opening.splits.heldOutUnits,
       },
     }
+    const normalized = canonicalHeader(event)
+    const requiredUnits = normalized.objective.claim.requiredFinalUnits
+    if (normalized.finalEvidence !== undefined)
+      throw new Error(
+        'supply the final evidence policy; the recorder creates its reservation reference',
+      )
+    if (requiredUnits !== undefined && !options.finalEvidence)
+      throw new Error('a claim with requiredFinalUnits needs the shared final evidence policy')
+    const state = await options.ledger.state()
+    if (
+      !state.header &&
+      options.ledger instanceof FileSearchLedger &&
+      !options.finalEvidence &&
+      normalized.objective.claim.use !== 'development' &&
+      normalized.splits.test.tasks.length > 0
+    ) {
+      throw new Error(
+        'a new sealed comparison or certification needs the shared final evidence policy',
+      )
+    }
+    const recorder = new SearchRecorder(options, normalized, state.lastOccurredAt)
+    const evidence = options.finalEvidence
+    const prior = state.header?.finalEvidence
     if (state.header) {
+      if (evidence?.policy.requestId !== prior?.requestId) {
+        throw new Error('resume requires the original final evidence policy and unit count')
+      }
       // ── Search plan: a resumed search keeps the plan it opened with ──────
       // The header is fixed, so the plan is never made again: the stored
-      // plan artifacts stand in for whatever plan this call asks for.
+      // plan artifact stands in for whatever plan this call asks for.
       const storedPlan = state.header.artifacts.filter(
         (artifact) => artifact.role === SEARCH_PLAN_ROLE,
       )
-      event.artifacts = [
-        ...event.artifacts.filter((artifact) => artifact.role !== SEARCH_PLAN_ROLE),
-        ...storedPlan,
-      ]
+      normalized.artifacts = canonicalHeader({
+        ...normalized,
+        artifacts: [
+          ...normalized.artifacts.filter((artifact) => artifact.role !== SEARCH_PLAN_ROLE),
+          ...storedPlan,
+        ],
+      }).artifacts
       if (options.plan && storedPlan.length === 0) {
         warnSearchPlanNotRecorded(options.plan, state.searchId)
       }
-      const stored = headerMaterial(state.header)
-      const requested = headerMaterial(canonicalHeader(event))
+      const { finalEvidence: _binding, ...original } = state.header
+      const stored = headerMaterial(original)
+      const requested = headerMaterial(normalized)
       if (stored !== requested) {
         throw new Error(
           `search ledger ${options.ledger.path} already holds a different search-opened header for ${state.searchId}; a changed search is a derived search`,
         )
       }
-      return new SearchRecorder(options, state.header, state.lastOccurredAt)
     }
-    // ── Search plan: where a search opens ────────────────────────────────
-    // The plan is made before the first event, so a refused plan
-    // (`SearchPlanRefusedError`) leaves the ledger empty.
-    const plan = options.plan ? await openSearchPlan(options.plan, opening) : null
-    const recorder = new SearchRecorder(options, event, state.lastOccurredAt)
-    if (plan) event.artifacts.push(recorder.blob(SEARCH_PLAN_ROLE, plan))
-    await recorder.append({ ...event, occurredAt: recorder.stamp() })
+    if (!state.header && options.plan) {
+      // ── Search plan: where a search opens ──────────────────────────────
+      // The plan is made, and refused, before anything is validated against
+      // other searches, reserved or appended: a refused plan leaves this
+      // ledger empty and the shared final-evidence journal untouched.
+      const plan = await openSearchPlan(options.plan, normalized, { now: recorder.now() })
+      normalized.artifacts = [...normalized.artifacts, recorder.blob(SEARCH_PLAN_ROLE, plan)]
+    }
+    if (evidence) {
+      SearchState.validateOpening(recorder.searchId, normalized)
+      recorder.boundEvidence = await bindSearchFinalEvidence(
+        { ...evidence, recorder },
+        state,
+        normalized,
+        requiredUnits ?? new Set(normalized.splits.test.tasks.map((task) => task.unitId)).size,
+      )
+      const { record } = recorder.boundEvidence.receipt()
+      recorder.finalExposed = record.exposure !== null
+      normalized.finalEvidence = {
+        requestId: record.reservation.requestId,
+        reservationHash: record.reservationHash,
+      }
+    }
+    if (!state.header) await recorder.append({ ...normalized, occurredAt: recorder.stamp() })
     return recorder
   }
 
@@ -304,6 +383,16 @@ export class SearchRecorder {
   /** The ledger's verified state now. */
   state(): Promise<SearchStateView> {
     return this.ledger.state()
+  }
+
+  /** Record final exposure before a protected kernel dispatches the sealed plan. */
+  async exposeClaim(
+    descriptor: Parameters<NonNullable<RunSearchOptions<unknown>['beforeClaim']>>[0],
+  ): Promise<void> {
+    if (this.boundEvidence) {
+      await this.boundEvidence.beforeClaim(descriptor)
+      this.finalExposed = true
+    }
   }
 
   /** Store `body` as a canonical JSON blob and return its content address. */
@@ -445,6 +534,8 @@ export class SearchRecorder {
   async allocateCell(input: AllocateSearchCellInput): Promise<string> {
     const task = this.tasks.get(input.taskId)
     if (!task) throw new Error(`search ${this.searchId} declares no task ${input.taskId}`)
+    if (input.split === 'test' && this.boundEvidence && !this.finalExposed)
+      throw new Error('a sealed test cell needs its final exposure before allocation')
     const cellId = searchCellId(this.searchId, input.nodeId, input.taskId, input.split, input.rep)
     const state = await this.ledger.state()
     if (state.cell(cellId)) return cellId
@@ -574,25 +665,23 @@ export class SearchRecorder {
   /**
    * The plan the search opened with against the ledger it leaves, stored as
    * the `search-plan-report` artifact of `search-closed`. Empty for a search
-   * that opened without a plan. A plan blob this store no longer holds cannot
-   * be compared; the search still closes, without a report.
+   * that opened without a plan. When the plan cannot be compared (its blob is
+   * gone, or it was made under another revision of the planning rule) the
+   * artifact records why. A fault here never keeps the search from closing.
    */
   private planReport(
     state: SearchStateView,
     closing: { reason: SearchCloseReason; claim: SearchClaim | null; occurredAt: string },
   ): SearchArtifactRef[] {
-    const ref = state.header?.artifacts.find((artifact) => artifact.role === SEARCH_PLAN_ROLE)
-    if (!ref) return []
-    let plan: SearchPlan
     try {
-      plan = this.readBlob(ref) as SearchPlan
+      const report = closingSearchPlanReport(state, (ref) => this.readBlob(ref), closing)
+      return report ? [this.blob(SEARCH_PLAN_REPORT_ROLE, report)] : []
     } catch (error) {
       console.warn(
         `[search-plan] search ${this.searchId} closes without a plan report: ${error instanceof Error ? error.message : String(error)}`,
       )
       return []
     }
-    return [this.blob(SEARCH_PLAN_REPORT_ROLE, searchPlanReport(plan, state, { closing }))]
   }
 
   /** A bounded receipt over the exact ledger bytes. */
