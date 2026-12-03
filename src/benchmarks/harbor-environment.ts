@@ -1,10 +1,10 @@
 /**
- * The docker host lifecycle of a Harbor case: its environment image is built once, before its first
- * grade, and removed with its build cache once the caller is done with the case.
+ * The Docker host lifecycle of a Harbor case. An idle case can retain the same tagged image
+ * between rounds without holding a live slot. Release removes the tag and its build cache.
  *
- * `prepareCaseEnvironment` keeps at most `maxLive` case images alive in this process, admitting
- * cases in call order, and pauses (never fails) while the docker host is below its free-space
- * floor, since that space belongs to the host. `gradeHarborPatch` then names the prepared image
+ * `prepareCaseEnvironment` keeps at most `maxLive` prepared cases active in this process, admitting
+ * cases in call order. It pauses below the Docker host's free-space floor, or reports a capacity
+ * fault if this process already has parked images it must retain. `gradeHarborPatch` names the prepared image
  * as the task's `docker_image`, so Harbor builds nothing per trial. A `host` is an ssh target:
  * builds and `docker run` reach it through `DOCKER_HOST`, and Harbor runs there.
  *
@@ -36,8 +36,10 @@ export interface CaseEnvironmentOptions {
   host?: string
   /** Builds wait while the docker host's data root has fewer free bytes. Default 25 GiB. */
   freeFloorBytes?: number
-  /** Case images alive at once in this process. Default 2. */
+  /** Cases actively prepared at once in this process. Default 2. */
   maxLive?: number
+  /** Reacquire this exact Docker image ID. A missing image cannot be replaced by a rebuild. */
+  expectedImageId?: string
   /** How long a paused build waits before reading free space again. Default 60 s. */
   recheckMs?: number
   /** Where pause lines go. Default `console.error`. */
@@ -45,14 +47,15 @@ export interface CaseEnvironmentOptions {
   signal?: AbortSignal
 }
 
+export class HarborCaseEnvironmentFault extends Error {}
+
 /** The environment for docker commands on `host`. */
 export const dockerHostEnv = (host?: string): NodeJS.ProcessEnv =>
   host ? { ...process.env, DOCKER_HOST: `ssh://${host}` } : process.env
 
-const live = new Map<
-  string,
-  { host?: string; image: Promise<string>; environment?: string | null }
->()
+type CaseEnvironment = { host?: string; image: Promise<string>; environment?: string | null }
+const live = new Map<string, CaseEnvironment>()
+const parked = new Map<string, CaseEnvironment>()
 const waiters: (() => void)[] = []
 const wake = () => {
   for (const resume of waiters.splice(0)) resume()
@@ -109,12 +112,33 @@ async function freeBytes(host?: string): Promise<number> {
 }
 
 async function build(item: HarborTaskItem, options: CaseEnvironmentOptions): Promise<string> {
-  const { host, freeFloorBytes = 25 * 2 ** 30, recheckMs = 60_000, signal } = options
+  const {
+    host,
+    freeFloorBytes = 25 * 2 ** 30,
+    recheckMs = 60_000,
+    signal,
+    expectedImageId,
+  } = options
   const log = options.log ?? ((line: string) => console.error(line))
   const env = dockerHostEnv(host)
   const { repository, digest } = await caseImage(item)
   const owner = `${MACHINE}-${process.pid}-${randomBytes(2).toString('hex')}`
   const image = `${repository}:${digest}-${owner}`
+  if (expectedImageId) {
+    // Retag by content before inspecting abandoned tags. A stopped owner may hold the last tag.
+    try {
+      await execute('docker', ['tag', expectedImageId, image], { env, signal })
+      return image
+    } catch (cause) {
+      signal?.throwIfAborted()
+      throw new HarborCaseEnvironmentFault(
+        `Harbor case ${item.id} cannot restore ${expectedImageId}`,
+        {
+          cause,
+        },
+      )
+    }
+  }
   // A dead pass's image is reclaimed before the space check; a live owner's image of the same
   // environment is shared under a new tag, since sharing it takes no space.
   for (const tag of (await reclaimDead(repository, env)).filter((t) => t.startsWith(`${digest}-`)))
@@ -127,6 +151,11 @@ async function build(item: HarborTaskItem, options: CaseEnvironmentOptions): Pro
       return image
   for (let free = await freeBytes(host); free < freeFloorBytes; free = await freeBytes(host)) {
     const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(1)
+    if ([...parked.values()].some((entry) => entry.host === host)) {
+      throw new HarborCaseEnvironmentFault(
+        `Harbor cannot prepare ${item.id} with ${gib(free)} GiB free and a ${gib(freeFloorBytes)} GiB floor while retaining earlier cases for exact comparison`,
+      )
+    }
     log(
       `PAUSE host-owned: ${host ?? 'the local docker host'} has ${gib(free)} GiB free, below the ${gib(freeFloorBytes)} GiB floor; ${item.id} builds after ${recheckMs / 1000} s`,
     )
@@ -135,6 +164,15 @@ async function build(item: HarborTaskItem, options: CaseEnvironmentOptions): Pro
   const context = join(item.payload.taskDir, 'environment')
   // An image another owner built from the same environment comes back from the build cache.
   await execute('docker', ['build', '-q', '-t', image, context], { env, maxBuffer: 1 << 26 })
+  if (
+    [...parked.values()].some((entry) => entry.host === host) &&
+    (await freeBytes(host)) < freeFloorBytes
+  ) {
+    await execute('docker', ['image', 'rm', image], { env })
+    throw new HarborCaseEnvironmentFault(
+      `Harbor case ${item.id} would cross the Docker host free-space floor`,
+    )
+  }
   return image
 }
 
@@ -143,33 +181,65 @@ export async function prepareCaseEnvironment(
   item: HarborTaskItem,
   options: CaseEnvironmentOptions = {},
 ): Promise<string> {
+  const { expectedImageId, host, maxLive = 2, signal } = options
+  if (!Number.isSafeInteger(maxLive) || maxLive < 1) {
+    throw new HarborCaseEnvironmentFault('Harbor needs at least one live case slot')
+  }
+  if (expectedImageId !== undefined && !/^sha256:[0-9a-f]{64}$/u.test(expectedImageId)) {
+    throw new HarborCaseEnvironmentFault('Harbor case image pin must be a complete Docker image ID')
+  }
   await assertHarborTaskAssets(item.payload)
   const key = item.payload.taskDir
-  while (!live.has(key) && live.size >= (options.maxLive ?? 2)) {
-    options.signal?.throwIfAborted()
+  while (!live.has(key) && live.size >= maxLive) {
+    signal?.throwIfAborted()
     await new Promise<void>((resume) => {
-      waiters.push(resume)
-      options.signal?.addEventListener('abort', () => resume(), { once: true })
+      const wakeWaiter = () => {
+        signal?.removeEventListener('abort', wakeWaiter)
+        const index = waiters.indexOf(wakeWaiter)
+        if (index !== -1) waiters.splice(index, 1)
+        resume()
+      }
+      waiters.push(wakeWaiter)
+      signal?.addEventListener('abort', wakeWaiter, { once: true })
     })
   }
-  let entry = live.get(key)
-  if (entry && entry.environment !== item.payload.assetIdentity?.components.environment)
-    throw new Error('Harbor environment changed while prepared; release it before preparing again')
-  if (!entry) {
-    entry = {
-      host: options.host,
-      image: build(item, options),
-      environment: item.payload.assetIdentity?.components.environment,
-    }
-    live.set(key, entry)
-    entry.image.catch(() => {
-      live.delete(key)
-      wake()
-    })
+  signal?.throwIfAborted()
+  const existing = live.get(key) ?? parked.get(key)
+  const environment = item.payload.assetIdentity?.components.environment
+  if (existing && (existing.host !== host || existing.environment !== environment)) {
+    throw new HarborCaseEnvironmentFault(`Harbor case ${item.id} changed its host or environment`)
   }
+  const entry = existing ?? { host, environment, image: build(item, options) }
+  parked.delete(key)
+  live.set(key, entry)
+  entry.image.catch(() => {
+    if (live.get(key) === entry) live.delete(key)
+    if (parked.get(key) === entry) parked.delete(key)
+    wake()
+  })
   const image = await entry.image
+  if (expectedImageId) {
+    const { stdout } = await execute('docker', ['image', 'inspect', '-f', '{{.Id}}', image], {
+      env: dockerHostEnv(host),
+      signal,
+    })
+    if (stdout.trim() !== expectedImageId)
+      throw new HarborCaseEnvironmentFault(
+        `Harbor case ${item.id} did not restore ${expectedImageId}`,
+      )
+  }
   await assertHarborTaskAssets(item.payload)
   return image
+}
+
+/** Keep the exact image for a later round after all current users of the case have finished. */
+export function parkCaseEnvironment(item: HarborTaskItem): void {
+  const key = item.payload.taskDir
+  const entry = live.get(key)
+  if (!entry) return
+  live.delete(key)
+  parked.set(key, entry)
+  wake()
 }
 
 /**
@@ -185,8 +255,9 @@ export async function releaseCaseEnvironment(
   item: HarborTaskItem,
   options: { host?: string } = {},
 ) {
-  const entry = live.get(item.payload.taskDir)
+  const entry = live.get(item.payload.taskDir) ?? parked.get(item.payload.taskDir)
   live.delete(item.payload.taskDir)
+  parked.delete(item.payload.taskDir)
   wake()
   const env = dockerHostEnv(entry?.host ?? options.host)
   const image = await entry?.image.catch(() => undefined)
