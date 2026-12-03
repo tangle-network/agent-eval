@@ -6,10 +6,17 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ## [2.0.50] — 2026-12-03
 
+- Record reconciled native totals for both October solo pilots
+- Require complete pilot costs to verify the calibration median
+- Apply repository formatting to token floor accounting
 - Match Eval import order and formatting
 - Register the single real-work pricing cell and bound the math calibration
+- Preserve measured token floors when paid usage is incomplete
 - Keep deterministic graph checks out of native transcript gaps
 - Register repeated public DeepSeek 1017 math responses
+- Reconcile terminal partial receipts at a development deadline
+- Preserve pending work at quota deadlines and charge provenance across searches
+- Account for subscription list prices and park quota-limited search lanes
 - style(campaign): apply repository formatting to sealed admission
 - feat(campaign): reserve sealed units when a search opens
 
