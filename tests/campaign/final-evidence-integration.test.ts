@@ -174,6 +174,11 @@ describe('final evidence through campaign entrypoints', () => {
       agent: async (surface: string | object) => ({ quality: surface === 'BASE' ? 0 : 1 }),
       method: { name: 'fixed', optimize: async () => ({ winnerSurface: 'WIN', cost: freeCost }) },
     }
+    const registered = { ...options, claim: { ...options.claim, requiredFinalUnits: 9 } }
+    await expect(selfImprove(registered)).rejects.toThrow(/shared final evidence policy/)
+    await expect(selfImprove({ ...registered, finalEvidence: policy() })).rejects.toThrow(
+      /requires 9.*8 unused/,
+    )
     for (let run = 0; run < 2; run++) {
       const result = await selfImprove(options)
       expect(result.winner.surface).toBe('WIN')

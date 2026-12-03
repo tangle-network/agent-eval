@@ -375,14 +375,38 @@ const { state, leader, reason, claim } = await runSearch({
 })
 ```
 
-For final data shared across campaigns, call `prepareSearchFinalEvidence({ policy,
-recorder, claim, finalScenarios, developmentScenarios })` from `/campaign` before
-starting the kernel, and pass its `beforeClaim` to `runSearch`. The policy uses
-`openFinalEvidenceLedger` from `/experiment`; keep that ledger outside individual
-campaign directories. The helper reserves the final independent units before
-development, checks the claim and task-unit identities against the search header,
-and binds the reservation to this search. `receipt()` returns the current reservation
-and exposure record.
+For a sealed comparison, pass the registered count and the evaluator's scenario
+records when opening the search. Keep the operator's final-evidence ledger on
+shared durable storage across all searches, including searches over renamed
+datasets. Each family with its own required count needs its own admission.
+
+```ts
+opening.objective.claim.requiredFinalUnits = requiredUnits
+const recorder = await SearchRecorder.open({
+  ledger,
+  finalEvidence: {
+    policy: { ledger: sharedFinalEvidence, requestId, evaluatorDigest, sourceDigestByScenarioId },
+    finalScenarios,
+    developmentScenarios,
+  },
+}, opening)
+```
+
+A planner can call `countUnusedFinalUnits({ ledger: sharedFinalEvidence,
+sourceDigestByScenarioId }, claim, candidateScenarios)` from `/campaign` to
+read the current count. A competing search may reserve units after that read.
+Every new file-backed comparison or certification search with test tasks requires
+the shared policy. When the claim omits `requiredFinalUnits`, admission uses
+the number of distinct units in its fixed test roster. An explicit count requires
+the policy even for an empty roster. Legacy search ledgers can still be read
+and resumed under their original opening.
+The recorder counts distinct independent units in this fixed roster, subtracts
+prior reservations and development content, and refuses an undersupplied draw
+before writing its opening. It reserves every admitted unit and records the
+reservation hash in the search header. Opening the same search again requires
+the same policy, ledger history and roster. The kernel automatically records
+exposure before allocation. The existing `prepareSearchFinalEvidence` helper
+also supports a separately bound callback on legacy searches.
 
 The kernel calls `beforeClaim` after persisting the finalist plan and before any
 test allocation or resumed dispatch. The helper records the baseline and finalist

@@ -271,6 +271,13 @@ const SearchOpenedSchema = z
   .object({
     ...EventBaseShape,
     kind: z.literal('search-opened'),
+    finalEvidence: z
+      .object({
+        requestId: NON_EMPTY,
+        reservationHash: HASH,
+      })
+      .strict()
+      .optional(),
     subject: NON_EMPTY,
     process: z.object({ name: NON_EMPTY, executionRef: SourceRefSchema }).strict(),
     artifactKind: z.enum([...SURFACE_KINDS, 'output']),

@@ -12,7 +12,11 @@ import {
   runNestedSearch,
 } from '../search'
 import { uniform } from './allocation'
-import { prepareSearchFinalEvidence, withFinalEvidenceSources } from './final-evidence'
+import {
+  countUnusedFinalUnits,
+  prepareSearchFinalEvidence,
+  withFinalEvidenceSources,
+} from './final-evidence'
 import { searchClaimDecision, verifySearchClaim } from './search-claim'
 import {
   type RunSearchOptions,
@@ -472,6 +476,134 @@ describe('searchClaimDecision', () => {
       await rm(directory, { recursive: true, force: true })
     }
   })
+
+  it('admits a fixed draw once across searches and resumes the exposed claim', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'search-supply-'))
+    try {
+      const options = await searchOptions('maximize')
+      const header = (await options.recorder.state()).header!
+      const { train, selection, test } = header.splits
+      const development = [...train.tasks, ...selection.tasks]
+      const path = join(directory, 'final-evidence.jsonl')
+      const open = async (
+        searchId: string,
+        selected = test.tasks,
+        requiredUnits: number | null = 24,
+        bind = true,
+      ) => {
+        const ledger = openSearchLedger({ path: join(directory, searchId), searchId })
+        const finalEvidence = {
+          policy: withFinalEvidenceSources(
+            {
+              ledger: openFinalEvidenceLedger({ path }),
+              requestId: searchId,
+              evaluatorDigest: SOURCE.revision,
+            },
+            new Map(
+              [...development, ...selected].map((task) => [
+                task.taskId,
+                hashCanonical(task.taskId),
+              ]),
+            ),
+          ),
+          finalScenarios: selected.map((task) => ({ id: task.taskId, kind: 'test' })),
+          developmentScenarios: development.map((task) => ({ id: task.taskId, kind: 'test' })),
+        }
+        return SearchRecorder.open(
+          { ledger, ...(bind ? { finalEvidence } : {}) },
+          {
+            subject: header.subject,
+            process: header.process,
+            artifactKind: header.artifactKind,
+            objective:
+              requiredUnits === null
+                ? header.objective
+                : {
+                    ...header.objective,
+                    claim: { ...header.objective.claim, requiredFinalUnits: requiredUnits },
+                  },
+            policy: header.policy,
+            budget: header.budget,
+            containment: null,
+            derivedFrom: null,
+            identity: header.identity,
+            splits: {
+              train: train.tasks,
+              selection: selection.tasks,
+              test: selected,
+              heldOutUnits: true,
+            },
+          },
+        )
+      }
+      const pool = test.tasks.map((task) => ({ id: task.taskId, kind: 'test' }))
+      const policy = {
+        ledger: openFinalEvidenceLedger({ path }),
+        sourceDigestByScenarioId: new Map(pool.map((item) => [item.id, hashCanonical(item.id)])),
+      }
+      await expect(countUnusedFinalUnits(policy, header.objective.claim, pool)).resolves.toBe(24)
+      await expect(
+        countUnusedFinalUnits(
+          {
+            ...policy,
+            sourceDigestByScenarioId: new Map(pool.map((item) => [item.id, SOURCE.revision])),
+          },
+          header.objective.claim,
+          pool,
+        ),
+      ).rejects.toThrow(/different independent units/)
+      await expect(open('implicit', test.tasks, null, false)).rejects.toThrow(
+        /shared final evidence policy/,
+      )
+      await expect(open('unbound', test.tasks, 24, false)).rejects.toThrow(
+        /shared final evidence policy/,
+      )
+      await expect(open('empty', [])).rejects.toThrow(/requires 24.*0 unused/)
+      await expect(open('short', test.tasks.slice(0, 2))).rejects.toThrow(/requires 24.*2 unused/)
+      const openings = await Promise.allSettled([
+        open('alpha'),
+        open('alpha', test.tasks, null, false),
+        open('beta'),
+      ])
+      expect(openings[1]?.status).toBe('rejected')
+      const winners = openings.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value] : [],
+      )
+      expect(winners).toHaveLength(1)
+      await expect(countUnusedFinalUnits(policy, header.objective.claim, pool)).resolves.toBe(0)
+      const recorder = winners[0]!
+      const loser = recorder.searchId === 'alpha' ? 'beta' : 'alpha'
+      expect(
+        (await openSearchLedger({ path: join(directory, loser), searchId: loser }).state()).header,
+      ).toBeNull()
+      await expect(open(loser)).rejects.toThrow(/requires 24.*0 unused/)
+      await expect(
+        runSearch({
+          ...options,
+          recorder,
+          beforeClaim: async () => {
+            throw new Error('interrupted after exposure')
+          },
+        }),
+      ).rejects.toThrow('interrupted after exposure')
+      expect((await recorder.state()).cells().filter((cell) => cell.split === 'test')).toHaveLength(
+        0,
+      )
+      const read = await openFinalEvidenceLedger({ path }).read()
+      if (!read.succeeded) throw new Error(read.error.message)
+      expect(read.value).toHaveLength(1)
+      expect(read.value[0]?.exposure?.measurement.candidateDigests).toHaveLength(2)
+      await expect(open(recorder.searchId, test.tasks, 24, false)).rejects.toThrow(
+        /shared final evidence policy/,
+      )
+      const resumed = await runSearch({ ...options, recorder: await open(recorder.searchId) })
+      expect(resumed.claim?.decision).toBe('ship')
+      const partlyUsed = [...test.tasks.slice(0, 3), ...tasks('fresh', 21)]
+      await expect(open('later', partlyUsed, null)).rejects.toThrow(/requires 24.*21 unused/)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  }, 60_000)
 
   it('refuses final task content that a renamed search presents as fresh evidence', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'search-final-sources-'))
