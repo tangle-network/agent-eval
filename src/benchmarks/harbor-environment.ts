@@ -213,14 +213,24 @@ export async function releaseCaseEnvironment(
   // pass; later builds must not expand the set of records this release can remove.
   const exactIds = [...ids].map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   const filter = `id~=^(${exactIds.join('|')})$`
-  const readback = ['buildx', 'du', '--filter', filter, '--format', '{{.ID}}']
-  let remaining = ''
+  const readback = ['buildx', 'du', '--filter', filter, '--format', 'json']
+  let remaining: { ID: string; Reclaimable: boolean }[] = []
   for (const delayMs of [0, 250, 1000, 4000]) {
     if (delayMs) await sleep(delayMs)
     await execute('docker', ['buildx', 'prune', '-f', '--all', '--filter', filter], { env })
     const check = await execute('docker', readback, { env })
-    remaining = check.stdout.trim()
-    if (!remaining) return
+    remaining = check.stdout
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+    if (!remaining.length) return
   }
-  throw new Error(`BuildKit retained cache records for Harbor case ${item.id}: ${remaining}`)
+  // BuildKit marks records in active use unreclaimable, including under --all.
+  // Their owners can release them later. Surface any work this release still owes.
+  const reclaimable = remaining.filter((record) => record.Reclaimable !== false).map((r) => r.ID)
+  if (reclaimable.length) {
+    throw new Error(
+      `BuildKit retained cache records for Harbor case ${item.id}: ${reclaimable.join(', ')}`,
+    )
+  }
 }
