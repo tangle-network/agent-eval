@@ -85,6 +85,8 @@ export interface DispatchContext {
    * Absent on contexts a caller builds by hand.
    */
   observeHarness?: (receipt: ObservedHarnessReceipt) => void
+  /** Link this attempt's trace to the root of a retained nested execution. */
+  observeExecutionRun?: (runId: string) => void
 }
 
 /** The harness a runtime reports it ran: `{harness, harnessVersion}`, as agent-interface's

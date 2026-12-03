@@ -455,6 +455,7 @@ The ports:
   An executor that measures a cell with a one-cell `runCampaign` maps the campaign cell with `campaignCellSearchResult(cell, { execution, lane })`, as `runOptimization` does.
   Its metrics are `composite`, `judge.<judge>` for each judge and `dimension.<judge>.<dimension>` for each judge dimension; a failed judge contributes none and leaves the cell `errored`.
   Its `traceRef` is the one the cell carries: after an attempt's final flush, `runCampaign` asks the attempt's trace writer for `traceRef()` and records the answer as `CampaignCellResult.traceRef`.
+  Dispatchers can attach a retained nested execution to that trace with `context.observeExecutionRun(runId)`. The existing trace ID still identifies the attempt's spans, and `execRunId` identifies the nested execution.
   The default writer answers with the W3C trace id of the attempt's run `<runAttemptId>/<cellId>/attempt-<n>` (the trace contract's `toW3CTraceId`), the spans it wrote to `<attempt>/trace/spans.jsonl`, each of which carries that id as `traceId`, and the spans opened but never ended as dropped.
   A `buildTraceWriter` that sends spans elsewhere implements `traceRef` with that store's id; a writer without it, such as a no-op writer, leaves the trace unknown with that reason.
   A cached cell keeps the trace of the attempt that measured it, and a cell cached before cells carried a trace stays unknown, naming its attempt.
