@@ -43,13 +43,17 @@ async function verify() {
   const aa = JSON.parse(read(aaDir + 'protocol.json').toString())
   const aaHistory = read(aaDir + 'protocol-amendments.jsonl').toString().trim().split('\n').map(line => JSON.parse(line))
   assert.equal(await verifySealedExperiment(aa), true)
-  assert.deepEqual(aaHistory.map(change => [change.previousDigest, change.digest]), [
-    [null, aa.initialDigest], [aa.initialDigest, aa.digest],
+  assert.deepEqual(aaHistory.map(change => change.digest), [
+    aa.initialDigest, ...aa.amendments.map((change: {digest: string}) => change.digest),
   ])
-  assert.deepEqual(aaHistory[1].spec, aa.spec)
+  assert.deepEqual(aaHistory.map(change => change.previousDigest), [null, ...aaHistory.slice(0, -1).map(change => change.digest)])
+  assert.equal(aaHistory.at(-1).digest, aa.digest)
+  assert.deepEqual(aaHistory.at(-1).spec, aa.spec)
   const policy = JSON.parse(read(aaDir + 'budget-policy.json').toString())
   assert.equal(policy.requestBoundSource, 'seat-meter')
-  assert.equal(policy.maxInFlightAtThreshold, 1)
+  assert.deepEqual(policy.configuredSends, { lone: 1, peers: 'member-count-including-convener' })
+  assert.equal(policy.unconfirmedSendCost, 'one-reference-bound-per-unconfirmed-send')
+  assert.equal(policy.reserveRetriesContinuationsChildren, false)
   assert.equal(aa.spec.arms.length, 3)
   for (const { pins } of aa.spec.arms) {
     assert.equal(pins.cellCapUsd, policy.cellCapUsd)
