@@ -2,11 +2,17 @@
 
 This amendment applies to the 45 authorized development cells in ruling 546. The fixed seed-529 draw contains five maintenance tasks from three repositories. Each task has three identical lone designs and three repeats per design. Run one cell at a time. The twenty resolution-only development positions stay unexecuted. Selection and test stay sealed. One task appeared in the earlier price calibration. Its prior transcript, patch and outcome are excluded from solver and design-selection inputs.
 
+## Root profile
+
+All three copies use the same content-addressed OpenCode root. A pre-run profile review found the historical root disabled the native task tool. Its successor enables that tool alongside Runtime worker spawning, as the Disco profile contract requires. The registered task draw, strict egress, independent grading, budgets, and graph allocation are preserved. Record observed agent membership and any departure from the assigned graph in the native receipt. The development A/A measures variation in the assigned lone graph across its three identical copies.
+
 ## Campaign admission
 
-The registered cell threshold and campaign ceiling are in budget-policy.json. Use the actual cumulative model-list cost of every earlier request, including failed attempts, retries and crossing requests. Reconcile outstanding executions and unknown costs before another admission. At each cell review, obtain the serving route’s current upper bound for one in-flight request from seat-meter. Verify that the bound covers the actual model, input, output including reasoning, relevant cache categories and pinned Router tariff. Use the advertised combined-context constraint only when it applies to the served route. Retain the bound, source revisions and calculation with the admission receipt. A changed limit or tariff requires a fresh bound.
+Lead 601 sets the campaign admission rule. At each review, read the cell threshold and campaign ceiling from budget-policy.json and obtain the per-request worst case from seat-meter’s December 3 17:15 UTC combined-context calculation. Keep the owner receipt with the review. Use one configured send for a lone arm. For a peers arm use the configured member count including the convener. The registered 45-cell A/A contains only lone copies.
 
-Admit one cell only if the remaining campaign balance covers the cell threshold plus that request bound. The bound assumes at most one request can still incur cost after the threshold is reached. Verify this on the served serial lone route, including retries and recovery. If request concurrency or billable exposure exceeds that assumption, or a bound is missing, hold admission. Stop the campaign when the admission test fails. Report both the executed denominator and the unspent balance.
+Admit a serial cell when the campaign balance covers its cell threshold plus the owner’s per-request amount times the configured send count. There is no additional reserve for retries, automatic continuations or child sessions. The comparison can proceed without an issuer-side concurrency certificate.
+
+Account for every observed send, including retries, continuations and child sessions. Charge each confirmed send at its full native cost and each unconfirmed send at the per-request bound. Retain stable native send identities, reconcile late confirmation once, and report measured and bounded components separately. If a source loses the ability to enumerate sends, identify that gap explicitly in the accounting. Report cell and campaign overshoot alongside the result, with the executed denominator and remaining aggregate balance. Restricted cost and accounting use separate fields.
 
 ## Crossing requests and independent grades
 

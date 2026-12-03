@@ -2,8 +2,7 @@
   "cellCapUsd": 0.8,
   "campaignCapUsd": 36,
   "requestBoundSource": "seat-meter",
-  "admissionRule": "remaining-at-least-cell-cap-plus-served-request-bound",
-  "maxInFlightAtThreshold": 1,
+  "admissionRule": "remaining-at-least-cell-cap-plus-reference-request-bound-times-configured-sends",
   "cellStop": "stop-new-requests-at-completed-cost-threshold",
   "crossingCost": "charge-full-native-request",
   "crossingGreen": "censor-at-cell-cap",
@@ -11,6 +10,22 @@
     "crossingCount",
     "overshootUsd",
     "actualModelListUsd",
-    "restrictedCostToGreenUsd"
+    "restrictedCostToGreenUsd",
+    "unconfirmedBoundedUsd",
+    "accountedModelListUsd"
+  ],
+  "requestBoundReference": "seat-meter-2026-12-03T17:15Z-combined-context",
+  "configuredSends": {
+    "lone": 1,
+    "peers": "member-count-including-convener"
+  },
+  "reserveRetriesContinuationsChildren": false,
+  "unconfirmedSendCost": "one-reference-bound-per-unconfirmed-send",
+  "terminalReconciliation": "replace-bounded-send-with-full-native-charge-once",
+  "reportCampaign": [
+    "confirmedModelListUsd",
+    "unconfirmedBoundedUsd",
+    "accountedModelListUsd",
+    "aggregateOvershootUsd"
   ]
 }
