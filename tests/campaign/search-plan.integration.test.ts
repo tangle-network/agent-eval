@@ -273,8 +273,8 @@ describe('a search plan states cost and resolution before the first cell', () =>
     expect(three!.unanimousUnits).toBe(7)
     expect(one!.unanimousUnits).toBe(6)
     // One contrast on 23 units resolves 39 points by the claim's own decision,
-    // where the hand sizing said about 43; a 10-point effect needs 390 units.
-    expect.soft(
+    // where the hand sizing said about 43; a 10-point effect needs 354 units.
+    expect(
       claim.byFinalists.map((entry) => [
         entry.powerAtMinimumEffect,
         entry.resolvableEffect,
@@ -282,9 +282,9 @@ describe('a search plan states cost and resolution before the first cell', () =>
         entry.unitsByNormalApproximation,
       ]),
     ).toEqual([
-      [0.02, 0.421875, 473, 473],
-      [0.034, 0.4140625, 472, 429],
-      [0.054, 0.390625, 390, 354],
+      [0.032, 0.4296875, 473, 473],
+      [0.02, 0.4140625, 429, 429],
+      [0.068, 0.390625, 354, 354],
     ])
 
     // Flagged and admitted as an estimate with an interval.
@@ -409,14 +409,14 @@ describe('a search plan states cost and resolution before the first cell', () =>
     const claim = planned(plan)
     const one = claim.byFinalists.find((entry) => entry.finalists === 1)!
     // A 10-point effect at 30 percent discordance needs about 233 units by the
-    // normal approximation, a lower bound; the claim's own decision needs 258.
-    expect.soft(one.unitsByNormalApproximation).toBe(234)
-    expect.soft(one.unitsForMinimumEffect).toBe(258)
-    // 40 units resolve 25 points against one finalist, where the hand sizing said about 30.
-    expect.soft(one.resolvableEffect).toBe(0.25)
-    expect.soft(one.powerAtMinimumEffect).toBe(0.134)
+    // normal approximation, a lower bound; the claim's own decision needs 284.
+    expect(one.unitsByNormalApproximation).toBe(234)
+    expect(one.unitsForMinimumEffect).toBe(284)
+    // 40 units resolve 24 points against one finalist, where the hand sizing said about 30.
+    expect(one.resolvableEffect).toBe(0.2421875)
+    expect(one.powerAtMinimumEffect).toBe(0.134)
     // Each finalist added divides the confidence and needs more units.
-    expect.soft(
+    expect(
       claim.byFinalists.map((entry) => [
         entry.powerAtMinimumEffect,
         entry.resolvableEffect,
@@ -424,11 +424,11 @@ describe('a search plan states cost and resolution before the first cell', () =>
         entry.unitsByNormalApproximation,
       ]),
     ).toEqual([
-      [0.064, 0.265625, 344, 312],
+      [0.06, 0.2734375, 344, 312],
       [0.09, 0.2578125, 312, 283],
-      [0.134, 0.25, 258, 234],
+      [0.134, 0.2421875, 284, 234],
     ])
-    expect.soft(claim.power.powerAtMinimumEffect).toBe(0.064)
+    expect(claim.power.powerAtMinimumEffect).toBe(0.06)
     expect(flag(plan, 'cannot-resolve')).toBeDefined()
     // A stated bound on the counts sizing simulates leaves the approximation alone.
     const bounded = planSearch({ ...input, settings: { sizingMaxUnits: 100 } })
@@ -761,9 +761,9 @@ describe('a search plan states cost and resolution before the first cell', () =>
     // Bonferroni over 3 finalists needs 7 units all one way out of the 14.
     expect(three.confidence).toBeCloseTo(1 - 0.05 / 3, 12)
     expect(three.unanimousUnits).toBe(7)
-    // Power at a 30-point effect is 0.14, where the hand sizing said about 0.1,
+    // Power at a 30-point effect is 0.10, about what the hand sizing said,
     // and no effect below 50 points reaches 0.8 at any finalist count.
-    expect.soft(
+    expect(
       claim.byFinalists.map((entry) => [
         entry.powerAtMinimumEffect,
         entry.resolvableEffect,
@@ -771,9 +771,9 @@ describe('a search plan states cost and resolution before the first cell', () =>
         entry.unitsByNormalApproximation,
       ]),
     ).toEqual([
-      [0.136, 0.5703125, 52, 47],
-      [0.108, 0.5859375, 47, 42],
-      [0.232, 0.5078125, 39, 35],
+      [0.104, 0.5859375, 52, 47],
+      [0.116, 0.578125, 47, 42],
+      [0.202, 0.515625, 39, 35],
     ])
     expect(three.adequate).toBe(false)
     // The kernel's claim will therefore run no test cell: the plan counts none.
