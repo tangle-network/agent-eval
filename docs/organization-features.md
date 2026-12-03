@@ -19,6 +19,8 @@ Structure comes from `readTeamStructure` in [`team-shape.ts`](../src/analyst/tea
 
 `organizationFeatures(record)` returns one number per feature, or `unavailable` with the reason the record cannot show it. The list and each definition live in `ORGANIZATION_FEATURES` in [`features.ts`](../src/organization/features.ts): structure, fan-out over time, tokens by role and position, messages and reads between members, and whether a judge shared a conversation with a member it judged.
 
+A team is a child of the root that has children of its own. A member that works alone under the root is in no team, so a hand-over from it to a team is not a read across teams.
+
 Three rules hold for every feature:
 
 - A count the record can show and found none of is `0`.
