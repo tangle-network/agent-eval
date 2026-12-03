@@ -65,6 +65,7 @@ import {
   type SearchHistoryAdmissionOptions,
   type SearchHistoryCoverage,
 } from '../search-history-receipt'
+import { acquireSingleRunLock } from '../single-run-lock'
 import { createRunCostLedger, fsCampaignStorage } from '../storage'
 import { surfaceContentHash } from '../surface-identity'
 import type {
@@ -222,14 +223,30 @@ export interface CompareOptimizationMethodsOptions<TScenario extends Scenario, T
 export async function compareOptimizationMethods<TScenario extends Scenario, TArtifact>(
   rawOpts: CompareOptimizationMethodsOptions<TScenario, TArtifact>,
 ): Promise<OptimizationMethodComparison> {
-  const s0 = normalizeComparisonOptions({ rawOpts })
-  const s1 = await finalTestScoring(s0)
-  const s2 = await optimizeAllMethods(s1)
-  const s3 = await reserveTestMeasurement(s2)
-  const s4 = await measureWinners(s3)
-  const s5 = scoreMethods(s4)
-  const s6 = pairwiseAgainstBest(s5)
-  return comparisonResult(s6)
+  const admitted = normalizeComparisonOptions({ rawOpts })
+  const { opts, resolvedRunDir, storage } = admitted
+  // Own the shared baseline and its cost ledger before any method gets its own lock.
+  if (storage.kind === 'filesystem') storage.ensureDir(resolvedRunDir)
+  const lock =
+    storage.kind === 'filesystem'
+      ? acquireSingleRunLock({ lockPath: `${resolvedRunDir}/.method-comparison.lock` })
+      : undefined
+  try {
+    const costLedger =
+      opts.costLedger ??
+      createRunCostLedger({
+        storage,
+        runDir: `${resolvedRunDir}/cost`,
+        costCeilingUsd: opts.costCeiling,
+      })
+    const baseline = await finalTestScoring({ ...admitted, costLedger })
+    const candidates = await optimizeAllMethods(baseline)
+    const reserved = await reserveTestMeasurement(candidates)
+    const measured = await measureWinners(reserved)
+    return comparisonResult(pairwiseAgainstBest(scoreMethods(measured)))
+  } finally {
+    lock?.release()
+  }
 }
 
 /** The captured options, the derived statistics settings, the run directory and the cost ledger. */
@@ -269,14 +286,6 @@ function normalizeComparisonOptions<TScenario extends Scenario, TArtifact>(prev:
   const storage = opts.storage ?? fsCampaignStorage()
   const resolvedRunDir = resolveRunDir(opts.runDir, opts.repo)
   const baselineSurface = structuredClone(opts.baselineSurface)
-  const costLedger =
-    opts.costLedger ??
-    createRunCostLedger({
-      storage,
-      runDir: `${resolvedRunDir}/cost`,
-      costCeilingUsd: opts.costCeiling,
-    })
-
   return {
     ...prev,
     opts,
@@ -293,13 +302,14 @@ function normalizeComparisonOptions<TScenario extends Scenario, TArtifact>(prev:
     storage,
     resolvedRunDir,
     baselineSurface,
-    costLedger,
   }
 }
 
 /** Scoring a surface on the final test set, and aligning the scores to the designed scenarios. */
 async function finalTestScoring<TScenario extends Scenario, TArtifact>(
-  prev: Awaited<ReturnType<typeof normalizeComparisonOptions<TScenario, TArtifact>>>,
+  prev: ReturnType<typeof normalizeComparisonOptions<TScenario, TArtifact>> & {
+    costLedger: CostLedgerHandle
+  },
 ) {
   const {
     opts,

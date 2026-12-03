@@ -17,6 +17,7 @@ An `OptimizationMethod` plugs into exactly two entry points.
 `selfImprove()` from `/contract` is the improvement entry: one call gives the method disjoint train and selection partitions, re-scores the selected surface on a held-out split, and returns a `gateDecision`.
 Use it to search for a better surface and inspect the final decision.
 `compareOptimizationMethods()` from `/campaign` is the measurement entry: it gives every method equal inputs and scores the selected surfaces on final cases no method received.
+On filesystem storage, a comparison owns its run directory from the first baseline cell through final scoring. Concurrent comparisons use distinct directories so each keeps its own baseline cache and cost receipts.
 Use it to compare selected surfaces under declared resource limits.
 Runnable versions: [`examples/self-improve-optimizer`](../examples/self-improve-optimizer/) and [`examples/compare-optimization-methods`](../examples/compare-optimization-methods/).
 
