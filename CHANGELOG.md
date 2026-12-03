@@ -4,6 +4,14 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [3.0.2] — 2026-12-03
+
+- Retain nested execution IDs on campaign traces
+- Describe resource advances in the search ledger guide
+- Select safe paired resource advances during search
+- Pass the parent policy through the public campaign entry point
+- Exercise paired resource selection through native search
+
 ## [3.0.1] — 2026-12-03
 
 - fix(campaign): hold the comparison lock through final scoring
