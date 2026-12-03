@@ -44,6 +44,20 @@ async function verify() {
   const codingPins = coding.spec.arms[0].pins
   assert.equal(createHash('sha256').update(read('real-work-calibration/protocol.md')).digest('hex'), codingPins.protocolSha256)
   assert.equal(codingPins.solverCells, 1)
+  const replacementDir = 'real-work-calibration/transport-amendment/'
+  const replacement = JSON.parse(read(replacementDir + 'protocol.json').toString())
+  const changes = read(replacementDir + 'protocol-amendments.jsonl').toString().trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(await verifySealedExperiment(replacement), true)
+  assert.equal(replacement.initialDigest, coding.digest)
+  assert.deepEqual(changes.map(change => [change.previousDigest, change.digest]), [
+    [null, coding.digest], [coding.digest, replacement.digest],
+  ])
+  const replacementPins = replacement.spec.arms[0].pins
+  assert.equal(createHash('sha256').update(read(replacementDir + 'protocol.md')).digest('hex'), replacementPins.protocolSha256)
+  for (const pin of ['trainingDrawSha256', 'privateScorerSha256', 'driverSha256', 'usageReaderSha256',
+    'solverProtocolSha256', 'solverModel', 'seat', 'solverCells', 'routerCardSha256']) {
+    assert.equal(replacementPins[pin], codingPins[pin], pin)
+  }
   const math = JSON.parse(read('math-calibration.json').toString())
   const solos: SoloPilot[] = math.solo
   assert.equal(solos.length, 2)
