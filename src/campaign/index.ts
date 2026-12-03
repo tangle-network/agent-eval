@@ -150,6 +150,7 @@ export {
 } from './external-text-optimization'
 export {
   captureFinalEvidencePolicy,
+  countUnusedFinalUnits,
   type FinalEvidencePolicy,
   type FinalEvidenceUse,
   prepareSearchFinalEvidence,
