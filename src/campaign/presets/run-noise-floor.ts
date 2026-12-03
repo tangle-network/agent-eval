@@ -9,8 +9,9 @@
  * Run it on the executor, lanes and judge of the search whose claim it backs,
  * before that search: a difference the claim reports is believable only above
  * this floor. `noiseFloorOpening` derives the A/A header from that search's
- * header. An A/A never spends test units: its header carries no test split,
- * so the units a claim is sealed on stay unseen.
+ * header. An A/A never spends test units: its header carries no test split
+ * and no count of final units to reserve, so the units a claim is sealed on
+ * stay unseen and unreserved.
  */
 
 import { hashCanonical } from '../../ledger-core/canonical'
@@ -85,15 +86,20 @@ export interface NoiseFloorRun {
 /**
  * The header of the A/A that backs a search: the search's own subject,
  * objective, judge, identity, train and selection tasks, seed and budget, with
- * the A/A's policy, room for its nodes, no test split and no claim reserve.
+ * the A/A's policy, room for its nodes, no test split, no count of final
+ * units for the claim to reserve, and no claim reserve.
  */
 export function noiseFloorOpening(
   opening: SearchOpening,
   options: { replicates?: number; reps?: number } = {},
 ): SearchOpening {
   const replicates = positiveInteger('replicates', options.replicates ?? 1)
+  // An A/A makes no claim, so it reserves none of the final units the backed
+  // search's claim counts on.
+  const { requiredFinalUnits: _finalUnits, ...claim } = opening.objective.claim
   return {
     ...opening,
+    objective: { ...opening.objective, claim },
     splits: { ...opening.splits, test: [] },
     policy: {
       expansion: NOISE_FLOOR_EXPANSION,

@@ -139,7 +139,7 @@ Any other node is reported at `shrunken`.
 A difference between two nodes means something only above the path's own noise.
 `runNoiseFloor({ recorder, design, codec, executor, replicates })` (`/campaign`) measures that noise with an A/A search: one design runs as the root and as `replicates` further nodes through the kernel, on the executor, lanes and judge of the search it backs.
 Each copy is its own node under its own digest, the allocator is `uniform`, and the root keeps the lead.
-`noiseFloorOpening(opening, { replicates })` derives the A/A header from the backed search's header: same subject, objective, judge, identity, train and selection tasks, with no test split, so the units a claim is sealed on stay unseen.
+`noiseFloorOpening(opening, { replicates })` derives the A/A header from the backed search's header: same subject, objective, judge, identity, train and selection tasks, with no test split and without the claim's `requiredFinalUnits`, so the units a claim is sealed on stay unseen and the A/A reserves none of them.
 
 `noiseFloor(state)` reads the A/A ledger into a `NoiseFloorRecord`, and reading the same ledger again gives the same record.
 

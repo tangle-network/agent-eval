@@ -168,8 +168,8 @@ describe('the A/A noise floor', () => {
 
   it('runs one design against itself through the kernel and re-derives the record from the ledger', async () => {
     const replicates = 5
-    // The header of the search this A/A backs: it ranks with another policy
-    // and seals a test split.
+    // The header of the search this A/A backs: it ranks with another policy,
+    // seals a test split and counts on 12 final units for its claim.
     const backed = opening({
       subject: 'noise-floor',
       train: tasks('t', 2),
@@ -177,8 +177,22 @@ describe('the A/A noise floor', () => {
       test: tasks('x', 12),
       policy: { expansion: 'aide', allocation: 'asha', seed: 11 },
       maxNodes: 64,
+      claim: {
+        use: 'comparison',
+        population: { id: 'noise-floor', description: 'synthetic units' },
+        samplingFrame: 'every synthetic unit',
+        independentUnit: 'taskId',
+        generalization: 'new-units',
+        minimumEffect: 0.1,
+        requiredFinalUnits: 12,
+      },
     })
     const header = noiseFloorOpening(backed, { replicates })
+    // The A/A reads no final unit and reserves none: it opens without the
+    // final-evidence policy the backed search's claim needs.
+    const { requiredFinalUnits, ...claim } = backed.objective.claim
+    expect(requiredFinalUnits).toBe(12)
+    expect(header.objective).toEqual({ ...backed.objective, claim })
     expect(header.splits.test).toEqual([])
     expect(header.splits.selection).toEqual(backed.splits.selection)
     expect(header.policy).toEqual({
@@ -187,7 +201,6 @@ describe('the A/A noise floor', () => {
       seed: 11,
     })
     expect(header.budget.maxNodes).toBe(1 + replicates)
-    expect(header.objective).toEqual(backed.objective)
 
     const { recorder, reopen, text } = await openRecorder('noise-floor', header)
     const designs = new Set<string>()
