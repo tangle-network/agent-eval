@@ -569,7 +569,13 @@ export class SearchRecorder {
     })
   }
 
-  /** Record a decision about a node. Repeating the node's latest decision appends nothing. */
+  /**
+   * Record a decision about a node. Repeating the node's latest decision under
+   * the same rule appends nothing, so a resumed run replays without
+   * duplicates. The same decision under another rule is recorded: it is a
+   * second rule's verdict, such as the rank advancing a node that the
+   * random-promotion share already moved to the same rung.
+   */
   async decideNode(input: {
     nodeId: string
     decision: SearchNodeDecision
@@ -581,7 +587,13 @@ export class SearchRecorder {
     const node = state.node(input.nodeId)
     if (!node) throw new Error(`node ${input.nodeId} is not in ${this.searchId}`)
     const latest = node.decisions.at(-1)
-    if (latest && canonicalString(latest.decision) === canonicalString(input.decision)) return
+    if (
+      latest &&
+      latest.rule === input.rule &&
+      canonicalString(latest.decision) === canonicalString(input.decision)
+    ) {
+      return
+    }
     await this.append({
       kind: 'node-decided',
       eventId: `decided:${input.nodeId}:${node.decisions.length}`,

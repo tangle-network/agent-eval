@@ -173,7 +173,7 @@ export async function runNoiseFloor<TDesign>(
   }
   if (header.splits.test.tasks.length > 0) {
     throw fail(
-"declares test tasks; an A/A measures noise on train and selection units and leaves a claim's test units unseen",
+      "declares test tasks; an A/A measures noise on train and selection units and leaves a claim's test units unseen",
     )
   }
   const maxNodes = header.budget.maxNodes
