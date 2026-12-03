@@ -18,24 +18,10 @@ Reuse or replace the existing implementation and delete what the change makes de
 3. `package.json` exports before adding or changing an import path.
 4. `docs/trace-analysis.md` before changing analyst kinds, engines or benchmarks.
 
-| Concern | Start |
-|---|---|
-| Stable product API | `src/contract/index.ts` |
-| Candidate search, optimizers and promotion | `src/campaign/index.ts`, `docs/campaign-proposers.md` |
-| Canonical run data | `src/run-record.ts` |
-| Trace capture, containment order and replay | `src/trace/index.ts`, `src/trajectory.ts`, `docs/trajectory-replay.md` |
-| Trace analysis and the recursive analyst engine | `src/analyst/index.ts` |
-| Comparisons and reports | `src/reporting.ts` |
-| Benchmark adapters | `src/benchmarks/index.ts` |
-| Training-data exports and rollout lines | `src/rl/index.ts`, `src/rollout/`, `docs/rollout.md` |
-| Recorded-trajectory replay and executed proofs | `src/trajectory-replay/index.ts` |
-| Repair grading | `src/trace-repair/index.ts` |
-
 When prose and source disagree, source wins; correct the stale document in the same change.
 
 ## Package boundaries
 
-This package never depends on `agent-runtime` or `agent-knowledge`, type-only and development dependencies included.
 A concept belongs here when it makes sense without a running agent loop: cases, scores, run records, comparisons, statistics, promotion decisions and trace analysis.
 Execution profiles, worker control, streaming turns and product storage belong elsewhere; accept execution through a callback.
 Use the canonical `AgentProfile` from `@tangle-network/agent-interface`; never a package-local profile or run-record shape.
@@ -125,7 +111,6 @@ Nothing installs, builds or runs a suite on a workstation: every check runs thro
 |---|---|
 | Any | `pnpm typecheck`, `pnpm lint` and the touched integration test |
 | Shared contracts, campaign logic, statistics, trace capture or public exports | add `pnpm build && pnpm test && pnpm verify:package` |
-| Stable serialization | add `pnpm check:canonical-json` |
 | Examples or their imports | add `pnpm typecheck:examples` |
 
 Report the gate id, exit code, result counts and any check not run.

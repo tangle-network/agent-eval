@@ -4,36 +4,10 @@ This package owns evaluation data, scoring, experiment decisions, and release ev
 This file is the map: what each path owns, and the one command that verifies it.
 Behaviour and values live in the code; this file links to them and never copies them.
 
-## Where things live
-
-| Path | Owns | Verify |
-| --- | --- | --- |
-| `src/` | The package. Public entry modules are listed in [`scripts/build-entries.mjs`](scripts/build-entries.mjs), which `tsdown` builds; the root barrel is [`src/index.ts`](src/index.ts), which re-exports the grouped types in [`src/public-api/`](src/public-api). | `pnpm typecheck && pnpm build` |
-| `src/<area>/` | One area per directory, named for the concept it implements. Find the area from the entry module that exports it. | `pnpm test` |
-| `tests/` | The vitest suite. Add integration tests; never write unit or mock tests. | `pnpm test` |
-| `examples/` | Runnable recipes. They import from `src/`; see [`tsconfig.examples.json`](tsconfig.examples.json). | `pnpm typecheck:examples` |
-| `scripts/` | Build, check and experiment scripts. The `check:*` scripts in [`package.json`](package.json) guard individual invariants. | `pnpm typecheck:scripts`, then the `check:*` script for the invariant |
-| `clients/python/` | The Python client for the wire protocol. | See [its README](clients/python/README.md) |
-| `evidence/` | Measured results, indexed by [`evidence/INDEX.md`](evidence/INDEX.md). | `pnpm evidence:check` |
-| `benchmarks/` | Committed benchmark runs and their tools. A run folder is a record of what happened, not library code. | None; see the run's README where it has one |
-| `docs/` | Current design and usage docs. | Named paths and links resolve |
-| `archive/` | Dated records superseded by later work. Read them for history only. | None |
-| `CHANGELOG.md` | Release history. | None |
-
+Exercise changes through the public entry in an integration test.
 This package is public. It reads general sources (Runtime runs, harness sessions, OpenTelemetry spans) and general contracts a caller supplies, such as `RunVerdict`; it never carries a product's file names, naming conventions or verdict rules. A product adapts its records to these contracts; a missing capability is made general here.
 
-## Shared helpers
-
 Each shared concern has one owner. Import it; do not re-implement it.
-
-- Canonical JSON and digests: [`src/ledger-core/canonical.ts`](src/ledger-core/canonical.ts). It delegates encoding to `agent-interface`. Check with `pnpm check:canonical-json`.
-- Seeded random draws: `makeRng` in [`src/statistics/internal.ts`](src/statistics/internal.ts).
-- Statistics and estimators: [`src/statistics/`](src/statistics). Decisions: [statistics-decisions](docs/design/statistics-decisions.md).
-- Numeric primitives: [`src/math/`](src/math).
-- Model prices and cost: [`src/cost-ledger/pricing.ts`](src/cost-ledger/pricing.ts).
-- Model-output JSON recovery: [`src/llm-client/json.ts`](src/llm-client/json.ts).
-- Served-model and backend identity: [`src/integrity/`](src/integrity).
-- Trace redaction: [`src/trace/redaction/`](src/trace/redaction), documented in [redaction.md](docs/redaction.md).
 
 ## Read for the task
 
@@ -75,11 +49,8 @@ Package preparation and npm/Python publication are separate authorized operation
 
 `agent-interface` owns portable contracts.
 This package owns evaluation concepts; `agent-runtime` and `agent-knowledge` consume them.
-Do not import either consumer here or declare it as a runtime, development, or peer dependency.
 Move portable contracts to `agent-interface` and evaluation concepts here.
 Keep concepts coupled to running execution in `agent-runtime`, or accept execution through callbacks.
-
-Run `pnpm check:canonical-json` when changing stable serialization; preserve one encoder.
 
 External-boundary calls return typed outcomes with explicit success or failure and diagnostic information.
 Inspect `succeeded` before using `value`; fallback policies must be explicit.
@@ -87,7 +58,6 @@ Missing evidence must remain distinguishable from a measured zero or a successfu
 
 ## Local conventions
 
-TypeScript is strict, with single quotes, two-space indentation, and no semicolons.
 Comments explain current behavior and reasons; change history belongs in commits and pull requests.
 Do not add AI-attribution trailers to commits or artifacts.
 A name means one concept in this repo: when two modules export the same name for different things, rename one so the name says what it is.
