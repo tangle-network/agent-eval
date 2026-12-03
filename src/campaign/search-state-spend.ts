@@ -1,6 +1,7 @@
 /** Spend bookkeeping of a search ledger: the running totals, holds and the claim reserve. */
 
 import { roundDecimal as round } from '../math/round-decimal'
+import { SearchCostTotals } from './search-cost-totals'
 import { integrity, USD_TOLERANCE } from './search-ledger-constraints'
 import type {
   SearchAttemptAccounting,
@@ -26,6 +27,7 @@ export function reservationParts(cell: CellRecord): { open: number; over: number
 
 /** Writes the spend, token and reservation totals of the audit it is given. */
 export class SearchSpendBook {
+  readonly costs = new SearchCostTotals()
   private claimUsedUsd = 0
 
   constructor(private readonly audit: SearchAudit) {}
@@ -46,6 +48,7 @@ export class SearchSpendBook {
     } else {
       this.audit.tokens.unknownTokenAttempts += 1
     }
+    this.costs.add(cost)
     const charged = cost.status === 'known' ? cost.usd : cost.knownLowerBoundUsd
     const usd = charged + (cost.listPrice?.usd ?? 0)
     if (cost.status === 'known') this.audit.spend.knownUsd += usd

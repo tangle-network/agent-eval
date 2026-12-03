@@ -102,7 +102,7 @@ export interface SearchLane {
   cellUsd: number
 }
 
-/** The lane refused admission until the provider's stated reset. The cell remains unsettled. */
+/** The provider paused the lane until its stated reset. Work may already have been metered. */
 export class SearchLanePausedError extends Error {
   constructor(readonly resumeAt: number) {
     if (!Number.isFinite(new Date(resumeAt).getTime())) {
@@ -147,6 +147,12 @@ export interface SearchExecutor<TArtifact> {
    * Called before the first dispatch of a cell the ledger shows unsettled when
    * the kernel starts, so a restart does not run an attempt twice. */
   adopt(work: SearchCellWork<TArtifact>): Promise<SearchCellResult | null>
+  /** Read durable execution evidence for this exact run without starting it. At a
+   * development deadline, only positive proof of no work permits cancellation
+   * after adoption found no finished receipt. Missing support means unknown. */
+  workState?(
+    work: SearchCellWork<TArtifact>,
+  ): 'not-started' | 'started' | 'unknown' | Promise<'not-started' | 'started' | 'unknown'>
 }
 
 /** How a search stores, compares and restores its artifacts. */

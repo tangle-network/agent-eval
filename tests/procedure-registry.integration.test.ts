@@ -665,6 +665,12 @@ describe('a subscription seat is a known cost basis with no dollar figure', () =
       source: 'subscription',
       listPrice: { usd: 0.25, basis: [SOURCE] },
     },
+    mixed: {
+      status: 'known',
+      usd: 0.01,
+      source: 'combined',
+      listPrice: { usd: 100, basis: [SOURCE] },
+    },
     free: { status: 'known', usd: 0, source: 'free' },
     unread: { status: 'unknown', knownLowerBoundUsd: 0, reason: 'no charge was read' },
   }
@@ -702,6 +708,7 @@ describe('a subscription seat is a known cost basis with no dollar figure', () =
       subscription: 2,
       usd: { sum: 0, measured: 0, unmeasured: 0 },
     })
+    expect(cells('mixed').usd).toEqual({ sum: 0.02, measured: 2, unmeasured: 0 })
     expect(cells('free')).toMatchObject({
       count: 2,
       subscription: 0,

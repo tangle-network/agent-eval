@@ -34,6 +34,11 @@ A lane can expose its provider's quota reset through `pausedUntil()` (epoch mill
 An executor that encounters a dated capacity refusal throws `SearchLanePausedError` and
 exposes that reset on reopening the lane. The kernel leaves the cell unsettled and continues
 other available lanes. After reset it offers the same run ID for adoption before dispatch.
+At the development deadline, an interrupted cell may already have incurred spend. The
+kernel accepts a finished receipt through `adopt`, or cancels when the executor's
+`workState` confirms that exact attempt never started. If work started or its status
+is unknown, the search stops with the cell and its hold open for later reconciliation.
+Reserved claim cells retain their existing deadline exemption.
 
 ## Events
 

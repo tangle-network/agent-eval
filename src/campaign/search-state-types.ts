@@ -111,6 +111,8 @@ export interface SearchCell {
   billedUsd: number | null
   /** Portion of spentUsd valued from seat usage at list price, when reported. */
   listPriceUsd?: number
+  /** Incremental charges and proven charge floors, accumulated separately on valued cells. */
+  chargedUsd?: number
   /** Attempts recorded against a subscription seat. */
   subscriptionAttempts: number
   /** Tokens summed over the attempts that reported them. Read `tokensKnown`

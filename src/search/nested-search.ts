@@ -273,7 +273,6 @@ function outerResult<TConfig>(
     metrics.testUnits = score.estimate.pairs
   }
   const outcome = nestedOutcome(score, inner, metrics, resourceBudget)
-  const unknownCost = spend.unknownCostCells + spend.unknownCostOperations
   const accounting: SearchAttemptAccounting = {
     tokens:
       tokens.unknownTokenAttempts > 0
@@ -287,16 +286,7 @@ function outerResult<TConfig>(
             outputTokens: tokens.outputTokens,
             cachedTokens: tokens.cachedTokens,
           },
-    // The sum of the inner search's recorded costs, each already priced by the
-    // inner ledger's own accounting.
-    cost:
-      unknownCost > 0
-        ? {
-            status: 'unknown',
-            knownLowerBoundUsd: spend.committedUsd,
-            reason: `${unknownCost} cost(s) of inner search ${inner.searchId} are known only as a floor`,
-          }
-        : { status: 'known', usd: spend.knownUsd, source: 'pricing-table' },
+    cost: inner.cost,
   }
   const nested = recorder.blob('nested-search', {
     kind: 'nested-search',

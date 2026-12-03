@@ -60,7 +60,7 @@ export class SearchLanes {
   }
 
   /** Earliest boundary where queued work can become runnable or reach its deadline. */
-  nextWakeMs(): number | undefined {
+  nextWakeMs(pastDeadline: boolean): number | undefined {
     const now = this.host.now()
     let next = Infinity
     for (const lane of this.byName.values()) {
@@ -69,7 +69,7 @@ export class SearchLanes {
       }
     }
     const deadline = this.host.state().header!.budget.deadline
-    if (deadline && Date.parse(deadline) > now) next = Math.min(next, Date.parse(deadline))
+    if (deadline && !pastDeadline) next = Math.min(next, Date.parse(deadline))
     return Number.isFinite(next) ? Math.max(0, next - now) : undefined
   }
 

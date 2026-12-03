@@ -1,5 +1,6 @@
 import { roundDecimal } from '../math/round-decimal'
 import { redactText } from '../trace/redact'
+import { SearchCostTotals } from './search-cost-totals'
 import {
   type SearchProposalDispatch,
   type SearchProposalRequest,
@@ -10,7 +11,6 @@ import {
 import { SearchProposalMethodSchema } from './search-ledger'
 import type {
   SearchAttemptAccounting,
-  SearchCostAccounting,
   SearchProposer,
   SearchSourceRef,
   SearchTokenCounts,
@@ -321,12 +321,7 @@ function combinedAccounting(parts: readonly SearchAttemptAccounting[]): SearchAt
   const totals: SearchTokenCounts = { inputTokens: 0, outputTokens: 0, cachedTokens: 0 }
   let partialTokens = false
   let someTokens = false
-  let partialCost = false
-  let usd = 0
-  let seatUsd = 0
-  const basis = new Map<string, SearchSourceRef>()
-  let missingSeatPrice = false
-  const costSources = new Set<Extract<SearchCostAccounting, { status: 'known' }>['source']>()
+  const costs = new SearchCostTotals()
   for (const { tokens, cost } of parts) {
     const counts = tokens.status === 'known' ? tokens : tokens.lowerBound
     if (tokens.status === 'unknown') partialTokens = true
@@ -336,27 +331,8 @@ function combinedAccounting(parts: readonly SearchAttemptAccounting[]): SearchAt
       totals.outputTokens += counts.outputTokens
       totals.cachedTokens += counts.cachedTokens
     }
-    if (cost.listPrice) {
-      seatUsd += cost.listPrice.usd
-      for (const source of cost.listPrice.basis) {
-        basis.set(JSON.stringify([source.uri, source.revision]), source)
-      }
-    } else if (cost.status === 'known' && cost.source === 'subscription') {
-      missingSeatPrice = true
-    }
-    if (cost.status === 'known') {
-      usd += cost.usd
-      costSources.add(cost.source)
-    } else {
-      partialCost = true
-      usd += cost.knownLowerBoundUsd
-    }
+    costs.add(cost)
   }
-  usd = roundDecimal(usd, 9)
-  const hasSubscription = costSources.has('subscription')
-  const valuation = basis.size
-    ? { listPrice: { usd: roundDecimal(seatUsd, 9), basis: [...basis.values()] } }
-    : {}
   return {
     tokens: partialTokens
       ? {
@@ -365,25 +341,7 @@ function combinedAccounting(parts: readonly SearchAttemptAccounting[]): SearchAt
           ...(someTokens && { cause: 'partial' as const, lowerBound: totals }),
         }
       : { status: 'known', ...totals },
-    cost:
-      partialCost || (missingSeatPrice && (usd > 0 || basis.size > 0))
-        ? {
-            status: 'unknown',
-            ...valuation,
-            knownLowerBoundUsd: usd,
-            reason: 'A method has no complete dollar amount.',
-          }
-        : {
-            status: 'known',
-            usd,
-            ...valuation,
-            source:
-              hasSubscription && usd === 0
-                ? 'subscription'
-                : costSources.size === 1
-                  ? [...costSources][0]!
-                  : 'combined',
-          },
+    cost: costs.total(9),
   }
 }
 

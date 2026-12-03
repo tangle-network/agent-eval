@@ -39,7 +39,13 @@ import { searchProposerView } from './search-summary'
 import { acquireSingleRunLock } from './single-run-lock'
 
 type Completion =
-  | { kind: 'cell'; cellId: string; attempt: number; result?: SearchCellResult; error?: unknown }
+  | {
+      kind: 'cell'
+      cellId: string
+      attempt: number
+      result?: SearchCellResult | null
+      error?: unknown
+    }
   | {
       kind: 'proposal'
       expansion: number
@@ -280,7 +286,8 @@ export class SearchKernel<TArtifact> {
         this.failure ??= { error: this.options.signal?.reason ?? new Error('aborted') }
         return
       }
-      if (this.lanes.pastDeadline()) {
+      const pastDeadline = this.lanes.pastDeadline()
+      if (pastDeadline) {
         // Past the deadline nothing new starts, so what waits is cancelled.
         this.stopReason ??= 'deadline'
         if (this.lanes.queuedCount() > 0) await this.cancelQueued('deadline')
@@ -293,7 +300,7 @@ export class SearchKernel<TArtifact> {
         this.stopReason ??= blocked ?? 'converged'
         return
       }
-      const wakeMs = this.lanes.nextWakeMs()
+      const wakeMs = this.lanes.nextWakeMs(pastDeadline)
       if (!busy && wakeMs === undefined) continue
       if (this.options.signal?.aborted) continue
       await this.handle(await this.completions.next(wakeMs))
@@ -323,14 +330,18 @@ export class SearchKernel<TArtifact> {
     if (this.failure || this.options.signal?.aborted) return
     // Past the deadline the search stops, but its claim still runs: the
     // claim's budget was reserved at the start.
-    const claimOnly = this.lanes.pastDeadline()
+    const pastDeadline = this.lanes.pastDeadline()
     const cap = this.state.header!.budget.maxConcurrency
     for (const lane of this.lanes.byName.values()) {
-      if (this.lanes.isPaused(lane)) continue
+      const paused = this.lanes.isPaused(lane)
+      if (paused && !pastDeadline) continue
       while (lane.inFlight < lane.capacity && (cap === null || this.inFlight.size < cap)) {
-        const queue = claimOnly
-          ? lane.queues[STAGE_PRIORITY.claim]
-          : lane.queues.find((waiting) => waiting.length > 0)
+        // Development work after the deadline only reads existing receipts;
+        // reconciliation needs no provider slot, even while its lane is paused.
+        const queue = lane.queues.find(
+          (waiting, priority) =>
+            waiting.length > 0 && (!paused || priority !== STAGE_PRIORITY.claim),
+        )
         const cellId = queue?.shift()
         if (cellId === undefined) break
         this.start(cellId, lane)
@@ -361,10 +372,47 @@ export class SearchKernel<TArtifact> {
     this.inFlight.set(cellId, controller)
     lane.inFlight += 1
     const { executor } = this.options
-    void (async () =>
-      (adopt ? await executor.adopt(work) : null) ?? (await executor.run(work)))().then(
+    const now = this.options.now ?? Date.now
+    let startedAt = now()
+    let dispatched = false
+    const execute = async (): Promise<SearchCellResult | null> => {
+      if (adopt) {
+        const existing = await executor.adopt(work)
+        if (existing !== null) return existing
+        controller.signal.throwIfAborted()
+      }
+      if (cell.stage !== 'claim' && this.lanes.pastDeadline()) {
+        if (!adopt || (await executor.workState?.(work)) === 'not-started') return null
+        throw new Error(
+          `search run ${work.runId} has no terminal receipt or proof of no work at its deadline; resume to reconcile it`,
+        )
+      }
+      dispatched = true
+      startedAt = now()
+      return executor.run(work)
+    }
+    void execute().then(
       (result) => this.completions.push({ kind: 'cell', cellId, attempt, result }),
-      (error: unknown) => this.completions.push({ kind: 'cell', cellId, attempt, error }),
+      (cause: unknown) => {
+        // Offer the same run once after a refusal. On that retry the provider
+        // must name a reset that was still in the future when the work started.
+        let error = cause
+        if (cause instanceof SearchLanePausedError) {
+          if (!dispatched && cell.stage !== 'claim' && this.lanes.pastDeadline()) {
+            error = new Error(`search run ${work.runId} could not reconcile at its deadline`, {
+              cause,
+            })
+          } else if (adopt && cause.resumeAt <= startedAt) {
+            error = new Error(
+              'search lane refused the same run again with an expired quota reset',
+              {
+                cause,
+              },
+            )
+          }
+        }
+        this.completions.push({ kind: 'cell', cellId, attempt, error })
+      },
     )
   }
 
@@ -374,6 +422,12 @@ export class SearchKernel<TArtifact> {
     const before = this.state.cell(cellId)!
     const lane = this.lanes.byName.get(before.lane!)!
     lane.inFlight -= 1
+    if (completion.result === null) {
+      // Deadline reconciliation found no work to account for. Cancel it
+      // through the ordinary queue path, including its reservation.
+      this.lanes.enqueue(before)
+      return
+    }
     // A valid reset can pass while this completion waits behind other cells.
     if (completion.error instanceof SearchLanePausedError) {
       lane.resumeAt = Math.max(lane.resumeAt, completion.error.resumeAt)
@@ -537,6 +591,12 @@ export class SearchKernel<TArtifact> {
       for (const [priority, queue] of lane.queues.entries()) {
         if (priority === STAGE_PRIORITY.claim) continue
         for (const cellId of queue.splice(0)) {
+          if (this.adoptable.has(cellId)) {
+            // A paused or interrupted attempt may have metered work even with
+            // zero settled attempts. Reconcile its exact run before releasing its hold.
+            queue.push(cellId)
+            continue
+          }
           const cell = this.state.cell(cellId)!
           // A cell with a settled attempt already counts as settled; only a
           // never-run cell is cancelled.

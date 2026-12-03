@@ -7,6 +7,7 @@ import { SearchLedgerError } from './search-ledger-errors'
 import type {
   SearchAudit,
   SearchClosedEvent,
+  SearchCostAccounting,
   SearchEdgeRecordedEvent,
   SearchLedgerHash,
   SearchOpenedEvent,
@@ -61,6 +62,8 @@ export class SearchStateView {
   readonly head: { sequence: number; entryHash: SearchLedgerHash } | null
   /** `occurredAt` of the head entry; a writer stamps later events at or after it. */
   readonly lastOccurredAt: string | null
+  /** Cost of all recorded attempts and operations, retaining the seat valuation and tariff bases. */
+  readonly cost: SearchCostAccounting
   readonly audit: SearchAudit
   readonly completion: SearchCompletion
   /**
@@ -82,6 +85,7 @@ export class SearchStateView {
     this.closed = position.closed
     this.head = position.head
     this.lastOccurredAt = position.lastOccurredAt
+    this.cost = position.cost
     this.audit = position.audit
     this.budget = position.budget
     const reasons = state.incompleteReasons()

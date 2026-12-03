@@ -17,6 +17,7 @@ import type {
   SearchCellSettledEvent,
   SearchClaim,
   SearchClosedEvent,
+  SearchCostAccounting,
   SearchEdgeRecordedEvent,
   SearchLedgerEntry,
   SearchLedgerEvent,
@@ -596,8 +597,12 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
         : event.outcome.status === 'errored'
           ? { code: event.outcome.error.code, message: event.outcome.error.message }
           : null
-    const listPrice = event.accounting.cost.listPrice
-    if (listPrice) cell.listPriceUsd = (cell.listPriceUsd ?? 0) + listPrice.usd
+    const charge = event.accounting.cost
+    if (charge.listPrice || cell.chargedUsd !== undefined) {
+      const charged = charge.status === 'known' ? charge.usd : charge.knownLowerBoundUsd
+      cell.chargedUsd = (cell.chargedUsd ?? cell.spentUsd) + charged
+    }
+    if (charge.listPrice) cell.listPriceUsd = (cell.listPriceUsd ?? 0) + charge.listPrice.usd
     cell.spentUsd += cost.usd
     cell.updatedSequence = index
     if ('traceId' in event.traceRef) cell.traceId = event.traceRef.traceId
@@ -810,6 +815,7 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
     head: { sequence: number; entryHash: SearchLedgerHash } | null
     lastOccurredAt: string | null
     audit: SearchAudit
+    cost: SearchCostAccounting
     budget: { headroomUsd: number | null; claimReserveUsd: number }
   } {
     const audit = this.audit
@@ -827,6 +833,7 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
         spend: { ...audit.spend },
         tokens: { ...audit.tokens },
       },
+      cost: this.spend.costs.total(),
       budget: this.spend.room(this.header?.budget),
     }
   }
