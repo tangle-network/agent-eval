@@ -14,6 +14,10 @@
  * were not all registered is finished from its stored output; an allocated
  * cell without an outcome is first offered to `executor.adopt`, then run.
  *
+ * A proposer may also hand over artifacts written before the search (its
+ * `intake`): the kernel registers each as a node with no parent, in a seeded
+ * order, after the root and before it allocates any cell.
+ *
  * The admission rule is the ledger's: committed spend, open reservations, the
  * unspent claim reserve and a new reservation stay within the cap. The kernel
  * checks it before it asks, prices an expansion (one proposal plus one screen)
@@ -38,6 +42,8 @@ export type {
   SearchCellResult,
   SearchCellWork,
   SearchExecutor,
+  SearchIntakeBlob,
+  SearchIntakeRequest,
   SearchLane,
   SearchProposalBlob,
   SearchProposalDispatch,
@@ -51,6 +57,7 @@ export {
   SEARCH_KERNEL_SOURCE,
   SearchLanePausedError,
   searchExpansionIndex,
+  searchIntakeIndex,
 } from './search-kernel-contract'
 export { searchDivergence, searchPolicyView } from './search-kernel-policy-view'
 

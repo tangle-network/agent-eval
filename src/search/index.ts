@@ -4,6 +4,13 @@
  * statistics stay in `./campaign`.
  */
 
+// The codec nested search stores its configurations with; its owner is the
+// campaign module, where the design codec is built on it.
+export {
+  type SearchConfigCodecOptions,
+  type SearchJsonCodec,
+  searchConfigCodec,
+} from '../campaign/search-design'
 export type {
   BestPolicyConfiguration,
   DraftOnPlateauOptions,
@@ -100,5 +107,4 @@ export {
   nestedSearchResourceJudge,
   type RunNestedSearchOptions,
   runNestedSearch,
-  searchConfigCodec,
 } from './nested-search'

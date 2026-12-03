@@ -100,6 +100,39 @@ export type {
   CrossSurfaceSelections,
   CrossSurfaceTaskRow,
 } from './cross-surface-types'
+// ── Design search: a pool of designs through the kernel's full path ─────
+export {
+  drawSearchTasks,
+  type OpenKernelSearchOptions,
+  openKernelSearch,
+  type RunDesignSearchOptions,
+  type RunDesignSearchResult,
+  type RunOptimizationSearchOptions,
+  readSearchHeaderRecord,
+  runDesignSearch,
+  SEARCH_DESIGN_ROLE,
+  SEARCH_TASK_DRAW_ROLE,
+  type SearchDesign,
+  type SearchDesignFactor,
+  type SearchDesignFactors,
+  type SearchIntakeBlob,
+  type SearchIntakeRequest,
+  type SearchKernelPreflight,
+  type SearchLaneBlockReport,
+  type SearchLaneBlocks,
+  type SearchPoolCandidate,
+  type SearchPoolProposerOptions,
+  type SearchTaskDraw,
+  type SearchTaskDrawOptions,
+  type SearchTaskDrawResult,
+  type SearchTaskDrawVerification,
+  searchDesignCodec,
+  searchIntakeIndex,
+  searchLaneBlockReport,
+  searchLaneBlocks,
+  searchPoolProposer,
+  verifySearchTaskDraw,
+} from './design-search'
 // ── Per-node statistics of a search ─────────────────────────────────────
 export {
   type EstimateNodeCellsInput,
@@ -153,6 +186,7 @@ export {
   countUnusedFinalUnits,
   type FinalEvidencePolicy,
   type FinalEvidenceUse,
+  finalUnitsHeldElsewhere,
   prepareSearchFinalEvidence,
   withFinalEvidenceSources,
 } from './final-evidence'
@@ -455,6 +489,7 @@ export {
 export {
   type RunSearchOptions,
   runSearch,
+  SEARCH_KERNEL_SOURCE,
   type SearchArtifactCodec,
   type SearchCellResult,
   type SearchCellWork,

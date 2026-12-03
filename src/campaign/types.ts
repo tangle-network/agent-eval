@@ -741,7 +741,14 @@ export interface ScenarioAggregate {
 export interface GenerationRecord {
   generationIndex: number
   candidates: GenerationCandidate[]
+  /** The candidate that took the lead this generation, if any. */
   promoted: string[]
+  /** `selection` when the lead was decided on the search's selection split,
+   *  whose scores this record does not carry: `composite` and
+   *  `eligibleForPromotion` then describe the train cells the proposer reads,
+   *  not the evidence `promoted` rests on. Absent when the lead was decided on
+   *  train, the split every field describes. */
+  promotedOn?: 'selection'
 }
 
 /** One scored candidate surface in a generation. `dimensions` + `scenarios`

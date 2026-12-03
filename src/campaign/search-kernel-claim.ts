@@ -23,7 +23,11 @@ interface SearchClaimHost {
   readonly options: {
     readonly allocation: SearchAllocator
     readonly executor: Pick<SearchExecutor<unknown>, 'place'>
-    readonly proposer: { readonly childrenPerProposal?: number }
+    readonly proposer: {
+      readonly childrenPerProposal?: number
+      readonly intakeChildren?: number
+      readonly intakeReservationUsd?: number
+    }
     readonly beforeClaim?: RunSearchOptions<unknown>['beforeClaim']
   }
   readonly lanes: ReadonlyMap<string, SearchLane>
@@ -79,10 +83,17 @@ export class SearchKernelClaim {
       this.host.state.rootNodeId!,
       0,
     ).length
+    // The first screening round is the larger of one proposal and the intake,
+    // whose children are all screened before the first proposal, and the
+    // intake's own price.
+    const { childrenPerProposal, intakeChildren, intakeReservationUsd } = this.host.options.proposer
     const screens =
-      (this.host.options.proposer.childrenPerProposal ?? 1) *
+      Math.max(childrenPerProposal ?? 1, intakeChildren ?? 0) *
       this.host.options.allocation.screenSize(this.host.state)
-    const round = this.host.operationReservation().usd + (rootCells + screens) * cellUsd
+    const round =
+      this.host.operationReservation().usd +
+      (intakeReservationUsd ?? 0) +
+      (rootCells + screens) * cellUsd
     if (maxUsd - reservedClaimUsd + USD_TOLERANCE < round) {
       refuse(
         `its cap $${maxUsd} less the claim reserve $${reservedClaimUsd} does not cover the root and one screening round ($${round})`,

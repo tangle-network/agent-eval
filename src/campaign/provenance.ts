@@ -196,6 +196,8 @@ export interface BuildLoopProvenanceArgs<TArtifact, TScenario extends Scenario> 
     generationIndex: number
     candidates: GenerationCandidate[]
     promoted: string[]
+    /** Set when `promoted` was decided on a selection split; see `GenerationRecord`. */
+    promotedOn?: 'selection'
     /** Surfaces measured this generation, keyed by surface hash so the content
      *  hash can be computed and the loop identity rechecked from real bytes. */
     surfaces: Array<{
@@ -254,6 +256,7 @@ export function loopProvenanceArgsFromResult<TArtifact, TScenario extends Scenar
       generationIndex: record.generationIndex,
       candidates: record.candidates,
       promoted: record.promoted,
+      ...(record.promotedOn ? { promotedOn: record.promotedOn } : {}),
       surfaces: surfaces.map(({ surfaceHash, surface, campaign }) => ({
         surfaceHash,
         surface,
@@ -284,6 +287,14 @@ export function loopProvenanceArgsFromResult<TArtifact, TScenario extends Scenar
 function buildLoopProvenanceRecord<TArtifact, TScenario extends Scenario>(
   args: BuildLoopProvenanceArgs<TArtifact, TScenario>,
 ): LoopProvenanceRecord {
+  // This record is a chain of promotions each shown to beat the incumbent on
+  // the train composite. A search that promoted on its selection split has no
+  // such chain; its decisions and their evidence are in its search ledger.
+  if (args.generations.some((gen) => gen.promotedOn === 'selection')) {
+    throw new Error(
+      'buildLoopProvenanceRecord: the search promoted on its selection split, whose scores a loop provenance record does not carry; read its promotions from the search ledger',
+    )
+  }
   if (!args.runId.trim() || !args.runDir.trim()) {
     throw new Error('buildLoopProvenanceRecord: runId and runDir must be non-empty')
   }
