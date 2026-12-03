@@ -215,6 +215,12 @@ describe.skipIf(!harborAndDocker)('a Harbor case environment on a real docker ho
       // An ordinary owner can grade and release the case between campaign attempts.
       await prepareCaseEnvironment(task!)
       await releaseCaseEnvironment(task!)
+      await expect(
+        prepareCaseEnvironment(task!, {
+          retentionKey,
+          expectedImageId: `sha256:${'0'.repeat(64)}`,
+        }),
+      ).rejects.toThrow(/cannot restore/)
       const resumed = await prepareCaseEnvironment(task!, {
         retentionKey,
         expectedImageId: image,
