@@ -172,21 +172,32 @@ const UnknownTokensSchema = z
     }
   })
 
+const ListPriceSchema = z.object({ usd: USD, basis: z.array(SourceRefSchema).min(1) }).strict()
+
 const KnownCostSchema = z
   .object({
     status: z.literal('known'),
     usd: USD,
     source: z.enum(['provider', 'pricing-table', 'free', 'subscription', 'combined']),
+    listPrice: ListPriceSchema.optional(),
   })
   .strict()
   .superRefine((cost, ctx) => {
+    if (cost.listPrice && cost.source !== 'subscription' && cost.source !== 'combined') {
+      ctx.addIssue({ code: 'custom', message: 'only subscription work has a separate list price' })
+    }
     if ((cost.source === 'free' || cost.source === 'subscription') && cost.usd !== 0) {
       ctx.addIssue({ code: 'custom', message: `${cost.source} cost source must have usd 0` })
     }
   })
 
 const UnknownCostSchema = z
-  .object({ status: z.literal('unknown'), knownLowerBoundUsd: USD, reason: NON_EMPTY })
+  .object({
+    status: z.literal('unknown'),
+    knownLowerBoundUsd: USD,
+    reason: NON_EMPTY,
+    listPrice: ListPriceSchema.optional(),
+  })
   .strict()
 
 const AccountingSchema = z
@@ -271,6 +282,13 @@ const SearchOpenedSchema = z
   .object({
     ...EventBaseShape,
     kind: z.literal('search-opened'),
+    finalEvidence: z
+      .object({
+        requestId: NON_EMPTY,
+        reservationHash: HASH,
+      })
+      .strict()
+      .optional(),
     subject: NON_EMPTY,
     process: z.object({ name: NON_EMPTY, executionRef: SourceRefSchema }).strict(),
     artifactKind: z.enum([...SURFACE_KINDS, 'output']),

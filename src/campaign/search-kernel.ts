@@ -47,7 +47,11 @@ export type {
   SearchProposerPort,
   SearchRunResult,
 } from './search-kernel-contract'
-export { SEARCH_KERNEL_SOURCE, searchExpansionIndex } from './search-kernel-contract'
+export {
+  SEARCH_KERNEL_SOURCE,
+  SearchLanePausedError,
+  searchExpansionIndex,
+} from './search-kernel-contract'
 export { searchDivergence, searchPolicyView } from './search-kernel-policy-view'
 
 /** Run a search to its close, or continue one from its ledger. */

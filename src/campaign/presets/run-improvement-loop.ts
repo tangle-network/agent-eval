@@ -15,7 +15,7 @@ import { openAutoPr } from '../auto-pr'
 import { withUncapturedAgentSpend } from '../cell-aggregates'
 import {
   assertIndependentEvaluationSplit,
-  captureFinalEvidencePolicy,
+  captureClaimEvidencePolicy,
   type FinalEvidencePolicy,
   type FinalEvidenceUse,
   reserveFinalEvidence,
@@ -123,7 +123,7 @@ export async function runImprovementLoop<TScenario extends Scenario, TArtifact>(
     ...(opts.claim || opts.finalEvidence
       ? {
           claim: opts.claim && defineEvaluationClaim(opts.claim),
-          finalEvidence: opts.finalEvidence && captureFinalEvidencePolicy(opts.finalEvidence),
+          finalEvidence: captureClaimEvidencePolicy(opts.claim, opts.finalEvidence),
           scenarios: structuredClone(opts.scenarios),
           holdoutScenarios: structuredClone(opts.holdoutScenarios),
         }

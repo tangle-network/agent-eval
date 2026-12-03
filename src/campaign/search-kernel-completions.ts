@@ -6,10 +6,17 @@ export class SearchCompletionQueue<T> {
   private wake: (() => void) | null = null
 
   /** The next completion, or null when `wakeUp` ended the wait without one. */
-  async next(): Promise<T | null> {
+  async next(wakeMs?: number): Promise<T | null> {
     if (this.items.length === 0) {
       await new Promise<void>((resolve) => {
-        this.wake = resolve
+        const timer =
+          wakeMs === undefined
+            ? undefined
+            : setTimeout(() => this.wakeUp(), Math.min(wakeMs, 2_147_483_647))
+        this.wake = () => {
+          clearTimeout(timer)
+          resolve()
+        }
       })
     }
     return this.items.shift() ?? null

@@ -35,7 +35,7 @@ import { withUncapturedAgentSpend } from '../cell-aggregates'
 import { assertCampaignDesign, assertCompleteCampaign } from '../coverage'
 import {
   assertIndependentEvaluationSplit,
-  captureFinalEvidencePolicy,
+  captureClaimEvidencePolicy,
   evaluationUnitMap,
   exposeFinalEvidence,
   type FinalEvidencePolicy,
@@ -245,7 +245,7 @@ function normalizeComparisonOptions<TScenario extends Scenario, TArtifact>(prev:
     testScenarios: structuredClone(rawOpts.testScenarios),
     judges: rawOpts.judges.map(captureJudge),
     claim: rawOpts.claim && defineEvaluationClaim(rawOpts.claim),
-    finalEvidence: rawOpts.finalEvidence && captureFinalEvidencePolicy(rawOpts.finalEvidence),
+    finalEvidence: captureClaimEvidencePolicy(rawOpts.claim, rawOpts.finalEvidence),
   }
   assertOptimizationMethods(opts.methods)
   for (const method of opts.methods) {

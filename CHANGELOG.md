@@ -4,6 +4,35 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.50] — 2026-12-03
+
+- Record reconciled native totals for both October solo pilots
+- Require complete pilot costs to verify the calibration median
+- Apply repository formatting to token floor accounting
+- Match Eval import order and formatting
+- Register the single real-work pricing cell and bound the math calibration
+- Preserve measured token floors when paid usage is incomplete
+- Keep deterministic graph checks out of native transcript gaps
+- Register repeated public DeepSeek 1017 math responses
+- Reconcile terminal partial receipts at a development deadline
+- Preserve pending work at quota deadlines and charge provenance across searches
+- Account for subscription list prices and park quota-limited search lanes
+- style(campaign): apply repository formatting to sealed admission
+- feat(campaign): reserve sealed units when a search opens
+
+## [2.0.49] — 2026-12-03
+
+- style(eval): format the retained capture coordinates
+- Price organization comparisons from native usage at a common retrospective cap
+- Keep earlier bound transcripts through recovery admission
+- Retain transcripts from admitted interrupted attempts
+- Record the all-eligible dispatch amendment and historical cutoff evidence
+- Amend the study for a repeated equal-token pilot with existing presets
+- Register the paired agent organization study before decision runs
+- test(redaction): prove the private-key span through the public span API, not whole-value redaction
+- fix(redaction): a truncated private key stops before the backslashes that escape its closing quote
+- test(redaction): a truncated private key in a serialized record leaves the record parseable
+
 ## [2.0.48] — 2026-12-02
 
 - fix(lint): sort the findings-schema import and format its test, then re-pin

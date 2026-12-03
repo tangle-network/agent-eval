@@ -22,14 +22,24 @@ import { sameNativeCaptureIdentity, unresolvedNativeCaptures } from '../rollout/
 import { expandJournalEventGroup } from './journal-event-group'
 import { supervisorRunRolloutLinesFromFacts } from './rollout-nodes'
 import { readRuntimeSupervisorRun } from './runtime-reader'
-import { parseJsonl, parseSupervisorTree, recordOrNull as record } from './source-facts'
+import {
+  parseJsonl,
+  parseJsonRecord,
+  parseSupervisorTree,
+  recordOrNull as record,
+} from './source-facts'
 import type { SupervisorRunTreeGap } from './types'
 
 interface Execution {
   taskRef?: string
   outRef?: string
   at?: string
-  captures: Array<{ ref: string; attemptId?: string; rowAttemptId?: string }>
+  captures: Array<{
+    ref: string
+    attemptId?: string
+    rowAttemptId?: string
+    admissionRoot?: string
+  }>
 }
 
 interface NodeFacts {
@@ -38,6 +48,7 @@ interface NodeFacts {
   taskRef?: string
   outRef?: string
   attemptId?: string
+  admission?: { attemptId: string; root: string }
   unansweredSince?: string
   executions: Execution[]
 }
@@ -115,6 +126,12 @@ async function journalFacts(runDir: string): Promise<Map<string, NodeFacts>> {
         const to = record(event.to)
         const model = text(to?.model)
         if (model) node(id).model = [text(to?.harness), text(to?.provider), model].join('/')
+      } else if (event.kind === 'admission-granted') {
+        // An interrupted invocation may retain its transcript before writing an execution binding.
+        const fact = node(id)
+        const root = text(entry.root)
+        const attemptId = text(event.attemptId)
+        if (root && attemptId && fact.roots.has(root)) fact.admission = { attemptId, root }
       } else if (event.kind === 'execution-bound') {
         node(id).attemptId = text(record(event.binding)?.attemptId)
       } else if (event.kind === 'settled' && text(event.outRef)) {
@@ -145,10 +162,20 @@ async function journalFacts(runDir: string): Promise<Map<string, NodeFacts>> {
             item.captures.some((capture) => capture.ref === event.outRef),
           )
         ) {
+          const rowAttemptId = text(event.attemptId)
+          const grant = fact.admission
+          const admissionRoot =
+            execution.outRef === undefined &&
+            grant &&
+            rowAttemptId === grant.attemptId &&
+            entry.root === grant.root
+              ? grant.root
+              : undefined
           execution.captures.push({
             ref: event.outRef as string,
-            attemptId: fact.attemptId,
-            rowAttemptId: text(event.attemptId),
+            attemptId: admissionRoot ? rowAttemptId : fact.attemptId,
+            rowAttemptId,
+            admissionRoot,
           })
         }
       }
@@ -289,6 +316,7 @@ async function nodeSessions(
         !attemptId ||
         binding?.nodeId !== id ||
         capture.attemptId !== attemptId ||
+        (capture.admissionRoot !== undefined && capture.admissionRoot !== rootId) ||
         !fact.roots.has(rootId)
       )
         reason = 'native evidence has no matching execution-bound attempt or spawn root'
@@ -501,6 +529,14 @@ export async function runtimeRunRolloutLines(
     },
   )
   const facts = await journalFacts(runDir)
+  const settledTree = record(parseJsonRecord(src.result)?.tree)
+  const checks = new Set<string>()
+  if (settledTree?.root === facts0.rootId && Array.isArray(settledTree?.nodes)) {
+    for (const entry of settledTree.nodes) {
+      const node = record(entry)
+      if (node?.runtime === 'graph-check' && typeof node.id === 'string') checks.add(node.id)
+    }
+  }
   const lines: RolloutLine[] = []
   const otlp = new Map<string, string>()
   const captureGaps: SupervisorRunTreeGap[] = []
@@ -516,7 +552,14 @@ export async function runtimeRunRolloutLines(
       fact.model === undefined &&
       fact.executions.length === 0 &&
       facts0.brain.meteredCount === 0
-    const episode: NodeSessions = deterministicRoot
+    // A settled command check has no native worker session. Keep contradictory
+    // provider evidence visible and leave independent workspace gaps untouched.
+    const deterministicCheck =
+      checks.has(node.rollout_id) &&
+      fact.model === undefined &&
+      fact.executions.every(({ captures }) => captures.length === 0)
+    const deterministic = deterministicRoot || deterministicCheck
+    const episode: NodeSessions = deterministic
       ? { sessions: [], native: [], captures: [], gaps: [] }
       : await nodeSessions(runDir, harness, node.rollout_id, fact, options)
     if (
@@ -566,7 +609,7 @@ export async function runtimeRunRolloutLines(
               gap: [node.provenance.gap, ...episode.gaps].filter(Boolean).join('; '),
             }),
         native_captures: episode.captures,
-        ...(deterministicRoot || inventory.gap === undefined
+        ...(deterministic || inventory.gap === undefined
           ? {}
           : { tool_definitions_gap: inventory.gap }),
       },

@@ -47,7 +47,8 @@ const KERNEL_DEFINITION = {
     hard: 'the lane per-cell maximum',
     estimate: '1.5 times the p99 of the lane settled cells once 20 settled, else the lane prior',
   },
-  retries: 'a retryable errored attempt runs again, up to maxAttempts',
+  retries:
+    'a retryable error consumes an attempt; a dated lane quota parks the same run until reset',
   rungs:
     'when a node finishes its cells, the allocator names the nodes it advances, deepest rung first; each is recorded advanced and its rung allocated when the cap admits the rung',
   resume:
@@ -89,6 +90,8 @@ export const STAGE_PRIORITY: Record<SearchCellStage, number> = {
 /** An execution lane: a pool of slots whose cells share a cost rule. */
 export interface SearchLane {
   name: string
+  /** Read the seat owner's persisted quota reset as epoch milliseconds, including on resume. */
+  pausedUntil?(): number | undefined
   /** Cells the lane runs at once. */
   capacity: number
   /** `hard`: the lane enforces `cellUsd` as each cell's maximum. `estimate`:
@@ -97,6 +100,17 @@ export interface SearchLane {
   /** The enforced per-cell maximum of a hard lane; the prior estimate of an
    * estimate lane until it has settled enough cells to estimate its own. */
   cellUsd: number
+}
+
+/** The provider paused the lane until its stated reset. Work may already have been metered. */
+export class SearchLanePausedError extends Error {
+  constructor(readonly resumeAt: number) {
+    if (!Number.isFinite(new Date(resumeAt).getTime())) {
+      throw new TypeError('a search lane pause needs a finite reset instant')
+    }
+    super(`search lane paused until ${new Date(resumeAt).toISOString()}`)
+    this.name = 'SearchLanePausedError'
+  }
 }
 
 /** One attempt at one cell, as the kernel hands it to an executor. */
@@ -133,6 +147,16 @@ export interface SearchExecutor<TArtifact> {
    * Called before the first dispatch of a cell the ledger shows unsettled when
    * the kernel starts, so a restart does not run an attempt twice. */
   adopt(work: SearchCellWork<TArtifact>): Promise<SearchCellResult | null>
+  /** Read durable execution evidence for this exact run without starting it. At a
+   * development deadline, only positive proof of no work permits cancellation
+   * after adoption found no finished receipt. Missing support means unknown. */
+  workState?(
+    work: SearchCellWork<TArtifact>,
+  ): 'not-started' | 'started' | 'unknown' | Promise<'not-started' | 'started' | 'unknown'>
+  /** Only after a development deadline: finalize existing work for this exact
+   * run without dispatching new work. Return its durable terminal receipt
+   * (including incurred spend), or null when terminal accounting is unavailable. */
+  settleExpired?(work: SearchCellWork<TArtifact>): Promise<SearchCellResult | null>
 }
 
 /** How a search stores, compares and restores its artifacts. */

@@ -1,0 +1,137 @@
+{
+  "case": "october/p33",
+  "use": "calibration-only",
+  "solo": [
+    {
+      "seedOrder": 1,
+      "answerMatch": true,
+      "blindProof": "valid",
+      "producingTurnUsd": 0.7281104,
+      "sandboxUsd": 0.05363032,
+      "wholeRun": {
+        "totalUsd": 0.7281104,
+        "completeNativeAgents": 1,
+        "expectedAgents": 1,
+        "nativeInputTokens": 663599,
+        "nativeOutputTokens": 8834,
+        "terminalInputTokens": 663599,
+        "terminalOutputTokens": 8834,
+        "nativeResponses": 24,
+        "requestNanodollars": [
+          37088000,
+          10217600,
+          9924800,
+          43744000,
+          15108800,
+          27217600,
+          58321600,
+          69657600,
+          12720000,
+          105472000,
+          14900800,
+          14432000,
+          18427200,
+          16968000,
+          34825600,
+          17686400,
+          71572800,
+          15555200,
+          16094400,
+          38673600,
+          18420800,
+          20640000,
+          21521600,
+          18920000
+        ],
+        "independentTotalUsd": 0.7281104,
+        "sourceSha256": {
+          "nativeRequestPrices": "42387ac07f2cd8a0cde982b2eda619706a1396429cefd57da1ffb989eb8e3b7a",
+          "terminalResult": "fc62f53ced1c3aee62024ea7d503fe92aaad12c5379ee0ade8d0e3d8a685b5df",
+          "traceCompleteness": "7e94345e2ee8be264711c94903aa52652a04250505ef7c451953dbabef797807",
+          "independentMeter": "784647cbd432626c3c6e99a281d3fa058556e832e60f16a5c241e8d3cbaa8300"
+        }
+      }
+    },
+    {
+      "seedOrder": 2,
+      "answerMatch": true,
+      "blindProof": "valid",
+      "producingTurnUsd": 1.4028752,
+      "sandboxUsd": 0.079592015,
+      "wholeRun": {
+        "totalUsd": 1.4028752,
+        "completeNativeAgents": 1,
+        "expectedAgents": 1,
+        "nativeInputTokens": 994009,
+        "nativeOutputTokens": 20032,
+        "terminalInputTokens": 994009,
+        "terminalOutputTokens": 20032,
+        "nativeResponses": 29,
+        "requestNanodollars": [
+          136272000,
+          9707200,
+          14294400,
+          43249600,
+          15019200,
+          26912000,
+          21651200,
+          90612800,
+          73824000,
+          138942400,
+          94062400,
+          60041600,
+          124161600,
+          94448000,
+          62976000,
+          92792000,
+          20800000,
+          21467200,
+          29849600,
+          28542400,
+          25588800,
+          19942400,
+          21574400,
+          20196800,
+          23640000,
+          25222400,
+          20486400,
+          20689600,
+          25908800
+        ],
+        "independentTotalUsd": 1.4028752,
+        "sourceSha256": {
+          "nativeRequestPrices": "aa59aaa47535acaffa158f796520bfac322612044211eafc1d54199b020f3f6f",
+          "terminalResult": "59517421d4b18d1f92f00befb96b1fd4edb0cbf1f0af6004515e67e09488ec68",
+          "traceCompleteness": "3e5bff7e4e087b7ccb59d90a3f71a253d182d16458c3804d5f297bd8045cf506",
+          "independentMeter": "3f8a8c846bb79bc0e81ea39346e8ebf81023e0d0941e702812f3f13eae6695fe"
+        }
+      }
+    }
+  ],
+  "peers": {
+    "frozenRelease": "8191159a028816b3b25e276cd5f3817d8c77a20a",
+    "selectedAnswerMatch": true,
+    "correctRecordedCandidates": 3,
+    "participants": 5,
+    "nativeRequestsObserved": 92,
+    "completeNativeCaptures": 4,
+    "messagesDelivered": 11,
+    "observedTotalUsdLowerBound": 3.5780576,
+    "firstCorrectPublicationUsdLowerBound": 2.094488,
+    "firstCorrectProducingTurnUsdLowerBound": 2.69684,
+    "totalUsdUpperBound": null,
+    "sandboxUsd": 0.209843316,
+    "nativeTokensObserved": 3110238
+  },
+  "identifiedMedianUsd": 1.4028752,
+  "identifiedRoundedCutoffUsd": 1.5,
+  "allThreeCompletePrices": false,
+  "qualifiedAtIdentifiedCutoff": {
+    "solo": [
+      true,
+      true
+    ],
+    "peers": false
+  },
+  "pairedEffectEstimated": false
+}

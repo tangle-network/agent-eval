@@ -109,7 +109,11 @@ export interface SearchCell {
   /** Observed dollars across all attempts, or null when any attempt lacks
    * provider cost or a verified free rate. Estimates still live in spentUsd. */
   billedUsd: number | null
-  /** Attempts whose cost basis is a subscription seat: known, with no dollar figure. */
+  /** Portion of spentUsd valued from seat usage at list price, when reported. */
+  listPriceUsd?: number
+  /** Incremental charges and proven charge floors, accumulated separately on valued cells. */
+  chargedUsd?: number
+  /** Attempts recorded against a subscription seat. */
   subscriptionAttempts: number
   /** Tokens summed over the attempts that reported them. Read `tokensKnown`
    * before treating the sum as the cell's total. */

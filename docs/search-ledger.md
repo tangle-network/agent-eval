@@ -25,6 +25,23 @@ search-ledger.jsonl          canonical JSONL, SHA-256 hash chain, trusted-head p
   Repeats and sibling tasks of one unit average inside it before any statistic.
 - **Splits:** `train` is the proposer's feedback, `selection` is private to the policy and allocator, and `test` is sealed for the claim.
 
+A subscription attempt keeps its per-call charge at `usd: 0` and may record the seat work's
+API-equivalent value in `accounting.cost.listPrice`. Its `basis` names the immutable price
+schedules used. The search books that value against reservations and the dollar cap.
+Older seat records carry no list-price measurement.
+
+A lane can expose its provider's quota reset through `pausedUntil()` (epoch milliseconds).
+An executor that encounters a dated capacity refusal throws `SearchLanePausedError` and
+exposes that reset on reopening the lane. The kernel leaves the cell unsettled and continues
+other available lanes. After reset it offers the same run ID for adoption before dispatch.
+At the development deadline, an interrupted cell may already have incurred spend. The
+kernel accepts a finished receipt through `adopt`, or cancels when the executor's
+`workState` confirms that exact attempt never started. Otherwise the optional
+`settleExpired(work)` hook can finalize existing accounting for that run ID and return
+its durable terminal receipt. The hook must not dispatch new work. A missing receipt
+or a retryable outcome leaves the cell and its hold open for later reconciliation.
+Reserved claim cells retain their existing deadline exemption.
+
 ## Events
 
 | Event | Records |
@@ -333,14 +350,38 @@ const { state, leader, reason, claim } = await runSearch({
 })
 ```
 
-For final data shared across campaigns, call `prepareSearchFinalEvidence({ policy,
-recorder, claim, finalScenarios, developmentScenarios })` from `/campaign` before
-starting the kernel, and pass its `beforeClaim` to `runSearch`. The policy uses
-`openFinalEvidenceLedger` from `/experiment`; keep that ledger outside individual
-campaign directories. The helper reserves the final independent units before
-development, checks the claim and task-unit identities against the search header,
-and binds the reservation to this search. `receipt()` returns the current reservation
-and exposure record.
+For a sealed comparison, pass the registered count and the evaluator's scenario
+records when opening the search. Keep the operator's final-evidence ledger on
+shared durable storage across all searches, including searches over renamed
+datasets. Each family with its own required count needs its own admission.
+
+```ts
+opening.objective.claim.requiredFinalUnits = requiredUnits
+const recorder = await SearchRecorder.open({
+  ledger,
+  finalEvidence: {
+    policy: { ledger: sharedFinalEvidence, requestId, evaluatorDigest, sourceDigestByScenarioId },
+    finalScenarios,
+    developmentScenarios,
+  },
+}, opening)
+```
+
+A planner can call `countUnusedFinalUnits({ ledger: sharedFinalEvidence,
+sourceDigestByScenarioId }, claim, candidateScenarios)` from `/campaign` to
+read the current count. A competing search may reserve units after that read.
+Every new file-backed comparison or certification search with test tasks requires
+the shared policy. When the claim omits `requiredFinalUnits`, admission uses
+the number of distinct units in its fixed test roster. An explicit count requires
+the policy even for an empty roster. Legacy search ledgers can still be read
+and resumed under their original opening.
+The recorder counts distinct independent units in this fixed roster, subtracts
+prior reservations and development content, and refuses an undersupplied draw
+before writing its opening. It reserves every admitted unit and records the
+reservation hash in the search header. Opening the same search again requires
+the same policy, ledger history and roster. The kernel automatically records
+exposure before allocation. The existing `prepareSearchFinalEvidence` helper
+also supports a separately bound callback on legacy searches.
 
 The kernel calls `beforeClaim` after persisting the finalist plan and before any
 test allocation or resumed dispatch. The helper records the baseline and finalist

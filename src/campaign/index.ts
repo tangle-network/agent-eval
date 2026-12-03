@@ -150,6 +150,7 @@ export {
 } from './external-text-optimization'
 export {
   captureFinalEvidencePolicy,
+  countUnusedFinalUnits,
   type FinalEvidencePolicy,
   type FinalEvidenceUse,
   prepareSearchFinalEvidence,
@@ -459,6 +460,7 @@ export {
   type SearchCellWork,
   type SearchExecutor,
   type SearchLane,
+  SearchLanePausedError,
   type SearchProposalBlob,
   type SearchProposalDispatch,
   type SearchProposalRequest,
