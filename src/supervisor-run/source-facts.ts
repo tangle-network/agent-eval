@@ -29,6 +29,8 @@ interface JournalEvent {
   at?: unknown
   spend?: unknown
   spent?: unknown
+  outRef?: unknown
+  continues?: unknown
 }
 
 interface Tokens {
@@ -182,6 +184,8 @@ export interface SpawnRow {
   profileDigest: string | null
   /** Exact execution runtime tag, when the source recorded one. */
   runtime: string | null
+  /** The node whose held session this spawn continues, when the row names one. */
+  continues: string | null
   at: number | null
   /** False when identity, parentage, label, or role was malformed. */
   valid: boolean
@@ -206,6 +210,8 @@ export interface CloseRow {
   infra: boolean | null
   at: number | null
   spend: SpendLike
+  /** Reference to what the node delivered, when its settled row names one; equal references are the same answer. */
+  outRef: string | null
   /** False when the close event carried no spend object — not "spent nothing". */
   hasSpend: boolean
 }
@@ -511,6 +517,7 @@ function spawnRowOf(
     profileDigest:
       typeof ev.profileDigest === 'string' && ev.profileDigest.length > 0 ? ev.profileDigest : null,
     runtime: typeof ev.runtime === 'string' && ev.runtime.length > 0 ? ev.runtime : null,
+    continues: nonEmptyString(asRecord(ev.continues).ofWorker),
     at: ms(ev.at),
     valid,
     invalidFields,
@@ -532,6 +539,7 @@ function settledCloseOf(ev: JournalEvent, id: string): CloseRow {
     infra: typeof ev.infra === 'boolean' ? ev.infra : null,
     at: ms(ev.at),
     spend: readSpend(ev.spent),
+    outRef: typeof ev.outRef === 'string' && ev.outRef.length > 0 ? ev.outRef : null,
     hasSpend: asRecord(ev.spent).tokens !== undefined,
   }
 }
@@ -562,6 +570,7 @@ function cancelledCloseOf(ev: JournalEvent, id: string): CloseRow {
       usd: 0,
       usdKnown: true,
     },
+    outRef: null,
     hasSpend: false,
   }
 }

@@ -48,6 +48,7 @@ Each shared concern has one owner. Import it; do not re-implement it.
 - For building a benchmark of real work from merged changes in git history, read [real-work.md](docs/real-work.md).
 - For checks without an answer key, read [verification-strategies.md](docs/verification-strategies.md).
 - For which skills recorded sessions used, or whether a skill or instruction block earns its place, read [skill-eval.md](docs/skill-eval.md).
+- For describing the organization a run record shows, a design's invariants, or scoring cells as assigned, read [organization-features.md](docs/organization-features.md).
 - For result vocabulary and certification, read [verdicts.md](docs/verdicts.md).
 - For conversation-engine regressions, read [multishot-golden-records.md](docs/multishot-golden-records.md).
 - For optimizing an agent over conversations with a simulated user, or measuring that user against real ones, read [multi-turn-optimization.md](docs/multi-turn-optimization.md).

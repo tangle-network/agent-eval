@@ -1,6 +1,59 @@
 import type { FindingTreatment } from './analyst/finding-composition'
 import { findingTreatmentSchema } from './analyst/finding-composition'
 import type { PairedArmRow } from './paired-arms'
+import { wilson } from './statistics/paired-binary'
+
+/**
+ * Three readings of one arm, in a fixed order of authority:
+ *   - as assigned is primary. Every assigned cell counts, whatever was built
+ *     in it. Dropping the cells where a design did not form compares the
+ *     survivors of two different filters, so no claim rests on anything else.
+ *   - the formation rate is an outcome of the arm, reported beside its score:
+ *     how often the assigned design was the design that ran.
+ *   - as formed is secondary. It describes the cells that formed and is never
+ *     the basis of a comparison between arms.
+ */
+export const ARM_POPULATIONS = { primary: 'as-assigned', secondary: 'as-formed' } as const
+
+/** Whether one cell built what its design declares, for one invariant or for all of them. */
+export type FormationState = 'formed' | 'not-formed' | 'unknown'
+
+/**
+ * A cell's formation verdict. `formed` is the conjunction over the design's
+ * invariants; `invariants` keeps each one's state so a rate can be read per
+ * invariant.
+ */
+export interface ArmFormationVerdict {
+  formed: boolean | null
+  reason?: string
+  invariants?: Record<string, FormationState>
+}
+
+export interface ArmFormationCounts {
+  formed: number
+  notFormed: number
+  unknown: number
+}
+
+/** How often an arm's assigned design formed, over every assigned cell. */
+export interface ArmFormationRate extends ArmFormationCounts {
+  assigned: number
+  /** Formed ÷ assigned. Null unless every assigned cell's formation is decided. */
+  rate: number | null
+  /** The rate if every undecided cell had not formed, and if every one had. */
+  bounds: { lower: number; upper: number }
+  /**
+   * Interval for the rate over assigned cells that holds whatever decided
+   * which cells are undecided: the Wilson lower limit with undecided cells
+   * counted as not formed, and the upper limit with them counted as formed.
+   */
+  interval: { lower: number; upper: number; confidence: number }
+  /** The same counts for each invariant any observed cell reports. */
+  byInvariant: Record<string, ArmFormationCounts>
+}
+
+/** Default level of the formation-rate interval; `formationConfidence` overrides it. */
+export const DEFAULT_FORMATION_CONFIDENCE = 0.95
 
 /** Expected seed identities must be supplied independently of completed observations. */
 export interface ArmAssignment {
@@ -22,8 +75,12 @@ export interface ArmPopulationReading {
   arm: string
   assignments: ArmAssignment[]
   missingObservations: number
-  formation: { formed: number; notFormed: number; unknown: number }
+  formation: ArmFormationCounts
+  /** The arm's formation as an outcome, over every assigned cell. */
+  formationRate: ArmFormationRate
+  /** Primary: every assigned cell. */
   asAssigned: ArmPopulationSummary
+  /** Secondary: the cells whose design formed. */
   asFormed: ArmPopulationSummary
 }
 
@@ -52,6 +109,14 @@ function checkObservation(row: PairedArmRow): void {
       throw new TypeError('Invalid formation state')
     if (row.formation.reason !== undefined && typeof row.formation.reason !== 'string')
       throw new TypeError('Invalid formation reason')
+    const invariants = (row.formation as ArmFormationVerdict).invariants
+    if (invariants !== undefined) {
+      if (invariants === null || typeof invariants !== 'object' || Array.isArray(invariants))
+        throw new TypeError('Invalid formation invariants')
+      for (const state of Object.values(invariants))
+        if (state !== 'formed' && state !== 'not-formed' && state !== 'unknown')
+          throw new TypeError('Invalid invariant formation state')
+    }
   }
   for (const value of Object.values(row.metrics ?? {})) {
     if (value !== null && !Number.isFinite(value)) throw new TypeError('Non-finite arm metric')
@@ -62,7 +127,13 @@ function checkObservation(row: PairedArmRow): void {
 export function prepareArmPopulations(
   observations: readonly PairedArmRow[],
   assignments: readonly ArmAssignment[],
-  options: { baselineArm: string; treatmentArm: string; metricNames?: string[] },
+  options: {
+    baselineArm: string
+    treatmentArm: string
+    metricNames?: string[]
+    /** Level of each arm's formation-rate interval. Default `DEFAULT_FORMATION_CONFIDENCE`. */
+    formationConfidence?: number
+  },
 ): { rows: PairedArmRow[]; readings: ArmPopulationReading[] } {
   const arms = [options.baselineArm, options.treatmentArm]
   const roster = new Map<string, ArmAssignment>()
@@ -97,20 +168,66 @@ export function prepareArmPopulations(
     const asFormed = asAssigned.filter(
       (row): row is PairedArmRow => row?.formation?.formed === true,
     )
+    const formation = {
+      formed: asFormed.length,
+      notFormed: asAssigned.filter((r) => r?.formation?.formed === false).length,
+      unknown: asAssigned.filter((r) => r?.formation?.formed == null).length,
+    }
     return {
       arm,
       assignments: declared.map(([, r]) => r),
       missingObservations: asAssigned.filter((r) => r === undefined).length,
-      formation: {
-        formed: asFormed.length,
-        notFormed: asAssigned.filter((r) => r?.formation?.formed === false).length,
-        unknown: asAssigned.filter((r) => r?.formation?.formed == null).length,
-      },
+      formation,
+      formationRate: formationRate(
+        formation,
+        asAssigned.map((row) => (row?.formation as ArmFormationVerdict | undefined)?.invariants),
+        options.formationConfidence ?? DEFAULT_FORMATION_CONFIDENCE,
+      ),
       asAssigned: summarize(asAssigned, metricNames),
       asFormed: summarize(asFormed, metricNames),
     }
   })
   return { rows, readings }
+}
+
+/**
+ * One arm's formation rate over its assigned cells. A cell with no observation
+ * or no verdict is undecided for every invariant: it is never read as formed
+ * and never dropped from the denominator.
+ */
+export function formationRate(
+  counts: ArmFormationCounts,
+  invariantsByCell: readonly (Record<string, FormationState> | undefined)[] = [],
+  confidence: number = DEFAULT_FORMATION_CONFIDENCE,
+): ArmFormationRate {
+  const assigned = counts.formed + counts.notFormed + counts.unknown
+  const names = [...new Set(invariantsByCell.flatMap((cell) => Object.keys(cell ?? {})))].sort()
+  const byInvariant = Object.fromEntries(
+    names.map((name) => {
+      const states = invariantsByCell.map((cell) => cell?.[name] ?? 'unknown')
+      const formed = states.filter((state) => state === 'formed').length
+      const notFormed = states.filter((state) => state === 'not-formed').length
+      return [
+        name,
+        { formed, notFormed, unknown: Math.max(assigned, states.length) - formed - notFormed },
+      ]
+    }),
+  )
+  return {
+    ...counts,
+    assigned,
+    rate: assigned > 0 && counts.unknown === 0 ? counts.formed / assigned : null,
+    bounds:
+      assigned === 0
+        ? { lower: 0, upper: 1 }
+        : { lower: counts.formed / assigned, upper: (counts.formed + counts.unknown) / assigned },
+    interval: {
+      lower: wilson(counts.formed, assigned, confidence).lower,
+      upper: wilson(counts.formed + counts.unknown, assigned, confidence).upper,
+      confidence,
+    },
+    byInvariant,
+  }
 }
 
 function summarize(

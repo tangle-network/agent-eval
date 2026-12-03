@@ -12,9 +12,14 @@
  *
  * `supervisorRunRolloutLines` emits the tree as `tangle.rollout.v1` rows —
  * the same row type solo rollouts use, joined by `parent_rollout_id`.
+ *
+ * `organizationFeatures` describes the organization a run record shows, from
+ * a Runtime run, rollout rows or spans (`src/organization`).
  */
 
+export * from '../organization'
 export { analyzeSupervisorRunSources } from './analyze'
+export { type LiveStep, liveCountSeries, liveSteps } from './analyze-orchestration'
 export type { ClaudeCodeReaderOptions } from './claude-code-reader'
 export {
   analyzeSupervisorRunIntegrity,

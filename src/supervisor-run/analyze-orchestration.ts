@@ -125,12 +125,46 @@ export function measureSteers(a: Analysis) {
 }
 
 /** Waves, peak concurrency, idle time and summed worker wall from the spawn/close timeline. */
+/** One member starting (`1`) or ending (`-1`) at an instant. */
+export interface LiveStep {
+  at: number
+  delta: 1 | -1
+}
+
+/**
+ * Start and end instants as one ordered step list. An end sorts before a start
+ * at the same instant, so a hand-over never reads as two members live at once.
+ * An instant the record does not carry (`null`) contributes no step.
+ */
+export function liveSteps(
+  starts: readonly (number | null)[],
+  ends: readonly (number | null)[],
+): LiveStep[] {
+  const steps: LiveStep[] = []
+  for (const at of starts) if (at !== null) steps.push({ at, delta: 1 })
+  for (const at of ends) if (at !== null) steps.push({ at, delta: -1 })
+  return steps.sort((a, b) => a.at - b.at || a.delta - b.delta)
+}
+
+/** Members live after each step: the fan-out over time, one point per instant. */
+export function liveCountSeries(steps: readonly LiveStep[]): { at: number; live: number }[] {
+  const series: { at: number; live: number }[] = []
+  let live = 0
+  for (const step of steps) {
+    live += step.delta
+    const last = series[series.length - 1]
+    if (last !== undefined && last.at === step.at) last.live = live
+    else series.push({ at: step.at, live })
+  }
+  return series
+}
+
 export function measureConcurrency(a: Analysis, wallEndAt: number | null) {
   const { workerSpawns, workerCloses, startedAt } = a
-  const timeline: { at: number; delta: 1 | -1 }[] = []
-  for (const s of workerSpawns) if (s.at !== null) timeline.push({ at: s.at, delta: 1 })
-  for (const c of workerCloses) if (c.at !== null) timeline.push({ at: c.at, delta: -1 })
-  timeline.sort((a, b) => a.at - b.at || a.delta - b.delta)
+  const timeline = liveSteps(
+    workerSpawns.map((s) => s.at),
+    workerCloses.map((c) => c.at),
+  )
 
   let waves = 0
   const waveSizes: number[] = []
