@@ -89,6 +89,23 @@ export function benjaminiHochberg(
   return { qValues: q, significant: q.map((v) => v <= fdr) }
 }
 
+/**
+ * The confidence each member of a Bonferroni family is held to: `family`
+ * simultaneous intervals at this level all hold together at `confidence`.
+ *
+ * Count every directional decision a procedure can make as one member. A
+ * two-sided contrast that may declare either side better makes two.
+ */
+export function bonferroniConfidence(confidence: number, family: number): number {
+  assertAlpha('bonferroniConfidence', 'confidence', confidence)
+  if (!Number.isSafeInteger(family) || family < 1) {
+    throw new ValidationError(
+      `bonferroniConfidence: family must be a positive integer, got ${family}`,
+    )
+  }
+  return 1 - (1 - confidence) / family
+}
+
 function assertAlpha(fn: string, label: string, value: number): void {
   if (!Number.isFinite(value) || value <= 0 || value >= 1) {
     throw new ValidationError(`${fn}: ${label} must be in (0,1), got ${value}`)

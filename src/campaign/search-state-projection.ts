@@ -1,12 +1,22 @@
 import type { LedgerProjector } from '../ledger-core'
 import { canonicalString } from '../ledger-core/canonical'
+import type { JudgePlantRecord } from '../meta-eval/plants'
 import { searchCellRunId } from '../run-record'
+import { bonferroniConfidence } from '../statistics/multiplicity'
 import {
+  assertSearchClaimForm,
   assertStageSplit,
   assertUnique,
   integrity,
   MAX_LABEL_CHARS,
-  SEARCH_CLAIM_MAX_FINALISTS,
+  type ResolvedSearchClaimForm,
+  resolveSearchClaimForm,
+  searchClaimDecidingAll,
+  searchClaimDecidingUnits,
+  searchClaimFamily,
+  searchClaimSetSize,
+  searchJudgeError,
+  searchJudgeErrorBlockers,
   USD_TOLERANCE,
 } from './search-ledger-constraints'
 import { artifactKey } from './search-ledger-ordering'
@@ -16,6 +26,7 @@ import type {
   SearchCellCancelledEvent,
   SearchCellSettledEvent,
   SearchClaim,
+  SearchClaimTest,
   SearchClosedEvent,
   SearchCostAccounting,
   SearchEdgeRecordedEvent,
@@ -47,6 +58,7 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
   readonly searchId: string
   private version = 0
   private header: SearchOpenedEvent | null = null
+  private claimForm: ResolvedSearchClaimForm = resolveSearchClaimForm({ objective: {} })
   private closed: SearchClosedEvent | null = null
   private head: { sequence: number; entryHash: SearchLedgerHash } | null = null
   private lastOccurredAt = Number.NEGATIVE_INFINITY
@@ -216,6 +228,8 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
         `the claim reserve $${budget.reservedClaimUsd} exceeds the search cap $${budget.maxUsd}`,
       )
     }
+    assertSearchClaimForm(event)
+    this.claimForm = resolveSearchClaimForm(event)
     this.header = event
   }
 
@@ -506,6 +520,7 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
       wallMs: 0,
       wallKnown: true,
       traceId: null,
+      judgePlants: null,
       allocatedSequence: index,
       updatedSequence: index,
     })
@@ -612,6 +627,7 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
     } else {
       cell.final = true
       cell.score = event.outcome.score
+      cell.judgePlants = event.outcome.judgePlants ?? null
       node.scoredCells += 1
     }
     this.spend.shiftHolds(cell, before)
@@ -659,9 +675,9 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
           `node ${event.nodeId} was decided finalist after a claim cell ran; the finalists are fixed before the test`,
         )
       }
-      if (this.finalists.size >= SEARCH_CLAIM_MAX_FINALISTS) {
+      if (this.finalists.size >= this.claimForm.maxFinalists) {
         throw integrity(
-          `node ${event.nodeId} would be finalist ${this.finalists.size + 1}; at most ${SEARCH_CLAIM_MAX_FINALISTS} are allowed`,
+          `node ${event.nodeId} would be finalist ${this.finalists.size + 1}; at most ${this.claimForm.maxFinalists} are allowed`,
         )
       }
       this.finalists.add(event.nodeId)
@@ -723,23 +739,61 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
       }
     }
     const root = this.index.nodeOrder[0] ?? null
-    const perFinalist = 1 - (1 - claim.confidence) / Math.max(1, named.length)
-    for (const finalist of claim.finalists) {
+    // The family comes from the header, the finalists and the contrasts the
+    // claim declares deciding, never from the contrasts it chose to record.
+    const k = named.length
+    const deciding = claim.deciding ?? searchClaimDecidingAll(this.claimForm, k)
+    if (
+      deciding.finalists > k ||
+      (deciding.pairwise && !(this.claimForm.pairwise && k >= 2)) ||
+      (deciding.set && searchClaimSetSize(this.claimForm, k) === 0)
+    ) {
+      throw integrity(
+        `the claim decides ${deciding.finalists} finalists${deciding.pairwise ? ', the pairs' : ''}${deciding.set ? ', the set' : ''}; ${k} finalists under this header cannot make those contrasts`,
+      )
+    }
+    const family = searchClaimFamily(this.claimForm, k, deciding)
+    if (claim.family !== undefined && claim.family !== family) {
+      throw integrity(
+        `the claim divides its confidence among ${claim.family} decisions; ${k} finalists deciding as the claim declares make ${family}`,
+      )
+    }
+    const perTest = bonferroniConfidence(claim.confidence, family)
+    const atFamilyConfidence = (subject: string, test: SearchClaimTest | null): void => {
+      if (test && Math.abs(test.confidence - perTest) > 1e-12) {
+        throw integrity(
+          `${subject} is tested at confidence ${test.confidence}; ${family} decisions at family-wise ${claim.confidence} need ${perTest}`,
+        )
+      }
+    }
+    const decides = (test: SearchClaimTest | null): boolean =>
+      test !== null && test.form !== 'estimate'
+    // A test's form follows the declared deciding set, so an estimate cannot
+    // be relabelled a decision after the test data are in.
+    const formOf = (subject: string, test: SearchClaimTest | null, decided: boolean): void => {
+      if (claim.deciding && test !== null && decides(test) !== decided) {
+        throw integrity(
+          `${subject} is ${decides(test) ? 'a decision' : 'an estimate'}, but the claim declares it ${decided ? 'deciding' : 'an estimate'}`,
+        )
+      }
+    }
+    for (const [rank, finalist] of claim.finalists.entries()) {
       const { estimate, test } = finalist
+      formOf(`the test of claim finalist ${finalist.nodeId}`, test, rank < deciding.finalists)
       if (estimate && (estimate.against !== root || estimate.split !== 'test')) {
         throw integrity(
           `claim finalist ${finalist.nodeId} is estimated against something other than the root on test`,
         )
       }
-      if (test && Math.abs(test.confidence - perFinalist) > 1e-12) {
-        throw integrity(
-          `claim finalist ${finalist.nodeId} is tested at confidence ${test.confidence}; ${named.length} finalists at family-wise ${claim.confidence} need ${perFinalist}`,
-        )
-      }
+      atFamilyConfidence(`claim finalist ${finalist.nodeId}`, test)
       if (finalist.promote && test === null) {
         throw integrity(`claim finalist ${finalist.nodeId} is promoted without a test`)
       }
+      if (finalist.promote && !decides(test)) {
+        throw integrity(`claim finalist ${finalist.nodeId} is promoted from an estimate`)
+      }
     }
+    this.checkContrasts(claim, named, root, atFamilyConfidence, decides, deciding, formOf)
     if (claim.selected !== this.selectedNodeId) {
       throw integrity(
         `the claim selects ${claim.selected ?? 'nothing'} but the selected node is ${this.selectedNodeId ?? 'none'}`,
@@ -750,6 +804,9 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
       if (claim.selected === null || claim.selected === root || !shipped?.promote) {
         throw integrity('a ship claim must select a finalist that the paired test promoted')
       }
+      if (claim.form === 'estimate') {
+        throw integrity('a claim that reports estimates decides nothing and cannot ship')
+      }
       if (!this.header!.splits.heldOutUnits) {
         throw integrity('a ship claim needs test units held out from train and selection')
       }
@@ -758,16 +815,19 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
           "a ship claim needs a pinned judge; with an unknown judge a resumed search could mix two judges' verdicts",
         )
       }
-      const testUnits = new Set(this.header!.splits.test.tasks.map((task) => task.unitId))
+      // The units the claim decides on, by the rule the claim uses: under a
+      // primary grading set, the other units are reported and need no score.
+      const decidingUnits = searchClaimDecidingUnits(this.header!, this.claimForm)
       for (const nodeId of [root!, claim.selected]) {
         const scored = new Set(this.index.scoredCells(nodeId, 'test').map((cell) => cell.unitId))
-        const missing = [...testUnits].filter((unit) => !scored.has(unit))
+        const missing = decidingUnits.filter((unit) => !scored.has(unit))
         if (missing.length > 0) {
           throw integrity(
-            `a ship claim needs every test unit scored by the root and the finalist; ${nodeId} has none on ${missing.join(', ')}`,
+            `a ship claim needs every deciding test unit scored by the root and the finalist; ${nodeId} has none on ${missing.join(', ')}`,
           )
         }
       }
+      this.checkJudgeError(claim, root!, claim.selected)
     } else if (claim.selected !== null && claim.selected !== root) {
       throw integrity(`a ${claim.decision} claim keeps the root; it cannot select another node`)
     }
@@ -778,6 +838,112 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
         }
       }
     }
+  }
+
+  /** The pairwise and set contrasts name finalists, sit at the family's
+   * confidence, decide only from a decision-form test, and are all present
+   * once a test ran, so a contrast that lost cannot be left out. */
+  private checkContrasts(
+    claim: SearchClaim,
+    named: readonly string[],
+    root: string | null,
+    atFamilyConfidence: (subject: string, test: SearchClaimTest | null) => void,
+    decides: (test: SearchClaimTest | null) => boolean,
+    deciding: { pairwise: boolean; set: boolean },
+    formOf: (subject: string, test: SearchClaimTest | null, decided: boolean) => void,
+  ): void {
+    const contrasts = claim.contrasts ?? []
+    let pairs = 0
+    let sets = 0
+    for (const contrast of contrasts) {
+      const subject =
+        contrast.kind === 'pairwise'
+          ? `the contrast of ${contrast.nodeId} against ${contrast.against}`
+          : `the set contrast of ${contrast.nodes.join(', ')}`
+      atFamilyConfidence(subject, contrast.test)
+      formOf(
+        subject,
+        contrast.test,
+        contrast.kind === 'pairwise' ? deciding.pairwise : deciding.set,
+      )
+      if (contrast.kind === 'pairwise') {
+        pairs += 1
+        if (!this.claimForm.pairwise) {
+          throw integrity(`${subject} is recorded, but the header registers no pairwise contrast`)
+        }
+        if (
+          contrast.nodeId === contrast.against ||
+          !named.includes(contrast.nodeId) ||
+          !named.includes(contrast.against)
+        ) {
+          throw integrity(`${subject} must compare two different finalists`)
+        }
+        if (
+          contrast.better !== null &&
+          (!decides(contrast.test) ||
+            (contrast.better !== contrast.nodeId && contrast.better !== contrast.against))
+        ) {
+          throw integrity(`${subject} favours a node without a deciding test of the two`)
+        }
+      } else {
+        sets += 1
+        const size = searchClaimSetSize(this.claimForm, named.length)
+        if (
+          contrast.against !== root ||
+          canonicalString(contrast.nodes) !== canonicalString(named.slice(0, size))
+        ) {
+          throw integrity(
+            `${subject} must compare the first ${size} finalists against the root, as the header registers`,
+          )
+        }
+        if (contrast.promote && !decides(contrast.test)) {
+          throw integrity(`${subject} is promoted without a deciding test`)
+        }
+      }
+    }
+    if (!claim.finalists.some((finalist) => finalist.test !== null)) return
+    const k = named.length
+    const expectedPairs = this.claimForm.pairwise ? (k * (k - 1)) / 2 : 0
+    const expectedSets = searchClaimSetSize(this.claimForm, k) > 0 ? 1 : 0
+    if (pairs !== expectedPairs || sets !== expectedSets) {
+      throw integrity(
+        `the claim records ${pairs} pairwise and ${sets} set contrasts; ${k} finalists under this header make ${expectedPairs} and ${expectedSets}`,
+      )
+    }
+  }
+
+  /** Under a registered bound, a shipped claim records the judge error the
+   * ledger's cells hold for the root and the finalist, and that error does
+   * not block the ship by the rule the claim itself applies. */
+  private checkJudgeError(claim: SearchClaim, root: string, finalist: string): void {
+    if (this.claimForm.judgeError === null) return
+    const measured = [root, finalist].map((nodeId) =>
+      searchJudgeError(this.claimForm, nodeId, this.testPlantRecords(nodeId)),
+    )
+    for (const entry of measured) {
+      const recorded = claim.judgeError?.find((candidate) => candidate.nodeId === entry.nodeId)
+      if (canonicalString(recorded ?? null) !== canonicalString(entry)) {
+        throw integrity(
+          `a ship claim under a judge-error bound records the judge error the ledger holds for ${entry.nodeId}; it does not`,
+        )
+      }
+    }
+    const blockers = searchJudgeErrorBlockers(this.claimForm, measured, root, finalist)
+    if (blockers.length > 0) {
+      throw integrity(
+        `a ship claim needs its judge within the registered bound: ${blockers.join('; ')}`,
+      )
+    }
+  }
+
+  /** The plant records of a node's scored test cells, in cell order. */
+  private testPlantRecords(nodeId: string): JudgePlantRecord[] {
+    const node = this.index.nodes.get(nodeId)
+    if (!node) return []
+    return node.cellIds.flatMap((cellId) => {
+      const cell = this.index.cells.get(cellId)!
+      return cell.split === 'test' && cell.judgePlants !== null ? [cell.judgePlants] : []
+    })
   }
 
   /** Once the first finalist is decided, the search only runs its claim:

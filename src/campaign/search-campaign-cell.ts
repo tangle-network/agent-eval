@@ -10,6 +10,7 @@
  */
 
 import type { CostReceipt } from '../cost-ledger'
+import type { JudgePlantRecord } from '../meta-eval/plants'
 import { isMixedModelList, MIXED_MODELS, modelHasSnapshot } from '../run-record'
 import { cellReceiptModels } from './cell-cache'
 import { projectCampaignCellQuality } from './run-record'
@@ -90,12 +91,20 @@ export function campaignCellMeasurement<TArtifact>(
  * writer named. A cell or measurement recorded before cells carried a trace
  * keeps an unknown reference that names the attempt whose trace writer
  * received its spans.
+ *
+ * `judgePlants` is what the cell's judge did with the planted items it graded
+ * beside the real output (`gradeWithPlants`). A scored outcome records it,
+ * which is where the claim reads its judge error per node.
  */
 export function campaignCellSearchResult<TArtifact>(
   cell: CampaignCellResult<TArtifact> | CampaignCellMeasurement,
-  input: { execution: SearchExecutionIdentity; lane: string },
+  input: { execution: SearchExecutionIdentity; lane: string; judgePlants?: JudgePlantRecord },
 ): SearchCellResult {
-  const measurement = 'outcome' in cell ? cell : campaignCellMeasurement(cell)
+  const measured = 'outcome' in cell ? cell : campaignCellMeasurement(cell)
+  const measurement =
+    input.judgePlants === undefined
+      ? measured
+      : { ...measured, outcome: withJudgePlants(measured.outcome, input.judgePlants) }
   const models = cellReceiptModels(measurement)
   const { model, servedModels: _declaredRoster, ...source } = input.execution
   const provider = model.provider
@@ -120,6 +129,12 @@ export function campaignCellSearchResult<TArtifact>(
     placement: { lane: input.lane, boxId: null },
     traceRef: measurement.traceRef ?? campaignCellTraceUnknown(measurement),
   }
+}
+
+/** A scored outcome with its judge's plant record. An errored outcome has
+ * no grade, so it records none. */
+function withJudgePlants(outcome: SearchTaskOutcome, record: JudgePlantRecord): SearchTaskOutcome {
+  return outcome.status === 'errored' ? outcome : { ...outcome, judgePlants: record }
 }
 
 /** The trace reference of a cell recorded before cells carried one. */

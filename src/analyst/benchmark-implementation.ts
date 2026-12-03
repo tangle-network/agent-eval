@@ -139,6 +139,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
   'src/rollout/reward.ts',
   'src/run-record.ts',
   'src/statistics/agreement-irr.ts',
+  'src/statistics/censored-paired.ts',
   'src/statistics/cluster.ts',
   'src/statistics/clustered-association.ts',
   'src/statistics/clustered-paired.ts',
@@ -186,7 +187,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
 ])
 
 export const ANALYST_BENCHMARK_IMPLEMENTATION_SHA256 =
-  'e3121a0357aeec5d3045f036498416927942a21fb3b004dc1e9f84ef08207d03'
+  '855fde0ad702861b2267337c7f2e9a0d71e6936786efa4e8e19323646f43b5bd'
 
 export function analystBenchmarkImplementationDigest() {
   return ANALYST_BENCHMARK_IMPLEMENTATION_SHA256
