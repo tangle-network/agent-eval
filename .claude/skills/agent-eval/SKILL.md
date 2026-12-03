@@ -29,22 +29,7 @@ No product's file names, naming conventions or verdict rules enter this package.
 
 ## Optimization
 
-Route by intent; `docs/campaign-proposers.md` is the canonical doc.
-
-| Intent | Call |
-|---|---|
-| Improve one surface against scenarios, with a release decision | `selfImprove({ method })` from `/contract` |
-| Benchmark two or more optimizers at equal budget | `compareOptimizationMethods()` from `/campaign` |
-| Wrap an official optimizer for either entry | `gepaOptimizationMethod()`, `skillOptOptimizationMethod()` from `/campaign` |
-| Change one component of a multi-component surface while scoring the whole candidate | `scopedOptimizationMethod()` |
-| Feed each method's selected candidate into the next | `sequentialOptimizationMethod()` |
-
-`selfImprove()` gives the method disjoint train and selection partitions, re-scores the selected surface on a held-out split, and returns a `gateDecision`.
-`compareOptimizationMethods()` gives every method equal inputs and scores the selected surfaces on final cases no method received.
-Neither passes final cases to a method.
-The model-call owner is caller code: `profileOptimizerModelCall` from `@tangle-network/agent-runtime/kernel`, or an `ExternalOptimizerModelCall` (copy `examples/_shared/openai-compatible-owner.ts`).
-A graph of agents is a `components` surface; build multi-node optimization from the scoped and sequential methods, never a second optimizer loop.
-Runnable paths: `examples/self-improve-optimizer/` and `examples/compare-optimization-methods/`.
+Use the [campaign proposer guide](../../../docs/campaign-proposers.md) to choose an optimizer. Keep final cases out of method callbacks. The caller supplies model dispatch and metering.
 
 ## Integrity rules
 
