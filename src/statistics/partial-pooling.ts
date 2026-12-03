@@ -77,8 +77,7 @@ export function partialPooling(
     heterogeneity += (estimate - fixedMean) ** 2 / variance
   }
   const scale = weight - weightSquares / weight
-  const betweenVariance =
-    scale > 0 ? Math.max(0, (heterogeneity - (inputs.length - 1)) / scale) : 0
+  const betweenVariance = scale > 0 ? Math.max(0, (heterogeneity - (inputs.length - 1)) / scale) : 0
   let poolWeight = 0
   let poolWeighted = 0
   for (const { estimate, variance } of inputs) {

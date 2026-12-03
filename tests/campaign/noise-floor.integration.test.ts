@@ -13,8 +13,8 @@ import {
 import { mulberry32 } from '../../src/statistics'
 import {
   normal,
-  openRecorder,
   opening,
+  openRecorder,
   scoringExecutor,
   seeded,
   stringCodec,

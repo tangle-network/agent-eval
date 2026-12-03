@@ -443,7 +443,9 @@ export function asha(options: AshaOptions = {}): SearchAllocator {
             decision: { status: 'advanced', rung: k + 1 },
             basis: estimateNode(state, entry.nodeId, { against: rootId, split: layout.split }),
             rule: random ? SEARCH_RANDOM_PROMOTION_RULE : name,
-            reason: random ? `${ranks}; drawn by the random-promotion share ${randomPromotion}` : ranks,
+            reason: random
+              ? `${ranks}; drawn by the random-promotion share ${randomPromotion}`
+              : ranks,
           })
         })
       }
@@ -524,7 +526,12 @@ function promotionDraw(header: SearchOpenedEvent, nodeId: string, rung: number):
   const key = `${rung}\u0000${nodeId}`
   let draw = draws.get(key)
   if (draw === undefined) {
-    const digest = hashCanonical({ draw: 'random-promotion', seed: header.policy.seed, nodeId, rung })
+    const digest = hashCanonical({
+      draw: 'random-promotion',
+      seed: header.policy.seed,
+      nodeId,
+      rung,
+    })
     draw = mulberry32(seedFromDigest(digest))()
     draws.set(key, draw)
   }

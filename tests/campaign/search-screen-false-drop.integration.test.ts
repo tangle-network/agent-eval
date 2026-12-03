@@ -14,8 +14,8 @@ import {
   batchProposer,
   mean,
   normal,
-  openRecorder,
   opening,
+  openRecorder,
   scoringExecutor,
   seeded,
   stringCodec,
@@ -293,9 +293,11 @@ describe('the random-promotion share of the screen', () => {
     expect(improve.yield.n).toBe(CHILDREN)
     expect(improve.excluded).toBe(0)
     expect(improve.yield.mean! * cost).toBeCloseTo(
-      mean([...search.labelOf.values()].flatMap((label) =>
-        label === 'root' ? [] : [search.gain(label, everyUnit)],
-      )),
+      mean(
+        [...search.labelOf.values()].flatMap((label) =>
+          label === 'root' ? [] : [search.gain(label, everyUnit)],
+        ),
+      ),
       9,
     )
     expect(screenFalseDrop(search.state).data.rungs).toEqual([])

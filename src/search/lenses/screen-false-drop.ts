@@ -84,7 +84,9 @@ interface Promotion {
   freshGain: number | null
 }
 
-export function screenFalseDrop(state: SearchStateView): LensResult<ScreenFalseDropData, number | null> {
+export function screenFalseDrop(
+  state: SearchStateView,
+): LensResult<ScreenFalseDropData, number | null> {
   const split = rankingSplit(state)
   const byRung = new Map<number, Promotion[]>()
   const rootNodeId = state.rootNodeId
@@ -161,7 +163,9 @@ function rungRow(rung: number, promotions: readonly Promotion[]): ScreenFalseDro
     sampled: sample.length,
     keptMedian,
     falseDrops,
-    ...(keptMedian === null ? { rate: null, interval: null } : proportion(falseDrops, sample.length)),
+    ...(keptMedian === null
+      ? { rate: null, interval: null }
+      : proportion(falseDrops, sample.length)),
   }
 }
 

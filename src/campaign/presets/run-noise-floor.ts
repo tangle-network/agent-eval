@@ -41,7 +41,8 @@ const REPLICATE_BLOB = 'noise-floor-replicate'
 /** Every choice the A/A procedure depends on; its digest is the proposer's revision. */
 const REPLICATION_DEFINITION = {
   name: 'tangle.noise-floor-replication.2026-12',
-  nodes: 'the root holds the design; one expansion registers every replicate as a child of the root',
+  nodes:
+    'the root holds the design; one expansion registers every replicate as a child of the root',
   replicate:
     'the design unchanged, under the digest of {kind, design digest, replicate index}, so each copy is its own node',
   allocation: 'uniform: every node runs every train and selection task at every repeat',

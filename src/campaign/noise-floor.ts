@@ -27,6 +27,7 @@ import type {
   SearchClaimEstimator,
   SearchLedgerHash,
   SearchSourceRef,
+  SearchUnknown,
 } from './search-ledger-types'
 import { type SearchScoredCell, type SearchStateView, searchUnitScores } from './search-state'
 
@@ -166,7 +167,8 @@ export interface NoiseFloorRecord extends NoiseFloorMeasure {
   design: SearchLedgerHash
   metric: string
   direction: 'maximize' | 'minimize'
-  judge: SearchSourceRef
+  /** The judge the search header names, or its stated reason for naming none. */
+  judge: SearchSourceRef | SearchUnknown
   /** The split measured: selection when the search declares one, else train. */
   split: 'selection' | 'train'
   /** Lanes the measured cells ran on, in code-unit order. */
@@ -311,7 +313,9 @@ export function measureNoiseFloor(
           minPairs: comparisonUnits,
           resamples,
           seed,
-          ...(estimator.kind === 'binary' ? { binaryScale: estimator.scale } : { continuous: true }),
+          ...(estimator.kind === 'binary'
+            ? { binaryScale: estimator.scale }
+            : { continuous: true }),
         })
       const forward = decide(before, after)
       const backward = decide(after, before)
@@ -437,7 +441,9 @@ export function formatNoiseFloor(record: NoiseFloorRecord): string {
     `  undecided comparisons: ${falseWin.undecided}`,
   ]
   if (falseWin.consistent === false) {
-    lines.push('  the path promotes a copy of a design over itself at a rate its rule does not state')
+    lines.push(
+      '  the path promotes a copy of a design over itself at a rate its rule does not state',
+    )
   }
   return lines.join('\n')
 }

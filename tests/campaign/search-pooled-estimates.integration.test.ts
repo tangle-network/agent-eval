@@ -13,8 +13,8 @@ import {
   batchProposer,
   mean,
   normal,
-  openRecorder,
   opening,
+  openRecorder,
   scoringExecutor,
   seeded,
   stringCodec,
@@ -249,9 +249,7 @@ describe('reported estimates of a search', () => {
       allocation: uniform(),
       proposer: batchProposer(['better']),
       executor: scoringExecutor((work) =>
-        work.artifact === 'better'
-          ? 0.75 + spread(work.taskId, 4)
-          : 0.25 + spread(work.taskId, 3),
+        work.artifact === 'better' ? 0.75 + spread(work.taskId, 4) : 0.25 + spread(work.taskId, 3),
       ),
     })
     expect(result.claim).not.toBeNull()
