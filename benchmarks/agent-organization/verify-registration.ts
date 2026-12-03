@@ -5,6 +5,37 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { verifySealedExperiment } from '../../src/experiment/define'
 
+interface SoloPilot {
+  producingTurnUsd: number
+  wholeRun?: {
+    totalUsd: number
+    completeNativeAgents: number
+    expectedAgents: number
+    nativeInputTokens: number
+    nativeOutputTokens: number
+    terminalInputTokens: number
+    terminalOutputTokens: number
+    nativeResponses: number
+    requestNanodollars: number[]
+    independentTotalUsd: number
+  }
+}
+
+function completeSoloCost(cell: SoloPilot): number | null {
+  const receipt = cell.wholeRun
+  if (!receipt || receipt.expectedAgents !== 1 || receipt.completeNativeAgents !== receipt.expectedAgents) return null
+  assert.equal(receipt.nativeInputTokens, receipt.terminalInputTokens)
+  assert.equal(receipt.nativeOutputTokens, receipt.terminalOutputTokens)
+  assert.ok(receipt.nativeResponses > 0)
+  assert.equal(receipt.requestNanodollars.length, receipt.nativeResponses)
+  assert.ok(receipt.requestNanodollars.every(cost => Number.isSafeInteger(cost) && cost >= 0))
+  const totalUsd = receipt.requestNanodollars.reduce((sum, value) => sum + value, 0) / 1e9
+  assert.equal(receipt.totalUsd, totalUsd)
+  assert.equal(receipt.independentTotalUsd, totalUsd)
+  assert.ok(totalUsd >= cell.producingTurnUsd)
+  return totalUsd
+}
+
 async function verify() {
   const dir = new URL('./', import.meta.url)
   const read = (file: string) => readFileSync(new URL(file, dir))
@@ -14,12 +45,19 @@ async function verify() {
   assert.equal(createHash('sha256').update(read('real-work-calibration/protocol.md')).digest('hex'), codingPins.protocolSha256)
   assert.equal(codingPins.solverCells, 1)
   const math = JSON.parse(read('math-calibration.json').toString())
-  const soloCosts = math.solo.map((cell: { producingTurnUsd: number }) => cell.producingTurnUsd)
-  const largerSoloCost = Math.max(...soloCosts)
-  assert.ok(math.peers.observedTotalUsdLowerBound > largerSoloCost)
-  assert.equal(math.identifiedMedianUsd, largerSoloCost)
-  assert.equal(math.identifiedRoundedCutoffUsd, Math.ceil(4 * largerSoloCost) / 4)
-  assert.ok(math.peers.firstCorrectProducingTurnUsdLowerBound > math.identifiedRoundedCutoffUsd)
+  const solos: SoloPilot[] = math.solo
+  assert.equal(solos.length, 2)
+  const [firstTotal, secondTotal] = solos.map(completeSoloCost)
+  const largerSolo = firstTotal == null || secondTotal == null ? null : Math.max(firstTotal, secondTotal)
+  const median = largerSolo !== null && math.peers.observedTotalUsdLowerBound >= largerSolo ? largerSolo : null
+  assert.equal(math.identifiedMedianUsd, median, 'The calibration median requires complete solo totals and a sufficient peer lower bound.')
+  const cutoff = median === null ? null : Math.ceil(4 * median) / 4
+  assert.equal(math.identifiedRoundedCutoffUsd, cutoff)
+  if (cutoff !== null) {
+    assert.deepEqual(math.qualifiedAtIdentifiedCutoff.solo, solos.map(cell => cell.producingTurnUsd <= cutoff))
+    assert.ok(math.peers.firstCorrectProducingTurnUsdLowerBound > cutoff)
+    assert.equal(math.qualifiedAtIdentifiedCutoff.peers, false)
+  }
   const initial = JSON.parse(read('initial/protocol.json').toString())
   const current = JSON.parse(read('protocol.json').toString())
   const journal = read('protocol-amendments.jsonl').toString().trim().split('\n').map(line => JSON.parse(line))
