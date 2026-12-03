@@ -75,6 +75,9 @@ export interface SearchAllocationSchedule {
   rungs: Array<{ units: number; tasks: number }>
   /** Train feedback every non-root node also runs; the root runs it too. */
   feedback: { units: number; tasks: number }
+  /** Share of a rung's finishers outside the top measured one rung further
+   * (`asha`'s `randomPromotion`). Default 0. */
+  randomPromotion?: number
 }
 
 /**
@@ -483,6 +486,7 @@ export function asha(options: AshaOptions = {}): SearchAllocator {
           units: new Set(layout.feedback.map((task) => task.unitId)).size,
           tasks: layout.feedback.length,
         },
+        randomPromotion,
       }
     },
     plan(state, nodeId, rung) {

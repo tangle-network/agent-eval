@@ -4,8 +4,10 @@
  * from the ledger.
  */
 export {
+  type RunDesignNoiseFloorOptions,
   type RunDesignSearchOptions,
   type RunDesignSearchResult,
+  runDesignNoiseFloor,
   runDesignSearch,
 } from './presets/run-design-search'
 export type { RunOptimizationSearchOptions } from './presets/run-optimization'
@@ -22,6 +24,7 @@ export {
   searchIntakeIndex,
 } from './search-kernel'
 export {
+  kernelSearchOpening,
   type OpenKernelSearchOptions,
   openKernelSearch,
   readSearchHeaderRecord,

@@ -7,10 +7,10 @@
  * an executor to key that attempt's run by. No field is added to the ledger
  * and its event kinds are unchanged.
  *
- * What a design declares rides on the proposal's attribution record: JSON a
- * proposer attaches to a child, stored with the proposal and never
- * interpreted by the kernel. A proposer that wants its children's cells
- * checked puts one entry there:
+ * What a design declares rides on the attribution record of the proposal or
+ * the intake that registered it: JSON a proposer attaches to a child, stored
+ * with the operation and never interpreted by the kernel. A proposer that
+ * wants its children's cells checked puts one entry there:
  *
  *   { "organization": { "schema": "organization-design.v1", "invariants": [...] } }
  *
@@ -24,7 +24,7 @@ import {
   type FormationState,
   formationRate,
 } from '../arm-populations'
-import type { SearchProposalBlob } from '../campaign/search-kernel-contract'
+import type { SearchIntakeBlob, SearchProposalBlob } from '../campaign/search-kernel-contract'
 import type { SearchArtifactRef, SearchSplit } from '../campaign/search-ledger-types'
 import type { SearchStateView } from '../campaign/search-state-view'
 import { canonicalString } from '../ledger-core/canonical'
@@ -79,10 +79,10 @@ export function readOrganizationAttribution(
 }
 
 /**
- * Each node's organization attribution, read from the proposals that
- * registered it. `gaps` names every proposal or entry that could not be read,
- * and every node two proposals declare differently; the first declaration
- * stands. A node absent from the map declared nothing.
+ * Each node's organization attribution, read from the intakes and the
+ * proposals that registered it. `gaps` names every intake, proposal or entry
+ * that could not be read, and every node two of them declare differently; the
+ * first declaration stands. A node absent from the map declared nothing.
  */
 export function searchNodeOrganizationAttributions(
   state: SearchStateView,
@@ -90,18 +90,28 @@ export function searchNodeOrganizationAttributions(
 ): { byNode: Map<string, OrganizationDesignAttribution>; gaps: string[] } {
   const byNode = new Map<string, OrganizationDesignAttribution>()
   const gaps: string[] = []
+  // Intakes register the caller's designs before any proposal, as
+  // `intake-0`, `intake-1`, ...; their edges name no proposer.
+  const registering: Array<{ operationId: string; role: 'intake' | 'proposal' }> = []
+  for (let index = 0; state.operation(`intake-${index}`) !== undefined; index++) {
+    registering.push({ operationId: `intake-${index}`, role: 'intake' })
+  }
   const operations = new Set<string>()
   for (const edge of state.edges()) {
     const operationId = edge.proposer?.operationId ?? null
     if (operationId === null || operations.has(operationId)) continue
     operations.add(operationId)
+    registering.push({ operationId, role: 'proposal' })
+  }
+  for (const { operationId, role } of registering) {
     const ref = state
       .operation(operationId)
-      ?.artifacts.find((artifact) => artifact.role === 'proposal')
+      ?.artifacts.find((artifact) => artifact.role === role)
     if (ref === undefined) continue
-    const blob = readArtifact(ref) as Partial<SearchProposalBlob> | undefined
-    if (blob?.kind !== 'search-proposal' || !Array.isArray(blob.children)) {
-      gaps.push(`proposal of ${operationId} could not be read`)
+    const blob = readArtifact(ref) as Partial<SearchProposalBlob | SearchIntakeBlob> | undefined
+    const kind = role === 'intake' ? 'search-intake' : 'search-proposal'
+    if (blob?.kind !== kind || !Array.isArray(blob.children)) {
+      gaps.push(`${role} of ${operationId} could not be read`)
       continue
     }
     for (const child of blob.children) {
@@ -117,7 +127,7 @@ export function searchNodeOrganizationAttributions(
       if (first === undefined) byNode.set(nodeId, read.value)
       else if (canonicalString(first) !== canonicalString(read.value)) {
         gaps.push(
-          `node ${nodeId}: proposal of ${operationId} declares a different organization; the first declaration stands`,
+          `node ${nodeId}: ${role} of ${operationId} declares a different organization; the first declaration stands`,
         )
       }
     }
@@ -130,6 +140,8 @@ export interface NodeOrganizationCell {
   split: SearchSplit
   /** The independent unit the cell belongs to. */
   unitId: string
+  /** The cell's score; null while it has none. */
+  score: number | null
   /** The id of the run record the cell joins to; null when the cell has not run. */
   runRecordId: string | null
   /** Which of the cell's ids the record was found under, or would be looked for under. */
@@ -137,6 +149,15 @@ export interface NodeOrganizationCell {
   /** Null when no run record was found for the cell. */
   features: OrganizationFeatures | null
   formation: OrganizationFormation | null
+}
+
+/** A score read over some of a population's cells. */
+export interface NodeOrganizationScore {
+  /** Cells with a score. */
+  n: number
+  /** Cells of the reading without one. */
+  missing: number
+  mean: number | null
 }
 
 /** One population of a node's cells: every cell of the node, or those of one split. */
@@ -147,6 +168,21 @@ export interface NodeOrganizationPopulation {
   features: Record<string, { n: number; missing: number; mean: number | null }>
   /** Formation as an outcome over every assigned cell of the population. */
   formation: ArmFormationRate
+  /** The score as assigned (`ARM_POPULATIONS.primary`): every cell of the
+   * population, whatever formed in it. Comparisons rest on this reading. */
+  asAssigned: NodeOrganizationScore
+  /** The score as formed (`ARM_POPULATIONS.secondary`): the cells whose design
+   * formed. It describes those cells and is never the basis of a comparison. */
+  asFormed: NodeOrganizationScore
+}
+
+function scoreOf(cells: readonly NodeOrganizationCell[]): NodeOrganizationScore {
+  const scores = cells.flatMap((cell) => (cell.score === null ? [] : [cell.score]))
+  return {
+    n: scores.length,
+    missing: cells.length - scores.length,
+    mean: scores.length === 0 ? null : scores.reduce((a, b) => a + b, 0) / scores.length,
+  }
 }
 
 export interface NodeOrganization extends NodeOrganizationPopulation {
@@ -214,14 +250,17 @@ function population(
       }),
       confidence,
     ),
+    asAssigned: scoreOf(cells),
+    asFormed: scoreOf(cells.filter((cell) => cell.formation?.formed === true)),
   }
 }
 
 /**
- * Organization features per node, over all of its cells and per split. Every
- * cell counts: a cell with no run record contributes no feature value and an
- * undecided formation, and stays in both denominators. The signal is the
- * share of cells joined to a run record.
+ * Organization features per node, over all of its cells and per split, with
+ * the node's score as assigned and as formed. Every cell counts: a cell with
+ * no run record contributes no feature value and an undecided formation, and
+ * stays in both denominators. The signal is the share of cells joined to a
+ * run record.
  */
 export function organizationLens(
   state: SearchStateView,
@@ -246,6 +285,7 @@ export function organizationLens(
         cellId: cell.cellId,
         split: cell.split,
         unitId: cell.unitId,
+        score: cell.score,
         runRecordId: found?.[1] ?? null,
         joinedBy: found?.[0] ?? null,
         features,

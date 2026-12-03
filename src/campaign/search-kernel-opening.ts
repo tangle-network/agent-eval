@@ -95,13 +95,14 @@ export interface OpenKernelSearchOptions<TArtifact> {
 }
 
 /**
- * Open the search, or continue the one the ledger holds when the options
- * describe the same header. `heldOutUnits` is computed: true when no test
- * unit is a train or selection unit.
+ * The header `openKernelSearch` opens, before anything is checked, reserved or
+ * written: what a search derived from this one, such as its A/A
+ * (`noiseFloorOpening`), starts from. `heldOutUnits` is computed: true when no
+ * test unit is a train or selection unit.
  */
-export async function openKernelSearch<TArtifact>(
-  options: OpenKernelSearchOptions<TArtifact>,
-): Promise<SearchRecorder> {
+export function kernelSearchOpening(
+  options: Omit<OpenKernelSearchOptions<unknown>, 'recorder' | 'records' | 'preflight'>,
+): SearchOpening {
   const train = options.splits.train
   const selection = options.splits.selection ?? []
   const test = options.splits.test ?? []
@@ -135,6 +136,17 @@ export async function openKernelSearch<TArtifact>(
     derivedFrom: options.derivedFrom ?? null,
     identity: options.identity,
   }
+  return opening
+}
+
+/**
+ * Open the search, or continue the one the ledger holds when the options
+ * describe the same header (`kernelSearchOpening`).
+ */
+export async function openKernelSearch<TArtifact>(
+  options: OpenKernelSearchOptions<TArtifact>,
+): Promise<SearchRecorder> {
+  const opening = kernelSearchOpening(options)
   const records = options.records ?? []
   const refs = records.map(headerRecord)
   const { ledger } = options.recorder

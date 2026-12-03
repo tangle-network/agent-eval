@@ -1354,7 +1354,14 @@ describe('a search cell joins to the run record of the organization that ran in 
         units: team.units,
         features: team.features,
         formation: team.formation,
+        asAssigned: team.asAssigned,
+        asFormed: team.asFormed,
       })
+      // As assigned reads both cells; as formed only the one that built a team.
+      expect(team.asAssigned).toMatchObject({ n: 2, missing: 0 })
+      expect(team.asFormed).toMatchObject({ n: 1, missing: 0 })
+      const formedCell = team.detail.find((cell) => cell.formation?.formed === true)!
+      expect(team.asFormed.mean).toBe(formedCell.score)
 
       const single = labelled('one worker')
       expect(single.detail.map((cell) => cell.joinedBy)).toEqual(['cell-run-id', 'cell-run-id'])

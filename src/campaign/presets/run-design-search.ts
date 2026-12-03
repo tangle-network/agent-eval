@@ -6,6 +6,11 @@
  * dataset, a seed, lanes and a callback that runs one design on one task. The
  * preset turns every part of the path on:
  *
+ * - before any cell, the search states its plan (`../search-plan`): cells per
+ *   rung, dollars, days, the effect its claim can resolve and the chance the
+ *   best design survives the screen, sized with a noise floor of the control
+ *   when one is given (`runDesignNoiseFloor`), and stores it in the header; a
+ *   plan a setting refuses opens nothing;
  * - the task draw (test, selection and train units) is made from the dataset
  *   and the seed, from the units no other search holds as sealed evidence in
  *   the operator's shared final-evidence ledger, and written to the ledger
@@ -13,10 +18,15 @@
  * - every pool design is registered through the proposer port's intake, in a
  *   seeded order, before any cell is allocated;
  * - `asha` screens the designs on the selection split and measures further the
- *   ones that rank; train units are run only for a follow-on proposer to read;
- * - the sealed test split is run once, on the control and at most three
- *   finalists, and the search closes with the claim made from it: a pool
- *   larger than three is claimed only on its top three by screen rank;
+ *   ones that rank, and its random-promotion share measures some it dropped,
+ *   so the screen's false-drop rate can be read afterwards; train units are
+ *   run only for a follow-on proposer to read;
+ * - the sealed test split is run once, on the control and at most the claim
+ *   form's finalists (3 by default), and the search closes with the claim
+ *   made from it, in the form the header registers: contrasts, an estimate
+ *   when a contrast cannot reach power, the outcome, and the judge's error on
+ *   planted items; a pool larger than the finalist limit is claimed only on
+ *   its best by screen rank;
  * - a dollar cap bounds the search, with the claim's cells reserved under it
  *   from the start;
  * - the drawn test units are reserved in the operator's shared final-evidence
@@ -27,16 +37,32 @@
  * Everything the kernel would refuse before its first cell is refused before
  * the ledger is written or a sealed unit reserved (`openKernelSearch`).
  *
+ * At close the result reports the plan against what the ledger realized,
+ * each node's estimate partially pooled toward its peers beside its raw mean,
+ * the screen's false-drop rate, and, with run records, each node's
+ * organization: its score as assigned and as formed and its formation rate.
+ *
  * The ledger is the only checkpoint: calling again with the same options on
  * the same ledger continues an interrupted search.
  */
 import type { EvaluationClaim } from '../../experiment/claim'
-import { type AshaOptions, asha } from '../allocation'
+import type { OrganizationInvariant } from '../../organization/invariants'
+import type { OrganizationRecord } from '../../organization/record'
+import {
+  ORGANIZATION_ATTRIBUTION_KEY,
+  ORGANIZATION_ATTRIBUTION_SCHEMA,
+  type OrganizationLensData,
+  organizationLens,
+} from '../../organization/search-join'
+import { type ReportedEstimatesData, reportedEstimates } from '../../search/lenses/reported-estimates'
+import { type ScreenFalseDropData, screenFalseDrop } from '../../search/lenses/screen-false-drop'
+import { type AshaOptions, asha, type SearchAllocator } from '../allocation'
 import {
   captureClaimEvidencePolicy,
   type FinalEvidencePolicy,
   finalUnitsHeldElsewhere,
 } from '../final-evidence'
+import type { NoiseFloorRecord } from '../noise-floor'
 import { searchClaimReserveUsd } from '../search-claim'
 import { type SearchDesign, type SearchDesignFactors, searchDesignCodec } from '../search-design'
 import {
@@ -48,20 +74,35 @@ import {
   type SearchProposerPort,
   type SearchRunResult,
 } from '../search-kernel'
-import { openKernelSearch, readSearchHeaderRecord } from '../search-kernel-opening'
+import {
+  kernelSearchOpening,
+  openKernelSearch,
+  readSearchHeaderRecord,
+} from '../search-kernel-opening'
 import {
   type SearchLaneBlockReport,
   searchLaneBlockReport,
   searchLaneBlocks,
 } from '../search-lane-blocks'
 import type { SearchLedger } from '../search-ledger'
-import { readSearchBlob } from '../search-ledger-recording'
+import { resolveSearchClaimForm } from '../search-ledger-constraints'
+import { readSearchBlob, SearchRecorder } from '../search-ledger-recording'
 import type {
+  SearchArtifactRef,
+  SearchClaimForm,
   SearchExecutionIdentity,
   SearchNodeStatus,
   SearchSourceRef,
   SearchTask,
 } from '../search-ledger-types'
+import {
+  type SearchPlan,
+  type SearchPlanReport,
+  type SearchPlanReportUnavailable,
+  type SearchPlanRequest,
+  storedSearchPlan,
+  storedSearchPlanReport,
+} from '../search-plan'
 import { incumbent, type SearchPolicy } from '../search-policy'
 import { searchPoolProposer } from '../search-pool-proposer'
 import {
@@ -73,6 +114,7 @@ import {
 } from '../search-task-draw'
 import type { CampaignStorage } from '../storage'
 import type { Scenario } from '../types'
+import { type NoiseFloorRun, noiseFloorOpening, runNoiseFloor } from './run-noise-floor'
 
 export interface RunDesignSearchOptions<
   TSpec,
@@ -100,6 +142,12 @@ export interface RunDesignSearchOptions<
     judge: SearchSourceRef
     /** What the claim may be used for; it must declare a `minimumEffect`. */
     claim: EvaluationClaim
+    /** The claim's form: its finalist limit, contrasts beyond each finalist
+     * against the control, what an underpowered contrast becomes, the outcome
+     * read per unit, a bound on the judge's error on planted items, and
+     * grading methods. Default: every field at its default
+     * (`resolveSearchClaimForm`). */
+    claimForm?: SearchClaimForm
   }
   /** The operator's shared record of the units searches have claimed on. The
    * drawn test units are reserved in it when the search opens, and a draw
@@ -122,8 +170,8 @@ export interface RunDesignSearchOptions<
   budget: {
     /** The dollar cap of the whole search, claim included. */
     maxUsd: number
-    /** Held under the cap for the claim's cells. Default: the control and three
-     * finalists on every test task at the dearest lane's cell price. */
+    /** Held under the cap for the claim's cells. Default: the control and the
+     * claim form's finalists on every test task at the dearest lane's cell price. */
     reservedClaimUsd?: number
     /** Default: unset. */
     maxCells?: number
@@ -136,8 +184,42 @@ export interface RunDesignSearchOptions<
   }
   /** The screen's shape. Default: `asha()`, with `trainUnits` 0 when no
    * follow-on proposer is given: train cells are a proposer's feedback and
-   * never enter a rank, so without one nothing reads them. */
+   * never enter a rank, so without one nothing reads them. Its
+   * `randomPromotion` share (default 0) measures dropped designs one rung
+   * further, which the result's `screen` reads. */
   allocation?: AshaOptions
+  /**
+   * The plan the search states before its first cell (`SearchPlanRequest`).
+   * The preset fills in the designs, the allocator, one tier on the lanes
+   * priced at the dearest lane's cell, a continuous outcome, the unused task
+   * units of the dataset and the noise floor; fields given here replace
+   * those. A plan given no input records its flags without warning. `false`
+   * opens without a plan. A refused plan throws before the ledger is written
+   * or a sealed unit reserved.
+   */
+  plan?: Partial<SearchPlanRequest> | false
+  /** A noise floor of the control on these lanes, executor and judge
+   * (`runDesignNoiseFloor`). The plan sizes the claim with its paired
+   * variance and flags a minimum effect under it. Default: none. */
+  noiseFloor?: NoiseFloorRecord
+  /**
+   * How each design's organization is read from the run records of its cells.
+   * Default: not read, and the result's `organization` is null.
+   */
+  organization?: {
+    /** The invariants a design declares: what its run must show for the
+     * organization it means to build to count as formed. A pool design's
+     * are stored with the intake that registers it; the control's are read
+     * from here. Default: none declared. */
+    invariants?: (
+      design: SearchDesign<TSpec, TFactors>,
+    ) => readonly OrganizationInvariant[] | undefined
+    /** The run record a cell's run produced, by the trace id its settled
+     * attempt recorded or its run id; undefined when there is none. */
+    record: (runRecordId: string) => OrganizationRecord | undefined
+    /** Level of each formation-rate interval. Default `DEFAULT_FORMATION_CONFIDENCE`. */
+    formationConfidence?: number
+  }
   /** Which node a follow-on proposal extends. Default: `incumbent()`. */
   policy?: SearchPolicy
   /** Derives further designs once the pool is screened. Default: none; the
@@ -168,6 +250,24 @@ export interface RunDesignSearchResult<
   }>
   /** The lanes each task unit's cells ran on; `split` is empty when every block held. */
   laneBlocks: SearchLaneBlockReport
+  /** The plan stated before the first cell, and that plan against the closed
+   * ledger (or why there is no comparison; null while the search is open).
+   * Null when the search opened without a plan. */
+  plan: {
+    plan: SearchPlan
+    report: SearchPlanReport | SearchPlanReportUnavailable | null
+  } | null
+  /** Each node's raw estimate against the control beside the one to report:
+   * its test gain when it ran test cells, else its mean partially pooled
+   * toward its peers (`reportedEstimates`). */
+  estimates: ReportedEstimatesData
+  /** How often the screen dropped a design it should have kept, from the
+   * designs the random-promotion share measured; a null rate without a share. */
+  screen: ScreenFalseDropData
+  /** Each node's organization: its score as assigned (primary) and as formed
+   * (secondary), its formation rate and its features (`organizationLens`).
+   * Null without `organization`. */
+  organization: OrganizationLensData | null
 }
 
 /** Run a pool of designs to a sealed claim, or continue the search its ledger holds. */
@@ -177,80 +277,39 @@ export async function runDesignSearch<
 >(
   options: RunDesignSearchOptions<TSpec, TFactors>,
 ): Promise<RunDesignSearchResult<TSpec, TFactors>> {
-  const { control, pool, seed, lanes, budget } = options
-  if (pool.length === 0) throw new TypeError('runDesignSearch: the pool holds no design')
-  if (!Number.isFinite(budget.maxUsd) || budget.maxUsd <= 0) {
-    throw new TypeError('runDesignSearch: budget.maxUsd must be a positive dollar cap')
+  const setup = await designSearchSetup(options)
+  const { control, pool, lanes } = options
+  const { codec, splits, draw, allocation, policy } = setup
+  const invariantsOf = options.organization?.invariants
+  const attribution = (design: SearchDesign<TSpec, TFactors>) => {
+    const invariants = invariantsOf?.(design)
+    return invariants === undefined
+      ? undefined
+      : {
+          [ORGANIZATION_ATTRIBUTION_KEY]: {
+            schema: ORGANIZATION_ATTRIBUTION_SCHEMA,
+            invariants: [...invariants],
+          },
+        }
   }
-  const { claim } = options.objective
-  const unitKey = claim.independentUnit.split('.')[0]
-  if (unitKey === 'id' || unitKey === 'kind') {
-    throw new TypeError(
-      `runDesignSearch: the claim's independentUnit ${claim.independentUnit} would read the task scenario's own ${unitKey}; name the unit under another key, such as unitId`,
-    )
-  }
-  const codec = searchDesignCodec<TSpec, TFactors>()
-  const controlDigest = codec.digest(control)
-  const repeat = pool.find((design) => codec.digest(design) === controlDigest)
-  if (repeat) {
-    throw new TypeError(`runDesignSearch: pool design ${repeat.label} is the control`)
-  }
-  const finalEvidence = captureClaimEvidencePolicy(claim, options.finalEvidence)
   const proposer = searchPoolProposer<SearchDesign<TSpec, TFactors>>({
-    candidates: pool.map((design) => ({ artifact: design, label: design.label })),
+    candidates: pool.map((design) => {
+      const declared = attribution(design)
+      return { artifact: design, label: design.label, ...(declared ? { attribution: declared } : {}) }
+    }),
     codec,
     followOn: options.proposer,
   })
-  const exclude = await excludedUnits(options, finalEvidence)
-  const { draw, splits } = drawSearchTasks({ ...options.tasks, seed, exclude })
-  if (splits.selection.length === 0 || splits.test.length === 0) {
-    throw new TypeError(
-      'runDesignSearch: the draw needs selection units to screen on and test units to claim on',
-    )
-  }
-  const allocation = asha({
-    ...options.allocation,
-    trainUnits: options.allocation?.trainUnits ?? (options.proposer ? undefined : 0),
-  })
-  const policy = options.policy ?? incumbent()
-  // The recorder reserves the drawn test units in the shared ledger before it
-  // writes the opening, and refuses the search when they are not free.
-  const development = [...splits.train, ...splits.selection]
-  const sealed = finalEvidence && {
-    policy: finalEvidence,
-    finalScenarios: splits.test.map((task) => taskScenario(claim, task)),
-    developmentScenarios: development.map((task) => taskScenario(claim, task)),
-  }
+  const plan = designSearchPlan(options, setup, proposer.childrenPerProposal)
   const recorder = await openKernelSearch<SearchDesign<TSpec, TFactors>>({
+    ...setup.opening,
     recorder: {
       ledger: options.ledger,
       storage: options.storage,
       now: options.now,
-      finalEvidence: sealed,
+      finalEvidence: setup.sealed,
+      ...(plan ? { plan } : {}),
     },
-    subject: options.subject,
-    process: 'runDesignSearch',
-    artifactKind: 'runtime-config',
-    objective: options.objective,
-    splits,
-    policy,
-    allocation,
-    seed,
-    budget: {
-      maxUsd: budget.maxUsd,
-      reservedClaimUsd:
-        budget.reservedClaimUsd ??
-        searchClaimReserveUsd({
-          testTasks: splits.test.length,
-          reps: allocation.reps,
-          cellUsd: Math.max(0, ...lanes.map((lane) => lane.cellUsd)),
-        }),
-      maxCells: budget.maxCells ?? null,
-      maxNodes: budget.maxNodes ?? (options.proposer ? null : 1 + pool.length),
-      deadline: budget.deadline ?? null,
-      maxConcurrency: budget.maxConcurrency ?? null,
-    },
-    identity: { ...options.identity, benchmark: options.tasks.dataset },
     records: [{ role: SEARCH_TASK_DRAW_ROLE, body: draw }],
     preflight: { root: control, codec, lanes, proposer },
   })
@@ -267,7 +326,7 @@ export async function runDesignSearch<
   const blocks = searchLaneBlocks({
     lanes,
     tasks: [...splits.train, ...splits.selection, ...splits.test],
-    seed,
+    seed: options.seed,
     state: opened,
   })
   const result = await runSearch<SearchDesign<TSpec, TFactors>>({
@@ -291,15 +350,241 @@ export async function runDesignSearch<
     signal: options.signal,
     now: options.now,
   })
+  const { state } = result
+  // A blob the ledger binds, or undefined when its store no longer holds it.
+  const read = (ref: SearchArtifactRef): unknown => {
+    try {
+      return recorder.readBlob(ref)
+    } catch {
+      return undefined
+    }
+  }
+  const storedPlan = storedSearchPlan(state, read)
+  const organization = options.organization
   return {
     ...result,
     taskDraw: draw,
-    designs: result.state.nodes().map((node) => ({
+    designs: state.nodes().map((node) => ({
       nodeId: node.nodeId,
       design: codec.load(recorder, node),
       status: node.status,
     })),
-    laneBlocks: searchLaneBlockReport(result.state),
+    laneBlocks: searchLaneBlockReport(state),
+    plan: storedPlan ? { plan: storedPlan, report: storedSearchPlanReport(state, read) } : null,
+    estimates: reportedEstimates(state).data,
+    screen: screenFalseDrop(state).data,
+    organization: organization
+      ? organizationLens(state, {
+          readArtifact: read,
+          recordFor: organization.record,
+          ...(invariantsOf?.(control) === undefined
+            ? {}
+            : { rootInvariants: invariantsOf(control)! }),
+          ...(organization.formationConfidence === undefined
+            ? {}
+            : { formationConfidence: organization.formationConfidence }),
+        }).data
+      : null,
+  }
+}
+
+export interface RunDesignNoiseFloorOptions {
+  /** The A/A's own ledger: never the design search's. */
+  ledger: SearchLedger
+  /** Where its blobs are stored. Default: the design search's storage. */
+  storage?: CampaignStorage
+  /** Copies of the control beside it. Default 2 (`noiseFloorOpening`). */
+  replicates?: number
+  /** Run the train split too. Default false. */
+  keepTrain?: boolean
+}
+
+/**
+ * The noise floor of a design search's path: its control run against copies
+ * of itself (`runNoiseFloor`) on the search's lanes, executor and judge, on
+ * the train and selection units the search will draw, at the claim's test
+ * unit count, finalist limit and repeats. It reserves no sealed unit and
+ * spends no test unit. Run it before the search, on its own ledger, and hand
+ * the record to `runDesignSearch` as `noiseFloor`: the plan then sizes the
+ * claim with the path's own paired variance and flags a minimum effect under
+ * the floor. Calling again on the same ledger continues it.
+ */
+export async function runDesignNoiseFloor<
+  TSpec,
+  TFactors extends SearchDesignFactors = SearchDesignFactors,
+>(
+  search: RunDesignSearchOptions<TSpec, TFactors>,
+  options: RunDesignNoiseFloorOptions,
+): Promise<NoiseFloorRun> {
+  const setup = await designSearchSetup(search)
+  const { allocation, codec, form, splits } = setup
+  const opening = noiseFloorOpening(
+    kernelSearchOpening({ ...setup.opening, process: 'runDesignNoiseFloor' }),
+    {
+    ...(options.replicates === undefined ? {} : { replicates: options.replicates }),
+    ...(options.keepTrain === undefined ? {} : { keepTrain: options.keepTrain }),
+      reps: allocation.reps,
+      finalists: form.maxFinalists,
+    },
+  )
+  const recorder = await SearchRecorder.open(
+    {
+      ledger: options.ledger,
+      storage: options.storage ?? search.storage,
+      ...(search.now === undefined ? {} : { now: search.now }),
+    },
+    opening,
+  )
+  const blocks = searchLaneBlocks({
+    lanes: search.lanes,
+    tasks: [...splits.train, ...splits.selection],
+    seed: search.seed,
+    state: await recorder.state(),
+  })
+  return runNoiseFloor({
+    recorder,
+    design: search.control,
+    codec,
+    executor: {
+      lanes: () => search.lanes,
+      place: (cell) => blocks.place(cell.taskId),
+      run: search.run,
+      adopt: search.adopt ?? (async () => null),
+    },
+    ...(search.maxAttempts === undefined ? {} : { maxAttempts: search.maxAttempts }),
+    ...(search.signal === undefined ? {} : { signal: search.signal }),
+    ...(search.now === undefined ? {} : { now: search.now }),
+  })
+}
+
+/**
+ * What a design search and its A/A share: the codec, the task draw, the
+ * allocator, the policy, the claim form and the kernel opening, all made
+ * before anything is written.
+ */
+async function designSearchSetup<TSpec, TFactors extends SearchDesignFactors>(
+  options: RunDesignSearchOptions<TSpec, TFactors>,
+) {
+  const { control, pool, seed, lanes, budget } = options
+  if (pool.length === 0) throw new TypeError('runDesignSearch: the pool holds no design')
+  if (!Number.isFinite(budget.maxUsd) || budget.maxUsd <= 0) {
+    throw new TypeError('runDesignSearch: budget.maxUsd must be a positive dollar cap')
+  }
+  const { claim } = options.objective
+  const unitKey = claim.independentUnit.split('.')[0]
+  if (unitKey === 'id' || unitKey === 'kind') {
+    throw new TypeError(
+      `runDesignSearch: the claim's independentUnit ${claim.independentUnit} would read the task scenario's own ${unitKey}; name the unit under another key, such as unitId`,
+    )
+  }
+  const codec = searchDesignCodec<TSpec, TFactors>()
+  const controlDigest = codec.digest(control)
+  const repeat = pool.find((design) => codec.digest(design) === controlDigest)
+  if (repeat) {
+    throw new TypeError(`runDesignSearch: pool design ${repeat.label} is the control`)
+  }
+  const finalEvidence = captureClaimEvidencePolicy(claim, options.finalEvidence)
+  const exclude = await excludedUnits(options, finalEvidence)
+  const { draw, splits } = drawSearchTasks({ ...options.tasks, seed, exclude })
+  if (splits.selection.length === 0 || splits.test.length === 0) {
+    throw new TypeError(
+      'runDesignSearch: the draw needs selection units to screen on and test units to claim on',
+    )
+  }
+  const allocation = asha({
+    ...options.allocation,
+    trainUnits: options.allocation?.trainUnits ?? (options.proposer ? undefined : 0),
+  })
+  const policy = options.policy ?? incumbent()
+  // The claim form as the header will read it, a reservation of final
+  // evidence included.
+  const form = resolveSearchClaimForm({
+    objective: options.objective,
+    ...(finalEvidence ? { finalEvidence: true } : {}),
+  })
+  // The recorder reserves the drawn test units in the shared ledger before it
+  // writes the opening, and refuses the search when they are not free.
+  const development = [...splits.train, ...splits.selection]
+  const sealed = finalEvidence && {
+    policy: finalEvidence,
+    finalScenarios: splits.test.map((task) => taskScenario(claim, task)),
+    developmentScenarios: development.map((task) => taskScenario(claim, task)),
+  }
+  const opening = {
+    subject: options.subject,
+    process: 'runDesignSearch',
+    artifactKind: 'runtime-config' as const,
+    objective: options.objective,
+    splits,
+    policy,
+    allocation,
+    seed,
+    budget: {
+      maxUsd: budget.maxUsd,
+      reservedClaimUsd:
+        budget.reservedClaimUsd ??
+        searchClaimReserveUsd({
+          testTasks: splits.test.length,
+          reps: allocation.reps,
+          cellUsd: Math.max(0, ...lanes.map((lane) => lane.cellUsd)),
+          finalists: form.maxFinalists,
+        }),
+      maxCells: budget.maxCells ?? null,
+      maxNodes: budget.maxNodes ?? (options.proposer ? null : 1 + pool.length),
+      deadline: budget.deadline ?? null,
+      maxConcurrency: budget.maxConcurrency ?? null,
+    },
+    identity: { ...options.identity, benchmark: options.tasks.dataset },
+  }
+  return { codec, draw, splits, allocation, policy, form, sealed, opening, exclude }
+}
+
+/**
+ * The plan the search states as it opens: the designs (the pool, and what a
+ * follow-on proposer may add), the allocator, one tier on every lane priced at
+ * the dearest lane's cell, a continuous outcome, the dataset's units no other
+ * search holds, and the noise floor when one is given. Fields the caller
+ * states replace these.
+ */
+function designSearchPlan<TSpec, TFactors extends SearchDesignFactors>(
+  options: RunDesignSearchOptions<TSpec, TFactors>,
+  setup: { allocation: SearchAllocator; exclude: readonly string[] },
+  childrenPerProposal: number | undefined,
+): SearchPlanRequest | undefined {
+  const stated = options.plan
+  if (stated === false) return undefined
+  const lanes = [...options.lanes].sort((left, right) => right.cellUsd - left.cellUsd)
+  const dearest = lanes[0]
+  const followOn =
+    options.proposer && options.maxExpansions !== undefined
+      ? options.maxExpansions * (childrenPerProposal ?? 1)
+      : 0
+  const excluded = new Set(setup.exclude)
+  const units = new Set(
+    options.tasks.tasks.map((task) => task.unitId).filter((unit) => !excluded.has(unit)),
+  )
+  return {
+    designs: options.pool.length + followOn,
+    allocation: setup.allocation,
+    tiers: [
+      {
+        id: 'cell',
+        rate: {
+          lane: dearest?.name ?? 'cell',
+          cellsPerDay: null,
+          tokensPerCell: null,
+          listUsdPerCell: dearest?.cellUsd ?? null,
+          seatPercentPerCell: null,
+          boxMinutesPerCell: null,
+          source: { kind: 'supplied' },
+        },
+        lanes: lanes.slice(1).map((lane) => lane.name),
+      },
+    ],
+    outcome: { kind: 'continuous' },
+    unusedTaskUnits: units.size,
+    ...(options.noiseFloor ? { noise: { fromNoiseFloor: options.noiseFloor } } : {}),
+    ...(stated ?? { onWarning: () => {} }),
   }
 }
 

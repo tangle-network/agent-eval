@@ -35,13 +35,12 @@
 
 import { compareCodeUnits, hashCanonical } from '../ledger-core/canonical'
 import { inverseRegularizedIncompleteBeta } from '../math/special-functions'
-import { decidePairedPromotion } from '../paired-promotion-decision'
 import { confidenceInterval, wilson } from '../statistics'
 import { zQuantile } from '../statistics/internal'
 import { normalizeSignedZero as plain } from '../statistics/normalize-signed-zero'
 import { mulberry32 } from '../statistics/random'
 import { searchCellSetDigest, seedFromDigest } from './estimate-node'
-import { SEARCH_CLAIM_RULE } from './search-claim'
+import { SEARCH_CLAIM_RULE, searchClaimPairedTest, searchClaimResamples } from './search-claim'
 import { SearchLedgerError } from './search-ledger-errors'
 import type {
   SearchClaimEstimator,
@@ -56,11 +55,10 @@ import { type SearchScoredCell, type SearchStateView, searchUnitScores } from '.
  * `noise-floor-replicates(units=24,confidence=0.975,estimator=continuous)`. */
 export const NOISE_FLOOR_EXPANSION = 'noise-floor-replicates'
 
-/** The claim's family confidence and decision resamples (`search-claim.ts`),
- * which this module mirrors; `claimRule` in every record names the claim
- * revision they were copied from. */
+/** The claim's family confidence (`search-claim.ts`): one finalist decides
+ * at it. Each comparison decides through the claim's own paired test
+ * (`searchClaimPairedTest`); `claimRule` in every record names its revision. */
 const CLAIM_FAMILY_CONFIDENCE = 0.95
-const CLAIM_RESAMPLES = 2000
 
 const DEFAULT_SIGN_FLIPS = 500
 const DEFAULT_RESOLVE_MULTIPLE = 2
@@ -112,7 +110,7 @@ const NOISE_FLOOR_DEFINITION = {
   falseWin: {
     comparisons:
       'copies paired in registration order (first with second, third with fourth), each pair on consecutive blocks of comparisonUnits units in unitId order',
-    call: 'decidePairedPromotion(earlier, later) on per-unit means in the objective direction, as the search claim decides a finalist against the root',
+    call: 'searchClaimPairedTest(earlier, later) on per-unit means in the objective direction: the search claim test of a finalist against the root, its interval included',
     threshold: 0,
     minPairs: 'every unit of the block',
     estimator:
@@ -127,7 +125,11 @@ const NOISE_FLOOR_DEFINITION = {
     shortfall:
       'below when the upper bound is under nominal; not-below when the lower bound exceeds nominal over resolveMultiple',
   },
-  claimMirrored: { familyConfidence: CLAIM_FAMILY_CONFIDENCE, resamples: CLAIM_RESAMPLES },
+  claim: {
+    familyConfidence: CLAIM_FAMILY_CONFIDENCE,
+    resamples: 'the claim resamples at the decision confidence (searchClaimResamples)',
+    continuousUnits: 'a continuous comparison needs at least 2 units',
+  },
 } as const
 
 /** The procedure every `NoiseFloorRecord` names. */
@@ -182,7 +184,8 @@ export interface NoiseFloorOptions {
   /** Confidence of the claim decision. Default: the header's setting, else
    * 0.95, the claim's for one finalist (k finalists decide at 1 - 0.05 / k). */
   confidence?: number
-  /** Bootstrap resamples of the claim decision. Default 2000, the claim's. */
+  /** Bootstrap resamples of a continuous claim decision. Default: the
+   * claim's at the decision confidence (`searchClaimResamples`). */
   resamples?: number
   /** The claim's paired estimator, as its plan states it. Default: inferred
    * by the claim's rule. */
@@ -486,7 +489,10 @@ export function measureNoiseFloor(
   options: NoiseFloorOptions = {},
 ): NoiseFloorMeasure {
   const confidence = probability('confidence', options.confidence ?? CLAIM_FAMILY_CONFIDENCE)
-  const resamples = positiveInteger('resamples', options.resamples ?? CLAIM_RESAMPLES)
+  const resamples = positiveInteger(
+    'resamples',
+    options.resamples ?? searchClaimResamples(confidence),
+  )
   const signFlips = nonNegativeInteger('signFlips', options.signFlips ?? DEFAULT_SIGN_FLIPS)
   const resolveMultiple = options.resolveMultiple ?? DEFAULT_RESOLVE_MULTIPLE
   if (!Number.isFinite(resolveMultiple) || resolveMultiple <= 1) {
@@ -604,17 +610,26 @@ export function measureNoiseFloor(
     'comparisonUnits',
     options.comparisonUnits ?? Math.max(1, n),
   )
+  if (estimator.kind === 'continuous' && comparisonUnits < 2) {
+    throw new TypeError(
+      `noiseFloor: the claim's continuous test needs at least 2 units in a comparison, got ${comparisonUnits}`,
+    )
+  }
   const maximize = input.direction === 'maximize'
-  const decide = (from: number[], to: number[], seed: number) =>
+  const decide = (from: number[], to: number[], seed: number) => {
     // `to - from` is the improvement in either direction.
-    decidePairedPromotion(maximize ? from : to, maximize ? to : from, {
+    const tested = searchClaimPairedTest({
+      before: maximize ? from : to,
+      after: maximize ? to : from,
       confidence,
-      threshold: 0,
+      estimator,
       minPairs: comparisonUnits,
-      resamples,
       seed,
-      ...(estimator.kind === 'binary' ? { binaryScale: estimator.scale } : { continuous: true }),
+      resamples,
     })
+    // At 2 or more units a continuous test always has its interval.
+    return { ...tested!, decision: tested!.decision! }
+  }
   const detail: NoiseFloorComparison[] = []
   const blocks: Array<{ before: number[]; after: number[]; seed: number }> = []
   for (const [first, second] of pairs) {
@@ -635,7 +650,7 @@ export function measureNoiseFloor(
       const after = block.map((unitId) => later.means.get(unitId)!)
       const forward = decide(before, after, seed)
       const backward = decide(after, before, seed)
-      const decided = forward.sufficient && !forward.indeterminate
+      const decided = forward.decision.sufficient && !forward.decision.indeterminate
       detail.push({
         earlier: earlier.nodeId,
         later: later.nodeId,
@@ -645,8 +660,8 @@ export function measureNoiseFloor(
         interval: maximize
           ? [plain(forward.low), plain(forward.high)]
           : [plain(-forward.high), plain(-forward.low)],
-        promote: forward.promote,
-        reverse: backward.promote,
+        promote: forward.decision.promote,
+        reverse: backward.decision.promote,
       })
       blocks.push({ before, after, seed })
     }
@@ -679,7 +694,7 @@ export function measureNoiseFloor(
         before.push(swap ? block.after[unit]! : value)
         after.push(swap ? value : block.after[unit]!)
       })
-      const decision = decide(before, after, Math.floor(rng() * 0x7fffffff))
+      const { decision } = decide(before, after, Math.floor(rng() * 0x7fffffff))
       if (!decision.sufficient || decision.indeterminate) continue
       flippedDecided += 1
       if (decision.promote) promoted += 1

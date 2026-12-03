@@ -51,6 +51,7 @@ import { wilson } from '../statistics/paired-binary'
 import { mcnemarRequiredN, requiredPairedSampleSize } from '../statistics/power-and-mde'
 import type { SearchAllocationSchedule, SearchAllocator } from './allocation'
 import { searchPosterior } from './estimate-node'
+import { type NoiseFloorRecord, noiseFloorDifference } from './noise-floor'
 import {
   searchClaimBinaryAlternative,
   searchClaimConfidence,
@@ -66,7 +67,11 @@ import type {
   SearchOpenedEvent,
   SearchSourceRef,
 } from './search-ledger-types'
-import { SEARCH_CLAIM_MAX_FINALISTS, type SearchStateView } from './search-state'
+import {
+  DEFAULT_SEARCH_CLAIM_MAX_FINALISTS,
+  resolveSearchClaimForm,
+} from './search-ledger-constraints'
+import type { SearchStateView } from './search-state'
 
 /** Role of the plan artifact on a `search-opened` header. */
 export const SEARCH_PLAN_ROLE = 'search-plan'
@@ -99,10 +104,10 @@ const PLAN_DEFINITION = {
     root: 'the root on every rung task of a tier, plus the feedback tasks on the first tier',
     rung: 'the designs of rung k on the tasks rung k adds',
     randomPromotion:
-      'min(r_k, floor(d_k - d_{k+1})) designs outside the top on the tasks rung k + 1 adds; never pooled into the survivors; none at the upper count',
+      'r = min(r_k, floor(d_k - d_{k+1})) stated designs outside the top, plus the random-promotion share of the d_k - d_{k+1} - r others, on the tasks rung k + 1 adds; never pooled into the survivors; none at the upper count, where every design enters every rung',
     feedback: 'every design on the feedback tasks',
     claim:
-      'the root and the finalists the claim tests on every test task. With the rule `no-test` the claim may test k finalists, the largest count whose power reaches the target, and none when no count does; on a screen where c designs on the top rung beat the root it tests min(c, k) and the root, and no cell when c is 0, so the expected count is the mean over the seeded screens and the barrier and upper counts are k and the root. With the rule `estimate`, or with no screen, every planned finalist and the root',
+      'the root and the finalists the claim tests on every test task. The claim may test k finalists, the largest count whose power reaches the target; when no count does, none under the rule `no-test` and 1, as an estimate, under `estimate`; on a screen where c designs on the top rung beat the root it tests min(c, k) and the root, and no cell when c is 0, so the expected count is the mean over the seeded screens and the barrier and upper counts are k and the root. With the rule `test-every`, or with no screen, every planned finalist and the root',
     repetitions: 'every count is multiplied by the repetitions',
   },
   price:
@@ -113,7 +118,7 @@ const PLAN_DEFINITION = {
   ownCells:
     'the largest number of designs, at most the proposed number, whose expected totals stay within every stated limit and whose upper infrastructure dollars stay within the balance, each rung keeping the simulated share of designs',
   variance:
-    'a noise record measured at fewer repetitions than planned is not reduced, and one measured at more is scaled up by the ratio; without a record a binary outcome assumes independent arms at the root pass rate',
+    'a noise record measured at fewer repetitions than planned is not reduced, and one measured at more is scaled up by the ratio; without a record a binary outcome assumes independent arms at the root pass rate; a noise floor gives the within-run paired variance, and a minimum effect under its difference at the test units is flagged under-noise-floor',
   claim: {
     estimator:
       'binary when the outcome is pass or fail, every unit holds one task and the repetitions are 1; otherwise continuous',
@@ -172,6 +177,10 @@ export interface SearchPlanTier {
   /** Caps the tier enforces on one cell. A cap prices a figure the lane has not measured. */
   cellCap?: { tokens?: number; listUsd?: number }
   rate: SearchPlanRate
+  /** Lanes beside the rate's lane that run this tier's cells at the same
+   * size, such as the lanes a search's task units are blocked on. Its cells
+   * on any of them are as planned. Default none. */
+  lanes?: readonly string[]
   /** Overrides the plan's infrastructure price for cells of this tier. */
   infrastructureUsdPerCell?: number
   validity?: SearchTierValidityRecord
@@ -202,6 +211,11 @@ export interface SearchPlanNoise {
   /** Repetitions per unit it was measured at. Default: the planned repetitions. */
   repetitions?: number
   ledger?: { searchId: string; headHash: SearchLedgerHash | null }
+  /** From a noise floor: the smallest mean difference over `units` test units
+   * that is more than the path's noise (`noiseFloorDifference`), which a
+   * run-level offset keeps from falling as units grow. A claim whose minimum
+   * effect is under it is flagged `under-noise-floor`. */
+  floor?: { difference: number; units: number }
 }
 
 /** Stated limits. An absent limit is unlimited. */
@@ -221,10 +235,10 @@ export interface SearchPlanSettings {
    * balance, or cannot be shown to fit it because a cell has no
    * infrastructure price. Default true. */
   refuseOverBalance: boolean
-  /** A claim that cannot reach its target power at any finalist count is
-   * admitted with a flag saying what the claim will do (`admit`, the
-   * default) or refused (`refuse`). */
-  onUnresolvable: 'admit' | 'refuse'
+  /** Refuse a plan whose claim cannot reach its target power at any
+   * finalist count, or cannot be shown to. Default false: the plan is
+   * admitted with a flag saying what the claim will do. */
+  refuseUnresolvable: boolean
   /** Refuse a plan that selects on a tier, other than the claim's, without a
    * validity record that covers it. Default false. */
   refuseUnvalidatedSelection: boolean
@@ -248,7 +262,7 @@ export interface SearchPlanSettings {
 
 export const SEARCH_PLAN_DEFAULTS: SearchPlanSettings = {
   refuseOverBalance: true,
-  onUnresolvable: 'admit',
+  refuseUnresolvable: false,
   refuseUnvalidatedSelection: false,
   refuseUnaffordable: false,
   refusePoolShortfall: false,
@@ -273,9 +287,13 @@ export interface SearchPlanInput {
   trainTasks?: number
   /** Designs outside the top promoted at random from rung k to rung k + 1,
    * so the next tier's agreement with this one can be measured. Planning
-   * only: no allocator has a random-promotion step, so a search that runs on
-   * the kernel allocates none of these cells. Default none. */
+   * only: the kernel's allocators promote at random only by a share
+   * (`randomPromotionShare`), so a search that runs on the kernel allocates
+   * none of these cells. Default none. */
   randomPromotions?: readonly number[]
+  /** Share of a rung's designs outside the top measured one rung further, as
+   * `asha({ randomPromotion })` draws them. Default 0. */
+  randomPromotionShare?: number
   claim: {
     tier: string
     /** Independent test units; 0 when the search has no test split. */
@@ -283,17 +301,23 @@ export interface SearchPlanInput {
     /** Tasks those units hold. Default: one task a unit. */
     testTasks?: number
     /** The most finalists the claim may test: it tests the largest count, at
-     * most this, whose power reaches the target. Default 3, the claim's own
-     * limit. The plan describes the claim; it does not set it. */
+     * most this, whose power reaches the target. Default
+     * `DEFAULT_SEARCH_CLAIM_MAX_FINALISTS`, the claim form's own default. The
+     * plan describes the claim; it does not set it: at a search's opening it
+     * is the header's `claimForm.maxFinalists`. */
     finalists?: number
     /** The improvement the claim must resolve, in the metric's units. */
     minimumEffect?: number
-    /** What a test that cannot reach the target power does. `no-test`, the
-     * default, is the search kernel's rule: it runs no test cell and closes
-     * `test-cannot-resolve`. `estimate` is a comparison run outside the
-     * kernel: every planned finalist is tested and the result is an estimate
-     * with an interval, not a decision. */
-    underpowered?: 'no-test' | 'estimate'
+    /** What the claim does when no finalist count reaches the target power,
+     * as the header's `claimForm.onUnresolvable` sets it. `no-test` (the
+     * form's `refuse`, the default here) runs no test cell and closes
+     * `test-cannot-resolve`. `estimate` tests one finalist against the root
+     * and reports the effect with an interval, deciding nothing. Under both a
+     * count that reaches the target is tested and decides. `test-every` is a
+     * comparison run outside the search kernel: every planned finalist is
+     * tested whatever its power, and the comparison is an estimate unless all
+     * of them reach the target. */
+    underpowered?: 'no-test' | 'estimate' | 'test-every'
     /** Why the claim will not run at all, when the search's shape rules it out. */
     notRun?: string
   }
@@ -328,6 +352,7 @@ export interface SearchPlanResolvedInput {
     id: string
     cellCap: { tokens: number | null; listUsd: number | null }
     rate: SearchPlanRate
+    lanes: string[]
     infrastructureUsdPerCell: number | null
     validity: SearchTierValidityRecord | null
   }>
@@ -336,13 +361,14 @@ export interface SearchPlanResolvedInput {
   trainUnits: number
   trainTasks: number
   randomPromotions: number[]
+  randomPromotionShare: number
   claim: {
     tier: string
     testUnits: number
     testTasks: number
     finalists: number
     minimumEffect: number | null
-    underpowered: 'no-test' | 'estimate'
+    underpowered: 'no-test' | 'estimate' | 'test-every'
     notRun: string | null
   }
   repetitions: number
@@ -354,6 +380,7 @@ export interface SearchPlanResolvedInput {
     units: number | null
     repetitions: number
     ledger: { searchId: string; headHash: SearchLedgerHash | null } | null
+    floor: { difference: number; units: number } | null
   } | null
   infrastructure: {
     usdPerCell: number | null
@@ -549,6 +576,8 @@ export type SearchPlanFlagCode =
   | 'unmetered'
   | 'planning-only'
   | 'noise-not-measured'
+  | 'under-noise-floor'
+  | 'contrasts-unplanned'
   | 'plan-not-recorded'
 
 export interface SearchPlanFlag {
@@ -662,6 +691,7 @@ export function planSearch(input: SearchPlanInput): SearchPlan {
           units: rungs.map((rung) => rung.units),
           eta: resolved.eta,
           lead,
+          finalists: resolved.claim.finalists,
           simulations: resolved.settings.screenSimulations,
           seed: resolved.seed,
         })
@@ -745,7 +775,8 @@ export function planSearch(input: SearchPlanInput): SearchPlan {
     input: designs,
     stages,
     partitions: expectedCounts.random.flatMap((count, rung) => {
-      const held = Math.min(count, stages[rung]!.excluded)
+      // Whole designs: an expected share-drawn count is rounded.
+      const held = Math.min(Math.round(count), stages[rung]!.excluded)
       return held > 0
         ? [{ id: `random-promotion-${rung + 1}`, from: `rung-${rung}`, count: held }]
         : []
@@ -785,24 +816,26 @@ function barrierCounts(input: SearchPlanResolvedInput, designs: number): number[
   return perRung
 }
 
-/** Designs promoted at random from rung k to rung k + 1, given the designs of each rung. */
+/**
+ * Designs promoted at random from rung k to rung k + 1, given the designs of
+ * each rung: the stated count, at most the designs outside the top, plus the
+ * random-promotion share of the rest, its expected draw.
+ */
 function randomPromotions(input: SearchPlanResolvedInput, perRung: readonly number[]): number[] {
-  return perRung
-    .slice(0, -1)
-    .map((entering, rung) =>
-      Math.max(
-        0,
-        Math.min(input.randomPromotions[rung] ?? 0, Math.floor(entering - perRung[rung + 1]!)),
-      ),
-    )
+  return perRung.slice(0, -1).map((entering, rung) => {
+    const outside = Math.max(0, entering - perRung[rung + 1]!)
+    const stated = Math.max(0, Math.min(input.randomPromotions[rung] ?? 0, Math.floor(outside)))
+    return stated + input.randomPromotionShare * (outside - stated)
+  })
 }
 
 /**
- * Nodes that run the claim's test cells. Under the kernel's rule the claim
- * tests the root and min(c, tested) finalists when c designs on the top rung
- * beat the root, and runs no test cell when none does. A comparison run as an
- * estimate, or a plan with no screen, tests every planned finalist. `upper` is
- * the root and every planned finalist.
+ * Nodes that run the claim's test cells. The kernel's claim tests the root
+ * and min(c, tested) finalists when c designs on the top rung beat the root,
+ * and runs no test cell when none does, whether its tests decide or estimate.
+ * A comparison run outside the kernel (`test-every`), or a plan with no
+ * screen, tests every planned finalist. `upper` is the root and every planned
+ * finalist.
  */
 function plannedClaimNodes(
   input: SearchPlanResolvedInput,
@@ -811,7 +844,7 @@ function plannedClaimNodes(
 ): { expected: number; low: number; high: number; upper: number } {
   if (tested === 0) return { expected: 0, low: 0, high: 0, upper: 0 }
   const upper = 1 + tested
-  if (input.claim.underpowered === 'estimate' || !simulated) {
+  if (input.claim.underpowered === 'test-every' || !simulated) {
     return { expected: upper, low: upper, high: upper, upper }
   }
   const screens = simulated.beatRoot.reduce((sum, count) => sum + count, 0)
@@ -1265,19 +1298,22 @@ function planClaim(
     })
   }
   const adequate = byFinalists.find((entry) => entry.adequate) ?? null
+  const every = input.claim.underpowered === 'test-every'
   const estimate = input.claim.underpowered === 'estimate'
   return {
     status: 'planned',
     test:
-      adequate && (!estimate || adequate.finalists === finalists)
+      adequate && (!every || adequate.finalists === finalists)
         ? 'run'
-        : estimate
+        : every || estimate
           ? 'estimate'
           : 'test-cannot-resolve',
     testUnits,
     finalists,
     adequateFinalists: adequate?.finalists ?? null,
-    tested: estimate ? finalists : (adequate?.finalists ?? 0),
+    // The kernel's claim tests the largest count that reaches power; with
+    // none, an estimate tests the fewest, one finalist.
+    tested: every ? finalists : (adequate?.finalists ?? (estimate ? 1 : 0)),
     minimumEffect,
     targetPower: planned!.targetPower,
     estimator,
@@ -1384,7 +1420,7 @@ function planScreen(
   const runs =
     plan.tested === 0
       ? 0
-      : simulated && input.claim.underpowered === 'no-test'
+      : simulated && input.claim.underpowered !== 'test-every'
         ? simulations - simulated.beatRoot[0]!
         : simulations
   return {
@@ -1418,10 +1454,12 @@ function simulateScreen(input: {
   units: readonly number[]
   eta: number
   lead: ScreenLead | null
+  /** The most finalists the claim tests. */
+  finalists: number
   simulations: number
   seed: number
 }): ScreenSimulation {
-  const { designs, units, eta, simulations } = input
+  const { designs, units, eta, simulations, finalists } = input
   const rungs = units.length
   const last = rungs - 1
   const rng = makeRng(input.seed)
@@ -1579,8 +1617,8 @@ function simulateScreen(input: {
 
   const counts = units.map(() => new Int32Array(simulations))
   const bestAtRung = units.map(() => 0)
-  const aboveBest = Array.from({ length: SEARCH_CLAIM_MAX_FINALISTS }, () => 0)
-  const beatRoot = Array.from({ length: SEARCH_CLAIM_MAX_FINALISTS + 1 }, () => 0)
+  const aboveBest = Array.from({ length: finalists }, () => 0)
+  const beatRoot = Array.from({ length: finalists + 1 }, () => 0)
   const measured = new Int32Array(rungs)
   for (let simulation = 0; simulation < simulations; simulation++) {
     const best = designs === 0 ? -1 : 1 + Math.floor(rng() * designs)
@@ -1614,7 +1652,7 @@ function simulateScreen(input: {
     const final = score[last]!
     // The claim's candidates: designs measured on every rung unit that beat the root.
     let beating = 0
-    for (let node = 1; node <= designs && beating < SEARCH_CLAIM_MAX_FINALISTS; node++) {
+    for (let node = 1; node <= designs && beating < finalists; node++) {
       if (at[node] === last && final[node]! > final[0]!) beating += 1
     }
     beatRoot[beating]! += 1
@@ -1766,25 +1804,40 @@ function planFlags(
       code: 'cannot-resolve',
       message:
         claim.adequateFinalists !== null
-          ? `${reach}; ${plural(claim.adequateFinalists)} reach${claim.adequateFinalists === 1 ? 'es' : ''} it${claim.test === 'estimate' ? `, and the comparison of all ${claim.finalists} is an estimate with an interval, not a decision` : `, so the claim tests ${plural(claim.adequateFinalists)}`}`
-          : claim.test === 'estimate'
+          ? `${reach}; ${plural(claim.adequateFinalists)} reach${claim.adequateFinalists === 1 ? 'es' : ''} it${input.claim.underpowered === 'test-every' ? `, and the comparison of all ${claim.finalists} is an estimate with an interval, not a decision` : `, so the claim tests ${plural(claim.adequateFinalists)}`}`
+          : input.claim.underpowered === 'test-every'
             ? `${reach}, and resolve ${resolvable}; the comparison is an estimate with an interval, not a decision`
+            : claim.test === 'estimate'
+              ? `${reach}, and resolve ${resolvable}; the claim tests 1 finalist and reports its effect as an estimate with an interval, not a decision`
             : `${reach}, and resolve ${resolvable}; the claim will run no test cell and the search will close test-cannot-resolve, keeping the root`,
-      refuses: claim.adequateFinalists === null && settings.onUnresolvable === 'refuse',
+      refuses: claim.adequateFinalists === null && settings.refuseUnresolvable,
+    })
+  }
+  const floor = input.noise?.floor ?? null
+  if (
+    floor !== null &&
+    input.claim.testUnits > 0 &&
+    input.claim.minimumEffect !== null &&
+    input.claim.minimumEffect < floor.difference
+  ) {
+    flags.push({
+      code: 'under-noise-floor',
+      message: `the claim's minimum effect ${input.claim.minimumEffect} is under the noise floor ${round(floor.difference)} measured over ${floor.units} units: one design run against itself differs by that much, so a smaller difference is not shown to be more than the path's noise`,
+      refuses: settings.refuseUnresolvable,
     })
   }
   if (claim.status === 'unknown') {
     flags.push({
       code: 'cannot-resolve',
       message: `the claim cannot be shown to resolve anything: ${claim.reason}`,
-      refuses: settings.onUnresolvable === 'refuse',
+      refuses: settings.refuseUnresolvable,
     })
   }
   if (claim.status === 'none' && input.claim.notRun !== null) {
     flags.push({
       code: 'cannot-resolve',
       message: `the search has ${input.claim.testUnits} test units and makes no claim on them: ${input.claim.notRun}`,
-      refuses: settings.onUnresolvable === 'refuse',
+      refuses: settings.refuseUnresolvable,
     })
   }
   // The claim's tier is the reference; a rung on another tier selects on a proxy for it.
@@ -1838,7 +1891,7 @@ function planFlags(
   if (planningOnly.length > 0) {
     flags.push({
       code: 'planning-only',
-      message: `the plan budgets ${planningOnly.join(' and ')}, which no allocator runs yet: the kernel places every rung through its executor and promotes no design at random`,
+      message: `the plan budgets ${planningOnly.join(' and ')}, which no allocator runs yet: the kernel places every rung through its executor and promotes at random only by a share`,
       refuses: false,
     })
   }
@@ -1870,10 +1923,17 @@ export interface SearchPlanRequest {
   /** The tier of each rung, first to last. Default: the first tier for every
    * rung. Planning only: see `SearchPlanTier`. */
   rungTiers?: readonly string[]
-  /** Default: the first tier and 3 finalists. */
+  /** Default: the first tier and the header's `claimForm.maxFinalists`. */
   claim?: { tier?: string; finalists?: number }
   outcome: SearchPlanOutcome
-  noise?: SearchPlanNoise | { fromLedger: SearchStateView }
+  /** The paired variance the claim and the screen are sized with: stated, an
+   * earlier search's pilot variance, or a noise floor (`runNoiseFloor`) of
+   * the same design on the same path, which also flags a minimum effect
+   * under the floor at the search's test units. */
+  noise?:
+    | SearchPlanNoise
+    | { fromLedger: SearchStateView }
+    | { fromNoiseFloor: NoiseFloorRecord }
   randomPromotions?: readonly number[]
   attemptsPerCell?: number
   infrastructure?: SearchPlanInput['infrastructure']
@@ -1895,7 +1955,12 @@ export interface SearchPlanRequest {
 export async function openSearchPlan(
   request: SearchPlanRequest,
   header: SearchOpenedEvent,
-  options: { now: number },
+  options: {
+    now: number
+    /** The search reserves sealed final evidence, which sets the claim form's
+     * default `onUnresolvable` before the header records the reservation. */
+    sealed?: boolean
+  },
 ): Promise<SearchPlan> {
   if (request.tiers.length === 0) throw new ValidationError('openSearchPlan: at least one tier')
   const { allocation } = request
@@ -1960,9 +2025,32 @@ export async function openSearchPlan(
           refuses: false,
         })
       }
+    } else if ('fromNoiseFloor' in request.noise) {
+      const record = request.noise.fromNoiseFloor
+      const measured = searchNoiseFloorNoise(record, unitCount(test))
+      if (measured) noise = measured
+      else {
+        extra.push({
+          code: 'noise-not-measured',
+          message: `noise-floor search ${record.source.searchId} measured no per-unit variance (${record.identicalCopies ? 'every copy scored exactly alike, so its executor returned one result for every copy' : `${record.copies} copies on ${record.units} units`}), so the plan falls back to what it assumes`,
+          refuses: false,
+        })
+      }
     } else {
       noise = request.noise
     }
+  }
+  const form = resolveSearchClaimForm({
+    objective: header.objective,
+    ...(options.sealed || header.finalEvidence !== undefined ? { finalEvidence: true } : {}),
+  })
+  if (test.length > 0 && (form.pairwise || form.topK !== null)) {
+    extra.push({
+      code: 'contrasts-unplanned',
+      message:
+        'the claim registers pairwise or set contrasts; the plan sizes each finalist against the root, and the claim decides at its own power check which of the others decide',
+      refuses: false,
+    })
   }
   const { budget } = header
   const limits: SearchPlanLimits = {
@@ -1988,10 +2076,10 @@ export async function openSearchPlan(
       tier: request.claim?.tier ?? tiers[0]!.id,
       testUnits: unitCount(test),
       testTasks: test.length,
-      ...(request.claim?.finalists === undefined ? {} : { finalists: request.claim.finalists }),
+      finalists: request.claim?.finalists ?? form.maxFinalists,
       ...(minimumEffect === undefined ? {} : { minimumEffect }),
-      // The kernel's own rule for a test that cannot resolve.
-      underpowered: 'no-test',
+      // The claim form's rule for a test that cannot resolve.
+      underpowered: form.onUnresolvable === 'estimate' ? 'estimate' : 'no-test',
       ...(test.length > 0 && header.splits.selection.tasks.length === 0
         ? {
             notRun:
@@ -2004,6 +2092,7 @@ export async function openSearchPlan(
     ...(request.randomPromotions === undefined
       ? {}
       : { randomPromotions: request.randomPromotions }),
+    ...(schedule.randomPromotion ? { randomPromotionShare: schedule.randomPromotion } : {}),
     ...(request.attemptsPerCell === undefined ? {} : { attemptsPerCell: request.attemptsPerCell }),
     ...(request.infrastructure === undefined ? {} : { infrastructure: request.infrastructure }),
     ...(request.check === undefined ? {} : { check: request.check }),
@@ -2090,6 +2179,32 @@ export function searchLaneRate(
       headHash: state.head?.entryHash ?? null,
       cells: cells.length,
     },
+  }
+}
+
+/**
+ * A noise floor (`runNoiseFloor`) as the plan's noise: the per-unit variance
+ * of a difference between two runs of one design, on the units every copy
+ * scored, and, at `testUnits` test units, the smallest difference more than
+ * the path's noise (`noiseFloorDifference`: its upper figure, else its
+ * estimate, else the within-run figure). Null when the floor measured no
+ * variance: fewer than 2 copies or 2 units, or copies scored exactly alike.
+ */
+export function searchNoiseFloorNoise(
+  record: NoiseFloorRecord,
+  testUnits: number,
+): SearchPlanNoise | null {
+  const variance = record.pairedDifference.variance
+  if (variance === null || record.identicalCopies) return null
+  const difference =
+    testUnits > 0 ? noiseFloorDifference(record, testUnits) : null
+  const floor = difference?.upper ?? difference?.estimate ?? difference?.withinRun ?? null
+  return {
+    source: 'noise-floor',
+    pairedVariance: variance,
+    units: record.units,
+    ledger: { searchId: record.source.searchId, headHash: record.source.headHash },
+    ...(floor === null ? {} : { floor: { difference: floor, units: testUnits } }),
   }
 }
 
@@ -2255,9 +2370,18 @@ export function searchPlanReport(
     if (cell.lane !== null) entry.lanes.add(cell.lane)
   }
   const planned = new Map<string, SearchPlanReportRow['planned']>()
+  // Every lane a row's tiers run on; a tier names its rate's lane and the
+  // lanes beside it.
+  const tierLanes = new Map(
+    plan.input.tiers.map((tier) => [tier.id, [tier.rate.lane, ...(tier.lanes ?? [])]]),
+  )
+  const plannedLanes = new Map<string, Set<string>>()
   for (const row of plan.rows) {
     const id =
       row.stage === 'root' ? 'root' : row.stage === 'random-promotion' ? `rung-${row.rung}` : row.id
+    const lanes = plannedLanes.get(id) ?? new Set<string>()
+    for (const lane of tierLanes.get(row.tier) ?? [row.lane]) lanes.add(lane)
+    plannedLanes.set(id, lanes)
     const entry = planned.get(id) ?? {
       designs: 0,
       cells: 0,
@@ -2404,10 +2528,12 @@ export function searchPlanReport(
         `${row.id}: ${is.cells} cells against an upper count of ${round(was.upperCells)}`,
       )
     }
-    const elsewhere = was.lane === null ? [] : is.lanes.filter((lane) => lane !== was.lane)
+    const lanes = plannedLanes.get(row.id)
+    const elsewhere =
+      was.lane === null || lanes === undefined ? [] : is.lanes.filter((lane) => !lanes.has(lane))
     if (elsewhere.length > 0) {
       report.deviations.push(
-        `${row.id}: cells ran on lane ${elsewhere.join(', ')} against the planned lane ${was.lane}`,
+        `${row.id}: cells ran on lane ${elsewhere.join(', ')} against the planned ${lanes!.size === 1 ? `lane ${was.lane}` : `lanes ${[...lanes!].sort().join(', ')}`}`,
       )
     }
   }
@@ -2887,20 +3013,27 @@ function resolveInput(input: SearchPlanInput): SearchPlanResolvedInput {
   randomPromotions.forEach((count, index) => {
     integer(owner, `randomPromotions[${index}]`, count, 0)
   })
+  const randomPromotionShare = input.randomPromotionShare ?? 0
+  if (
+    !Number.isFinite(randomPromotionShare) ||
+    randomPromotionShare < 0 ||
+    randomPromotionShare >= 1
+  ) {
+    throw new ValidationError(
+      `${owner}: randomPromotionShare must be at least 0 and below 1, got ${randomPromotionShare}`,
+    )
+  }
   const { testUnits } = input.claim
   integer(owner, 'claim.testUnits', testUnits, 0)
   const testTasks = input.claim.testTasks ?? testUnits
   integer(owner, 'claim.testTasks', testTasks, testUnits)
-  const finalists = input.claim.finalists ?? SEARCH_CLAIM_MAX_FINALISTS
+  const finalists = input.claim.finalists ?? DEFAULT_SEARCH_CLAIM_MAX_FINALISTS
   integer(owner, 'claim.finalists', finalists, 1)
-  if (finalists > SEARCH_CLAIM_MAX_FINALISTS) {
-    throw new ValidationError(
-      `${owner}: a claim tests at most ${SEARCH_CLAIM_MAX_FINALISTS} finalists, got ${finalists}`,
-    )
-  }
   const underpowered = input.claim.underpowered ?? 'no-test'
-  if (underpowered !== 'no-test' && underpowered !== 'estimate') {
-    throw new ValidationError(`${owner}: claim.underpowered must be no-test or estimate`)
+  if (underpowered !== 'no-test' && underpowered !== 'estimate' && underpowered !== 'test-every') {
+    throw new ValidationError(
+      `${owner}: claim.underpowered must be no-test, estimate or test-every`,
+    )
   }
   const notRun = input.claim.notRun ?? null
   if (rungs.length === 0 && testUnits > 0 && notRun === null && input.designs > finalists) {
@@ -2941,6 +3074,12 @@ function resolveInput(input: SearchPlanInput): SearchPlanResolvedInput {
       units: input.noise.units ?? null,
       repetitions: measuredAt,
       ledger: input.noise.ledger ?? null,
+      floor: null,
+    }
+    if (input.noise.floor) {
+      nonNegative(owner, 'noise.floor.difference', input.noise.floor.difference)
+      integer(owner, 'noise.floor.units', input.noise.floor.units, 1)
+      noise.floor = { ...input.noise.floor }
     }
   }
   const optional = (name: string, value: number | null | undefined, strict = false) => {
@@ -2970,6 +3109,7 @@ function resolveInput(input: SearchPlanInput): SearchPlanResolvedInput {
       ),
       source: tier.rate.source,
     },
+    lanes: [...new Set(tier.lanes ?? [])].filter((lane) => lane !== tier.rate.lane).sort(),
     infrastructureUsdPerCell: optional(
       `tier ${tier.id} infrastructureUsdPerCell`,
       tier.infrastructureUsdPerCell,
@@ -2985,8 +3125,17 @@ function resolveInput(input: SearchPlanInput): SearchPlanResolvedInput {
   if (settings.sizingMaxUnits !== null) {
     integer(owner, 'settings.sizingMaxUnits', settings.sizingMaxUnits, 1)
   }
-  if (settings.onUnresolvable !== 'admit' && settings.onUnresolvable !== 'refuse') {
-    throw new ValidationError(`${owner}: settings.onUnresolvable must be admit or refuse`)
+  for (const key of [
+    'refuseOverBalance',
+    'refuseUnresolvable',
+    'refuseUnvalidatedSelection',
+    'refuseUnaffordable',
+    'refusePoolShortfall',
+    'refuseSharedCheckHost',
+  ] as const) {
+    if (typeof settings[key] !== 'boolean') {
+      throw new ValidationError(`${owner}: settings.${key} must be true or false`)
+    }
   }
   if (!Number.isSafeInteger(input.seed)) {
     throw new ValidationError(`${owner}: seed must be a safe integer`)
@@ -3003,6 +3152,7 @@ function resolveInput(input: SearchPlanInput): SearchPlanResolvedInput {
     trainUnits,
     trainTasks,
     randomPromotions,
+    randomPromotionShare,
     claim: {
       tier: input.claim.tier,
       testUnits,

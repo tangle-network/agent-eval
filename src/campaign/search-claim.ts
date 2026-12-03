@@ -992,6 +992,11 @@ function improvementSign(design: ClaimDesign): number {
   return design.maximize || design.form.outcome.kind === 'cost-to-first-correct' ? 1 : -1
 }
 
+/** Bootstrap resamples the claim's continuous decision runs at `confidence`. */
+export function searchClaimResamples(confidence: number): number {
+  return resamplesAt(confidence)
+}
+
 /** Bootstrap resamples for an interval at `confidence`. */
 function resamplesAt(confidence: number): number {
   return Math.max(RESAMPLES, Math.ceil(TAIL_RESAMPLES / ((1 - confidence) / 2)))
@@ -1444,6 +1449,82 @@ function claimPower(input: SearchClaimPowerInput, cache: Map<string, number>): K
   }
 }
 
+/** The claim's paired test of one arm over another, as every contrast runs it. */
+export interface SearchClaimPairedTest {
+  /** The paired decision; null for a continuous test that does not decide. */
+  decision: PairedPromotionDecision | null
+  /** Mean of `after - before`: the decision's point estimate on the binary
+   * estimator, the Student-t mean on the continuous one. */
+  delta: number
+  low: number
+  high: number
+  /** Which interval `low` and `high` are, as `SearchClaimTest.method` records it. */
+  method: SearchClaimTest['method']
+}
+
+/**
+ * The claim's paired test of `after` over `before`: per-unit values already
+ * read in the objective's direction, so `after - before` is the improvement.
+ * On the binary estimator it is `decidePairedPromotion` at the two-point
+ * scale, with its score interval. On the continuous one it is the Student-t
+ * interval of the mean difference, and, when `decide`, `decidePairedPromotion`
+ * with the paired bootstrap at the claim's resamples for `confidence` and the
+ * Student-t veto. Null when a continuous interval has fewer than 2 pairs.
+ *
+ * Every contrast of the claim runs it, and so does any reader that must decide
+ * exactly as the claim does, such as the noise floor's comparison of copies.
+ */
+export function searchClaimPairedTest(input: {
+  before: readonly number[]
+  after: readonly number[]
+  confidence: number
+  estimator: SearchClaimEstimator
+  /** Pairs the decision needs; the claim needs every unit it decides on. */
+  minPairs: number
+  seed: number
+  /** Default true. False runs a continuous test as an estimate, with no decision. */
+  decide?: boolean
+  /** Bootstrap resamples of a continuous decision. Default: the claim's at `confidence`. */
+  resamples?: number
+}): SearchClaimPairedTest | null {
+  const before = [...input.before]
+  const after = [...input.after]
+  const { confidence, estimator } = input
+  if (estimator.kind === 'binary') {
+    const decision = decidePairedPromotion(before, after, {
+      confidence,
+      threshold: 0,
+      minPairs: input.minPairs,
+      binaryScale: estimator.scale,
+    })
+    return {
+      decision,
+      delta: decision.delta,
+      low: decision.low,
+      high: decision.high,
+      method: 'score-interval',
+    }
+  }
+  const t = meanConfidenceInterval(
+    after.map((value, index) => value - before[index]!),
+    confidence,
+  )
+  if (t.mean === null || t.low === null || t.high === null) return null
+  const decision =
+    input.decide === false
+      ? null
+      : decidePairedPromotion(before, after, {
+          confidence,
+          threshold: 0,
+          minPairs: input.minPairs,
+          resamples: input.resamples ?? resamplesAt(confidence),
+          seed: input.seed,
+          continuous: true,
+          studentTVeto: true,
+        })
+  return { decision, delta: t.mean, low: t.low, high: t.high, method: 'student-t' }
+}
+
 interface ContrastResult {
   test: SearchClaimTest | null
   decision: PairedPromotionDecision | null
@@ -1489,44 +1570,19 @@ function contrast(input: {
     )
   }
   const deciding = input.form === 'decision'
-  let decision: PairedPromotionDecision | null = null
-  let delta: number
-  let low: number
-  let high: number
-  let method: SearchClaimTest['method']
-  if (estimator.kind === 'binary') {
-    decision = decidePairedPromotion(before, after, {
-      confidence: design.confidence,
-      threshold: 0,
-      minPairs: units.length,
-      binaryScale: estimator.scale,
-    })
-    ;({ delta, low, high } = decision)
-    method = 'score-interval'
-  } else {
-    const t = meanConfidenceInterval(
-      after.map((value, index) => value - before[index]!),
-      design.confidence,
-    )
-    if (t.mean === null || t.low === null || t.high === null) {
-      return none(`its paired interval needs 2 test units read on both sides, and ${pairs} were`)
-    }
-    delta = t.mean
-    low = t.low
-    high = t.high
-    method = 'student-t'
-    if (deciding) {
-      decision = decidePairedPromotion(before, after, {
-        confidence: design.confidence,
-        threshold: 0,
-        minPairs: units.length,
-        resamples: resamplesAt(design.confidence),
-        seed: input.seed,
-        continuous: true,
-        studentTVeto: true,
-      })
-    }
+  const paired = searchClaimPairedTest({
+    before,
+    after,
+    confidence: design.confidence,
+    estimator,
+    minPairs: units.length,
+    seed: input.seed,
+    decide: deciding,
+  })
+  if (paired === null) {
+    return none(`its paired interval needs 2 test units read on both sides, and ${pairs} were`)
   }
+  const { decision, delta, low, high, method } = paired
   if (![delta, low, high].every(Number.isFinite)) {
     return none(`its paired test has no finite interval on ${pairs} test units`)
   }

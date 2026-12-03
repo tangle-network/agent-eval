@@ -228,7 +228,7 @@ describe('a search plan states cost and resolution before the first cell', () =>
       tiers: [{ id: 'team', rate: rate('seat', { listUsdPerCell: 6.39 }) }],
       rungs: [],
       // A comparison run by hand tests every design whatever its power.
-      claim: { tier: 'team', testUnits: 23, minimumEffect: 0.1, underpowered: 'estimate' as const },
+      claim: { tier: 'team', testUnits: 23, minimumEffect: 0.1, underpowered: 'test-every' as const },
       outcome: { kind: 'binary' as const, rootPassRate: 8 / 23 },
       seed: 23,
     }
@@ -288,7 +288,7 @@ describe('a search plan states cost and resolution before the first cell', () =>
     expect(plan.verdict).toEqual({ status: 'admitted', refusals: [] })
     expect(searchPlanRefusal(plan)).toBeNull()
     // The setting turns the same flag into a refusal of the design, not of a limit.
-    const refused = planSearch({ ...input, settings: { onUnresolvable: 'refuse' } })
+    const refused = planSearch({ ...input, settings: { refuseUnresolvable: true } })
     expect(refused.verdict.status).toBe('refused')
     expect(refused.verdict.refusals).toEqual([flag(refused, 'cannot-resolve')!.message])
     const refusal = searchPlanRefusal(refused)
@@ -318,7 +318,7 @@ describe('a search plan states cost and resolution before the first cell', () =>
       rungs: [6, 6, 12, 24].map((units) => ({ tier: 'm2', units })),
       eta: 3,
       trainUnits: 2,
-      claim: { tier: 'm2', testUnits: 40, minimumEffect: 0.1, underpowered: 'estimate' as const },
+      claim: { tier: 'm2', testUnits: 40, minimumEffect: 0.1, underpowered: 'test-every' as const },
       outcome: { kind: 'binary' as const, rootPassRate: 0.5 },
       // 30 percent of units discordant in total.
       noise: { source: 'assumed' as const, pairedVariance: 0.3 },
@@ -780,7 +780,7 @@ describe('a search plan states cost and resolution before the first cell', () =>
     // The best design can rank among the finalists and still never be tested.
     expect(simulated(plan).ranksInFinalists!.probability).toBeGreaterThan(0.3)
     expect(simulated(plan).goesToTest).toMatchObject({ probability: 0 })
-    const refused = planSearch({ ...input, settings: { onUnresolvable: 'refuse' } })
+    const refused = planSearch({ ...input, settings: { refuseUnresolvable: true } })
     expect(refused.verdict.status).toBe('refused')
     expect(searchPlanRefusal(refused)).toBeInstanceOf(SearchPlanUnsoundError)
 
@@ -821,7 +821,7 @@ describe('a search plan states cost and resolution before the first cell', () =>
     const admitted = planSearch({
       ...input,
       claim: { ...input.claim, testUnits: fewer.testUnits },
-      settings: { onUnresolvable: 'refuse' },
+      settings: { refuseUnresolvable: true },
     })
     expect(admitted.verdict.status).toBe('admitted')
 
@@ -1147,7 +1147,9 @@ describe('a search stores its plan when it opens and reports against it when it 
       testTasks: 24,
       finalists: 3,
       minimumEffect: 0.5,
-      underpowered: 'no-test',
+      // The header names no claim form and reserves no final evidence, so the
+      // claim estimates when it cannot decide.
+      underpowered: 'estimate',
       notRun: null,
     })
     expect(plan.input.seed).toBe(7)

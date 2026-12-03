@@ -354,7 +354,10 @@ export class SearchRecorder {
       // The plan is made, and refused, before anything is validated against
       // other searches, reserved or appended: a refused plan leaves this
       // ledger empty and the shared final-evidence journal untouched.
-      const plan = await openSearchPlan(options.plan, normalized, { now: recorder.now() })
+      const plan = await openSearchPlan(options.plan, normalized, {
+        now: recorder.now(),
+        sealed: evidence !== undefined,
+      })
       normalized.artifacts = [...normalized.artifacts, recorder.blob(SEARCH_PLAN_ROLE, plan)]
     }
     if (evidence) {
