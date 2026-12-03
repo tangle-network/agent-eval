@@ -1,0 +1,11 @@
+# Repeated answers on public DeepSeek 1017 reds
+
+How often does a fresh answer turn a historical red green? The cohort contains every directly observed canonical red in the frozen public numeric inventory, nine from August and thirteen from September. Each question has three independent fresh sessions on OpenCode’s free DeepSeek V4.1 Flash route. Historical red records a table outcome. Historical attempt counts are available for only one of the selected rows. [August table](https://matharena.ai/competition_tables/arxiv--august) · [September table](https://matharena.ai/competition_tables/arxiv--september)
+
+The Disco registration sealed on 2026-12-03 at 02:03:40.769 UTC, before provider admission. Its digest is `764054257920a67a3a30b044cc86fa052e601840f7fd2bef1a335ee154a1b518`. The registration binds the source revisions, historical evidence, answer checker, 66 random replicate seeds, endpoint, refusal and stopping rules, cost ceiling and interval. The linked registration supplies the numeric checker. Assignment seeds identify fresh sessions. Provider-side sampling seeds require separate per-request evidence. [Registration](protocol.json) · [Assignments](assignments.json) · [Predecessor](https://github.com/tangle-network/agent-eval/pull/1512)
+
+The headline is the percentage of fresh, graded responses that are correct. At full coverage each of the 22 questions has equal weight. The 95% percentile interval resamples whole questions, keeping all three answers together. With missing results, report the observed rate, coverage, and the possible full-cohort range obtained by grading every missing response first as incorrect and then as correct. The secondary measure counts questions with at least one correct repeat.
+
+Each accepted response needs provider evidence for its served model plus a contemporaneous mapping to the registered snapshot. The model card records the free route’s canonical model and its published input and output prices. Only public question text goes to the solver. The independent grader uses the answer from the frozen dataset row. [OpenCode model catalog](https://opencode.ai/zen/v1/models) · [Frozen card](model-card.json) · [Source roster](roster.json)
+
+Run `pnpm exec tsx benchmarks/public-math-1017/verify-registration.ts` to verify the seal, source and checker pins, and the three unique assignments for each question.
