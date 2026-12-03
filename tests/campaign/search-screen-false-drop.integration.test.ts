@@ -9,8 +9,9 @@ import {
   searchNodeStages,
   uniform,
 } from '../../src/campaign'
-import { operatorYield, screenFalseDrop } from '../../src/search'
+import { operatorYield, reportedEstimates, screenFalseDrop } from '../../src/search'
 import {
+  asPrinted,
   batchProposer,
   mean,
   normal,
@@ -18,6 +19,7 @@ import {
   openRecorder,
   scoringExecutor,
   seeded,
+  showSearch,
   stringCodec,
   tasks,
 } from './search-simulation-support'
@@ -32,6 +34,8 @@ const SHARE = 0.3
 
 interface PlantedSearch {
   state: SearchStateView
+  /** The ledger's bytes: the file the search leaves on disk. */
+  ledgerText: string
   /** The planted label of each node. */
   labelOf: Map<string, string>
   /** A node's gain over the root on the given units, from the score function itself. */
@@ -59,7 +63,7 @@ async function plantedSearch(
     quality(label) +
     seeded(seed, 'difficulty', unitId)() +
     NOISE_SD * normal(seeded(seed, label, unitId))
-  const { recorder } = await openRecorder(
+  const { recorder, text } = await openRecorder(
     `planted-${seed}`,
     opening({
       subject: 'planted',
@@ -83,6 +87,7 @@ async function plantedSearch(
   })
   return {
     state: result.state,
+    ledgerText: text(),
     labelOf,
     gain: (label, unitIds) =>
       mean(unitIds.map((unitId) => score(label, unitId) - score('root', unitId))),
@@ -262,6 +267,14 @@ describe('the random-promotion share of the screen', () => {
       .map(([, , rule]) => rule)
     expect(rules).toContain(SEARCH_RANDOM_PROMOTION_RULE)
     expect(rules).toContain(asha({ randomPromotion: SHARE }).name)
+
+    // The shipped command prints the same three readings from the ledger file.
+    const shown = showSearch(first.ledgerText, ['--screen', '--estimates', '--operator-yield'])
+    expect(shown.screenFalseDrop).toEqual(asPrinted(screenFalseDrop(first.state)))
+    expect(shown.reportedEstimates).toEqual(asPrinted(reportedEstimates(first.state)))
+    expect(shown.operatorYield).toEqual(asPrinted(operatorYield(first.state)))
+    expect(screenFalseDrop(first.state).data.sampled).toBeGreaterThan(0)
+    expect(operatorYield(first.state).data.evidence).toBe('units-after-first-promotion')
 
     // The default is no share: the allocator keeps its name and every promotion is a rank's.
     expect(asha().name).toBe('asha')

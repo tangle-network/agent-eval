@@ -189,14 +189,15 @@ export function noiseFloor(
   options: NoiseFloorOptions = {},
 ): NoiseFloorRecord {
   const header = state.header
-  const rootNodeId = state.rootNodeId
-  if (!header || rootNodeId === null || !state.head) {
-    throw new SearchLedgerError(`search ${state.searchId} has no root node yet`)
-  }
+  if (!header) throw new SearchLedgerError(`search ${state.searchId} has not been opened`)
   if (!isNoiseFloorSearch(state)) {
     throw new SearchLedgerError(
       `search ${state.searchId} did not run as an A/A: its expansion policy is ${header.policy.expansion}, not ${NOISE_FLOOR_EXPANSION}`,
     )
+  }
+  const rootNodeId = state.rootNodeId
+  if (rootNodeId === null || !state.head) {
+    throw new SearchLedgerError(`search ${state.searchId} has no root node yet`)
   }
   const split = header.splits.selection.tasks.length > 0 ? 'selection' : 'train'
   const nodes = state.nodes().filter((node) => node.status !== 'invalid')

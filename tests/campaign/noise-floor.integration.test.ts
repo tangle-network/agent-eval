@@ -12,11 +12,13 @@ import {
 } from '../../src/campaign'
 import { mulberry32 } from '../../src/statistics'
 import {
+  asPrinted,
   normal,
   opening,
   openRecorder,
   scoringExecutor,
   seeded,
+  showSearch,
   stringCodec,
   tasks,
 } from './search-simulation-support'
@@ -187,7 +189,7 @@ describe('the A/A noise floor', () => {
     expect(header.budget.maxNodes).toBe(1 + replicates)
     expect(header.objective).toEqual(backed.objective)
 
-    const { recorder, reopen } = await openRecorder('noise-floor', header)
+    const { recorder, reopen, text } = await openRecorder('noise-floor', header)
     const designs = new Set<string>()
     const nodes = new Set<string>()
     const executor = scoringExecutor((work) => {
@@ -237,6 +239,13 @@ describe('the A/A noise floor', () => {
     const replayed = await reopen()
     expect(isNoiseFloorSearch(replayed)).toBe(true)
     expect(noiseFloor(replayed, { comparisonUnits: 20 })).toEqual(record)
+
+    // The shipped command prints the record from the ledger file, one
+    // comparison per pair of arms over every unit.
+    const shown = showSearch(text(), ['--noise-floor'])
+    expect(shown.noiseFloor).toEqual(asPrinted(noiseFloor(replayed)))
+    expect(noiseFloor(replayed).falseWin.comparisons).toBe(3)
+    expect(noiseFloor(replayed).pairedDifference).toEqual(record.pairedDifference)
   })
 
   it('refuses to run on a header that carries test tasks, and to read a search that was not an A/A', async () => {
@@ -268,5 +277,7 @@ describe('the A/A noise floor', () => {
     )
     const state = await ordinary.reopen()
     expect(isNoiseFloorSearch(state)).toBe(false)
+    expect(() => noiseFloor(state)).toThrow(/did not run as an A\/A/)
+    expect(showSearch(ordinary.text(), ['--noise-floor'])).toEqual({ noiseFloor: null })
   })
 })

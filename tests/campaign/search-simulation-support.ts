@@ -1,9 +1,15 @@
 /**
  * Shared pieces of the seeded search simulations: a search opened on
  * in-memory storage, a string codec, an executor that scores from a function
- * of the cell, and a proposer that returns a fixed batch of children once.
+ * of the cell, a proposer that returns a fixed batch of children once, and the
+ * shipped `agent-eval search show` command run on a ledger's bytes.
  */
 
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   inMemoryCampaignStorage,
   openSearchLedger,
@@ -84,11 +90,18 @@ export function opening(input: {
   }
 }
 
-/** Open a search on in-memory storage; `reopen` reads its ledger back from the bytes. */
+/**
+ * Open a search on in-memory storage. `reopen` reads its ledger back from the
+ * bytes; `text` is those bytes, the file a search leaves on disk.
+ */
 export async function openRecorder(
   searchId: string,
   header: SearchOpening,
-): Promise<{ recorder: SearchRecorder; reopen: () => Promise<SearchStateView> }> {
+): Promise<{
+  recorder: SearchRecorder
+  reopen: () => Promise<SearchStateView>
+  text: () => string
+}> {
   const storage = inMemoryCampaignStorage()
   let clock = Date.parse('2026-12-01T00:00:00Z')
   const recorder = await SearchRecorder.open(
@@ -105,7 +118,35 @@ export async function openRecorder(
   return {
     recorder,
     reopen: () => openSearchLedger({ path: LEDGER_PATH, searchId, store: storage }).state(),
+    text: () => storage.read(LEDGER_PATH)!,
   }
+}
+
+const CLI = fileURLToPath(new URL('../../src/cli.ts', import.meta.url))
+
+/**
+ * What `agent-eval search show <ledger> <flags> --json` prints for a ledger
+ * with these bytes: the command as shipped, in its own process, reading a file.
+ */
+export function showSearch(ledgerText: string, flags: readonly string[]): Record<string, unknown> {
+  const directory = mkdtempSync(join(tmpdir(), 'search-show-'))
+  try {
+    const path = join(directory, 'ledger.jsonl')
+    writeFileSync(path, ledgerText)
+    const output = execFileSync(
+      process.execPath,
+      ['--import', 'tsx', CLI, 'search', 'show', path, ...flags, '--json'],
+      { encoding: 'utf8', timeout: 60_000 },
+    )
+    return JSON.parse(output) as Record<string, unknown>
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+/** A value as the command prints it and a reader parses it back. */
+export function asPrinted<T>(value: T): unknown {
+  return JSON.parse(JSON.stringify(value))
 }
 
 export const stringCodec: SearchArtifactCodec<string> = {

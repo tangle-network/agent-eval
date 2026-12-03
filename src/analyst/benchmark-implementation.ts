@@ -154,6 +154,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
   'src/statistics/normalize-signed-zero.ts',
   'src/statistics/paired-binary.ts',
   'src/statistics/paired-tests.ts',
+  'src/statistics/partial-pooling.ts',
   'src/statistics/power-and-mde.ts',
   'src/statistics/random.ts',
   'src/statistics/rank-tests.ts',
@@ -186,7 +187,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
 ])
 
 export const ANALYST_BENCHMARK_IMPLEMENTATION_SHA256 =
-  'e3121a0357aeec5d3045f036498416927942a21fb3b004dc1e9f84ef08207d03'
+  '41e7ddcfc99e00378964191bd911c6e7afa4d66477e2f99fc4393aebb104639d'
 
 export function analystBenchmarkImplementationDigest() {
   return ANALYST_BENCHMARK_IMPLEMENTATION_SHA256
