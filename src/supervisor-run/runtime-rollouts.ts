@@ -22,7 +22,7 @@ import { sameNativeCaptureIdentity, unresolvedNativeCaptures } from '../rollout/
 import { expandJournalEventGroup } from './journal-event-group'
 import { supervisorRunRolloutLinesFromFacts } from './rollout-nodes'
 import { readRuntimeSupervisorRun } from './runtime-reader'
-import { parseJsonl, parseSupervisorTree, recordOrNull as record } from './source-facts'
+import { parseJsonRecord, parseJsonl, parseSupervisorTree, recordOrNull as record } from './source-facts'
 import type { SupervisorRunTreeGap } from './types'
 
 interface Execution {
@@ -524,6 +524,14 @@ export async function runtimeRunRolloutLines(
     },
   )
   const facts = await journalFacts(runDir)
+  const settledTree = record(parseJsonRecord(src.result)?.tree)
+  const checks = new Set<string>()
+  if (settledTree?.root === facts0.rootId && Array.isArray(settledTree?.nodes)) {
+    for (const entry of settledTree.nodes) {
+      const node = record(entry)
+      if (node?.runtime === 'graph-check' && typeof node.id === 'string') checks.add(node.id)
+    }
+  }
   const lines: RolloutLine[] = []
   const otlp = new Map<string, string>()
   const captureGaps: SupervisorRunTreeGap[] = []
@@ -539,7 +547,14 @@ export async function runtimeRunRolloutLines(
       fact.model === undefined &&
       fact.executions.length === 0 &&
       facts0.brain.meteredCount === 0
-    const episode: NodeSessions = deterministicRoot
+    // A settled command check has no native worker session. Keep contradictory
+    // provider evidence visible and leave independent workspace gaps untouched.
+    const deterministicCheck =
+      checks.has(node.rollout_id) &&
+      fact.model === undefined &&
+      fact.executions.every(({ captures }) => captures.length === 0)
+    const deterministic = deterministicRoot || deterministicCheck
+    const episode: NodeSessions = deterministic
       ? { sessions: [], native: [], captures: [], gaps: [] }
       : await nodeSessions(runDir, harness, node.rollout_id, fact, options)
     if (
@@ -589,7 +604,7 @@ export async function runtimeRunRolloutLines(
               gap: [node.provenance.gap, ...episode.gaps].filter(Boolean).join('; '),
             }),
         native_captures: episode.captures,
-        ...(deterministicRoot || inventory.gap === undefined
+        ...(deterministic || inventory.gap === undefined
           ? {}
           : { tool_definitions_gap: inventory.gap }),
       },
