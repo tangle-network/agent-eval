@@ -697,10 +697,7 @@ export function planSearch(input: SearchPlanInput): SearchPlan {
   }
   const rows: SearchPlanRow[] = expectedRows.map((row) => ({
     ...row,
-    range:
-      row.stage === 'rung'
-        ? range[row.rung!]!
-        : { low: row.designs, high: row.designs },
+    range: row.stage === 'rung' ? range[row.rung!]! : { low: row.designs, high: row.designs },
     barrier: bound(barrierRows, row.id),
     upper: bound(upperRows, row.id),
   }))
@@ -1212,11 +1209,12 @@ function planClaim(
   const estimate = input.claim.underpowered === 'estimate'
   return {
     status: 'planned',
-    test: adequate && (!estimate || adequate.finalists === finalists)
-      ? 'run'
-      : estimate
-        ? 'estimate'
-        : 'test-cannot-resolve',
+    test:
+      adequate && (!estimate || adequate.finalists === finalists)
+        ? 'run'
+        : estimate
+          ? 'estimate'
+          : 'test-cannot-resolve',
     testUnits,
     finalists,
     adequateFinalists: adequate?.finalists ?? null,
@@ -1449,7 +1447,11 @@ function simulateScreen(input: {
       index = parent
     }
   }
-  const pop = (heap: Int32Array, count: number, first: (left: number, right: number) => boolean) => {
+  const pop = (
+    heap: Int32Array,
+    count: number,
+    first: (left: number, right: number) => boolean,
+  ) => {
     const head = heap[0]!
     const remaining = count - 1
     heap[0] = heap[remaining]!
@@ -1612,9 +1614,7 @@ function planFlags(
           (limit) =>
             `${figure(limit.expected)} ${limit.label} (at most ${figure(limit.upper)}) against a limit of ${limit.limit}`,
         )
-        .join(
-          ' and ',
-        )}; the limits admit ${plan.withOwnCells} designs with cells of their own`,
+        .join(' and ')}; the limits admit ${plan.withOwnCells} designs with cells of their own`,
       refuses: settings.refuseUnaffordable,
     })
   }
@@ -2492,8 +2492,10 @@ export function renderSearchPlanReport(
       `    ${row.id}: ${row.realized.cells} cells on ${row.realized.designs} nodes against ${number(row.planned.cells)} on ${number(row.planned.designs)}`,
     )
   }
-  const figure = (label: string, value: SearchPlanReportFigure | SearchPlanReport['totals']['days']) =>
-    `${label} ${number(value.realized)} against ${number(value.planned)}`
+  const figure = (
+    label: string,
+    value: SearchPlanReportFigure | SearchPlanReport['totals']['days'],
+  ) => `${label} ${number(value.realized)} against ${number(value.planned)}`
   lines.push(
     `  totals: ${[
       figure('days', report.totals.days),
@@ -2830,7 +2832,9 @@ function resolveInput(input: SearchPlanInput): SearchPlanResolvedInput {
   integer(owner, 'repetitions', repetitions, 1)
   const attemptsPerCell = input.attemptsPerCell ?? 1
   if (!Number.isFinite(attemptsPerCell) || attemptsPerCell < 1) {
-    throw new ValidationError(`${owner}: attemptsPerCell must be at least 1, got ${attemptsPerCell}`)
+    throw new ValidationError(
+      `${owner}: attemptsPerCell must be at least 1, got ${attemptsPerCell}`,
+    )
   }
   let outcome: SearchPlanResolvedInput['outcome']
   if (input.outcome.kind === 'binary') {
