@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import {
   compareOptimizationMethods,
+  type CompareOptimizationMethodsOptions,
   gepaOptimizationMethod,
   type GepaOptimizationRecipe,
   type JudgeConfig,
@@ -73,7 +74,9 @@ officialIt(
         },
       })
 
-      const result = await compareOptimizationMethods<TestScenario, TestArtifact>({
+      const baselineStarted = Promise.withResolvers<void>()
+      const allowBaseline = Promise.withResolvers<void>()
+      const comparison: CompareOptimizationMethodsOptions<TestScenario, TestArtifact> = {
         methods: [method],
         baselineSurface: '{"k":1}',
         trainScenarios: [{ id: 'train', kind: 'qa', prompt: 'Set k to 2.' }],
@@ -83,6 +86,10 @@ officialIt(
           { id: 'test-2', kind: 'qa', prompt: 'Set k to 2 again.' },
         ],
         dispatchWithSurface: async (surface, scenario, ctx) => {
+          if (scenario.id === 'test-1' && surface === '{"k":1}') {
+            baselineStarted.resolve()
+            await allowBaseline.promise
+          }
           const candidate = JSON.parse(String(surface)) as { k: number }
           const train = scenario.id === 'train'
           const hit = train && ctx.rep === 1
@@ -118,7 +125,23 @@ officialIt(
         resamples: 40,
         expectUsage: 'off',
         optimizationRunOptions: { expectUsage: 'off', reps: 2 },
-      })
+      }
+      const running = compareOptimizationMethods(comparison)
+      try {
+        await Promise.race([baselineStarted.promise, running])
+        await expect(
+          compareOptimizationMethods({
+            ...comparison,
+            dispatchWithSurface: async () => {
+              throw new Error('The overlapping comparison reached the shared baseline')
+            },
+          }),
+        ).rejects.toThrow(/\.method-comparison\.lock.*refusing a concurrent run/)
+      } finally {
+        allowBaseline.resolve()
+        await running
+      }
+      const result = await running
 
       expect(modelServer.requests).toHaveLength(1)
       expect(modelServer.requests[0]).toMatchObject({
