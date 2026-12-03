@@ -381,7 +381,8 @@ describe('organization features read the run record', () => {
             at: new Date(Date.parse('2026-11-01T00:00:00.000Z') + 1000 * seq++).toISOString(),
           },
         })
-      const tokens = (input: number, output: number) => ({ tokens: { input, output } })
+      // A spend the Runtime reader admits carries tokens and a price.
+      const tokens = (input: number, output: number) => ({ tokens: { input, output }, usd: 0 })
       const journal = [
         JSON.stringify({ kind: 'begin', root, at: '2026-11-01T00:00:00.000Z' }),
         JSON.stringify({ kind: 'begin', root: lead, at: '2026-11-01T00:00:00.000Z' }),
