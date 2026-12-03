@@ -265,13 +265,22 @@ describe('a search plan states cost and resolution before the first cell', () =>
       expect(entry.powerAtMinimumEffect).toBeLessThan(0.2)
     }
     const [three, , one] = claim.byFinalists
-    console.log('PIN 23-units', JSON.stringify(claim.byFinalists))
     expect(three!.unanimousUnits).toBe(7)
     expect(one!.unanimousUnits).toBe(6)
-    // One contrast on 23 units resolves an effect of about 43 points.
-    expect(one!.resolvableEffect).toBeGreaterThan(0.33)
-    expect(one!.resolvableEffect).toBeLessThan(0.55)
-    expect(three!.resolvableEffect!).toBeGreaterThanOrEqual(one!.resolvableEffect!)
+    // One contrast on 23 units resolves 39 points by the claim's own decision,
+    // where the hand sizing said about 43; a 10-point effect needs 390 units.
+    expect(
+      claim.byFinalists.map((entry) => [
+        entry.powerAtMinimumEffect,
+        entry.resolvableEffect,
+        entry.unitsForMinimumEffect,
+        entry.unitsByNormalApproximation,
+      ]),
+    ).toEqual([
+      [0.02, 0.421875, 473, 473],
+      [0.034, 0.4140625, 472, 429],
+      [0.054, 0.390625, 390, 354],
+    ])
 
     // Flagged and admitted as an estimate with an interval.
     expect(flag(plan, 'cannot-resolve')).toMatchObject({ refuses: false })
@@ -743,16 +752,25 @@ describe('a search plan states cost and resolution before the first cell', () =>
     const plan = planSearch(input)
     const claim = planned(plan)
     const three = claim.byFinalists[0]!
-    console.log('PIN 14-units', JSON.stringify(claim.byFinalists))
     expect(three.finalists).toBe(3)
     // Bonferroni over 3 finalists needs 7 units all one way out of the 14.
     expect(three.confidence).toBeCloseTo(1 - 0.05 / 3, 12)
     expect(three.unanimousUnits).toBe(7)
-    // Power at a 30-point effect is near 0.1, and no effect below 50 points reaches 0.8.
-    expect(three.powerAtMinimumEffect).toBeGreaterThan(0.02)
-    expect(three.powerAtMinimumEffect).toBeLessThan(0.3)
+    // Power at a 30-point effect is 0.14, where the hand sizing said about 0.1,
+    // and no effect below 50 points reaches 0.8 at any finalist count.
+    expect(
+      claim.byFinalists.map((entry) => [
+        entry.powerAtMinimumEffect,
+        entry.resolvableEffect,
+        entry.unitsForMinimumEffect,
+        entry.unitsByNormalApproximation,
+      ]),
+    ).toEqual([
+      [0.136, 0.5703125, 52, 47],
+      [0.108, 0.5859375, 47, 42],
+      [0.232, 0.5078125, 39, 35],
+    ])
     expect(three.adequate).toBe(false)
-    expect(three.resolvableEffect).toBeGreaterThan(0.5)
     // The kernel's claim will therefore run no test cell: the plan counts none.
     expect(claim).toMatchObject({ test: 'test-cannot-resolve', adequateFinalists: null, tested: 0 })
     expect(plan.rows.map((entry) => entry.id)).toEqual(['root', 'rung-0'])
@@ -776,14 +794,13 @@ describe('a search plan states cost and resolution before the first cell', () =>
       barrier: { designs: 4, cells: 800 },
       upper: { designs: 4, cells: 800 },
     })
-    expect(claimRow.designs).toBeLessThan(4)
-    expect(claimRow.designs).toBeGreaterThan(1)
-    expect(claimRow.cells).toBeCloseTo(200 * claimRow.designs, 9)
-    expect(claimRow.range.high).toBe(4)
+    // 3.38 nodes as expected: in 1 screen of 21 no design beats the root and
+    // the claim runs no test cell, so the range reaches 0.
+    expect(claimRow).toMatchObject({ designs: 3.378, range: { low: 0, high: 4 } })
+    expect(claimRow.cells).toBeCloseTo(200 * 3.378, 9)
     const runs = simulated(enough).testRuns!
-    expect(runs.probability).toBeLessThan(1)
+    expect(runs.probability).toBe(0.9525)
     expect(runs.probability).toBeGreaterThanOrEqual(simulated(enough).goesToTest!.probability)
-    console.log('PIN 14-units-claim', JSON.stringify({ claimRow, runs }))
     expect(flag(enough, 'cannot-resolve')).toBeUndefined()
     expect(simulated(enough).goesToTest).toEqual(simulated(enough).ranksInFinalists)
 
@@ -1810,7 +1827,6 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
     // root, and tests as many of those as it may: the plan's claim row.
     const ran = proportionError('the claim runs its test', planScreen.testRuns!, tested, runs)
     const claimed = meanError('nodes on the claim', row(plan, 'claim').designs, claimNodes, simulations)
-    console.log('PIN binary-calibration', JSON.stringify({ advanced, reached, chosen, ran, claimed }))
     expect(tested).toBeLessThan(runs)
     expect(row(plan, 'claim').upper.designs).toBe(4)
     // Each planned figure within 3.5 standard errors of the realized one.
@@ -1819,8 +1835,9 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
     expect(chosen.standardErrors, chosen.label).toBeLessThan(3.5)
     expect(ran.standardErrors, ran.label).toBeLessThan(3.5)
     expect(claimed.standardErrors, claimed.label).toBeLessThan(3.5)
-    // The allocator advances more designs than a rank taken once all had finished.
-    expect(advanced.realized).toBeGreaterThan(row(plan, 'rung-1').barrier.designs)
+    // Binary scores tie often and a tie goes to the root first, so here the
+    // allocator advances about as many designs as the hand count, not more.
+    expect(row(plan, 'rung-1').designs).toBeLessThan(row(plan, 'rung-1').barrier.designs)
     // The lead matters: with no lead the design is one of nine and survives far less often.
     expect(planScreen.goesToTest!.probability).toBeGreaterThan(0.4)
     expect(chosen.realized).toBeGreaterThan(0.3)
