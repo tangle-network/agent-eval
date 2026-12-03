@@ -623,6 +623,37 @@ describe('buildEvidenceVector — binary (0/1) axes', () => {
     { name: 'pass', source: { kind: 'composite' }, direction: 'maximize' },
   ]
 
+  it('decides grouped binary cells on unit means and singleton cells on paired risk', () => {
+    const outcomes = cells(
+      (i) => ({ composite: i % 2 === 0 ? 10 : 0 }),
+      (i) => ({ composite: i % 4 === 0 ? 10 : 0 }),
+      40,
+    )
+    const declared = [{ ...objective[0]!, binaryScale: 10 }]
+    const evidence = (group: (i: number) => number) =>
+      buildEvidenceVector(ctxFrom(outcomes), declared, {
+        independentUnitByScenarioId: new Map(
+          outcomes.map((cell, i) => [cell.scenarioId, String(group(i))]),
+        ),
+      }).axes[0]!
+    expect(evidence((i) => Math.floor(i / 2))).toMatchObject({
+      n: 20,
+      decisionStatistic: 'mean_bootstrap',
+      floorTolerance: 0.5,
+      mcnemar: null,
+    })
+    expect(evidence((i) => i)).toMatchObject({ n: 40, decisionStatistic: 'paired_risk_difference' })
+
+    // Identical 0/scale values within each unit do not switch the estimator back.
+    for (const [i, cell] of outcomes.entries()) {
+      cell.candidate.composite = Math.floor(i / 2) % 2 === 0 ? 10 : 0
+      cell.baseline.composite = 0
+    }
+    expect(evidence((i) => Math.floor(i / 2)).decisionStatistic).toBe('mean_bootstrap')
+    outcomes[0]!.candidate.composite = 3
+    expect(() => evidence((i) => Math.floor(i / 2))).toThrow(/s0:0.*0 or binaryScale/)
+  })
+
   it('sees a real +13.2pp gain the median CI reports as flat', () => {
     const ev = buildEvidenceVector(ctxFrom(binaryCtx(15, 5, 56)), objective)
     const axis = ev.axes[0]!

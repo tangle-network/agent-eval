@@ -14,6 +14,7 @@ import {
   type PairedDecisionMethod,
   type PairedDecisionStatistic,
   type PairedMcNemarEvidence,
+  validatePairedBinaryScores,
 } from '../../paired-promotion-decision'
 import type { Direction } from '../../pareto'
 import {
@@ -159,19 +160,30 @@ export function buildPairedObjectiveEvidence(
       const dim = obj.source.dimension
       select = (s) => s.dimensions[dim]
     }
-    const paired = aggregatePairedHoldout(
-      pairHoldout(judgeScores, baselineJudgeScores, scenarioIds, select),
-      opts.independentUnitByScenarioId,
-    )
+    const cells = pairHoldout(judgeScores, baselineJudgeScores, scenarioIds, select)
+    const bootstrapStatistic = opts.statistic ?? DECISION_PAIRED_DELTA_STATISTIC
+    if (obj.binaryScale !== undefined) {
+      validatePairedBinaryScores(
+        cells.before,
+        cells.after,
+        obj.binaryScale,
+        bootstrapStatistic,
+        cells.cellIds,
+      )
+    }
+    const paired = aggregatePairedHoldout(cells, opts.independentUnitByScenarioId)
+    // Even when all observed unit means are endpoints, a grouped binary unit can be fractional.
+    const groupedBinary =
+      obj.binaryScale !== undefined && paired.unitIds.length < cells.cellIds.length
     // Orient to the good direction: maximize ⇒ bootstrap (candidate − baseline);
     // minimize ⇒ bootstrap (baseline − candidate) by swapping args, so a
     // positive bootstrap always reads as "candidate better on this axis".
     const before = obj.direction === 'maximize' ? paired.before : paired.after
     const after = obj.direction === 'maximize' ? paired.after : paired.before
     const n = paired.before.length
-    const binaryScale = obj.binaryScale
     const floorTolerance =
-      obj.floorTolerance ?? 0.05 * (binaryScale ?? detectScale([...paired.before, ...paired.after]))
+      obj.floorTolerance ??
+      0.05 * (obj.binaryScale ?? detectScale([...paired.before, ...paired.after]))
     const gainThreshold = obj.gainThreshold ?? 0
     // Axes are decided on the MEAN paired delta — which for a pass/fail axis is
     // exactly the change in success rate. The median is structurally blind on
@@ -183,7 +195,6 @@ export function buildPairedObjectiveEvidence(
     // TEST (bootstrap CI at n ≥ 20, exact sign test below), this picks the
     // ESTIMATOR the test is applied to. Both are needed — an exact sign test on
     // a tie-pinned median is still blind.
-    const bootstrapStatistic = opts.statistic ?? DECISION_PAIRED_DELTA_STATISTIC
     // Both burdens of proof route through the ONE shared rule
     // (`decidePairedPromotion`), so a pass/fail axis is judged on Tango's score
     // interval — the only paired-binary construction valid at the nonzero
@@ -196,7 +207,8 @@ export function buildPairedObjectiveEvidence(
       seed,
       threshold: gainThreshold,
       minPairs: opts.minProductiveRuns,
-      binaryScale,
+      binaryScale: groupedBinary ? undefined : obj.binaryScale,
+      continuous: groupedBinary,
     })
     const regression = decidePairedPromotion(after, before, {
       confidence,
@@ -205,7 +217,8 @@ export function buildPairedObjectiveEvidence(
       seed,
       threshold: floorTolerance,
       minPairs: opts.minProductiveRuns,
-      binaryScale,
+      binaryScale: groupedBinary ? undefined : obj.binaryScale,
+      continuous: groupedBinary,
     })
     const bootstrap =
       improvement.bootstrap ??
