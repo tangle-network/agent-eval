@@ -6,6 +6,15 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ## [3.0.0] — 2026-12-03
 
+### Migrating search ledgers and arm readings
+
+- The default search kernel has a new execution revision. To continue work started by an older `runOptimization` kernel, preserve its ledger and open a derived search in a new run directory or with a new `searchLedger`. Keep the shared final-evidence ledger across searches so exposed units stay spent.
+- The claim rule changed from `tangle.search-claim.2026-09` to `tangle.search-claim.2026-12`. Verify a historical claim with the release that wrote it. Use the new rule for new claims.
+- Callers of the prerelease plan API should rename `settings.onUnresolvable` to `settings.refuseUnresolvable`. The claim form still has its own `onUnresolvable` setting. For plans that used `claim.underpowered: 'estimate'` to test every finalist, select `'test-every'`. The new `'estimate'` uses the kernel's claim rule.
+- `ArmPopulationReading` now requires `formationRate`. Callers constructing this type can compute the field with `formationRate` from `@tangle-network/agent-eval/experiment` using the assigned cells, including cells whose formation is unknown.
+
+### Changes
+
 - Pin the plan's claim-power figures to the merged claim's power check
 - Read every pinned claim-power figure of the plan tests in one run
 - Expect the stored plan in the default optimization header
