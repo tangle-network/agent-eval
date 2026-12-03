@@ -540,9 +540,7 @@ function optimizationResult<TScenario extends Scenario, TArtifact>(
     }),
     paretoFrontier: nodes.frontier(state),
     ...(result.claim ? { searchClaim: result.claim } : {}),
-    ...(result.claimVerification
-      ? { searchClaimVerification: result.claimVerification }
-      : {}),
+    ...(result.claimVerification ? { searchClaimVerification: result.claimVerification } : {}),
   }
 }
 
