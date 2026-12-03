@@ -1,16 +1,14 @@
 # Agent organization, accuracy and cost
 
-The [current protocol](protocol.md) compares solo and four-peer organization on the original 23-problem development panel. An identical-arm pair precedes the comparison. Both arms receive the same aggregate token allowance in three independent repetitions. The cost projection uses list prices after settlement. Inference at equal realized dollars and a recommendation for an unseen population require later measurements.
+The [current protocol](protocol.md) uses a common retrospective list-price dollar cap for solo and four-peer searches. Three exposed pilot observations on the same problem set that cap before the paired comparison begins. Two independently seeded solo assignments were submitted before the dollar amendment. The next pilot uses four peers on the first solo seed. The 23-problem paired roster retains three repeats per arm. This development study can estimate cost to the first correct candidate, selected-answer accuracy under the cap and within-arm noise.
 
-The [registered rows](assignments.jsonl) contain only case identifiers, arm, sequence and seed. The [roster](roster.json) preserves all assigned problems and flags the genuine first-attempt lone misses and deterministic answer-key subset. A solver receives one question with no reference or source ID. The private grader uses the pinned objective.py comparison. A different-family grading audit and wrong-answer controls measure the external judge's errors separately.
-
-The [original registration](initial/protocol.md) is retained as sealed. No original decision cells ran before the amendment. The [amendment journal](protocol-amendments.jsonl) preserves the timestamp, actor, prior definition and replacement digest. Verify the initial protocol and both amendments and the committed schedules from the repository root:
+[Original registration](initial/protocol.md), [first amendment](amendments/01/protocol.md), [second amendment](amendments/02/protocol.md) and the [append-only journal](protocol-amendments.jsonl) preserve what was known at each decision. Verify the seals and schedule from the repository root.
 
 ```sh
 pnpm exec tsx benchmarks/agent-organization/verify-registration.ts
 ```
 
-To regenerate the pilot assignment order, run `python3 prepare.py INPUTS OUTPUT` from this directory. INPUTS contains panel.json (each month’s problem list from the pinned upstream results/runs.json), the reproduced runs.csv and private keys.json (a month-to-problem-to-reference mapping from the pinned releases in the original protocol). OUTPUT must be an existing empty private directory. The schedule generation uses historical outcomes and key classes only. No prospective output feeds the draw.
+Rebuild the schedule with `python3 prepare.py INPUTS OUTPUT` from this directory. INPUTS contains the pinned panel, reproduced runs.csv and private month-to-problem reference map described in the original protocol. OUTPUT is a private empty directory. The development draws consume zero sealed-test units.
 
 The [historical receipt](historical-replay.json) records a byte-identical reproduction of all four upstream tables. The deterministic scoring fixtures are separate from decision outcomes. [Pinned historical methods and source data](https://github.com/lattimerbarrett/agent-management-science-results/tree/01d0d184fbe47448c908afdca060dee4e1374b6a/prover)
 

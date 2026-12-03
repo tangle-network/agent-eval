@@ -1,5 +1,6 @@
 {"arm": "solo", "case": "october/p33", "order": 1, "phase": "noise", "repeat": 1, "seed": "6dc1d15b5a158f3d"}
 {"arm": "solo", "case": "october/p33", "order": 1, "phase": "noise", "repeat": 2, "seed": "40aac6dafa2db14f"}
+{"arm": "peers-4", "case": "october/p33", "order": 2, "phase": "cost-calibration", "repeat": 1, "seed": "6dc1d15b5a158f3d"}
 {"arm": "solo", "case": "september/p9", "order": 1, "phase": "paired", "repeat": 1, "seed": "4c3dd50244cd5100"}
 {"arm": "peers-4", "case": "september/p9", "order": 2, "phase": "paired", "repeat": 1, "seed": "4c3dd50244cd5100"}
 {"arm": "peers-4", "case": "october/p28", "order": 1, "phase": "paired", "repeat": 1, "seed": "7366b80376184cc7"}

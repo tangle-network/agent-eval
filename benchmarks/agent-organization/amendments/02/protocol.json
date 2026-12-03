@@ -1,0 +1,249 @@
+{
+  "spec": {
+    "id": "organization-equal-dollars-20261202",
+    "hypothesis": "At fixed token allocation, measured solo and four-peer organizations can differ in first key-correct work and final accuracy on the historically hard, objectively keyed stratum.",
+    "arms": [
+      {
+        "id": "solo",
+        "role": "control",
+        "policyDigest": "61df06c5c4464dc39054157b6da86a592431a69074591086e2a0dff5969b0f28",
+        "pins": {
+          "protocolSha256": "61df06c5c4464dc39054157b6da86a592431a69074591086e2a0dff5969b0f28",
+          "rosterSha256": "1b460353168ae0abb5b945eb36d20c955a22c5a9f94291129d1763442e5ef1e6",
+          "assignmentsSha256": "ab62ac9bc5b8e1f3f39b86341fc9e41bf2aa0dcbdb995e50cc23785664d4bbb3",
+          "objectiveGraderSha256": "59299528483f931ced155579d92609cc69427545e021c76da05aa5da5e082ee2",
+          "mathRubricSha256": "6682e4ac29ea5579c0d6d7f33339e3167309504dd986a9492706521397b39a49",
+          "historicalRevision": "01d0d184fbe47448c908afdca060dee4e1374b6a",
+          "initialSeal": "f925117620e6525e1c88f65d70fd2d3d30345a2277ae243751b7f87c37e57199",
+          "configuredModel": "gpt-6.2-astra",
+          "effort": "medium",
+          "credential": "Codex subscription",
+          "aggregateTokensPerCell": 400000,
+          "independentRepeats": 3,
+          "primarySet": "historical first-lone misses with numeric or closed literal key",
+          "secondFamilyAudit": "claude-code/claude-opus-5-5 on existing subscription",
+          "pendingEconomicBasis": "after-settlement list price",
+          "asAssigned": true,
+          "developmentOnly": true,
+          "search": "solo"
+        }
+      },
+      {
+        "id": "peers-4",
+        "role": "treatment",
+        "policyDigest": "61df06c5c4464dc39054157b6da86a592431a69074591086e2a0dff5969b0f28",
+        "pins": {
+          "protocolSha256": "61df06c5c4464dc39054157b6da86a592431a69074591086e2a0dff5969b0f28",
+          "rosterSha256": "1b460353168ae0abb5b945eb36d20c955a22c5a9f94291129d1763442e5ef1e6",
+          "assignmentsSha256": "ab62ac9bc5b8e1f3f39b86341fc9e41bf2aa0dcbdb995e50cc23785664d4bbb3",
+          "objectiveGraderSha256": "59299528483f931ced155579d92609cc69427545e021c76da05aa5da5e082ee2",
+          "mathRubricSha256": "6682e4ac29ea5579c0d6d7f33339e3167309504dd986a9492706521397b39a49",
+          "historicalRevision": "01d0d184fbe47448c908afdca060dee4e1374b6a",
+          "initialSeal": "f925117620e6525e1c88f65d70fd2d3d30345a2277ae243751b7f87c37e57199",
+          "configuredModel": "gpt-6.2-astra",
+          "effort": "medium",
+          "credential": "Codex subscription",
+          "aggregateTokensPerCell": 400000,
+          "independentRepeats": 3,
+          "primarySet": "historical first-lone misses with numeric or closed literal key",
+          "secondFamilyAudit": "claude-code/claude-opus-5-5 on existing subscription",
+          "pendingEconomicBasis": "after-settlement list price",
+          "asAssigned": true,
+          "developmentOnly": true,
+          "search": "peers(4)"
+        }
+      }
+    ],
+    "outcome": {
+      "kind": "binary",
+      "source": "frozen objective grader and private reference",
+      "pass": "one selected final answer matches the key; formation is recorded as assigned",
+      "droppedRollouts": "forbidden"
+    },
+    "sealedSubsets": {
+      "panel": [
+        "september/p41",
+        "october/p15",
+        "october/p33",
+        "september/p43",
+        "october/p40",
+        "september/p12",
+        "october/p45",
+        "september/p48",
+        "october/p11",
+        "october/p29",
+        "september/p25",
+        "september/p37",
+        "october/p24",
+        "october/p42",
+        "september/p1",
+        "october/p28",
+        "september/p30",
+        "october/p13",
+        "october/p22",
+        "october/p41",
+        "september/p9",
+        "october/p39",
+        "october/p38"
+      ],
+      "hardObjective": [
+        "october/p33",
+        "september/p43",
+        "september/p12",
+        "september/p48",
+        "september/p1",
+        "october/p22"
+      ],
+      "hardAll": [
+        "september/p41",
+        "october/p15",
+        "october/p33",
+        "september/p43",
+        "october/p40",
+        "september/p12",
+        "october/p45",
+        "september/p48",
+        "october/p11",
+        "october/p29",
+        "october/p24",
+        "october/p42",
+        "september/p1",
+        "october/p28",
+        "october/p13",
+        "october/p22",
+        "october/p41",
+        "september/p9",
+        "october/p39"
+      ],
+      "noise": [
+        "october/p33"
+      ]
+    },
+    "estimands": {
+      "peers-minus-solo": {
+        "kind": "paired-mean-diff",
+        "armField": "arm",
+        "treatment": "peers-4",
+        "control": "solo",
+        "pairBy": "caseRepeatId",
+        "value": "primaryPass",
+        "missing": "zero-diff"
+      }
+    },
+    "intervals": {
+      "peers-minus-solo": {
+        "kind": "cluster-bootstrap",
+        "clusterBy": "caseId",
+        "value": "pairedDiff",
+        "resamples": 20000,
+        "seed": 20261202,
+        "level": 0.95,
+        "method": "percentile"
+      }
+    },
+    "gates": {
+      "roster": {
+        "kind": "population-reproducibility",
+        "joinOn": "assignmentId",
+        "compare": [
+          "caseId",
+          "repeat",
+          "arm",
+          "seed",
+          "order",
+          "phase"
+        ],
+        "maxChangedRows": 0
+      },
+      "checker": {
+        "kind": "oracle-determinism",
+        "unit": "suite",
+        "replicates": 2,
+        "maxFlipRate": 0
+      },
+      "requestedModel": {
+        "kind": "identity",
+        "field": "configured-model",
+        "op": "basename-eq",
+        "onFail": "abort"
+      }
+    },
+    "halt": {
+      "when": {
+        "kind": "any-gate-failed",
+        "gates": [
+          "roster",
+          "checker",
+          "requestedModel"
+        ]
+      },
+      "action": "refuse-spend",
+      "report": "settling-n"
+    },
+    "decision": {
+      "kind": "report-only",
+      "estimands": [
+        "peers-minus-solo"
+      ],
+      "intervals": [
+        "peers-minus-solo"
+      ],
+      "perRow": [
+        "phase",
+        "caseId",
+        "repeat",
+        "order",
+        "seed",
+        "arm",
+        "configuredModel",
+        "observedModel",
+        "allocatedTokens",
+        "freshInput",
+        "cacheRead",
+        "cacheWrite",
+        "output",
+        "reasoning",
+        "wallSeconds",
+        "seatWindowBefore",
+        "seatWindowAfter",
+        "seatWindowReset",
+        "sandboxUsd",
+        "listUsdAfterSettle",
+        "listPriceBasis",
+        "formation",
+        "primaryPass",
+        "firstCorrectTokens",
+        "firstCorrectListUsd",
+        "firstCorrectWallSeconds",
+        "censorReason",
+        "approved",
+        "secondFamilyVerdict",
+        "graderControl",
+        "captureCoverage"
+      ]
+    },
+    "seed": 20261202
+  },
+  "digest": "d17f6877d4af93e541ee92b1f132782c60d8fcfbaa434f6a834f552db91087be",
+  "algo": "sha256-rfc8785",
+  "sealedAt": "2026-12-02T22:54:13.617Z",
+  "initialDigest": "f925117620e6525e1c88f65d70fd2d3d30345a2277ae243751b7f87c37e57199",
+  "amendments": [
+    {
+      "at": "2026-12-02T23:28:59.899Z",
+      "reason": "Program lead selected reused solo and peers(4), a hard-stratum equal-token pilot and A/A before expansion; archived all former assignments unexecuted.",
+      "blind": [
+        "No prospective noise, solo, peer or third-arm outcome has been seen. Only public historical results, key and roster metadata, synthetic grading fixtures and constant-baseline controls were examined."
+      ],
+      "digest": "04668a0e9bf9fe366f86a8e3537b470771da6bc9db8a39c19374a5a2a21c78c1"
+    },
+    {
+      "at": "2026-12-02T23:41:41.886Z",
+      "reason": "Lead authorized pressing the all-eligible subscription pool now, retaining per-session seat identity, configured model and after-turn token usage.",
+      "blind": [
+        "No prospective cell has started and no prospective solver answer has been seen. Only historical replay, control fixtures, task metadata and seat availability were visible."
+      ],
+      "digest": "d17f6877d4af93e541ee92b1f132782c60d8fcfbaa434f6a834f552db91087be"
+    }
+  ]
+}

@@ -31,6 +31,8 @@ rows=[]
 for wave in [1,2]:
     rows.append({'phase':'noise','case':first_case,'arm':'solo','repeat':wave,'order':1,
                  'seed':rank('noise',first_case,wave)[:16]})
+rows.append({'phase':'cost-calibration','case':first_case,'arm':'peers-4','repeat':1,'order':2,
+             'seed':rows[0]['seed']})
 for wave in [1,2,3]:
     for item in sorted(cases,key=lambda r:rank('case-order',wave,r['case'])):
         case=item['case']

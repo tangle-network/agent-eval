@@ -11,15 +11,21 @@ async function verify() {
   const initial = JSON.parse(read('initial/protocol.json').toString())
   const current = JSON.parse(read('protocol.json').toString())
   const journal = read('protocol-amendments.jsonl').toString().trim().split('\n').map(line => JSON.parse(line))
-  const pilot = JSON.parse(read('amendments/01/protocol.json').toString())
-  assert.equal(journal.length, 3)
-  assert.equal(journal[0].digest, initial.digest)
-  assert.equal(journal[1].previousDigest, initial.digest)
-  assert.equal(journal[1].digest, pilot.digest)
-  assert.equal(journal[2].previousDigest, pilot.digest)
-  assert.equal(journal[2].digest, current.digest)
-  assert.equal(await verifySealedExperiment(pilot), true)
-  assert.equal(createHash('sha256').update(read('amendments/01/protocol.md')).digest('hex'), pilot.spec.arms[0].pins.protocolSha256)
+  const previous = ['amendments/01/', 'amendments/02/'].map(prefix => ({
+    prefix, protocol: JSON.parse(read(prefix + 'protocol.json').toString()),
+  }))
+  const revisions = [initial, ...previous.map(x => x.protocol), current]
+  assert.equal(journal.length, revisions.length)
+  for (const [index, revision] of revisions.entries()) {
+    assert.equal(await verifySealedExperiment(revision), true)
+    assert.equal(journal[index].digest, revision.digest)
+    if (index > 0) assert.equal(journal[index].previousDigest, revisions[index - 1].digest)
+  }
+  for (const { prefix, protocol } of previous) {
+    const pins = protocol.spec.arms[0].pins
+    assert.equal(createHash('sha256').update(read(prefix + 'protocol.md')).digest('hex'), pins.protocolSha256)
+    assert.equal(createHash('sha256').update(read('amendments/02/assignments.jsonl')).digest('hex'), pins.assignmentsSha256)
+  }
   assert.equal(current.initialDigest, initial.digest)
   for (const [prefix, protocol] of [['initial/', initial], ['', current]] as const) {
     assert.equal(await verifySealedExperiment(protocol), true)
@@ -40,7 +46,13 @@ async function verify() {
   assert.equal(noise[0].case, noise[1].case)
   assert.notEqual(noise[0].seed, noise[1].seed)
   assert.ok(noise.every(row => row.arm === 'solo'))
-  assert.equal(schedule.length, noise.length + roster.length * 3 * 2)
+  const calibration = schedule.filter(row => row.phase === 'cost-calibration')
+  assert.equal(calibration.length, 1)
+  assert.deepEqual(calibration[0], { ...noise[0], arm: 'peers-4', order: 2, phase: 'cost-calibration' })
+  assert.equal(schedule.indexOf(calibration[0]), 2)
+  assert.equal(schedule.length, noise.length + calibration.length + roster.length * 3 * 2)
+  assert.equal(current.spec.arms[0].pins.commonCapUsd, null)
+  assert.ok(current.spec.arms.every((arm: { pins: { capUnit: string } }) => arm.pins.capUnit === 'estimated list USD for configured model'))
   for (const problem of roster) {
     for (const repeat of [1, 2, 3]) {
       const pair = schedule.filter(row => row.phase === 'paired' && row.case === problem.case && row.repeat === repeat)
@@ -49,7 +61,7 @@ async function verify() {
       assert.equal(pair[0].seed, pair[1].seed)
     }
   }
-  console.log('Verified the original registration and both amendments, their amendment chain and the A/A and paired pilot schedule', current.digest)
+  console.log('Verified the registration history, two solo and one team cost pilots, and the paired roster', current.digest)
 }
 verify().catch(error => {
   console.error(error)

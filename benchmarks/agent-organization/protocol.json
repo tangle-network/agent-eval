@@ -1,16 +1,16 @@
 {
   "spec": {
     "id": "organization-equal-dollars-20261202",
-    "hypothesis": "At fixed token allocation, measured solo and four-peer organizations can differ in first key-correct work and final accuracy on the historically hard, objectively keyed stratum.",
+    "hypothesis": "At a common retrospective dollar cap, solo and four-peer organizations can differ in cost to first key-correct candidate and selected-answer accuracy.",
     "arms": [
       {
         "id": "solo",
         "role": "control",
-        "policyDigest": "61df06c5c4464dc39054157b6da86a592431a69074591086e2a0dff5969b0f28",
+        "policyDigest": "07792138be7bb421d7995bb8a90f31c8ec9475864738e1c72b9565528031d232",
         "pins": {
-          "protocolSha256": "61df06c5c4464dc39054157b6da86a592431a69074591086e2a0dff5969b0f28",
+          "protocolSha256": "07792138be7bb421d7995bb8a90f31c8ec9475864738e1c72b9565528031d232",
           "rosterSha256": "1b460353168ae0abb5b945eb36d20c955a22c5a9f94291129d1763442e5ef1e6",
-          "assignmentsSha256": "ab62ac9bc5b8e1f3f39b86341fc9e41bf2aa0dcbdb995e50cc23785664d4bbb3",
+          "assignmentsSha256": "86b0593e1e72c25bdffc8be93a627daaf649522985b6858db49fbb5a92699a74",
           "objectiveGraderSha256": "59299528483f931ced155579d92609cc69427545e021c76da05aa5da5e082ee2",
           "mathRubricSha256": "6682e4ac29ea5579c0d6d7f33339e3167309504dd986a9492706521397b39a49",
           "historicalRevision": "01d0d184fbe47448c908afdca060dee4e1374b6a",
@@ -18,7 +18,11 @@
           "configuredModel": "gpt-6.2-astra",
           "effort": "medium",
           "credential": "Codex subscription",
-          "aggregateTokensPerCell": 400000,
+          "capUnit": "estimated list USD for configured model",
+          "pricingRevision": "b825516a1670ddbaf50d107a346307a59be7a2da",
+          "capEnforcement": "after settlement, through producing native harness turn",
+          "capSelection": "ceil median of three pilot-arm total dollar values to nearest quarter USD before nonpilot cells",
+          "commonCapUsd": null,
           "independentRepeats": 3,
           "primarySet": "historical first-lone misses with numeric or closed literal key",
           "secondFamilyAudit": "claude-code/claude-opus-5-5 on existing subscription",
@@ -31,11 +35,11 @@
       {
         "id": "peers-4",
         "role": "treatment",
-        "policyDigest": "61df06c5c4464dc39054157b6da86a592431a69074591086e2a0dff5969b0f28",
+        "policyDigest": "07792138be7bb421d7995bb8a90f31c8ec9475864738e1c72b9565528031d232",
         "pins": {
-          "protocolSha256": "61df06c5c4464dc39054157b6da86a592431a69074591086e2a0dff5969b0f28",
+          "protocolSha256": "07792138be7bb421d7995bb8a90f31c8ec9475864738e1c72b9565528031d232",
           "rosterSha256": "1b460353168ae0abb5b945eb36d20c955a22c5a9f94291129d1763442e5ef1e6",
-          "assignmentsSha256": "ab62ac9bc5b8e1f3f39b86341fc9e41bf2aa0dcbdb995e50cc23785664d4bbb3",
+          "assignmentsSha256": "86b0593e1e72c25bdffc8be93a627daaf649522985b6858db49fbb5a92699a74",
           "objectiveGraderSha256": "59299528483f931ced155579d92609cc69427545e021c76da05aa5da5e082ee2",
           "mathRubricSha256": "6682e4ac29ea5579c0d6d7f33339e3167309504dd986a9492706521397b39a49",
           "historicalRevision": "01d0d184fbe47448c908afdca060dee4e1374b6a",
@@ -43,7 +47,11 @@
           "configuredModel": "gpt-6.2-astra",
           "effort": "medium",
           "credential": "Codex subscription",
-          "aggregateTokensPerCell": 400000,
+          "capUnit": "estimated list USD for configured model",
+          "pricingRevision": "b825516a1670ddbaf50d107a346307a59be7a2da",
+          "capEnforcement": "after settlement, through producing native harness turn",
+          "capSelection": "ceil median of three pilot-arm total dollar values to nearest quarter USD before nonpilot cells",
+          "commonCapUsd": null,
           "independentRepeats": 3,
           "primarySet": "historical first-lone misses with numeric or closed literal key",
           "secondFamilyAudit": "claude-code/claude-opus-5-5 on existing subscription",
@@ -55,10 +63,10 @@
       }
     ],
     "outcome": {
-      "kind": "binary",
-      "source": "frozen objective grader and private reference",
-      "pass": "one selected final answer matches the key; formation is recorded as assigned",
-      "droppedRollouts": "forbidden"
+      "kind": "bounded-score",
+      "min": 0,
+      "max": 1,
+      "orientation": "lower-is-better"
     },
     "sealedSubsets": {
       "panel": [
@@ -126,7 +134,7 @@
         "treatment": "peers-4",
         "control": "solo",
         "pairBy": "caseRepeatId",
-        "value": "primaryPass",
+        "value": "restrictedCostFraction",
         "missing": "zero-diff"
       }
     },
@@ -219,12 +227,19 @@
         "approved",
         "secondFamilyVerdict",
         "graderControl",
-        "captureCoverage"
+        "captureCoverage",
+        "assignedListUsd",
+        "producingTurnListUsd",
+        "candidatePublicationListUsd",
+        "restrictedCostFraction",
+        "selectedAtCap",
+        "censoredAtDollarCap",
+        "comparisonEligible"
       ]
     },
     "seed": 20261202
   },
-  "digest": "d17f6877d4af93e541ee92b1f132782c60d8fcfbaa434f6a834f552db91087be",
+  "digest": "c62277854cb86bcb2ca7d5d6a0827f32076beb8804ea4cd3b73c5fee6699a2ac",
   "algo": "sha256-rfc8785",
   "sealedAt": "2026-12-02T22:54:13.617Z",
   "initialDigest": "f925117620e6525e1c88f65d70fd2d3d30345a2277ae243751b7f87c37e57199",
@@ -244,6 +259,15 @@
         "No prospective cell has started and no prospective solver answer has been seen. Only historical replay, control fixtures, task metadata and seat availability were visible."
       ],
       "digest": "d17f6877d4af93e541ee92b1f132782c60d8fcfbaa434f6a834f552db91087be"
+    },
+    {
+      "at": "2026-12-03T00:09:06.055Z",
+      "reason": "After the first development solo result, replace raw-token stopping with retrospective list-price cost to the first key-correct answer. Add a same-question four-peer calibration and require a sealed shared numeric dollar cutoff before nonpilot assignments.",
+      "blind": [
+        "The first solo selected-answer match and reported token mix were known. The second solo and all peer outcomes were unseen.",
+        "All 23 problems are historical development units. No sealed test case was used and no nonpilot outcome was viewed."
+      ],
+      "digest": "c62277854cb86bcb2ca7d5d6a0827f32076beb8804ea4cd3b73c5fee6699a2ac"
     }
   ]
 }
