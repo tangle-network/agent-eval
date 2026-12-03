@@ -124,7 +124,7 @@ risks list and the executive summary. Treat them as descriptive only.
   accumulating data) call those primitives directly; `researchReport`
   remains the single-look summary. Paper-grade pre-registration covers the
   static analysis; the sequential primitives cover the iterative one.
-- **Hierarchical Bayesian shrinkage across many candidates.** Future work.
+- **Shrinkage across many candidates.** Not applied in this report, which ranks on raw paired statistics. A search reports its nodes at means partially pooled toward their peers beside the raw ones (`searchReportedEstimates`, [search-ledger.md](search-ledger.md)).
   The current ranking is on raw paired statistics and over-credits the top
   candidate when many are tested. A Bayesian hierarchical model with a
   weakly informative prior would shrink each variant toward the grand mean,

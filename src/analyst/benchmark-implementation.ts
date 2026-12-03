@@ -155,6 +155,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
   'src/statistics/normalize-signed-zero.ts',
   'src/statistics/paired-binary.ts',
   'src/statistics/paired-tests.ts',
+  'src/statistics/partial-pooling.ts',
   'src/statistics/power-and-mde.ts',
   'src/statistics/random.ts',
   'src/statistics/rank-tests.ts',

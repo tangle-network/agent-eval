@@ -108,3 +108,16 @@ export {
   type RunNestedSearchOptions,
   runNestedSearch,
 } from './nested-search'
+
+// Lenses on how far to believe a search's numbers.
+
+export {
+  formatReportedEstimates,
+  formatScreenFalseDrop,
+  type ReportedEstimatesData,
+  type ReportedEstimatesSignal,
+  reportedEstimates,
+  type ScreenFalseDropData,
+  type ScreenFalseDropRung,
+  screenFalseDrop,
+} from './lenses'

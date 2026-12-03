@@ -3,7 +3,9 @@
  *
  *   agent-eval search ship <search-ledger.jsonl> --run-kind optimization|eval [--content full|digests]
  *   agent-eval search show <search-ledger.jsonl> [--tree] [--operator-yield] [--front] [--task-matrix]
- *                          [--edit-credit] [--landscape] [--skill-manifold] [--json]
+ *                          [--edit-credit] [--landscape] [--skill-manifold]
+ *                          [--estimates] [--screen] [--noise-floor]
+ *                          [--comparison-units=<n>] [--confidence=<c>] [--json]
  *   agent-eval search show <search-ledger.jsonl> [<search-ledger.jsonl> ...] --meta [--objective <key>] [--json]
  *
  * `ship` sends the ledger to the hosted store named by `TANGLE_INGEST_URL`,
@@ -31,6 +33,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { open, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { formatNoiseFloor, isNoiseFloorSearch, noiseFloor } from './campaign/noise-floor'
 import { replaySearchLedgerText } from './campaign/search-ledger'
 import type { SearchArtifactRef } from './campaign/search-ledger-types'
 import {
@@ -50,6 +53,8 @@ import { formatLandscape, landscape, surfaceTextEdits } from './search/lenses/la
 import { metaSearch } from './search/lenses/meta-search'
 import { renderMetaSearchText } from './search/lenses/meta-search-text'
 import { type OperatorYieldData, operatorYield } from './search/lenses/operator-yield'
+import { formatReportedEstimates, reportedEstimates } from './search/lenses/reported-estimates'
+import { formatScreenFalseDrop, screenFalseDrop } from './search/lenses/screen-false-drop'
 import { INSUFFICIENT_FROM } from './search/lenses/shared'
 import { formatSkillManifold, skillManifold } from './search/lenses/skill-manifold'
 import { type TaskMatrixData, taskMatrix } from './search/lenses/task-matrix'
@@ -65,7 +70,9 @@ const USAGE = `usage: agent-eval search <subcommand> ...
         Exits 1 when the store holds a different chain for the search.
 
   show <search-ledger.jsonl> [--tree] [--operator-yield] [--front] [--task-matrix]
-                              [--edit-credit] [--landscape] [--skill-manifold] [--json]
+                              [--edit-credit] [--landscape] [--skill-manifold]
+                              [--estimates] [--screen] [--noise-floor]
+                              [--comparison-units=<n>] [--confidence=<c>] [--json]
         Verifies the ledger and prints its search summary: the leading nodes
         against the root, the most recently discarded nodes and why, and a log
         of recent proposals. The same text a proposer reads as context, on the
@@ -90,6 +97,21 @@ const USAGE = `usage: agent-eval search <subcommand> ...
         --skill-manifold the node × unit score matrix factored into skill axes,
                          its cross-validated intrinsic dimension, and the unit
                          that best separates the leaders.
+        --estimates      what to report for each node beside its raw mean: its
+                         gain on test units where it ran them, else its mean
+                         partially pooled toward its peers; the selected node,
+                         the claim's finalists and the best-measured node.
+        --screen         how often the screen dropped a node that, measured one
+                         rung further, beat the median node it kept: from the
+                         nodes a random-promotion share advanced.
+        --noise-floor    for an A/A search: the within-run and between-run
+                         variance of a difference between two runs of one
+                         design and the false-win rate of the claim's
+                         decision, each with an interval, at the settings the
+                         A/A header carries.
+        --comparison-units=<n>, --confidence=<c>
+                         read --noise-floor at another comparison size or
+                         decision confidence than the header's.
         --json           prints the requested lenses as JSON instead of text.
 
   show <search-ledger.jsonl> [<search-ledger.jsonl> ...] --meta [--objective <key>] [--json]
@@ -152,8 +174,18 @@ async function runShowCommand(argv: string[]): Promise<number> {
   }
   if (argv.includes('--meta')) return await runShowMetaCommand(argv)
   const positional = argv.filter((arg) => !arg.startsWith('--'))
-  const flags = new Set(argv.filter((arg) => arg.startsWith('--')))
-  const unknown = [...flags].filter((flag) => !SHOW_FLAGS.has(flag))
+  const values = new Map<string, string>()
+  const flags = new Set<string>()
+  for (const arg of argv) {
+    if (!arg.startsWith('--')) continue
+    const equals = arg.indexOf('=')
+    if (equals < 0) flags.add(arg)
+    else values.set(arg.slice(0, equals), arg.slice(equals + 1))
+  }
+  const unknown = [
+    ...[...flags].filter((flag) => !SHOW_FLAGS.has(flag)),
+    ...[...values.keys()].filter((flag) => !SHOW_VALUE_FLAGS.has(flag)).map((flag) => `${flag}=`),
+  ]
   if (positional.length !== 1 || unknown.length > 0) {
     if (unknown.length > 0) process.stderr.write(`unknown flag ${unknown.join(', ')}\n`)
     process.stdout.write(`${USAGE}\n`)
@@ -165,7 +197,7 @@ async function runShowCommand(argv: string[]): Promise<number> {
   const state = replaySearchLedgerText(text, searchId, path)
   const split =
     state.header && state.header.splits.selection.tasks.length > 0 ? 'selection' : 'train'
-  const lenses = showLenses(state, path, flags)
+  const lenses = showLenses(state, path, flags, values)
   if (flags.has('--json')) {
     if (lenses.length === 0) {
       process.stderr.write('--json needs a lens flag\n')
@@ -238,12 +270,30 @@ const SHOW_FLAGS = new Set([
   '--task-matrix',
   '--landscape',
   '--skill-manifold',
+  '--estimates',
+  '--screen',
+  '--noise-floor',
 ])
+
+/** Flags that take a value, written `--name=value`. */
+const SHOW_VALUE_FLAGS = new Set(['--comparison-units', '--confidence'])
+
+/** A numeric `--name=value`; undefined when the flag is absent. */
+function numericFlag(values: ReadonlyMap<string, string>, name: string): number | undefined {
+  const text = values.get(name)
+  if (text === undefined) return undefined
+  const value = Number(text)
+  if (text.trim() === '' || !Number.isFinite(value)) {
+    throw new Error(`${name} needs a number, got ${JSON.stringify(text)}\n${USAGE}`)
+  }
+  return value
+}
 
 function showLenses(
   state: SearchStateView,
   ledgerPath: string,
   flags: ReadonlySet<string>,
+  values: ReadonlyMap<string, string> = new Map(),
 ): Array<{ name: string; result: unknown; text: string }> {
   const lenses: Array<{ name: string; result: unknown; text: string }> = []
   if (flags.has('--tree')) {
@@ -277,6 +327,28 @@ function showLenses(
   if (flags.has('--skill-manifold')) {
     const result = skillManifold(state)
     lenses.push({ name: 'skillManifold', result, text: formatSkillManifold(result) })
+  }
+  if (flags.has('--estimates')) {
+    const result = reportedEstimates(state)
+    lenses.push({ name: 'reportedEstimates', result, text: formatReportedEstimates(result) })
+  }
+  if (flags.has('--screen')) {
+    const result = screenFalseDrop(state)
+    lenses.push({ name: 'screenFalseDrop', result, text: formatScreenFalseDrop(result) })
+  }
+  if (flags.has('--noise-floor')) {
+    const comparisonUnits = numericFlag(values, '--comparison-units')
+    const confidence = numericFlag(values, '--confidence')
+    const result = isNoiseFloorSearch(state)
+      ? noiseFloor(state, {
+          ...(comparisonUnits === undefined ? {} : { comparisonUnits }),
+          ...(confidence === undefined ? {} : { confidence }),
+        })
+      : null
+    const text = result
+      ? formatNoiseFloor(result)
+      : `noise floor: this search did not run as an A/A (expansion policy ${state.header?.policy.expansion ?? 'unknown'})`
+    lenses.push({ name: 'noiseFloor', result, text })
   }
   return lenses
 }

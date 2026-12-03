@@ -53,7 +53,7 @@ export function buildMethodology(ctx: {
     'Paired t-test rejected: not robust to the heavy-tailed score distributions common in agent benchmarks.',
     'Unpaired Mann–Whitney rejected: matched scenarios make pairing free; unpaired throws away that variance reduction.',
     'Sequential / always-valid inference (e-values, mSPRT) is the right tool for iterative sweeps and is out of scope for this single-look report — preregister and run once, or wrap this report in an alpha-spending schedule.',
-    'Hierarchical Bayesian shrinkage across many candidates is future work; the current ranking uses raw paired statistics.',
+    'Shrinkage across many candidates is not applied here: this report ranks on raw paired statistics. A search reports its nodes beside their raw means at estimates partially pooled toward their peers (`partialPooling` in `/statistics`, through `searchReportedEstimates`).',
   ]
   const whenNotToApply: string[] = [
     `Paired N below ${RESEARCH_REPORT_HARD_PAIR_FLOOR} on any candidate — the bootstrap CI is degenerate.`,

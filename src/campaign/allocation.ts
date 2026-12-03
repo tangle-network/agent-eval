@@ -8,12 +8,20 @@
  * (`pruned`). Those are rank decisions: they spend budget and claim nothing.
  * Expansion (which parent, which operator) belongs to the `SearchPolicy`; the
  * claim belongs to the claim step.
+ *
+ * A rank is a screen. It ranks raw means on a few units with no interval, so
+ * it drops some nodes that are better than the ones it keeps, and the rate is
+ * not controlled. Validity lives in the claim, which reads units the screen
+ * never saw. `asha` can advance a random share of the nodes its rank leaves
+ * (`SEARCH_RANDOM_PROMOTION_RULE`) to measure them one rung further; the ones
+ * the rank never advances are a random sample of what the screen dropped,
+ * which the `screenFalseDrop` lens reads.
  */
 
-import { compareCodeUnits } from '../ledger-core/canonical'
+import { compareCodeUnits, hashCanonical } from '../ledger-core/canonical'
 import { minimumPairsForPairedDeltaTest } from '../paired-delta-test'
 import { mulberry32 } from '../statistics/random'
-import { estimateNode } from './estimate-node'
+import { estimateNode, seedFromDigest } from './estimate-node'
 import type {
   NodeEstimate,
   SearchCellStage,
@@ -68,6 +76,13 @@ export interface SearchAllocationSchedule {
   /** Train feedback every non-root node also runs; the root runs it too. */
   feedback: { units: number; tasks: number }
 }
+
+/**
+ * The rule an `advanced` decision records when `asha`'s random-promotion share
+ * moved a node the rank had not advanced. Every other `advanced` decision is a
+ * rank promotion under the allocator's own name.
+ */
+export const SEARCH_RANDOM_PROMOTION_RULE = 'random-promotion'
 
 export interface SearchAllocator {
   /** Recorded as the search's `policy.allocation`. */
@@ -160,6 +175,20 @@ export interface AshaOptions {
   /** How a rung beyond the first chooses the units it adds. Default: the
    * next units of the seeded permutation. */
   extend?: SearchUnitExtension
+  /**
+   * Share of a rung's finishers drawn for measurement one rung further, from 0
+   * to 1. Default 0: none. A node's draw is fixed by the search seed, the node
+   * and the rung, before its rank is read, so the drawn nodes are a random
+   * sample of the finishers and a replayed search draws the same ones. A drawn
+   * node the rank advances is a rank promotion. A drawn node outside the top
+   * advances under `SEARCH_RANDOM_PROMOTION_RULE` and is measured on the next
+   * rung without being ranked there; the drawn nodes the rank never advances
+   * are a random sample of the nodes the screen dropped, measured on units the
+   * screen never read (`screenFalseDrop`). Measurement only: the rank advances
+   * the same nodes at every rung as without the share, apart from the order
+   * in which their cells finish.
+   */
+  randomPromotion?: number
 }
 
 /**
@@ -192,7 +221,9 @@ export interface SearchUnitExtension {
 
 /**
  * Asynchronous successive halving (Li et al., 2020) over one seeded
- * permutation of the ranked split's units, fixed by the search's seed.
+ * permutation of the ranked split's units, fixed by the search's seed. It is a
+ * screen: it decides which nodes get more measurement and is no evidence that
+ * a node it kept is better than one it dropped.
  *
  * Rung k is the first `units × 2^k` units of the permutation; the top rung is
  * every unit. The root runs every unit before anything else, so every rung
@@ -207,6 +238,16 @@ export interface SearchUnitExtension {
  * the set grows as more nodes finish. At close a waiting node is pruned with
  * its rank. The ranked split is selection, or train when a search declares no
  * selection split, as the policy's.
+ *
+ * With `randomPromotion`, a node drawn on rung k that finished outside the
+ * top advances to rung k + 1 under `SEARCH_RANDOM_PROMOTION_RULE`, to be
+ * measured there. It keeps its place in rung k's ranks, and rung k + 1 ranks
+ * only the nodes that reached it by rank, so neither its quota nor its ranks
+ * change. When a later finisher moves it into rung k's top, the rank advances
+ * it too, recorded as a second `advanced` decision to rung k + 1 under the
+ * allocator's name, and it joins rung k + 1's ranks. A drawn node the rank
+ * never advanced is pruned at close. Only nodes that reached a rung by rank
+ * are drawn on it.
  */
 export function asha(options: AshaOptions = {}): SearchAllocator {
   const firstRung = minimumPairsForPairedDeltaTest()
@@ -216,10 +257,10 @@ export function asha(options: AshaOptions = {}): SearchAllocator {
   const trainUnits = nonNegativeInteger('asha', 'trainUnits', options.trainUnits ?? 2)
   const reps = positiveInteger('asha', 'reps', options.reps ?? 1)
   const extend = options.extend ?? null
-  const name =
-    units === firstRung && eta === 3 && trainUnits === 2 && reps === 1 && extend === null
-      ? 'asha'
-      : `asha(units=${units},eta=${eta},train=${trainUnits},reps=${reps}${extend ? `,extend=${extend.name}` : ''})`
+  const randomPromotion = share('asha', 'randomPromotion', options.randomPromotion ?? 0)
+  const name = ashaName({ units, eta, trainUnits, reps, extend, randomPromotion }, firstRung)
+  const drawn = (state: SearchStateView, nodeId: string, rung: number): boolean =>
+    randomPromotion > 0 && promotionDraw(state.header!, nodeId, rung) < randomPromotion
   const layouts = new WeakMap<SearchOpenedEvent, AshaLayout>()
   const extensions = new WeakMap<
     SearchOpenedEvent,
@@ -346,8 +387,11 @@ export function asha(options: AshaOptions = {}): SearchAllocator {
       if (node.status === 'invalid') continue
       const root = node.nodeId === rootId
       let advancedTo = 0
-      for (const { decision } of node.decisions) {
-        if (decision.status === 'advanced') advancedTo = Math.max(advancedTo, decision.rung)
+      let rankedTo = 0
+      for (const { decision, rule } of node.decisions) {
+        if (decision.status !== 'advanced') continue
+        advancedTo = Math.max(advancedTo, decision.rung)
+        if (rule !== SEARCH_RANDOM_PROMOTION_RULE) rankedTo = Math.max(rankedTo, decision.rung)
       }
       const rung = root ? layout.top : Math.min(advancedTo, layout.top)
       // A rung is finished when every one of its cells exists, none can still
@@ -378,6 +422,7 @@ export function asha(options: AshaOptions = {}): SearchAllocator {
         root,
         open,
         rung,
+        rankRung: root ? layout.top : Math.min(rankedTo, layout.top),
         finished,
         means,
       })
@@ -385,7 +430,9 @@ export function asha(options: AshaOptions = {}): SearchAllocator {
     return standing
   }
 
-  /** The nodes that finished rung k, best first; an unscored unit ranks last. */
+  /** The nodes that reached rung k by rank and finished it, best first; an
+   * unscored unit ranks last. A node the random-promotion share moved to rung
+   * k is not ranked there until the rank advances it too. */
   const ranking = (
     state: SearchStateView,
     layout: AshaLayout,
@@ -396,7 +443,7 @@ export function asha(options: AshaOptions = {}): SearchAllocator {
     const sign = state.header!.objective.direction === 'maximize' ? 1 : -1
     const ranked: Ranked[] = []
     for (const entry of standing) {
-      if (entry.finished < k) continue
+      if (entry.finished < k || entry.rankRung < k) continue
       let sum = 0
       let complete = true
       for (const unitId of rungUnits) {
@@ -456,18 +503,43 @@ export function asha(options: AshaOptions = {}): SearchAllocator {
       for (let k = layout.top - 1; k >= 0; k--) {
         const ranked = ranking(state, layout, standing, k)
         const top = Math.floor(ranked.length / eta)
-        for (let index = 0; index < top; index++) {
-          const entry = ranked[index]!
-          if (!entry.open || entry.root || entry.mean === null) continue
-          if (entry.finished !== k || entry.rung !== k) continue
-          decisions.push({
-            nodeId: entry.nodeId,
-            decision: { status: 'advanced', rung: k + 1 },
-            basis: estimateNode(state, entry.nodeId, { against: rootId, split: layout.split }),
-            rule: name,
-            reason: reason(ranked, index, k, layout),
-          })
-        }
+        ranked.forEach((entry, index) => {
+          if (!entry.open || entry.root || entry.mean === null) return
+          const ranks = reason(ranked, index, k, layout)
+          const basis = () =>
+            estimateNode(state, entry.nodeId, { against: rootId, split: layout.split })
+          if (entry.rung === k + 1 && entry.rankRung === k) {
+            // Drawn earlier from outside the top; the rank now advances it too.
+            if (index < top) {
+              decisions.push({
+                nodeId: entry.nodeId,
+                decision: { status: 'advanced', rung: k + 1 },
+                basis: basis(),
+                rule: name,
+                reason: `${ranks}; the random-promotion share had already moved it to rung ${k + 1}`,
+              })
+            }
+            return
+          }
+          if (entry.finished !== k || entry.rung !== k) return
+          if (index < top) {
+            decisions.push({
+              nodeId: entry.nodeId,
+              decision: { status: 'advanced', rung: k + 1 },
+              basis: basis(),
+              rule: name,
+              reason: ranks,
+            })
+          } else if (drawn(state, entry.nodeId, k)) {
+            decisions.push({
+              nodeId: entry.nodeId,
+              decision: { status: 'advanced', rung: k + 1 },
+              basis: basis(),
+              rule: SEARCH_RANDOM_PROMOTION_RULE,
+              reason: `${ranks}; outside the top, drawn by the random-promotion share ${randomPromotion} to be measured on rung ${k + 1} without a rank there`,
+            })
+          }
+        })
       }
       return decisions
     },
@@ -483,9 +555,20 @@ export function asha(options: AshaOptions = {}): SearchAllocator {
         const top = Math.floor(ranked.length / eta)
         ranked.forEach((entry, index) => {
           if (!entry.open || entry.root || entry.nodeId === keep) return
+          if (entry.rung === k + 1 && entry.rankRung === k) {
+            decisions.push({
+              nodeId: entry.nodeId,
+              decision: { status: 'pruned' },
+              basis: estimateNode(state, entry.nodeId, { against: rootId, split: layout.split }),
+              rule: name,
+              reason: `${reason(ranked, index, k, layout)}; the random-promotion share measured it on rung ${k + 1}, and the rank never advanced it from rung ${k}`,
+            })
+            return
+          }
           if (entry.finished !== k || entry.rung !== k || entry.means.size === 0) return
+          const earned = index < top || drawn(state, entry.nodeId, k)
           const why =
-            index < top && entry.mean !== null
+            earned && entry.mean !== null
               ? `it earned rung ${k + 1}, but the cap, the cell limit or the deadline did not admit its cells`
               : 'it waited outside the top when the search closed'
           decisions.push({
@@ -500,6 +583,79 @@ export function asha(options: AshaOptions = {}): SearchAllocator {
       return decisions
     },
   }
+}
+
+/** `asha` for the defaults; otherwise every setting, so the ledger names them. */
+function ashaName(
+  settings: {
+    units: number
+    eta: number
+    trainUnits: number
+    reps: number
+    extend: SearchUnitExtension | null
+    randomPromotion: number
+  },
+  firstRung: number,
+): string {
+  const { units, eta, trainUnits, reps, extend, randomPromotion } = settings
+  if (
+    units === firstRung &&
+    eta === 3 &&
+    trainUnits === 2 &&
+    reps === 1 &&
+    extend === null &&
+    randomPromotion === 0
+  ) {
+    return 'asha'
+  }
+  const optional = `${extend ? `,extend=${extend.name}` : ''}${randomPromotion > 0 ? `,random=${randomPromotion}` : ''}`
+  return `asha(units=${units},eta=${eta},train=${trainUnits},reps=${reps}${optional})`
+}
+
+const PROMOTION_DRAWS = new WeakMap<SearchOpenedEvent, Map<string, number>>()
+
+/**
+ * Whether the random-promotion share of the search's `asha` allocator draws
+ * `nodeId` on `rung`, whether or not the budget then admitted its promotion.
+ * The share is read from the allocator name the header records; false for a
+ * search that ran without one.
+ */
+export function searchRandomPromotionDrawn(
+  state: SearchStateView,
+  nodeId: string,
+  rung: number,
+): boolean {
+  const header = state.header
+  if (!header) return false
+  const match = /^asha\(.*,random=([^,)]+)\)$/.exec(header.policy.allocation)
+  const randomShare = match ? Number(match[1]) : 0
+  return randomShare > 0 && promotionDraw(header, nodeId, rung) < randomShare
+}
+
+/**
+ * A node's draw for one rung, uniform on [0, 1). It is a function of the
+ * search seed, the node and the rung alone, so a decision that reads it stays
+ * a function of the ledger.
+ */
+function promotionDraw(header: SearchOpenedEvent, nodeId: string, rung: number): number {
+  let draws = PROMOTION_DRAWS.get(header)
+  if (!draws) {
+    draws = new Map()
+    PROMOTION_DRAWS.set(header, draws)
+  }
+  const key = `${rung}\u0000${nodeId}`
+  let draw = draws.get(key)
+  if (draw === undefined) {
+    const digest = hashCanonical({
+      draw: 'random-promotion',
+      seed: header.policy.seed,
+      nodeId,
+      rung,
+    })
+    draw = mulberry32(seedFromDigest(digest))()
+    draws.set(key, draw)
+  }
+  return draw
 }
 
 interface AshaLayout {
@@ -528,6 +684,9 @@ interface Standing {
   open: boolean
   /** The rung the node is measured through (the top for the root). */
   rung: number
+  /** The deepest rung it reached by rank (the top for the root): below `rung`
+   * only for a node the random-promotion share moved. */
+  rankRung: number
   /** The deepest rung it finished. */
   finished: number
   means: Map<string, number>
@@ -616,6 +775,13 @@ function positiveInteger(owner: string, name: string, value: number): number {
 function nonNegativeInteger(owner: string, name: string, value: number): number {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new TypeError(`${owner}: ${name} must be a non-negative integer, got ${String(value)}`)
+  }
+  return value
+}
+
+function share(owner: string, name: string, value: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+    throw new TypeError(`${owner}: ${name} must be a number from 0 to 1, got ${String(value)}`)
   }
   return value
 }
