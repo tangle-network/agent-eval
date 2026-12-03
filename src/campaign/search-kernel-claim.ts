@@ -86,8 +86,7 @@ export class SearchKernelClaim {
     // The first screening round is the larger of one proposal and the intake,
     // whose children are all screened before the first proposal, and the
     // intake's own price.
-    const { childrenPerProposal, intakeChildren, intakeReservationUsd } =
-      this.host.options.proposer
+    const { childrenPerProposal, intakeChildren, intakeReservationUsd } = this.host.options.proposer
     const screens =
       Math.max(childrenPerProposal ?? 1, intakeChildren ?? 0) *
       this.host.options.allocation.screenSize(this.host.state)
