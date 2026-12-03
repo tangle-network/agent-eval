@@ -20,7 +20,7 @@ import {
 import type { SearchClaimPlan } from './search-claim'
 import { CLAIM_OPERATION, type RunSearchOptions } from './search-kernel-contract'
 import type { SearchRecorder } from './search-ledger-recording'
-import type { SearchTask } from './search-ledger-types'
+import type { SearchOpenedEvent, SearchTask } from './search-ledger-types'
 import type { SearchStateView } from './search-state'
 import type { MutableSurface, Scenario } from './types'
 
@@ -51,6 +51,16 @@ export function captureFinalEvidencePolicy(policy: FinalEvidencePolicy): FinalEv
           sourceDigestByScenarioId: new Map(policy.sourceDigestByScenarioId),
         }),
   })
+}
+
+/** Capture an optional policy, requiring one for a claim with a registered minimum. */
+export function captureClaimEvidencePolicy(
+  claim: EvaluationClaim | undefined,
+  policy: FinalEvidencePolicy | undefined,
+): FinalEvidencePolicy | undefined {
+  if (claim?.requiredFinalUnits !== undefined && !policy)
+    throw new ValidationError('a claim with requiredFinalUnits needs the shared final evidence policy')
+  return policy && captureFinalEvidencePolicy(policy)
 }
 
 /** Opt into content-based exposure checks without teaching Eval a product's input schema. */
@@ -118,6 +128,8 @@ function finalEvidenceReservation<TScenario extends Scenario>(
   if (!LEDGER_HASH_PATTERN.test(policy.evaluatorDigest)) {
     throw new ValidationError('final evidence requires the evaluator content digest')
   }
+  if (claim.requiredFinalUnits !== undefined && scenarios.length === 0)
+    refuseInsufficientUnits(claim.requiredFinalUnits, 0)
   const units = evaluationUnitMap(claim, scenarios)
   const finalUnitIds = new Set(units.values())
   assertIndependentEvaluationSplit(claim, scenarios, developmentScenarios)
@@ -138,16 +150,7 @@ function finalEvidenceReservation<TScenario extends Scenario>(
     ].sort(compareCodeUnits)
     if (sourceDigests.some((source) => developmentSourceDigests!.includes(source)))
       throw new ValidationError('development and final evidence share source content')
-    const sourceUnits = new Map<string, string>()
-    for (const scenario of scenarios) {
-      const source = sources.get(scenario.id)!
-      const unit = units.get(scenario.id)!
-      if (sourceUnits.has(source) && sourceUnits.get(source) !== unit)
-        throw new ValidationError(
-          'identical final source content cannot name different independent units',
-        )
-      sourceUnits.set(source, unit)
-    }
+    assertSourceUnitBindings(units, sources)
   }
   return {
     claim,
@@ -180,14 +183,15 @@ export async function reserveFinalEvidence<TScenario extends Scenario>(
     scenarios,
     developmentScenarios,
   )
-  const result = await policy.ledger.reserve(reservation)
-  if (!result.succeeded) throw new FinalEvidenceError(result.error.kind, result.error.message)
-  if (result.value.record.exposure !== null) {
+  const record = await reserveSearchUnits(
+    policy, reservation, evaluationUnitMap(claim, scenarios), claim.requiredFinalUnits,
+  )
+  if (record.exposure !== null) {
     throw new FinalEvidenceConflictError(
       `final evidence for '${policy.requestId}' was already exposed; read its recorded result or use fresh evidence`,
     )
   }
-  return { claim, record: result.value.record }
+  return { claim, record }
 }
 
 /** Append exposure before dispatch, so a failed or interrupted measurement still consumes evidence. */
@@ -253,39 +257,151 @@ function assertSearchScenarioUnits(
   }
 }
 
-/** Reserve before development; expose only the recorder's durable sealed roster.
- * An exposed request can resume that exact search, never a fresh adaptive search. */
-export async function prepareSearchFinalEvidence<TScenario extends Scenario>(input: {
+export interface SearchFinalEvidenceInput<TScenario extends Scenario = Scenario> {
   policy: FinalEvidencePolicy
-  recorder: SearchRecorder
-  claim: EvaluationClaim
   finalScenarios: readonly TScenario[]
   developmentScenarios: readonly TScenario[]
-}): Promise<{ beforeClaim: BeforeSearchClaim; receipt: () => FinalEvidenceUse }> {
+}
+
+type BoundSearchEvidence = { beforeClaim: BeforeSearchClaim; receipt: () => FinalEvidenceUse }
+
+/** Reserve before development; expose only the recorder's durable sealed roster. */
+export async function prepareSearchFinalEvidence<TScenario extends Scenario>(
+  input: SearchFinalEvidenceInput<TScenario> & { recorder: SearchRecorder; claim: EvaluationClaim },
+): Promise<BoundSearchEvidence> {
+  const state = await input.recorder.state()
+  if (!state.header || hashCanonical(state.header.objective.claim) !== hashCanonical(input.claim)) {
+    throw new ValidationError('final evidence claim does not match the opened search')
+  }
+  return bindSearchFinalEvidence(input, state, state.header, state.header.objective.claim.requiredFinalUnits)
+}
+
+/** Distinct unused independent units in a candidate pool. This read is advisory;
+ * the shared journal's locked reserve at search open enforces capacity. */
+export async function countUnusedFinalUnits<TScenario extends Scenario>(
+  policy: Pick<FinalEvidencePolicy, 'ledger' | 'sourceDigestByScenarioId'>,
+  claim: EvaluationClaim,
+  scenarios: readonly TScenario[],
+): Promise<number> {
+  const units = evaluationUnitMap(claim, scenarios)
+  const sources = policy.sourceDigestByScenarioId && new Map(policy.sourceDigestByScenarioId)
+  if (sources) {
+    assertSourceIdentities(sources)
+    assertSourceUnitBindings(units, sources)
+  }
+  const records = await readFinalHistory(policy.ledger)
+  return unusedUnitCount(records, units, sources)
+}
+
+function assertSourceUnitBindings(units: ReadonlyMap<string, string>, sources: ReadonlyMap<string, LedgerHash>): void {
+  const unitBySource = new Map<LedgerHash, string>()
+  for (const [id, unit] of units) {
+    const source = sources.get(id)
+    if (!source) throw new ValidationError(`final evidence source identity is missing for '${id}'`)
+    if (unitBySource.has(source) && unitBySource.get(source) !== unit) {
+      throw new ValidationError('identical final source content cannot name different independent units')
+    }
+    unitBySource.set(source, unit)
+  }
+}
+
+async function readFinalHistory(ledger: FinalEvidenceLedger): Promise<FinalEvidenceRecord[]> {
+  const history = await ledger.read()
+  if (!history.succeeded) throw new FinalEvidenceError(history.error.kind, history.error.message)
+  return history.value
+}
+
+function unusedUnitCount(
+  records: FinalEvidenceRecord[],
+  units: ReadonlyMap<string, string>,
+  sourceById: ReadonlyMap<string, LedgerHash> | undefined,
+  resumeRequestId?: string,
+): number {
+  const unavailable = new Set<string>()
+  const sources = new Set<string>()
+  for (const { reservation } of records) {
+    if (reservation.requestId === resumeRequestId) continue
+    if (Boolean(reservation.sourceDigests) !== Boolean(sourceById)) {
+      throw new FinalEvidenceConflictError('comparable source identities are required to count unused units')
+    }
+    for (const id of reservation.unitIds) unavailable.add(id)
+    for (const source of reservation.sourceDigests ?? []) sources.add(source)
+    for (const source of reservation.developmentSourceDigests ?? []) sources.add(source)
+  }
+  const unused = new Set(units.values())
+  for (const [id, unit] of units) {
+    const source = sourceById?.get(id)
+    if (unavailable.has(unit) || (source !== undefined && sources.has(source))) unused.delete(unit)
+  }
+  return unused.size
+}
+
+async function assertUnusedCapacity(
+  policy: FinalEvidencePolicy,
+  units: ReadonlyMap<string, string>,
+  required: number,
+  expectedReservation?: LedgerHash,
+): Promise<void> {
+  const records = await readFinalHistory(policy.ledger)
+  if (expectedReservation && !records.some((r) => r.reservationHash === expectedReservation)) {
+    throw new FinalEvidenceConflictError('the shared ledger does not contain the opening reservation')
+  }
+  const unused = unusedUnitCount(records, units, policy.sourceDigestByScenarioId, policy.requestId)
+  if (unused < required) refuseInsufficientUnits(required, unused)
+}
+
+function refuseInsufficientUnits(required: number, unused: number): never {
+  throw new FinalEvidenceConflictError(
+    `final evidence requires ${required} independent units; ${unused} unused in the fixed roster`,
+  )
+}
+
+async function reserveSearchUnits(
+  policy: FinalEvidencePolicy,
+  reservation: FinalEvidenceReservation,
+  units: ReadonlyMap<string, string>,
+  requiredUnits?: number,
+  expectedReservation?: LedgerHash,
+): Promise<FinalEvidenceRecord> {
+  const needed = Math.max(requiredUnits ?? 0, reservation.unitIds.length)
+  if (requiredUnits !== undefined)
+    await assertUnusedCapacity(policy, units, needed, expectedReservation)
+  const reserved = await policy.ledger.reserve(reservation)
+  if (!reserved.succeeded) {
+    if (requiredUnits !== undefined && reserved.error.kind === 'conflict')
+      await assertUnusedCapacity(policy, units, needed)
+    throw new FinalEvidenceError(reserved.error.kind, reserved.error.message)
+  }
+  return reserved.value.record
+}
+
+/** @internal Bind a new opening or resume its exact claim from the shared ledger. */
+export async function bindSearchFinalEvidence(
+  input: SearchFinalEvidenceInput & { recorder: SearchRecorder },
+  state: SearchStateView,
+  header: SearchOpenedEvent,
+  requiredUnits?: number,
+): Promise<BoundSearchEvidence> {
   const policy = captureFinalEvidencePolicy(input.policy)
   const { recorder } = input
   const { claim, reservation } = finalEvidenceReservation(
     policy,
-    input.claim,
+    header.objective.claim,
     input.finalScenarios,
     input.developmentScenarios,
     recorder.searchId,
   )
   const finalUnits = evaluationUnitMap(claim, input.finalScenarios)
   const developmentUnits = evaluationUnitMap(claim, input.developmentScenarios)
-  const state = await recorder.state()
-  const header = state.header
-  if (!header || hashCanonical(header.objective.claim) !== hashCanonical(claim)) {
-    throw new ValidationError('final evidence claim does not match the opened search')
-  }
   assertSearchScenarioUnits(finalUnits, header.splits.test.tasks)
   assertSearchScenarioUnits(developmentUnits, [
     ...header.splits.train.tasks,
     ...header.splits.selection.tasks,
   ])
-  const reserved = await policy.ledger.reserve(reservation)
-  if (!reserved.succeeded) throw new FinalEvidenceError(reserved.error.kind, reserved.error.message)
-  let use: FinalEvidenceUse = { claim, record: reserved.value.record }
+  const record = await reserveSearchUnits(
+    policy, reservation, finalUnits, requiredUnits, state.header?.finalEvidence?.reservationHash,
+  )
+  let use: FinalEvidenceUse = { claim, record }
   const expose = async (sealed: SearchClaimExposure): Promise<void> => {
     const exposed = await policy.ledger.expose(policy.requestId, {
       evaluatorDigest: policy.evaluatorDigest,

@@ -17,6 +17,8 @@ export const evaluationClaimSchema = z
     samplingFrame: nonEmpty,
     independentUnit: nonEmpty,
     generalization: z.enum(['fixed-roster', 'new-units']),
+    /** Minimum number of unused independent units in a sealed search's final draw. */
+    requiredFinalUnits: z.number().int().positive().safe().optional(),
     minimumEffect: z.number().finite().positive().optional(),
   })
   .strict()
