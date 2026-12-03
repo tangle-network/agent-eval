@@ -90,7 +90,7 @@
   - Labels are model readings, not author testimony: a later fix that silently corrects the earlier change without saying so can be read either way
   - All 120 pairs come from one organisation's repositories over one period; most pairs come from three repositories
   - Recall is measured only against the blame pairs; a fix that does not delete the earlier change's lines is outside the instrument
-- **Notes**: Readings ran on flat-rate subscription seats, so no per-call spend exists to record. The reading prompt in the measurement is byte-identical to LATER_FIX_READING_INSTRUCTIONS. Churn rules tightened after review of PR #1515 (string-literal contents kept in format checks; renames exclude keywords and names already in use; a fix reading without its evidence is unknown): the shipped precision and recall are unchanged, the churn-only baseline moved from 116 to 117 confirmed pairs, and 2 planted format negatives moved from churn to reading on the same sample.
+- **Notes**: Readings ran on flat-rate subscription seats, so no per-call spend exists to record. The reading prompt in the measurement is byte-identical to LATER_FIX_READING_INSTRUCTIONS. Churn rules tightened after review of PR #1515 (string-literal contents kept in format checks, quote characters outside literals still unified; renames exclude keywords and names already in use; a fix reading without its evidence is unknown): the shipped precision and recall are unchanged, the churn-only baseline moved from 116 to 117 confirmed pairs, and 2 planted format negatives moved from churn to reading on the same sample.
 
 ## agent-engine-shim-live-proof
 

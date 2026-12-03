@@ -331,19 +331,21 @@ const LITERAL = /'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g
 const SEPARATORS = /[\s;,]+/g
 
 /**
- * Drops whitespace and separators outside string literals and unifies the
- * quote around each literal. A literal's contents are kept as written: a
- * changed string value is a behaviour change, not formatting.
+ * Drops whitespace and separators and unifies quote characters outside string
+ * literals, and unifies the quote around each literal. A literal's contents
+ * are kept as written: a changed string value is a behaviour change, not
+ * formatting.
  */
 function squash(text: string): string {
+  const code = (part: string) => part.replace(SEPARATORS, '').replace(/'/g, '"')
   let out = ''
   let position = 0
   for (const match of text.matchAll(LITERAL)) {
-    out += text.slice(position, match.index).replace(SEPARATORS, '')
+    out += code(text.slice(position, match.index))
     out += `"${match[0].slice(1, -1)}"`
     position = match.index + match[0].length
   }
-  return out + text.slice(position).replace(SEPARATORS, '')
+  return out + code(text.slice(position))
 }
 
 const TOKEN = /[A-Za-z_$][A-Za-z0-9_$]*|\d+|\S/g
