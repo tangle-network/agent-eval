@@ -132,7 +132,8 @@ export async function runOptimization<TScenario extends Scenario, TArtifact>(
   const policy = opts.policy ?? incumbent()
   const allocation = uniform({ reps })
   const recorder = await SearchRecorder.open(
-    { ledger: binding.ledger, storage },
+    // The binding's plan, when it has one, is stored in the header as the search opens.
+    { ledger: binding.ledger, storage, plan: binding.plan },
     searchOpening({
       opts,
       identity,

@@ -56,6 +56,15 @@ import type {
   SearchUnknown,
 } from './search-ledger-types'
 import {
+  openSearchPlan,
+  SEARCH_PLAN_REPORT_ROLE,
+  SEARCH_PLAN_ROLE,
+  type SearchPlan,
+  type SearchPlanRequest,
+  searchPlanReport,
+  warnSearchPlanNotRecorded,
+} from './search-plan'
+import {
   type SearchStateView,
   searchCellId,
   searchNodeId,
@@ -88,6 +97,8 @@ export interface SearchRunIdentity {
 export interface SearchLedgerBinding {
   ledger: SearchLedger
   identity: SearchRunIdentity
+  /** The plan the search states before its first cell; see `SearchRecorderOptions.plan`. */
+  plan?: SearchPlanRequest
 }
 
 /** The default claim: development numbers over exactly the supplied tasks. */
@@ -121,6 +132,15 @@ export interface SearchRecorderOptions {
   storage?: CampaignStorage
   /** Milliseconds since the epoch. Default: `Date.now`. */
   now?: () => number
+  /**
+   * What the search will cost and what it can resolve, stated before its first
+   * cell. A new search stores the plan as the `search-plan` artifact of its
+   * header, and `open` throws `SearchPlanRefusedError`, appending nothing,
+   * when a setting refuses it. A resumed search keeps the plan it opened
+   * with. `close` stores the plan against the realized ledger as the
+   * `search-plan-report` artifact of `search-closed`.
+   */
+  plan?: SearchPlanRequest
 }
 
 export interface RegisterSearchNodeInput {
@@ -227,7 +247,7 @@ export class SearchRecorder {
       kind: 'search-opened',
       eventId: 'search-opened',
       occurredAt: '',
-      artifacts,
+      artifacts: [...artifacts],
       splits: {
         train: {
           taskSetDigest: searchTaskSetDigest(opening.splits.train),
@@ -245,6 +265,19 @@ export class SearchRecorder {
       },
     }
     if (state.header) {
+      // ── Search plan: a resumed search keeps the plan it opened with ──────
+      // The header is fixed, so the plan is never made again: the stored
+      // plan artifacts stand in for whatever plan this call asks for.
+      const storedPlan = state.header.artifacts.filter(
+        (artifact) => artifact.role === SEARCH_PLAN_ROLE,
+      )
+      event.artifacts = [
+        ...event.artifacts.filter((artifact) => artifact.role !== SEARCH_PLAN_ROLE),
+        ...storedPlan,
+      ]
+      if (options.plan && storedPlan.length === 0) {
+        warnSearchPlanNotRecorded(options.plan, state.searchId)
+      }
       const stored = headerMaterial(state.header)
       const requested = headerMaterial(canonicalHeader(event))
       if (stored !== requested) {
@@ -254,7 +287,12 @@ export class SearchRecorder {
       }
       return new SearchRecorder(options, state.header, state.lastOccurredAt)
     }
+    // ── Search plan: where a search opens ────────────────────────────────
+    // The plan is made before the first event, so a refused plan
+    // (`SearchPlanRefusedError`) leaves the ledger empty.
+    const plan = options.plan ? await openSearchPlan(options.plan, opening) : null
     const recorder = new SearchRecorder(options, event, state.lastOccurredAt)
+    if (plan) event.artifacts.push(recorder.blob(SEARCH_PLAN_ROLE, plan))
     await recorder.append({ ...event, occurredAt: recorder.stamp() })
     return recorder
   }
@@ -521,14 +559,40 @@ export class SearchRecorder {
   async close(input: { reason: SearchCloseReason; claim: SearchClaim | null }): Promise<void> {
     const state = await this.ledger.state()
     if (state.closed) return
+    const occurredAt = this.stamp()
     await this.append({
       kind: 'search-closed',
       eventId: 'search-closed',
-      occurredAt: this.stamp(),
-      artifacts: [],
+      occurredAt,
+      artifacts: this.planReport(state, { ...input, occurredAt }),
       reason: input.reason,
       claim: input.claim,
     })
+  }
+
+  // ── Search plan: where a search closes ─────────────────────────────────
+  /**
+   * The plan the search opened with against the ledger it leaves, stored as
+   * the `search-plan-report` artifact of `search-closed`. Empty for a search
+   * that opened without a plan. A plan blob this store no longer holds cannot
+   * be compared; the search still closes, without a report.
+   */
+  private planReport(
+    state: SearchStateView,
+    closing: { reason: SearchCloseReason; claim: SearchClaim | null; occurredAt: string },
+  ): SearchArtifactRef[] {
+    const ref = state.header?.artifacts.find((artifact) => artifact.role === SEARCH_PLAN_ROLE)
+    if (!ref) return []
+    let plan: SearchPlan
+    try {
+      plan = this.readBlob(ref) as SearchPlan
+    } catch (error) {
+      console.warn(
+        `[search-plan] search ${this.searchId} closes without a plan report: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      return []
+    }
+    return [this.blob(SEARCH_PLAN_REPORT_ROLE, searchPlanReport(plan, state, { closing }))]
   }
 
   /** A bounded receipt over the exact ledger bytes. */

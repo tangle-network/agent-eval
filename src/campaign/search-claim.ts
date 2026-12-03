@@ -203,7 +203,7 @@ export function planSearchClaim(
   let best: SearchClaimPower | null = null
   let budgetBound = false
   for (let k = candidates.length; k >= 1; k--) {
-    const power = claimPower({
+    const power = searchClaimPower({
       units: testUnits.length,
       finalists: k,
       minimumEffect,
@@ -527,6 +527,29 @@ function bonferroni(k: number): number {
   return 1 - (1 - FAMILY_CONFIDENCE) / k
 }
 
+/** The confidence each of `finalists` is tested at: the family-wise 0.95, Bonferroni-divided. */
+export function searchClaimConfidence(finalists: number): number {
+  return bonferroni(finalists)
+}
+
+/**
+ * The binary alternative of the claim's power check: per unit, the rate at
+ * which a finalist passes where the root fails (`win`) and fails where the
+ * root passes (`loss`). `discordance` is either rate with no effect.
+ */
+export function searchClaimBinaryAlternative(input: {
+  minimumEffect: number
+  pooledVariance: number
+  scale: number
+}): { discordance: number; win: number; loss: number } {
+  const s = input.scale
+  const shift = Math.min(1, input.minimumEffect / s)
+  const discordance = Math.min(0.5, input.pooledVariance / (2 * s * s))
+  const loss = Math.max(0, discordance - shift / 2)
+  const win = Math.min(1 - loss, loss + shift)
+  return { discordance, win, loss }
+}
+
 function rootDecision(
   root: string,
   fate: 'kept' | 'replaced' | 'unscored',
@@ -615,7 +638,14 @@ function passRate(units: readonly SearchUnitScore[], estimator: SearchClaimEstim
   return units.filter((unit) => unit.mean === estimator.scale).length / units.length
 }
 
-function claimPower(input: {
+/**
+ * The claim's power check: the promotion rate of the claim's own paired
+ * decision on `units` test units when the family-wise confidence is divided
+ * among `finalists`, simulated at a true improvement of `minimumEffect` with
+ * `pooledVariance` between units. `planSearchClaim` runs it on a search's
+ * selection data; a plan runs it before the search has any.
+ */
+export function searchClaimPower(input: {
   units: number
   finalists: number
   minimumEffect: number
@@ -630,10 +660,7 @@ function claimPower(input: {
   let call: PairedPromotionPowerCall
   if (estimator.kind === 'binary') {
     const s = estimator.scale
-    const shift = Math.min(1, minimumEffect / s)
-    const discordance = Math.min(0.5, pooledVariance / (2 * s * s))
-    const loss = Math.max(0, discordance - shift / 2)
-    const win = Math.min(1 - loss, loss + shift)
+    const { win, loss } = searchClaimBinaryAlternative({ minimumEffect, pooledVariance, scale: s })
     const concordant = Math.max(0, 1 - win - loss)
     alternative = {
       cells: [
