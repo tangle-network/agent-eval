@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import {
   asha,
   campaignSplitDigest,
+  crowdedFrontierParent,
   developmentClaim,
   emitLoopProvenance,
   type Gate,
@@ -227,6 +228,56 @@ it('opens the search it always opened when no search option is set', async () =>
       quality: cell.outcome.score,
     })
   }
+})
+
+it('selects a paired resource advance without rewarding a displaced task failure or unknown billing', async () => {
+  const resourcePolicy = {
+    seed: 42,
+    resources: ['billedUsd'] as const,
+    selectResourceAdvance: true,
+  }
+  const result = await runOptimization<TestScenario, TestArtifact>({
+    ...defaults,
+    runDir,
+    scenarios: train.slice(0, 2),
+    populationSize: 3,
+    proposer: {
+      kind: 'choose-resource-advance',
+      propose: async () => ['UNPRICED', 'SHIFTS_FAILURE', 'CHEAPER'],
+    },
+    dispatchWithSurface: async (surface, _scenario, context) => {
+      const model = 'recorded-execution'
+      const billing: Record<string, number> = { BASE: 0.04, CHEAPER: 0.02, SHIFTS_FAILURE: 0.01 }
+      const charge = billing[String(surface)]
+      const receipt = await context.cost.runPaidCall({
+        actor: 'worker',
+        model,
+        execute: async () => ({ text: String(surface) }),
+        receipt: () => ({
+          model,
+          inputTokens: 100,
+          outputTokens: 10,
+          ...(charge === undefined ? { costUnknown: true } : { actualCostUsd: charge }),
+        }),
+      })
+      if (!receipt.succeeded) throw receipt.error
+      return receipt.value
+    },
+    judges: [
+      {
+        ...judge,
+        score: ({ artifact, scenario }) => {
+          const quality =
+            artifact.text === 'SHIFTS_FAILURE' ? (scenario.index === 0 ? 0 : 1) : 0.5
+          return { composite: quality, dimensions: { quality }, notes: '' }
+        },
+      },
+    ],
+    policy: crowdedFrontierParent(resourcePolicy),
+  })
+  expect(result.winnerSurface).toBe('CHEAPER')
+  expect(result.searchClaim).toBeUndefined()
+  expect(result.heldOutCells).toBeUndefined()
 })
 
 it('runs a selection split, asha and a sealed claim when the options turn them on', async () => {

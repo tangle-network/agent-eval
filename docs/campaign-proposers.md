@@ -679,10 +679,10 @@ Pass `policy: crowdedFrontierParent({ seed })` to draw the parent from the Paret
 Add `resources: ['billedUsd', 'attemptWallMs']` to compare quality and the resources you choose.
 The comparison uses the root's complete admitted tasks, repeats, and lane assignments on selection, or train if there is no selection split. Quality averages independent unit scores. Resource axes average the total per trial across its recorded attempts. Attempt wall time covers execution and grading when the executor records both, and excludes queue time and proposal generation.
 The billed dollar axis accepts provider receipts and measured free rates. Subscription calls, price-table estimates, combined receipts without their billing basis, and missing receipts remain unmeasured. Candidates missing any selected axis stay out of that frontier. If the frontier is empty, the search expands the incumbent. The recorded parent decision includes the matched trial count, the missing measurements, and the chosen parent's measured objectives.
-Resource tradeoffs change parent selection. The incumbent and sealed promotion procedure continue to decide what the search can keep.
+Resource tradeoffs guide parent selection. Pass `selectResourceAdvance: true` to also select a candidate for independent evaluation when it ties the quality leader on every paired unit, improves at least one selected resource, and worsens none. The quality leader and candidate both need complete comparable measurements. The first registered qualifying candidate on the resource frontier leads when several are incomparable. A sealed claim still uses the declared objective and test split.
 `aide()` and `beam({ width })` also run here; they rank on the scenarios, because `runOptimization` has no private selection split, and it keeps the `uniform` allocator, because its proposer reads every candidate's score on every scenario.
 Under `aide`, `ctx.operator` says what to write: `draft` a whole alternative from the parent, `debug` a parent whose cells failed as defects, or `improve` it.
-The proposer receives that parent as `ctx.currentSurface` and `ctx.parentOutcome`; `ctx.incumbentOutcome` stays the leader, and only a candidate that beats the leader leads.
+The proposer receives that parent as `ctx.currentSurface` and `ctx.parentOutcome`. `ctx.incumbentOutcome` stays the policy's leader.
 `selfImprove({ policy })` forwards the same policy in proposer mode.
 
 ```ts

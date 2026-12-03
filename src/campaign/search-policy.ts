@@ -24,7 +24,11 @@ import { mean } from '../statistics/mean'
 import { mulberry32 } from '../statistics/random'
 import type { SearchPosterior } from './estimate-node'
 import type { NodeEstimate, SearchEdgeOperator, SearchNodeStatus } from './search-ledger-types'
-import { measuredFrontier, type SearchFrontierResource } from './search-policy-resources'
+import {
+  measuredFrontier,
+  measuredResourceAdvance,
+  type SearchFrontierResource,
+} from './search-policy-resources'
 import type { SearchUnitScore } from './search-state'
 
 export type { SearchFrontierResource } from './search-policy-resources'
@@ -258,17 +262,20 @@ function chooseOperator(
  * members of the Pareto frontier with a
  * PRNG seeded from `seed` and the expansion index, and keeps the one with the
  * larger crowding distance, the more isolated. Boundary members carry infinite
- * distance. Ties fall to the higher mean, then to the earlier node. The leader
- * rule is the incumbent's: a frontier parent explores, and only a node that
- * beats the leader leads. By default the axes are per-unit means. Opt in to
+ * distance. Ties fall to the higher mean, then to the earlier node. By default
+ * the leader uses the incumbent rule and the axes are per-unit means. Opt in to
  * measured resources to use aggregate quality and the requested resource
- * axes over the same complete admitted trials as the root.
+ * axes over the same complete admitted trials as the root. With
+ * `selectResourceAdvance`, a frontier member can replace the quality leader
+ * when it ties on every paired unit and Pareto-dominates on those resources.
+ * The independent claim still uses the declared objective and test split.
  */
 export function crowdedFrontierParent(options: {
   seed: number
   resources?: readonly SearchFrontierResource[]
+  selectResourceAdvance?: boolean
 }): SearchPolicy {
-  const { seed } = options
+  const { seed, selectResourceAdvance } = options
   if (!Number.isInteger(seed)) {
     throw new TypeError(`crowdedFrontierParent: seed must be an integer, got ${String(seed)}`)
   }
@@ -278,11 +285,17 @@ export function crowdedFrontierParent(options: {
       throw new TypeError(`crowdedFrontierParent: unknown resource ${String(resource)}`)
     }
   }
+  if (selectResourceAdvance && resources.length === 0) {
+    throw new TypeError('crowdedFrontierParent: selectResourceAdvance needs measured resources')
+  }
   return hillClimb({
     name:
       resources.length === 0
         ? `crowded-frontier(seed=${seed})`
-        : `crowded-frontier(seed=${seed},resources=${resources.join('+')})`,
+        : `crowded-frontier(seed=${seed},resources=${resources.join('+')}${selectResourceAdvance ? ',selectResourceAdvance=true' : ''})`,
+    ...(selectResourceAdvance && {
+      selectLeader: (view, leader) => measuredResourceAdvance(view, resources, leader),
+    }),
     parent: (view, leader): { nodeId: string; evidence: Record<string, number> } => {
       const measured = resources.length > 0 ? measuredFrontier(view, resources) : undefined
       const frontier = measured?.frontier ?? paretoMembers(view)
@@ -642,6 +655,7 @@ function hillClimb(spec: {
   patience?: number
   /** A challenger leads only when its mean beats the leader's by more than this. Default 0. */
   minImprovement?: number
+  selectLeader?(view: SearchPolicyView, qualityLeader: string): string
   parent(
     view: SearchPolicyView,
     leader: string,
@@ -650,13 +664,17 @@ function hillClimb(spec: {
    * policy before the operator bandit. */
   operator?(view: SearchPolicyView): Exclude<SearchEdgeOperator, 'seed' | 'derive'>
 }): SearchPolicy {
+  const leader = (view: SearchPolicyView) => {
+    const qualityLeader = leaderOf(view, spec.minImprovement ?? 0)
+    return spec.selectLeader?.(view, qualityLeader) ?? qualityLeader
+  }
   return {
     name: spec.name,
     ...(spec.patience === undefined ? {} : { patience: spec.patience }),
-    leader: (view) => leaderOf(view, spec.minImprovement ?? 0),
+    leader,
     expand(view) {
       if (view.screening > 0) return null
-      const kept = leaderOf(view, spec.minImprovement ?? 0)
+      const kept = leader(view)
       const chosen = spec.parent(view, kept)
       const units = view.unitScores(chosen.nodeId)
       return {
@@ -677,8 +695,8 @@ function hillClimb(spec: {
 }
 
 /**
- * The leader every built-in policy keeps: it starts at the root, and a
- * screened node that dodged no unit takes the lead when it scored every unit
+ * The quality leader starts at the root. A screened node that dodged no unit
+ * takes the lead when it scored every unit
  * the leader scored and its mean on them beats the leader's by more than
  * `minImprovement`. A leader with no scored unit, such as a root whose every
  * cell ended unscored, holds no evidence, so the first such node takes the
