@@ -500,6 +500,9 @@ function readStructure(input: TeamShapeInput) {
           }
         })
 
+  const exchanges: TeamShapeObserved<TeamStructureExchange[]> =
+    coordination === null ? NOT_OBSERVABLE : exchangeRows
+
   const times = [
     ...spawnLog.rows.map((row) => row.at),
     ...(coordination?.rows ?? []).flatMap((row) => (row.at === null ? [] : [row.at])),
@@ -535,7 +538,7 @@ function readStructure(input: TeamShapeInput) {
         governance: [...governance.values()],
         communication: [...communication.values()],
       },
-      exchanges: coordination === null ? NOT_OBSERVABLE : exchangeRows,
+      exchanges,
       reads,
       invalidRows: { spawn: spawnLog.invalid, coordination: coordination?.invalid ?? 0 },
       window:
