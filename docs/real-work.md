@@ -51,6 +51,10 @@ Three receipts of the fix's tests decide, each over three agreeing runs; any oth
 
 Solvers on a later-fix task are graded by the hidden grader, so an oracle that replays the shipped change fails there. Its prompt says grading uses held-back tests beyond the change's own, without naming them.
 
+### Reading a candidate later fix
+
+A receipt needs a fix that brings tests. A pair without them is read instead, in [`later-fix.ts`](../src/real-work/later-fix.ts). `laterFixPair` takes the lines the later merge removed that the earlier merge added, by path and exact text, and both diffs on those paths. `churnOnly` settles a pair without a reading when every removed line reappears in the later patch after whitespace, quote and trailing-separator normalisation (`format`), or under one consistent identifier mapping (`rename`). Otherwise `confirmLaterFix` makes one call with `LATER_FIX_READING_SYSTEM` and `laterFixReadingInput(pair)`, and `readingConfirms` accepts the reply only when it is a `defect-fix` or `revert`, names the defect, and quotes one of the removed lines. A reply that holds no reading is unknown, never a no. The reader is the caller's: any model call `(system, user) => Promise<string>`.
+
 ## Time cut and canaries
 
 The solver's repository is one orphan commit of the snapshot tree, dated at the snapshot, with every held-back test removed. Remotes, branches, tags and reflogs are deleted and unreachable objects pruned, and the cut throws if a later commit or the original snapshot survives. Receipts and audits use the original snapshot from the builder's cache.

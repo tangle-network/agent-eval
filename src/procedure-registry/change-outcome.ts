@@ -10,9 +10,15 @@
  */
 
 import { ValidationError } from '../errors'
+import {
+  confirmLaterFix,
+  type LaterFixConfirmation,
+  type LaterFixReader,
+  laterFixPair,
+} from '../real-work/later-fix'
 import { type BlameFixChange, confirmFixesByBlame } from './blame-fix'
 
-export type { BlameFixChange }
+export type { BlameFixChange, LaterFixConfirmation, LaterFixReader }
 
 /**
  * Blame-confirmed fixes for merged pull requests in one git directory.
@@ -30,6 +36,43 @@ export function blameConfirmedFixes(
   pairs: { earlier: string; later: string }[]
 } {
   return confirmFixesByBlame(gitDir, changes, options, HOTFIX_WINDOW_DAYS)
+}
+
+/**
+ * Read-confirmed fixes: the blame pairs of {@link blameConfirmedFixes}, each
+ * kept only when {@link confirmLaterFix} confirms it (the pair is not churn and
+ * one reading names a defect in a removed line). `hotfixed` is true when any
+ * pair is confirmed; null when none is and a reading was unreadable or the
+ * window is still open; false otherwise. `read` is one model call per pair,
+ * made in order, one at a time. Every candidate's confirmation is returned so
+ * the caller can record it.
+ */
+export async function readConfirmedFixes(
+  gitDir: string,
+  changes: readonly BlameFixChange[],
+  options: { observedAt: string; read: LaterFixReader },
+): Promise<{
+  outcomes: Array<ChangeOutcome & { hotfixMethod: 'blame-read-confirmed' }>
+  pairs: { earlier: string; later: string; confirmation: LaterFixConfirmation }[]
+}> {
+  const blame = confirmFixesByBlame(gitDir, changes, options, HOTFIX_WINDOW_DAYS)
+  const byRef = new Map(changes.map((change) => [change.ref, change]))
+  const pairs: { earlier: string; later: string; confirmation: LaterFixConfirmation }[] = []
+  for (const candidate of blame.pairs) {
+    const earlier = byRef.get(candidate.earlier) as BlameFixChange
+    const later = byRef.get(candidate.later) as BlameFixChange
+    const repo = candidate.earlier.slice(0, candidate.earlier.lastIndexOf('#'))
+    const pair = laterFixPair(gitDir, repo, earlier, later)
+    pairs.push({ ...candidate, confirmation: await confirmLaterFix(pair, options.read) })
+  }
+  const outcomes = blame.outcomes.map((row) => {
+    const own = pairs.filter((pair) => pair.earlier === row.ref)
+    let hotfixed: boolean | null = false
+    if (own.some((pair) => pair.confirmation.confirmed === true)) hotfixed = true
+    else if (row.hotfixed === null || own.some((pair) => pair.confirmation.confirmed === null)) hotfixed = null
+    return { ...row, hotfixed, hotfixMethod: 'blame-read-confirmed' as const }
+  })
+  return { outcomes, pairs }
 }
 
 /** A later merged change that fixes this one lands within this many days. */
@@ -52,9 +95,10 @@ export interface ChangeOutcome {
   hotfixWindowDays: number
   /**
    * How `hotfixed` was decided, when the caller names a method.
-   * `blame-confirmed` is {@link blameConfirmedFixes}.
+   * `blame-confirmed` is {@link blameConfirmedFixes}; `blame-read-confirmed`
+   * is {@link readConfirmedFixes}.
    */
-  hotfixMethod?: 'blame-confirmed'
+  hotfixMethod?: 'blame-confirmed' | 'blame-read-confirmed'
 }
 
 /** A change's outcome as the registry reads it: each field is the caller's, or unknown. */
@@ -64,7 +108,7 @@ export interface ChangeOutcomeReading {
   gateGreenFirstTry: boolean | null
   hotfixed: boolean | null
   /** Present when the outcome named a method and the window is the 7-day one. */
-  hotfixMethod?: 'blame-confirmed'
+  hotfixMethod?: 'blame-confirmed' | 'blame-read-confirmed'
 }
 
 export interface ChangeOutcomeIndex {

@@ -10,6 +10,8 @@ export type {
   ChangeOutcomeIndex,
   ChangeOutcomeReading,
   InvocationChanges,
+  LaterFixConfirmation,
+  LaterFixReader,
   SessionChanges,
 } from './change-outcome'
 export {
@@ -17,6 +19,7 @@ export {
   HOTFIX_WINDOW_DAYS,
   indexChangeOutcomes,
   joinInvocationToChanges,
+  readConfirmedFixes,
 } from './change-outcome'
 export type { ProcedureRegistryCommandIo } from './command'
 export { runProcedureRegistryCommand } from './command'
