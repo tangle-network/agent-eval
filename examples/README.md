@@ -40,8 +40,7 @@ pnpm exec tsx examples/evaluate-a-change/index.ts
 | Search a pool of designs to a sealed claim | [`design-search`](./design-search/) | Offline |
 | Compare official GEPA and SkillOpt | [`compare-optimization-methods`](./compare-optimization-methods/) | Python optimizer packages and an LLM endpoint |
 
-Use the comparison guide for [installation](./compare-optimization-methods/README.md#install) and [running selected methods](./compare-optimization-methods/README.md#run).
-It also documents endpoint settings, rates, execution owners, and GEPA recipes.
+See [`compare-optimization-methods`](./compare-optimization-methods/) for install, run, and GEPA recipes.
 
 ## Prove A Result
 

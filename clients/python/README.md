@@ -116,18 +116,7 @@ client = Client(
 )
 ```
 
-`client.judge()` returns:
-
-| Field | Meaning |
-|---|---|
-| `composite` | Weighted score from `0` to `1` |
-| `dimensions` | Score for each rubric dimension |
-| `failure_modes` | Detected negative-pattern IDs |
-| `wins` | Detected positive-pattern IDs |
-| `rationale` | Model explanation |
-| `rubric_version` | Stable rubric hash used for comparison |
-| `model` | Model reported by the provider |
-| `duration_ms` | Total call duration |
+`client.judge()` returns a `JudgeResult`; field names and types live in [`models.py`](./src/agent_eval_rpc/models.py).
 
 ## Hosted Trace Ingestion
 
@@ -152,9 +141,7 @@ with HostedClient(
     assert response.accepted == 1
 ```
 
-Review [`hosted.py`](./src/agent_eval_rpc/hosted.py) for the typed span fields and retry behavior.
-The client waits for a server's `Retry-After` before it retries a 408, 429, or 5xx response.
-Span attributes can include run IDs, scenario IDs, and any values the producer adds.
+Review [`hosted.py`](./src/agent_eval_rpc/hosted.py) for typed span fields, Retry-After behavior, and producer attribute extensibility.
 
 ## Official Optimizer Bridges
 
@@ -178,38 +165,16 @@ python -m pip install \
 
 Install these packages instead of `gepa[full]` because the full extra includes the unpatched MLflow server dependency.
 
-The published package runs direct recipes with the standard `gepa` engine.
-Sequential, adaptive, best-of, vote, Omni, AutoResearch, Meta Harness, and Best-of-N use the official source revision pinned in the [`gepa-source` dependency group](./pyproject.toml).
-
-From `clients/python` in an Agent Eval source checkout, choose the required environment:
+From `clients/python` in an Agent Eval source checkout:
 
 ```sh
 uv sync --frozen --group gepa-release
-# For source-only engines or compositions, use this instead:
+# For source-only engines or compositions:
 uv sync --frozen --group gepa-source
 ```
 
-The bridge calls GEPA's official engine and composition functions.
-It supports direct engine, sequential, adaptive sequential, best-of, vote, and Omni recipes.
-The bridge forwards the run seed into every standard `gepa` engine configuration at `engine.seed`.
-Agent engines accept no seed parameter, so the output reports `seedApplied: false` for recipes that include one.
-A caller-supplied `engineConfig.engine.seed` is rejected because the run seed owns that field.
-GEPA receives only the serialized train and selection cases supplied by the caller.
-`compareOptimizationMethods()` keeps final cases in TypeScript and evaluates them only after GEPA exits.
-For a direct standard engine, the bridge writes a digest-addressed candidate population artifact.
-The artifact preserves GEPA's candidate indices, parent indices, selection scores, and discovery evaluation counts.
-It does not include final cases or large rollout outputs.
-
-Every engine run requires an evaluation limit and an optimizer-model dollar limit.
-Agent Eval enforces callback counts before executing an agent or judge.
-When the published GEPA engine reaches that limit, the bridge returns its best completed selection candidate.
-Accepted evaluations from the interrupted iteration still count toward `totalEvaluations`; unevaluated examples receive no score.
-Recovery uses the current process's official GEPA state and does not load a resume checkpoint.
-For standard GEPA engines, the TypeScript `optimizer` option routes reflection through Agent Eval's local model proxy.
-The proxy enforces whole-run request and dollar limits, keeps the provider key out of Python, and records exact provider usage in the shared cost log.
-With `optimizer.anthropicEndpoint: true`, the AutoResearch and Meta Harness agent engines run fully metered too: the proxy serves an Anthropic Messages route, and every `claude` CLI call is admitted, receipted, and budget-enforced.
-The canonical description of that path is [`docs/campaign-proposers.md`](../../docs/campaign-proposers.md#metered-agent-cli-engines).
-An unproxied engine can still receive its native configuration; its external model spend remains incomplete unless that engine reports it.
+See [campaign proposers](../../docs/campaign-proposers.md) for seed handling, final cases and [metered agent CLI engines](../../docs/campaign-proposers.md#metered-agent-cli-engines).
+Composed recipes use the revision pinned in the [`gepa-source` group](./pyproject.toml).
 
 ### SkillOpt
 
@@ -224,23 +189,9 @@ uv sync --frozen --group skillopt-source
 
 If you install the published `agent-eval-rpc` on its own, pass that same source
 requirement to pip. The current PyPI SkillOpt wheel omits prompts required by
-`ReflACTTrainer`. Eval checks for those prompts in the source build.
+`ReflACTTrainer`; Eval checks for those prompts in the source build.
 
-`skillOptOptimizationMethod()` runs SkillOpt's `ReflACTTrainer` with an Agent Eval environment adapter.
-The adapter sends candidate and case pairs back to the TypeScript process for execution and scoring.
-It disables SkillOpt's test split because final cases remain private to `compareOptimizationMethods()`.
-
-The TypeScript method requires:
-
-- an OpenAI-compatible endpoint and key in the TypeScript method's `optimizer` option,
-- exact input and output rates,
-- maximum model dollars, requests, request bytes, response bytes, and output tokens,
-- a maximum candidate evaluation count.
-
-Agent Eval starts a local proxy, gives SkillOpt only the proxy credential, checks every request before forwarding it, and records provider token usage in the shared cost log.
-Before optimization starts, it records and hashes the installed optimizer source, bridge source, Python runtime, runner settings, endpoint settings, data, and evaluation ID into one run ID.
-The Python process checks that identity again before it restores any state.
-Missing provider usage fails the run instead of assuming zero cost.
+`skillOptOptimizationMethod()` wiring, proxy metering, and resume identity checks are owned by [`docs/campaign-proposers.md`](../../docs/campaign-proposers.md).
 
 ### DSPy
 
@@ -288,18 +239,8 @@ A generic RLM `SUBMIT` answer may be a string or a native dictionary/list of fin
 
 ### The raw-finding wire contract
 
-Both languages decode a findings array with the same rules.
-`agent_eval_rpc.finding_codec.decode_raw_finding_array(value)` returns `(accepted, rejected)`.
-It validates against `finding_contract.json`, which `pnpm run contract:finding` generates from the TypeScript schema and CI checks byte-for-byte, so neither side keeps a hand-written copy.
-
-- A row TypeScript rejects, Python rejects, with the same field path and rejection code.
-- A malformed row does not remove its valid siblings; each refused row reports its index, field path, and code.
-- A list or mapping is canonical-JSON encoded before it crosses the string boundary. A Python repr is not JSON and is refused.
-- A value that is not a findings array raises `TypeError`. Only an explicitly empty array is an empty result.
-
-`canonical_findings_json(value)` writes the string form: sorted keys, tight separators, no ASCII escaping.
-That is RFC 8785 for the finite integers and strings a finding carries.
-Number formatting is not RFC 8785, so use this to cross the string boundary, never to compute a digest.
+The TypeScript and Python clients decode findings against the same generated contract.
+Rules, rejection codes, and `canonical_findings_json` live in [`finding_codec.py`](./src/agent_eval_rpc/finding_codec.py) and [`docs/trace-analysis.md`](../../docs/trace-analysis.md).
 
 ```ts
 import {
@@ -332,13 +273,7 @@ The caller supplies the model identifier and endpoint rates with its execution c
 DSPy and the Optimize Anything bridge require different GEPA versions.
 The [development commands](#development) select each locked environment separately.
 
-The bridge records the installed upstream package version and source revision with each run.
-SkillOpt and a direct GEPA engine can restore official state only when the package revision, settings, starting candidate, described data, evaluation ID, and seed match.
-Direct GEPA resume also requires `trustResumeState: true` because its upstream checkpoint uses Python pickle.
-Enable it only for a checkpoint created locally in a directory you control.
-Composed GEPA recipes restart and never claim that upstream state was restored.
-
-The official optimizer subprocess requires POSIX process-group cleanup.
+See [campaign proposers](../../docs/campaign-proposers.md) before resuming a run from a pickle.
 Use Linux or WSL rather than native Windows so a timeout can terminate the complete Python process tree.
 
 ## Errors
