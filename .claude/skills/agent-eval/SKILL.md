@@ -6,7 +6,7 @@ description: Maintain agent-eval cases, judges, records, traces, campaigns, comp
 # Agent Eval
 
 Use this when changing `@tangle-network/agent-eval` itself; a product adopting the package reads the README.
-`AGENTS.md` owns the path map, shared helpers, the gate and delivery. Source and generated types own the API. This file owns the maintainer procedure.
+Read `AGENTS.md` for the gate and source delivery.
 
 Scope a change to the whole defect or capability: every path and caller it touches, in one pull request, at whatever size that takes.
 Reuse or replace the existing implementation and delete what the change makes dead; a second runner, result format or traversal for one concept is the defect.

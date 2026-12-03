@@ -1,10 +1,9 @@
 # agent-eval
 
 This package owns evaluation data, scoring, experiment decisions, and release evidence.
-This file is the map: what each path owns, and the one command that verifies it.
-Behaviour and values live in the code; this file links to them and never copies them.
 
-Exercise changes through the public entry in an integration test.
+Exercise changes through the public entry in an integration test. Keep documentation links and named paths resolvable.
+
 This package is public. It reads general sources (Runtime runs, harness sessions, OpenTelemetry spans) and general contracts a caller supplies, such as `RunVerdict`; it never carries a product's file names, naming conventions or verdict rules. A product adapts its records to these contracts; a missing capability is made general here.
 
 Each shared concern has one owner. Import it; do not re-implement it.
