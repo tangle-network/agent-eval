@@ -1,6 +1,8 @@
 # Agent organization, accuracy and cost
 
-The [current protocol](protocol.md) uses a common retrospective list-price dollar cap for solo and four-peer searches. Three exposed pilot observations on the same problem set that cap before the paired comparison begins. Two independently seeded solo assignments were submitted before the dollar amendment. The next pilot uses four peers on the first solo seed. The 23-problem paired roster retains three repeats per arm. This development study can estimate cost to the first correct candidate, selected-answer accuracy under the cap and within-arm noise.
+On October p33 both solo attempts solved the exposed calibration problem. The four-peer run also solved it, with five participants including its convener. The first correct producing turn cost $0.72811040 and $1.40287520 for the solos and at least $2.69684000 for the team. The retained team price already puts the median at $1.40287520, so the registered rounding rule gives $1.50. Four of five team traces are complete. The exact three-price seal remains open. [Math calibration receipt](math-calibration.json)
+
+The comparison moved to real-work training failures. The [prospective pricing registration](real-work-calibration/protocol.md) covers one fresh lone GLM-5.3 cell before a sample size or common coding budget is chosen. Its [verified seal](real-work-calibration/protocol.json) binds the private inputs by digest. The earlier [math comparison protocol](protocol.md) is suspended.
 
 [Original registration](initial/protocol.md), [first amendment](amendments/01/protocol.md), [second amendment](amendments/02/protocol.md) and the [append-only journal](protocol-amendments.jsonl) preserve what was known at each decision. Verify the seals and schedule from the repository root.
 
