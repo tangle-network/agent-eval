@@ -1,6 +1,6 @@
-/** Resource-aware parent selection over identical admitted search trials. */
+/** Resource comparison over identical admitted search trials. */
 import { compareCodeUnits } from '../ledger-core/canonical'
-import { type Objective, paretoFrontierWithCrowding } from '../pareto'
+import { dominates, type Objective, paretoFrontier, paretoFrontierWithCrowding } from '../pareto'
 import { mean } from '../statistics/mean'
 import type { SearchPolicyTrial, SearchPolicyView } from './search-policy'
 
@@ -24,6 +24,61 @@ export function measuredFrontier(
   view: SearchPolicyView,
   resources: readonly SearchFrontierResource[],
 ): { frontier: Member[]; evidence: Record<string, number> } {
+  const { members, evidence } = measureCohort(view, resources)
+  const axes: Objective<Member>[] = [
+    { name: 'quality', direction: view.direction, value: (member) => member.quality },
+    ...resourceAxes(resources),
+  ]
+  // A constant axis cannot distinguish members. In particular, a fully free
+  // cohort should not have arbitrary boundaries solely because of its cost.
+  const active = axes.filter((axis) =>
+    members.some((member) => axis.value(member) !== axis.value(members[0]!)),
+  )
+  const frontier =
+    active.length === 0
+      ? members
+      : paretoFrontierWithCrowding(members, active).map(({ candidate, distance }) => ({
+          ...candidate,
+          distance,
+        }))
+  return { frontier, evidence: { ...evidence, frontierSize: frontier.length } }
+}
+
+/** Select an eligible non-dominated alternative in registration order. A gain
+ * on one unit cannot compensate for a quality loss on another here. */
+export function measuredResourceAdvance(
+  view: SearchPolicyView,
+  resources: readonly SearchFrontierResource[],
+  qualityLeader: string,
+): string {
+  const { members } = measureCohort(view, resources)
+  const held = members.find(({ nodeId }) => nodeId === qualityLeader)
+  if (!held) return qualityLeader
+  const quality = view.unitScores(qualityLeader)
+  const axes = resourceAxes(resources)
+  const eligible = members.filter((candidate) => {
+    if (!dominates(candidate, held, axes)) return false
+    const scores = view.unitScores(candidate.nodeId)
+    return (
+      scores.length === quality.length &&
+      scores.every((score, index) => {
+        const original = quality[index]!
+        return score.unitId === original.unitId && score.mean === original.mean
+      })
+    )
+  })
+  return paretoFrontier(eligible, axes).frontier[0]?.nodeId ?? qualityLeader
+}
+
+function resourceAxes(resources: readonly SearchFrontierResource[]): Objective<Member>[] {
+  return resources.map((resource) => ({
+    name: resource,
+    direction: 'minimize',
+    value: (member) => member.resourceEvidence[resource]!,
+  }))
+}
+
+function measureCohort(view: SearchPolicyView, resources: readonly SearchFrontierResource[]) {
   const cohort = orderedTrials(view.trials?.(view.rootNodeId) ?? [])
   const comparable =
     cohort.length > 0 && cohort.every((trial) => trial.lane !== null && scored(trial))
@@ -32,7 +87,6 @@ export function measuredFrontier(
     unmatchedCandidates: 0,
     unknownBilledCandidates: 0,
     unknownWallCandidates: 0,
-    frontierSize: 0,
   }
   const members: Member[] = []
   const sign = view.direction === 'maximize' ? 1 : -1
@@ -55,30 +109,7 @@ export function measuredFrontier(
     for (const resource of resources) resourceEvidence[resource] = measured[resource]!
     members.push({ nodeId, ordinal, mean: sign * quality, quality, resourceEvidence, distance: 0 })
   })
-  const axes: Objective<Member>[] = [
-    { name: 'quality', direction: view.direction, value: (member) => member.quality },
-    ...resources.map(
-      (resource): Objective<Member> => ({
-        name: resource,
-        direction: 'minimize',
-        value: (member) => member.resourceEvidence[resource]!,
-      }),
-    ),
-  ]
-  // A constant axis cannot distinguish members. In particular, a fully free
-  // cohort should not have arbitrary boundaries solely because of its cost.
-  const active = axes.filter((axis) =>
-    members.some((member) => axis.value(member) !== axis.value(members[0]!)),
-  )
-  const frontier =
-    active.length === 0
-      ? members
-      : paretoFrontierWithCrowding(members, active).map(({ candidate, distance }) => ({
-          ...candidate,
-          distance,
-        }))
-  evidence.frontierSize = frontier.length
-  return { frontier, evidence }
+  return { members, evidence }
 }
 
 function scored(trial: SearchPolicyTrial): boolean {
