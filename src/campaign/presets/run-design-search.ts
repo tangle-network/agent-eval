@@ -11,7 +11,7 @@
  * - every pool design is registered through the proposer port's intake, in a
  *   seeded order, before any cell is allocated;
  * - `asha` screens the designs on the selection split and measures further the
- *   ones that rank;
+ *   ones that rank; train units are run only for a follow-on proposer to read;
  * - the sealed test split is run once, on the control and at most three
  *   finalists, and the search closes with the claim made from it;
  * - a dollar cap bounds the search, with the claim's cells reserved under it
@@ -112,7 +112,9 @@ export interface RunDesignSearchOptions<
     /** Default: unset; the lanes' capacities bound it. */
     maxConcurrency?: number
   }
-  /** The screen's shape. Default: `asha()`. */
+  /** The screen's shape. Default: `asha()`, with `trainUnits` 0 when no
+   * follow-on proposer is given: train cells are a proposer's feedback and
+   * never enter a rank, so without one nothing reads them. */
   allocation?: AshaOptions
   /** Which node a follow-on proposal extends. Default: `incumbent()`. */
   policy?: SearchPolicy
@@ -175,7 +177,10 @@ export async function runDesignSearch<
       'runDesignSearch: the draw needs selection units to screen on and test units to claim on',
     )
   }
-  const allocation = asha(options.allocation)
+  const allocation = asha({
+    ...options.allocation,
+    trainUnits: options.allocation?.trainUnits ?? (options.proposer ? undefined : 0),
+  })
   const policy = options.policy ?? incumbent()
   const recorder = await openKernelSearch({
     recorder: { ledger: options.ledger, storage: options.storage, now: options.now },

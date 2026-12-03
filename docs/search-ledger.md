@@ -481,7 +481,7 @@ const result = await runDesignSearch({
   subject: 'team/structure',
   control,                       // SearchDesign: { spec, label, factors? }
   pool,                          // designs written before the search
-  tasks: { dataset, tasks, units: { train: 4, selection: 12, test: 24 } },
+  tasks: { dataset, tasks, units: { train: 0, selection: 12, test: 24 } },
   seed,
   objective: { metric, direction: 'maximize', judge, claim },
   identity: { agent, model },
@@ -499,6 +499,7 @@ verifySearchClaim(result.state)  // { status: 'verified' }
 - **Pool intake.** Every pool design is registered through the proposer port's intake, in the kernel's seeded order, before any cell is allocated.
   A pool design that repeats the control or another design is refused.
 - **Screen.** `asha(options.allocation)` screens on the selection split.
+  Train cells are a proposer's feedback and never enter a rank, so `trainUnits` defaults to 0 unless a follow-on `proposer` is given.
 - **Claim.** The test units are run once, on the control and at most 3 finalists, and the search closes with the claim.
 - **Dollar cap.** `budget.maxUsd` is required, and `reservedClaimUsd` defaults to the claim's full need at the dearest lane's cell price (`searchClaimReserveUsd`).
   `maxNodes` defaults to the control plus the pool, so the search closes with reason `max-nodes` once the pool is measured; with a follow-on `proposer` it is unset.

@@ -117,7 +117,7 @@ it('runs a pool of designs to a sealed claim across a killed search process', as
   expect(header.artifactKind).toBe('runtime-config')
   expect(header.policy).toEqual({
     expansion: 'incumbent',
-    allocation: 'asha(units=6,eta=2,train=2,reps=1)',
+    allocation: 'asha(units=6,eta=2,train=0,reps=1)',
     seed: SEED,
   })
   expect(header.identity.benchmark).toEqual(DATASET)
@@ -235,10 +235,15 @@ it('runs a pool of designs to a sealed claim across a killed search process', as
       .map((node) => node.artifactDigest),
   )
 
+  // No proposer reads train feedback in a pool-only search, so no train cell ran.
+  expect(final.some((event) => event.kind === 'cell-allocated' && event.split === 'train')).toBe(
+    false,
+  )
+
   // Every arm of one task block ran on one lane, and both lanes were used.
   const blocks = searchLaneBlockReport(state)
   expect(blocks.split).toEqual([])
-  expect(blocks.blocks).toHaveLength(SPLIT_UNITS.train + SPLIT_UNITS.selection + SPLIT_UNITS.test)
+  expect(blocks.blocks).toHaveLength(SPLIT_UNITS.selection + SPLIT_UNITS.test)
   expect(new Set(blocks.blocks.flatMap((block) => block.lanes))).toEqual(
     new Set(LANES.map((lane) => lane.name)),
   )
