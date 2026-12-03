@@ -54,7 +54,7 @@ The same code runs in the producer's journal, the kernel, and the Intelligence v
 - **Graph:** a node exists before an edge or cell names it, and a cell's node already has an edge. On a node's first edge every parent was registered before the node and already has an edge, so the lineage is acyclic. A parent in another search appears only on a `derive` edge that matches `derivedFrom`.
 - **Re-proposal:** identical content is a second edge into the existing node, counted as a re-proposal and never measured again. It may come from any node the search holds, including the node itself (a proposal that changed nothing) or a node registered after it (a revert). Such a parent is not lineage: it does not enter the node's `parents` or the parent's `children`, and ancestry follows an edge only through parents registered before the child.
 - **Splits:** a task belongs to one split and one unit. With `heldOutUnits`, no test unit appears in train or selection. Stages match splits: `claim` cells run on test, `screen` and `rung` on selection.
-- **Seal:** only the root (the first registered node) and nodes decided `finalist` run test cells. The root is never a finalist, at most 3 nodes are, and none is added once a claim cell exists.
+- **Seal:** only the root (the first registered node) and nodes decided `finalist` run test cells. The root is never a finalist, at most `claimForm.maxFinalists` nodes are (3 when the header names none), and none is added once a claim cell exists.
 - **Claim start:** once a node is decided `finalist`, the search only claims: no operation, node, edge or non-claim cell follows.
 - **Parents:** a node decided `invalid` (by admission or by the divergence rule) never appears as a parent on a later edge.
 - **Attempts:** attempts count from 1 without gaps. A `passed` or `failed` outcome is final; only a retryable `errored` outcome admits another attempt.
@@ -485,36 +485,76 @@ The extension is off by default.
 
 A search that declares a test split ends in its claim, made once, on test data no node was selected on.
 `runSearch` refuses to start such a search without a selection split, a claim `minimumEffect`, and a pinned judge.
-Under a cap it also refuses a `reservedClaimUsd` below `searchClaimReserveUsd({ testTasks, reps, cellUsd })`, the hold for the root and 3 finalists on every test task, or a cap that cannot also cover the root and one screening round.
+Under a cap it also refuses a `reservedClaimUsd` below `searchClaimReserveUsd({ testTasks, reps, cellUsd, finalists })`, the hold for the root and the header's finalist limit (3 when it names none) on every test task, or a cap that cannot also cover the root and one screening round.
 Size the reserve at the hold the lane will take: an estimate lane holds 1.5 times the p99 of its settled cells once 20 settled.
 
 When expansion stops, the kernel:
 
-1. **Fixes the design.** `planSearchClaim` ranks the finalists: at most 3 non-root nodes, not invalid, that scored every selection unit and beat the root's mean on them, best selection mean first.
+1. **Fixes the design.** `planSearchClaim` ranks the finalists: at most `claimForm.maxFinalists` non-root nodes (3 by default), not invalid, that scored every selection unit and beat the root's mean on them, best selection mean first.
    Under `asha` these are nodes that finished the top rung.
    It fixes the estimator (binary when every unit is one task at one repeat and every pre-test score is 0 or one value, else continuous).
    It checks power: `pairedPromotionPower` simulates the claim's own `decidePairedPromotion` call at a true improvement of `minimumEffect`, with the search's pooled between-unit selection variance, on the test units, at the Bonferroni confidence.
-   It keeps the largest k whose power reaches 0.8 and whose test cells the unspent claim reserve and headroom cover.
+   It keeps the largest k whose test cells the unspent claim reserve and headroom cover and at which every registered contrast reaches power 0.8.
    The plan is stored as the `claim-plan` blob on the `claim` operation before any test cell exists.
 2. **Seals the family.** Each planned finalist is decided `finalist` with its selection estimate against the root.
    From here the search only claims: no node advances to another rung.
 3. **Runs the test together.** When provided, `beforeClaim` must complete before any test allocation or resumed dispatch. The root's and the finalists' test cells are allocated task by task and dispatched before anything else, so drift over a long search cannot bias the pairs. They run past the deadline, on the reserve held since the start.
-4. **Decides.** `decideSearchClaim` tests each finalist against the root with `decidePairedPromotion` on per-unit test means at confidence `1 - 0.05 / k`, requiring every test unit.
+4. **Decides.** `decideSearchClaim` tests each finalist against the root with `decidePairedPromotion` on per-unit test outcomes at confidence `1 - 0.05 / family`, requiring every deciding unit. The family is k when the header registers no other contrast.
    The promoted finalist with the largest improvement is `selected` and the claim is `ship`; otherwise the claim is `hold` and the root is kept.
    Every other open node is `rejected` with its selection estimate against the root.
 
-When the power check fails (a continuous claim needs at least 20 test units to be decided at all) or the reserve cannot cover one finalist, the claim closes as `test-cannot-resolve` and spends nothing on test cells.
+When the reserve cannot cover one finalist, the claim closes as `test-cannot-resolve` and spends nothing on test cells.
+When the power check fails (a continuous claim needs at least 20 test units to be decided at all), `claimForm.onUnresolvable` decides what happens, as [the claim's forms](#claim-forms) describe.
 The claim records its rule (`SEARCH_CLAIM_RULE`, whose revision digests every parameter), the family-wise confidence, the power check, each finalist's test estimate and deciding interval, and its reason.
 `verifySearchClaim(state)` makes the claim again from the closed ledger alone and compares it byte for byte: the power check, the finalists, each finalist's test estimate and interval, the selection, the decision and the reason.
 It reads no blob, so a store that keeps digests only can run it.
 The finalists are the nodes decided `finalist`, in decision order; whether the budget covered k finalists' test cells is read from the claim cells that ran.
 It returns `verified`, `mismatch` with the differences, or `unknown` for a claim another rule revision made.
-The projector checks the claim's structure (every finalist named, the Bonferroni confidence of each test, a ship's held-out units and pinned judge) but not its numbers, so a store keeps what `verifySearchClaim` derives, never the producer's claim as written.
+The projector checks the claim's structure (every finalist named, the Bonferroni confidence of each test and contrast, every registered contrast present, nothing promoted from an estimate, a ship's held-out units, pinned judge and judge error under its registered bound) but not its numbers, so a store keeps what `verifySearchClaim` derives, never the producer's claim as written.
 `runSearch` runs it on every close and on every rerun of a closed ledger, throws on `mismatch`, and returns it as `SearchRunResult.claimVerification`.
 `searchClaimDecision(state, nodeId)` returns the `PairedPromotionDecision` the claim made for one tested finalist, made again from the closed ledger: the root as control, the improvement as `delta`, at the finalist's Bonferroni confidence, with the claim's estimator, resamples and seed.
 It throws unless the result reproduces the claim's recorded test for that finalist, and returns null for a node the claim did not test.
 A consumer that promotes the selected finalist cites this decision with the claim, rather than deciding again from the same cells at another confidence or seed.
 A judge change is a changed `search-opened` header, which `SearchRecorder.open` refuses; it starts a derived search instead of mixing verdicts.
+
+<a id="claim-forms"></a>
+
+### The claim's forms
+
+`objective.claimForm` in the header names the claim's settings. Every field is optional, and a header without it makes the claim described above.
+`resolveSearchClaimForm` is the one reading of it, for the claim, the kernel and replay.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `maxFinalists` | 3 | Finalists the claim may test. Each adds a row of test cells to the reserve. |
+| `contrasts.pairwise` | off | Tests every pair of finalists against each other in both directions and records the better node, or neither. |
+| `contrasts.topK` | none | Tests the per-unit mean of the best `topK` finalists against the root as one set, when at least 2 finalists go to test. |
+| `onUnresolvable` | `estimate` | What a contrast that cannot reach power 0.8 becomes. |
+| `outcome` | `score` | What is read from each test unit. |
+| `judgeError` | no bound | The judge error a shipped claim tolerates. |
+| `grading` | none | The grading method of every test unit, and the methods that decide. |
+
+**One family.** `searchClaimFamily` counts the decisions the 0.05 is divided among: one per finalist against the root, two per pair of finalists, one for the set.
+Every test and contrast is made at `1 - 0.05 / family`, and the claim records `family`.
+A contrast beyond finalist against root is reported under `contrasts`; only a finalist's test against the root can ship a claim.
+Each kind of contrast has its own power check, with the selection variance of the differences it tests, recorded under `contrastPower`.
+
+**Estimates.** With `onUnresolvable: 'estimate'` the claim prefers the largest covered k at which every registered contrast reaches its power; failing that, the largest at which a finalist against the root does; failing that, the largest the budget covers.
+The test cells run. A contrast below its power, or with no power figure, is recorded with `form: 'estimate'`: the paired effect and its interval at the family's confidence, which promote nothing.
+When no finalist's test against the root decides, the claim is `hold` with `form: 'estimate'` and keeps the root.
+With `onUnresolvable: 'refuse'` the claim closes `test-cannot-resolve` and spends nothing on test cells unless every registered contrast reaches its power at some covered k.
+
+**Outcomes.**
+`{ kind: 'repeated', minReps }` reads each unit's mean over at least `minReps` scored runs. Runs average inside the unit and the paired bootstrap resamples whole units, so repeats never count as independent units. `runSearch` refuses to start when the allocation gives a test unit fewer runs.
+`{ kind: 'cost-to-first-correct', correctAt, meter, capPerCell, minimumEffect }` reads what a node spent on a unit's runs, in repeat then task order, up to its first correct answer. A run past `capPerCell` is cut at the cap without an answer, and a unit with no correct run is censored at what it spent. Nodes are compared by which reached a correct answer more cheaply on each unit; `delta` is the net share of units and `minimumEffect` is the share the test must resolve. The claim records how many units each node left censored. [Statistics decisions](design/statistics-decisions.md) records why this test.
+`meter: 'usd'` needs a known dollar cost on every attempt; `meter: 'tokens'` reads input plus output tokens. A unit with an unscored run or an unknown cost is not read, and a claim needs every deciding unit.
+
+**Judge error.** A scored cell may record how its judge graded planted items under the metric names in `JUDGE_PLANT_METRICS` ([plants](plants.md)). `SearchCell.judgePlants` holds them.
+The claim sums them over each node's scored test cells and records, for the root and every finalist, the false-accept and false-reject rates with Wilson intervals.
+Under `judgeError: { maxFalseAcceptRate, maxFalseRejectRate, minPlants }` a claim ships only when the root and the selected finalist each decided at least `minPlants` plants of every bounded kind (1 by default) and stayed at or under the bound. A node with no plants is unmeasured, which blocks the ship. The projector refuses a ship that breaks the bound, whoever wrote the claim.
+
+**Grading methods.** `grading.byUnit` names how each test unit's answer is graded, for example `exact`, `numeric` or `model`. The claim then reports, per method, each finalist against the root on those units as an estimate.
+With `grading.primary`, the claim decides, and sizes its power, on the units whose method is listed; every test unit still runs.
 
 `compareOptimizationMethods` keeps its own held-out comparison for black-box methods such as GEPA, which return one winner and never see the test split.
 A method's search ledger closes before the comparison starts, so the comparison cannot add claim cells to it.

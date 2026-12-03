@@ -1,6 +1,7 @@
 /** Statistics surface; internal module paths are not public. */
 
 export * from './agreement-irr'
+export * from './censored-paired'
 export * from './cluster'
 export * from './clustered-association'
 export * from './clustered-paired'

@@ -12,6 +12,7 @@ import {
 import { isTerminal } from './search-kernel-close'
 import type { RunSearchOptions, SearchExecutor, SearchLane } from './search-kernel-contract'
 import { CLAIM_OPERATION, USD_TOLERANCE } from './search-kernel-contract'
+import { resolveSearchClaimForm } from './search-ledger-constraints'
 import type { SearchRecorder } from './search-ledger-recording'
 import type { SearchCloseReason, SearchReservation } from './search-ledger-types'
 import { type SearchCell, type SearchStateView, searchCellId } from './search-state'
@@ -61,6 +62,19 @@ export class SearchKernelClaim {
         'its judge is not pinned; a claim with an unknown judge cannot ship, and a resumed search could mix two judges',
       )
     }
+    const form = resolveSearchClaimForm(header.objective.claimForm)
+    if (form.outcome.kind === 'repeated') {
+      const perUnit = new Map<string, number>()
+      for (const task of header.splits.test.tasks) {
+        perUnit.set(task.unitId, (perUnit.get(task.unitId) ?? 0) + this.host.options.allocation.reps)
+      }
+      const fewest = Math.min(...perUnit.values())
+      if (fewest < form.outcome.minReps) {
+        refuse(
+          `its claim reads ${form.outcome.minReps} runs of every test unit and the allocation gives a unit ${fewest}`,
+        )
+      }
+    }
     const { maxUsd, reservedClaimUsd } = header.budget
     if (maxUsd === null) return
     const cellUsd = this.host.maxCellReservation()
@@ -68,10 +82,11 @@ export class SearchKernelClaim {
       testTasks,
       reps: this.host.options.allocation.reps,
       cellUsd,
+      finalists: form.maxFinalists,
     })
     if (reservedClaimUsd + USD_TOLERANCE < need) {
       refuse(
-        `its claim reserve $${reservedClaimUsd} is below the $${need} the root and 3 finalists need on ${testTasks} test tasks at $${cellUsd} a cell`,
+        `its claim reserve $${reservedClaimUsd} is below the $${need} the root and ${form.maxFinalists} finalists need on ${testTasks} test tasks at $${cellUsd} a cell`,
       )
     }
     const rootCells = this.host.options.allocation.plan(
@@ -244,6 +259,7 @@ export class SearchKernelClaim {
     const { claim, decisions } = decideSearchClaim(this.host.state, plan)
     const decided = new Set(decisions.map((decision) => decision.nodeId))
     const root = this.host.state.rootNodeId!
+    const { maxFinalists } = resolveSearchClaimForm(this.host.state.header!.objective.claimForm)
     const rest = this.host.state
       .nodes()
       .filter((node) => !decided.has(node.nodeId) && !isTerminal(node))
@@ -257,7 +273,7 @@ export class SearchKernelClaim {
             : null,
           rule: SEARCH_CLAIM_RULE_NAME,
           reason: scored
-            ? 'not a finalist: the claim tests at most 3 nodes that scored every selection unit and beat the root, best selection mean first'
+            ? `not a finalist: the claim tests at most ${maxFinalists} nodes that scored every selection unit and beat the root, best selection mean first`
             : 'the search stopped before this node was measured on the selection split',
         }
       })

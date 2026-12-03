@@ -15,7 +15,6 @@
  * on a view are plain values and stay readable.
  */
 
-export { SEARCH_CLAIM_MAX_FINALISTS } from './search-ledger-constraints'
 export { searchCellId, searchNodeId, searchTaskSetDigest } from './search-state-identity'
 export { SearchState } from './search-state-projection'
 export type {

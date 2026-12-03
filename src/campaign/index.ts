@@ -437,6 +437,22 @@ export {
   searchClaimReserveUsd,
   verifySearchClaim,
 } from './search-claim'
+// ── Claim forms: the header's claim settings and the family they make ──
+export {
+  DEFAULT_SEARCH_CLAIM_MAX_FINALISTS,
+  type ResolvedSearchClaimForm,
+  resolveSearchClaimForm,
+  searchClaimFamily,
+  searchClaimSetSize,
+} from './search-ledger-constraints'
+export type {
+  SearchClaimContrast,
+  SearchClaimForm,
+  SearchClaimGradingStratum,
+  SearchClaimJudgeError,
+  SearchClaimOutcome,
+  SearchClaimPlantRate,
+} from './search-ledger-types'
 // ── Compact proof over a search ledger ─────────────────────────────────
 export {
   assertSearchHistoryMatchesState,

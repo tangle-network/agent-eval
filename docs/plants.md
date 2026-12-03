@@ -134,7 +134,7 @@ Each piece is an existing primitive doing its own job.
 Its three detectors — silent judge fallback, calibration drift, distribution shift — all watch the judge's own statistics.
 None injects an item the judge can fail.
 
-## The four kinds
+## The kinds
 
 `kind` records how the item was authored wrong.
 It changes nothing about how the item is graded; it exists so `byKind` can show which defect a grader is blind to.
@@ -145,6 +145,19 @@ It changes nothing about how the item is graded; it exists so `byKind` can show 
 | `self-certifying` | Giving the item a check that passes without testing the claim. |
 | `unreachable-input` | Pointing the check at an input that does not exist, so it cannot run at all. |
 | `duplicate` | Copying an item already in the set, which is owed a duplicate flag rather than a second grade. |
+| `equivalent` | Restating a correct item in another form. A working grader accepts it, so it always expects `accept`; a refusal is a false reject. |
+
+## Judge error per graded cell
+
+A catch rate mixes two errors. `judgeErrorFromPlants(results, manifest)` splits them: a known-wrong plant the judge accepted is a false accept, and a known-equivalent plant it rejected is a false reject.
+
+`gradeWithPlants({ realItemId, plants, grade })` grades one real output and its plants through one judge path.
+It mixes them in a seeded order with `seedLivePlants`, which seals live outputs that carry no label, and hands each to `grade` by id alone.
+It returns the real grade, the counts, and the counts as cell metrics under the names in `JUDGE_PLANT_METRICS`.
+
+A search executor merges those metrics into the cell's outcome, directly or through `campaignCellSearchResult(cell, { ..., judgePlants })`.
+The search ledger then holds the judge's error beside every score the judge gave, and the claim reports it per node and can refuse to ship above a registered bound; see [the claim's forms](search-ledger.md#claim-forms).
+A cell that records no plant metrics has an unmeasured judge, which is not a judge with no error.
 
 ## Blindness has two halves
 

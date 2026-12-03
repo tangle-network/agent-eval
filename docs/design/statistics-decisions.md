@@ -63,6 +63,35 @@ either empty arm gives a null delta and full difference support. This interval a
 independent binomial observations; repeated attempts do not become independent trials.
 Reference: [Newcombe (1998), method 10 and Table II](https://doi.org/10.1002/(SICI)1097-0258(19980430)17:8%3C873::AID-SIM779%3E3.0.CO;2-I).
 
+## Censored costs and the claim's family
+
+A cost to the first correct answer has no value on a unit where no run was correct: the run
+spent something and stopped, and the true cost lies past it. A mean is not identified past the
+cap, so a mean-based paired test either drops those units or reads the cap as the cost. Both
+favour the arm that fails cheaply.
+
+`censoredPairedContrast` orders each pair only where the data decide the order (Gehan's rule:
+two observed values by size, an observed value before a censored one only when it is at or
+below the stopping point, everything else unordered) and tests the ordered pairs with the exact
+sign test, with Tango's score interval on the net share of pairs. We chose it over a
+Kaplan-Meier difference, a restricted mean and a Cox model for three reasons. Its level is
+exact whenever the arms are exchangeable within a pair, at any share of censored observations
+and under any stopping rule that treats the arms alike, so it needs no model of the censoring.
+It reads units, so paired units stay paired and repeats inside a unit stay inside it. And its
+output is a paired binary contrast, which the one paired decision rule already decides, so the
+search claim adds no second rule. The cost is power: a pair the cap leaves unordered carries
+nothing, and the effect is a net share of units, not a ratio of costs. At 30, 45 and 60
+percent censoring with 40 pairs and 4,000 seeded null cohorts each it rejects no more often
+than 0.05 (`tests/campaign/search-claim-forms.integration.test.ts`, which prints the rates).
+
+The search claim divides its confidence with `bonferroniConfidence`, counting every
+directional decision it can make: one per finalist against the root, two per pair of finalists
+(either may be declared better), one for a top-k set. Holm would reject more, but the claim
+fixes each contrast's confidence before any test cell runs and reports an interval at that
+confidence, which a step-down procedure cannot give. A percentile bootstrap keeps at least 16
+resamples beyond each end of its interval, so a larger family draws more resamples instead of
+reading its bound from a handful of draws.
+
 ## Association across many measures
 
 `clusteredAssociation` tests whether a score predicts an outcome when rows share independent units:

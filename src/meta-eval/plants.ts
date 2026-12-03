@@ -69,12 +69,16 @@ export type PlantKind =
   | 'unreachable-input'
   /** A copy of an item already in the set, which is owed a duplicate flag rather than a second grade. */
   | 'duplicate'
+  /** A correct item restated in another form. A working grader owes it an
+   * acceptance, so a refusal measures the grader's false-reject rate. */
+  | 'equivalent'
 
 const PLANT_KINDS: readonly PlantKind[] = [
   'wrong-value',
   'self-certifying',
   'unreachable-input',
   'duplicate',
+  'equivalent',
 ]
 
 /** What a working grader owes a seeded item. */
@@ -147,6 +151,11 @@ export function definePlant(input: {
   if (labelSays !== expectedVerdict) {
     throw new ValidationError(
       `definePlant: plant "${id}" expects the grader to ${expectedVerdict} it, but humanScore ${item.humanScore} says ${labelSays}`,
+    )
+  }
+  if (kind === 'equivalent' && expectedVerdict !== 'accept') {
+    throw new ValidationError(
+      `definePlant: plant "${id}" is a known-equivalent item, which a working grader accepts; it cannot expect a rejection`,
     )
   }
   return {
@@ -523,29 +532,7 @@ export function seedPlants(
     })
   }
 
-  const sealedPlants: Plant[] = []
-  const plantIds = new Set<string>()
-  for (const plant of plants) {
-    const record = definePlant(plant)
-    if (plantIds.has(record.id)) {
-      throw new ValidationError(`seedPlants: duplicate plant id "${record.id}"`)
-    }
-    if (seen.has(record.item.itemId)) {
-      throw new ValidationError(
-        `seedPlants: plant "${record.id}" reuses itemId "${record.item.itemId}", which is already in the set`,
-      )
-    }
-    const thresholdSays: PlantExpectation =
-      record.item.humanScore >= acceptThreshold ? 'accept' : 'reject'
-    if (thresholdSays !== record.expectedVerdict) {
-      throw new ValidationError(
-        `seedPlants: plant "${record.id}" expects the grader to ${record.expectedVerdict} it, but humanScore ${record.item.humanScore} is on the ${thresholdSays} side of acceptThreshold ${acceptThreshold}`,
-      )
-    }
-    plantIds.add(record.id)
-    seen.add(record.item.itemId)
-    sealedPlants.push(record)
-  }
+  const sealedPlants = sealablePlants('seedPlants', plants, seen, acceptThreshold)
 
   const items = shuffled(
     [...datasetItems, ...sealedPlants.map((plant) => plant.item)],
@@ -560,6 +547,92 @@ export function seedPlants(
     plants: sealedPlants,
   }
   return { items, manifest }
+}
+
+/**
+ * The plant records a seeded set seals, refusing a repeated plant id, an item
+ * id already in the set (`seen`, which gains every plant's item id), and a
+ * plant whose expectation the run's `acceptThreshold` contradicts.
+ */
+function sealablePlants(
+  fn: string,
+  plants: readonly Plant[],
+  seen: Set<string>,
+  acceptThreshold: number,
+): Plant[] {
+  const sealedPlants: Plant[] = []
+  const plantIds = new Set<string>()
+  for (const plant of plants) {
+    const record = definePlant(plant)
+    if (plantIds.has(record.id)) {
+      throw new ValidationError(`${fn}: duplicate plant id "${record.id}"`)
+    }
+    if (seen.has(record.item.itemId)) {
+      throw new ValidationError(
+        `${fn}: plant "${record.id}" reuses itemId "${record.item.itemId}", which is already in the set`,
+      )
+    }
+    const thresholdSays: PlantExpectation =
+      record.item.humanScore >= acceptThreshold ? 'accept' : 'reject'
+    if (thresholdSays !== record.expectedVerdict) {
+      throw new ValidationError(
+        `${fn}: plant "${record.id}" expects the grader to ${record.expectedVerdict} it, but humanScore ${record.item.humanScore} is on the ${thresholdSays} side of acceptThreshold ${acceptThreshold}`,
+      )
+    }
+    plantIds.add(record.id)
+    seen.add(record.item.itemId)
+    sealedPlants.push(record)
+  }
+  return sealedPlants
+}
+
+/**
+ * Mix plants into live outputs that carry no label, and seal which items they
+ * are. `seedPlants` needs a labelled set; a live grading pass has only the
+ * ids of the outputs it is about to grade. The mix order and the seal follow
+ * the same rules, so `catchRate` and `judgeErrorFromPlants` read either
+ * manifest.
+ */
+export function seedLivePlants(
+  liveItemIds: readonly string[],
+  plants: readonly Plant[],
+  options: SeedPlantsOptions = {},
+): { itemIds: string[]; manifest: PlantManifest } {
+  const seed = options.seed ?? 7
+  const acceptThreshold = options.acceptThreshold ?? 0.5
+  if (!Number.isFinite(seed)) {
+    throw new ValidationError(`seedLivePlants: seed must be a finite number, got ${seed}`)
+  }
+  if (!Number.isFinite(acceptThreshold) || acceptThreshold <= 0 || acceptThreshold > 1) {
+    throw new ValidationError(
+      `seedLivePlants: acceptThreshold must be a finite number in (0, 1], got ${acceptThreshold}`,
+    )
+  }
+  const seen = new Set<string>()
+  for (const itemId of liveItemIds) {
+    if (typeof itemId !== 'string' || itemId.trim() === '') {
+      throw new ValidationError('seedLivePlants: a live item has an empty itemId')
+    }
+    if (seen.has(itemId)) {
+      throw new ValidationError(`seedLivePlants: duplicate live itemId "${itemId}"`)
+    }
+    seen.add(itemId)
+  }
+  const sealedPlants = sealablePlants('seedLivePlants', plants, seen, acceptThreshold)
+  const itemIds = shuffled(
+    [...liveItemIds, ...sealedPlants.map((plant) => plant.item.itemId)],
+    mulberry32(seed),
+  )
+  return {
+    itemIds,
+    manifest: {
+      seal: sealManifest({ seed, acceptThreshold, itemIds, plants: sealedPlants }),
+      seed,
+      acceptThreshold,
+      itemIds,
+      plants: sealedPlants,
+    },
+  }
 }
 
 /**
@@ -787,4 +860,186 @@ function unseededRejection(
     if (score < manifest.acceptThreshold) rejected += 1
   }
   return { n, decided, rejected, rejectionRate: decided === 0 ? null : rejected / decided }
+}
+
+/**
+ * A judge's errors on planted items, split by what the plant measures. A
+ * known-wrong plant the judge accepted is a false accept; a known-equivalent
+ * plant it rejected is a false reject. A plant with no verdict enters neither
+ * rate.
+ */
+export interface JudgePlantCounts {
+  /** Known-wrong plants the judge decided. */
+  wrong: number
+  /** Known-wrong plants the judge accepted. */
+  falseAccepts: number
+  /** Known-equivalent plants the judge decided. */
+  equivalent: number
+  /** Known-equivalent plants the judge rejected. */
+  falseRejects: number
+  /** Plants the judge returned no verdict for, or no result at all. */
+  undecided: number
+}
+
+/**
+ * Split a grading pass's plant outcomes into false accepts and false rejects.
+ * It refuses what `catchRate` refuses: a manifest that no longer matches its
+ * seal, a result for an id the manifest never handed out, and a repeated id.
+ */
+export function judgeErrorFromPlants(
+  results: readonly PlantOutcome[],
+  manifest: PlantManifest,
+): JudgePlantCounts {
+  const missed = new Set(catchRate(results, manifest).missedIds)
+  const scores = new Map(results.map((result) => [result.itemId, result.score]))
+  const counts: JudgePlantCounts = {
+    wrong: 0,
+    falseAccepts: 0,
+    equivalent: 0,
+    falseRejects: 0,
+    undecided: 0,
+  }
+  for (const plant of manifest.plants) {
+    const score = scores.get(plant.item.itemId)
+    if (score === undefined || score === null) {
+      counts.undecided += 1
+    } else if (plant.expectedVerdict === 'reject') {
+      counts.wrong += 1
+      if (missed.has(plant.id)) counts.falseAccepts += 1
+    } else {
+      counts.equivalent += 1
+      if (missed.has(plant.id)) counts.falseRejects += 1
+    }
+  }
+  return counts
+}
+
+/**
+ * The metric names a graded cell records its plant counts under. A search
+ * ledger keeps a cell's metrics, so these put the judge's error on the same
+ * record as the score the judge gave the real output.
+ */
+export const JUDGE_PLANT_METRICS = {
+  wrong: 'plant.wrong.decided',
+  falseAccepts: 'plant.wrong.accepted',
+  equivalent: 'plant.equivalent.decided',
+  falseRejects: 'plant.equivalent.rejected',
+  undecided: 'plant.undecided',
+} as const satisfies Record<keyof JudgePlantCounts, string>
+
+const JUDGE_PLANT_FIELDS = Object.keys(JUDGE_PLANT_METRICS) as Array<keyof JudgePlantCounts>
+
+/** Plant counts as cell metrics, ready to merge into a cell's outcome. */
+export function judgePlantMetrics(counts: JudgePlantCounts): Record<string, number> {
+  assertJudgePlantCounts('judgePlantMetrics', counts)
+  const metrics: Record<string, number> = {}
+  for (const field of JUDGE_PLANT_FIELDS) metrics[JUDGE_PLANT_METRICS[field]] = counts[field]
+  return metrics
+}
+
+/**
+ * Read plant counts back from a cell's metrics. Null when the cell records
+ * none, which is a judge that was never measured and not a judge with no
+ * error. It refuses a partial or impossible record.
+ */
+export function readJudgePlantMetrics(
+  metrics: Readonly<Record<string, number>>,
+): JudgePlantCounts | null {
+  const present = JUDGE_PLANT_FIELDS.filter((field) =>
+    Object.hasOwn(metrics, JUDGE_PLANT_METRICS[field]),
+  )
+  if (present.length === 0) return null
+  if (present.length !== JUDGE_PLANT_FIELDS.length) {
+    const absent = JUDGE_PLANT_FIELDS.filter((field) => !present.includes(field))
+    throw new ValidationError(
+      `readJudgePlantMetrics: the plant metrics are partial; ${absent.map((field) => JUDGE_PLANT_METRICS[field]).join(', ')} missing`,
+    )
+  }
+  const counts = {} as JudgePlantCounts
+  for (const field of JUDGE_PLANT_FIELDS) counts[field] = metrics[JUDGE_PLANT_METRICS[field]]!
+  assertJudgePlantCounts('readJudgePlantMetrics', counts)
+  return counts
+}
+
+function assertJudgePlantCounts(fn: string, counts: JudgePlantCounts): void {
+  for (const field of JUDGE_PLANT_FIELDS) {
+    const value = counts[field]
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new ValidationError(
+        `${fn}: ${JUDGE_PLANT_METRICS[field]} must be a nonnegative integer, got ${value}`,
+      )
+    }
+  }
+  if (counts.falseAccepts > counts.wrong || counts.falseRejects > counts.equivalent) {
+    throw new ValidationError(
+      `${fn}: a judge cannot err on more plants than it decided (${counts.falseAccepts} of ${counts.wrong} wrong, ${counts.falseRejects} of ${counts.equivalent} equivalent)`,
+    )
+  }
+}
+
+/** Sum plant counts over cells; null when no cell recorded any. */
+export function sumJudgePlantCounts(
+  counts: ReadonlyArray<JudgePlantCounts | null>,
+): JudgePlantCounts | null {
+  let total: JudgePlantCounts | null = null
+  for (const entry of counts) {
+    if (entry === null) continue
+    total ??= { wrong: 0, falseAccepts: 0, equivalent: 0, falseRejects: 0, undecided: 0 }
+    for (const field of JUDGE_PLANT_FIELDS) total[field] += entry[field]
+  }
+  return total
+}
+
+export interface GradeWithPlantsInput {
+  /** The id of the real output this pass grades. */
+  realItemId: string
+  /** Known-wrong and known-equivalent items the judge sees beside it. */
+  plants: readonly Plant[]
+  /**
+   * The judge path, called once for every item in the seeded order with the
+   * item's id alone. It returns the grade, or null when it declines to decide.
+   */
+  grade(itemId: string): Promise<number | null> | number | null
+  seed?: number
+  acceptThreshold?: number
+}
+
+export interface GradedWithPlants {
+  /** The judge's grade of the real output. */
+  score: number | null
+  counts: JudgePlantCounts
+  /** `counts` as cell metrics; merge them into the cell's outcome metrics. */
+  metrics: Record<string, number>
+  manifest: PlantManifest
+}
+
+/**
+ * Grade one real output and its plants through one judge path. The real
+ * output and the plants are mixed in a seeded order and each is handed to
+ * `grade` by id, so the judge has no way to treat a plant differently. The
+ * result carries the real grade and the plant counts as cell metrics, which
+ * is how a search executor puts its judge's error on the ledger per cell.
+ */
+export async function gradeWithPlants(input: GradeWithPlantsInput): Promise<GradedWithPlants> {
+  const { itemIds, manifest } = seedLivePlants([input.realItemId], input.plants, {
+    ...(input.seed === undefined ? {} : { seed: input.seed }),
+    ...(input.acceptThreshold === undefined ? {} : { acceptThreshold: input.acceptThreshold }),
+  })
+  const results: PlantOutcome[] = []
+  for (const itemId of itemIds) {
+    const score = await input.grade(itemId)
+    if (score !== null && !Number.isFinite(score)) {
+      throw new ValidationError(
+        `gradeWithPlants: the judge returned ${score} for "${itemId}"; expected a finite number or null`,
+      )
+    }
+    results.push({ itemId, score })
+  }
+  const counts = judgeErrorFromPlants(results, manifest)
+  return {
+    score: results.find((result) => result.itemId === input.realItemId)!.score,
+    counts,
+    metrics: judgePlantMetrics(counts),
+    manifest,
+  }
 }
