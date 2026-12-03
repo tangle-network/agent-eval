@@ -29,7 +29,7 @@ interface Execution {
   taskRef?: string
   outRef?: string
   at?: string
-  captures: Array<{ ref: string; attemptId?: string; rowAttemptId?: string }>
+  captures: Array<{ ref: string; attemptId?: string; rowAttemptId?: string; admissionRoot?: string }>
 }
 
 interface NodeFacts {
@@ -38,6 +38,7 @@ interface NodeFacts {
   taskRef?: string
   outRef?: string
   attemptId?: string
+  admission?: { attemptId: string; root: string }
   unansweredSince?: string
   executions: Execution[]
 }
@@ -120,7 +121,7 @@ async function journalFacts(runDir: string): Promise<Map<string, NodeFacts>> {
         const fact = node(id)
         const root = text(entry.root)
         const attemptId = text(event.attemptId)
-        if (root && attemptId && fact.roots.has(root)) fact.attemptId = attemptId
+        if (root && attemptId && fact.roots.has(root)) fact.admission = { attemptId, root }
       } else if (event.kind === 'execution-bound') {
         node(id).attemptId = text(record(event.binding)?.attemptId)
       } else if (event.kind === 'settled' && text(event.outRef)) {
@@ -151,10 +152,20 @@ async function journalFacts(runDir: string): Promise<Map<string, NodeFacts>> {
             item.captures.some((capture) => capture.ref === event.outRef),
           )
         ) {
+          const rowAttemptId = text(event.attemptId)
+          const grant = fact.admission
+          const admissionRoot =
+            execution.outRef === undefined &&
+            grant &&
+            rowAttemptId === grant.attemptId &&
+            entry.root === grant.root
+              ? grant.root
+              : undefined
           execution.captures.push({
             ref: event.outRef as string,
-            attemptId: fact.attemptId,
-            rowAttemptId: text(event.attemptId),
+            attemptId: admissionRoot ? rowAttemptId : fact.attemptId,
+            rowAttemptId,
+            admissionRoot,
           })
         }
       }
@@ -295,6 +306,7 @@ async function nodeSessions(
         !attemptId ||
         binding?.nodeId !== id ||
         capture.attemptId !== attemptId ||
+        (capture.admissionRoot !== undefined && capture.admissionRoot !== rootId) ||
         !fact.roots.has(rootId)
       )
         reason = 'native evidence has no matching execution-bound attempt or spawn root'

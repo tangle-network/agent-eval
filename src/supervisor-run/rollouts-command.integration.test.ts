@@ -453,12 +453,17 @@ describe('supervisor-run rollouts', () => {
   it('retains a transcript after admission when the attempt stops before binding or producing a result', async () => {
     const { runDir, path, rows, appendAttempt, readNativeTranscript } = await nativeRun()
     const attempt = 'interrupted-attempt'
+    await appendAttempt('earlier-bound', true)
+    const priorEvidence = rows.pop()
     await appendAttempt(attempt, true, {
       interrupted: true,
       resultRef: null,
       recordAttemptId: null,
       rowAttemptId: attempt,
     })
+    const admission = rows.findIndex((row) => row.event?.kind === 'admission-granted')
+    rows.splice(admission + 1, 0, priorEvidence)
+    await writeFile(path, jsonl(rows))
     const readWorker = async () =>
       (await runtimeRunRolloutLines(runDir, { readNativeTranscript })).lines.find(
         (line) => line.rollout_id === WORKER,
@@ -467,11 +472,13 @@ describe('supervisor-run rollouts', () => {
     expect(interrupted.messages.length).toBeGreaterThan(1)
     expect(interrupted.provenance.gap).toContain('execution result unavailable')
     expect(interrupted.provenance.native_captures).toMatchObject([
+      { attempt_id: 'earlier-bound', result_ref: ANSWER, verified: true },
       { attempt_id: attempt, result_ref: null, verified: true },
     ])
     rows.find((row) => row.event?.kind === 'admission-granted').event.attemptId = 'another-attempt'
     await writeFile(path, jsonl(rows))
     expect((await readWorker()).provenance.native_captures).toMatchObject([
+      { attempt_id: 'earlier-bound', result_ref: ANSWER, verified: true },
       { attempt_id: attempt, result_ref: null, verified: false },
     ])
   })
