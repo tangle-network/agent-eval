@@ -26,6 +26,11 @@ export const SEARCH_TASK_DRAW_ROLE = 'task-draw'
 const TASK_DRAW_RULE =
   'units are the distinct unitIds of the dataset tasks less the excluded units; in the seeded order of the units, the first units are the test split, the next the selection split, the next the train split, and the rest stay unused; every task of a unit goes with its unit'
 
+const PINNED_DRAW_RULE =
+  'the dataset owner registered the unit ids of each split; every registered unit must still be available, and every task of a unit stays in its split'
+
+type PinnedUnits = Readonly<Record<SearchSplit, readonly string[]>>
+
 export interface SearchTaskDrawOptions {
   /** The dataset at a pinned revision. */
   dataset: SearchSourceRef
@@ -35,6 +40,8 @@ export interface SearchTaskDrawOptions {
   /** Units of each split. Their sum may not exceed the dataset's units less
    * the excluded ones. */
   units: Readonly<Record<SearchSplit, number>>
+  /** Exact split membership from the dataset owner. Refuse unavailable units instead of replacing them. */
+  pinnedUnits?: PinnedUnits
   /** Unit ids no split may take: for example the units another search holds
    * as sealed evidence in the shared final-evidence ledger. Recorded with the
    * draw, so it can be made again from its record. Default: none. */
@@ -47,6 +54,7 @@ export interface SearchTaskDraw {
   rule: string
   dataset: SearchSourceRef
   seed: number
+  pinnedUnits?: PinnedUnits
   sizes: Record<SearchSplit, number>
   /** The dataset's tasks in taskId order. */
   tasks: SearchTask[]
@@ -106,22 +114,40 @@ export function drawSearchTasks(options: SearchTaskDrawOptions): SearchTaskDrawR
     )
   }
   const order = searchSeededOrder(open, seed, SEARCH_ORDER_SALT.taskDraw)
-  const test = order.slice(0, sizes.test)
-  const selection = order.slice(sizes.test, sizes.test + sizes.selection)
-  const train = order.slice(sizes.test + sizes.selection, wanted)
+  const pinned = options.pinnedUnits
+  const assigned = new Set<string>()
+  function unitsFor(split: SearchSplit, start: number): string[] {
+    if (pinned === undefined) return order.slice(start, start + sizes[split])
+    const ids = pinned[split]
+    if (!Array.isArray(ids) || ids.length !== sizes[split]) {
+      throw new Error(`drawSearchTasks: pinned ${split} must name exactly ${sizes[split]} units`)
+    }
+    for (const id of ids) {
+      if (!byUnit.has(id) || closed.has(id) || assigned.has(id)) {
+        throw new Error(`drawSearchTasks: a pinned ${split} unit is absent, excluded or repeated`)
+      }
+      assigned.add(id)
+    }
+    return [...ids].sort(compareCodeUnits)
+  }
+  const test = unitsFor('test', 0)
+  const selection = unitsFor('selection', sizes.test)
+  const train = unitsFor('train', sizes.test + sizes.selection)
+  const unused = pinned === undefined ? order.slice(wanted) : order.filter(id => !assigned.has(id))
   const tasksOf = (unitIds: readonly string[]): SearchTask[] =>
     unitIds.flatMap((unitId) => byUnit.get(unitId)!)
   return {
     draw: {
       kind: 'search-task-draw',
-      rule: TASK_DRAW_RULE,
+      rule: pinned === undefined ? TASK_DRAW_RULE : PINNED_DRAW_RULE,
+      ...(pinned === undefined ? {} : { pinnedUnits: { train, selection, test } }),
       dataset: options.dataset,
       seed,
       sizes,
       tasks: sorted,
       taskSetDigest: searchTaskSetDigest(sorted),
       excluded,
-      units: { train, selection, test, unused: order.slice(wanted) },
+      units: { train, selection, test, unused },
     },
     splits: { train: tasksOf(train), selection: tasksOf(selection), test: tasksOf(test) },
   }
@@ -144,7 +170,7 @@ export function verifySearchTaskDraw(
   if (draw?.kind !== 'search-task-draw') {
     return { status: 'mismatch', reason: 'the header binds no task draw record' }
   }
-  if (draw.rule !== TASK_DRAW_RULE) {
+  if (draw.rule !== TASK_DRAW_RULE && draw.rule !== PINNED_DRAW_RULE) {
     return { status: 'unknown', reason: 'the record follows another draw rule' }
   }
   if (canonicalString(header.identity.benchmark) !== canonicalString(draw.dataset)) {
@@ -161,6 +187,7 @@ export function verifySearchTaskDraw(
       seed: draw.seed,
       units: draw.sizes,
       exclude: draw.excluded,
+      ...(draw.rule === PINNED_DRAW_RULE ? { pinnedUnits: draw.pinnedUnits } : {}),
     })
   } catch (error) {
     return {
