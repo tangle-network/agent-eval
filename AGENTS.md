@@ -10,9 +10,7 @@ Each shared concern has one owner. Import it; do not re-implement it.
 
 ## Read for the task
 
-Orientation: [concepts.md](docs/concepts.md), [README.md](README.md), [charter](docs/charter.md).
-Maintenance workflow: the [agent-eval skill](.claude/skills/agent-eval/SKILL.md).
-Public entry routing and specialist modules: [eval-surface-map.md](docs/eval-surface-map.md) (same map the README uses). Topic guides live under `docs/`; do not restate that catalog here.
+Read the [charter](docs/charter.md) for package scope, the [surface map](docs/eval-surface-map.md) to choose an API, and the [repository skill](.claude/skills/agent-eval/SKILL.md) for maintenance.
 
 Update the document closest to a change.
 Keep API and command details in their current owning source rather than copying them here.

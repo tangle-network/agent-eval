@@ -29,10 +29,7 @@ No product's file names, naming conventions or verdict rules enter this package.
 
 ## Optimization
 
-Route by intent using [`docs/campaign-proposers.md`](../../../docs/campaign-proposers.md); do not restate its call table here.
-
-Irreducible here: keep train/selection/final partitions disjoint (no final cases in method callbacks); caller owns model calls (`profileOptimizerModelCall` or `examples/_shared/openai-compatible-owner.ts`); compose multi-component surfaces with scoped/sequential methods—never a second optimizer loop.
-Runnable paths: `examples/self-improve-optimizer/` and `examples/compare-optimization-methods/`.
+Use the [campaign proposer guide](../../../docs/campaign-proposers.md) to choose an optimizer. Keep final cases out of method callbacks. The caller supplies model dispatch and metering.
 
 ## Integrity rules
 
