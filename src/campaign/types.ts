@@ -31,7 +31,7 @@ import type { LlmCallMetadata } from '../llm-client'
 import type { RunTokenUsage } from '../run-record'
 import type { SeriesDistribution } from '../statistics'
 import type { VerdictCertification } from '../verdict'
-import type { SearchTraceRef } from './search-ledger-types'
+import type { SearchArtifactRef, SearchTraceRef } from './search-ledger-types'
 import type { SearchProposerView } from './search-summary'
 
 /** Stable identifier + kind tag for any scenario. Consumers
@@ -175,6 +175,8 @@ export interface JudgeScore {
   notes: string
   /** Retained native measurements/provenance. Numeric projections do not replace this evidence. */
   evidence?: Record<string, unknown>
+  /** Content-addressed evidence retained by the scorer and referenced in the search ledger. */
+  artifacts?: readonly SearchArtifactRef[]
   /** Executed verification strategy and checker identity, when provided by the scorer. */
   certification?: VerdictCertification
   /** Provider metadata for display and diagnostics; accounting uses CostLedger receipts. */
