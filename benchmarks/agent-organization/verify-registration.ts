@@ -39,6 +39,28 @@ function completeSoloCost(cell: SoloPilot): number | null {
 async function verify() {
   const dir = new URL('./', import.meta.url)
   const read = (file: string) => readFileSync(new URL(file, dir))
+  const aaDir = 'real-work-development-aa/'
+  const aa = JSON.parse(read(aaDir + 'protocol.json').toString())
+  const aaHistory = read(aaDir + 'protocol-amendments.jsonl').toString().trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(await verifySealedExperiment(aa), true)
+  assert.deepEqual(aaHistory.map(change => [change.previousDigest, change.digest]), [
+    [null, aa.initialDigest], [aa.initialDigest, aa.digest],
+  ])
+  assert.deepEqual(aaHistory[1].spec, aa.spec)
+  const policy = JSON.parse(read(aaDir + 'budget-policy.json').toString())
+  assert.equal(policy.requestBoundSource, 'seat-meter')
+  assert.equal(policy.maxInFlightAtThreshold, 1)
+  assert.equal(aa.spec.arms.length, 3)
+  for (const { pins } of aa.spec.arms) {
+    assert.equal(pins.cellCapUsd, policy.cellCapUsd)
+    assert.equal(pins.campaignCapUsd, policy.campaignCapUsd)
+    for (const [file, expected] of Object.entries({
+      'protocol.md': pins.protocolSha256, 'budget-policy.json': pins.budgetPolicySha256,
+      'preregistration.json': pins.frameSha256,
+    })) {
+      assert.equal(createHash('sha256').update(read(aaDir + file)).digest('hex'), expected, aaDir + file)
+    }
+  }
   const coding = JSON.parse(read('real-work-calibration/protocol.json').toString())
   assert.equal(await verifySealedExperiment(coding), true)
   const codingPins = coding.spec.arms[0].pins

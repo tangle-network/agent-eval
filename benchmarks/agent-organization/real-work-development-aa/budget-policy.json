@@ -1,0 +1,16 @@
+{
+  "cellCapUsd": 0.8,
+  "campaignCapUsd": 36,
+  "requestBoundSource": "seat-meter",
+  "admissionRule": "remaining-at-least-cell-cap-plus-served-request-bound",
+  "maxInFlightAtThreshold": 1,
+  "cellStop": "stop-new-requests-at-completed-cost-threshold",
+  "crossingCost": "charge-full-native-request",
+  "crossingGreen": "censor-at-cell-cap",
+  "reportByArm": [
+    "crossingCount",
+    "overshootUsd",
+    "actualModelListUsd",
+    "restrictedCostToGreenUsd"
+  ]
+}
