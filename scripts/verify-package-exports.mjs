@@ -1,3 +1,4 @@
+import { deepStrictEqual } from 'node:assert'
 import { repoRoot } from './package-exports/repository.mjs'
 import { run } from './package-exports/process.mjs'
 import { writePublicTypeFixtures } from './package-exports/type-fixtures.mjs'
@@ -148,6 +149,14 @@ try {
   }
 
   const packedCli = join(packageDir, 'dist', 'cli.js')
+  const emittedOpenApi = join(appDir, 'openapi.json')
+  run(process.execPath, [packedCli, 'openapi', '--out', emittedOpenApi], appDir)
+  const exportedOpenApi = join(packageDir, packageJson.exports['./openapi.json'].default)
+  deepStrictEqual(
+    JSON.parse(readFileSync(exportedOpenApi, 'utf8')),
+    JSON.parse(readFileSync(emittedOpenApi, 'utf8')),
+    'the exported OpenAPI document must match the packed CLI output',
+  )
   const cliHelp = run(process.execPath, [packedCli, '--help'], appDir, { timeout: 5_000 })
   if (!cliHelp.includes('agent-eval: evaluation RPC and HTTP server.')) {
     throw new Error(`packed CLI help was incomplete:\n${cliHelp}`)

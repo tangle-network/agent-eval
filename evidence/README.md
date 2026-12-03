@@ -16,17 +16,9 @@ This directory is the canonical registry for measured claims about our agents, p
 
 ## The record
 
-Each record states, in typed fields: the one-sentence **claim** (written so it can fail), the **instrument**, the exact **command** (`null` = not preserved, a named gap), the **arms**, the denominator **n**, the **result** with uncertainty, **artifacts** (run dirs, PRs, gists — never empty), **cost** (`null` = not captured, never a silent zero), **confounds** (stated before anyone reads the verdict), and an **evidence state**:
-
-| state | meaning |
-| --- | --- |
-| `CERTIFIED` | pre-registered rule + sealed/held-out data, defended or re-run in the suite |
-| `MEASURED-ONCE` | one honest measurement on the real path, not replicated |
-| `RESOLVED-NULL` | adequate instrument, effect did not appear under the registered rule |
-| `UNVERIFIED` | stated somewhere load-bearing, no independent check yet |
-| `KILLED` | refuted, invalidated, or superseded |
-
-When a run was governed by a sealed experiment (`@tangle-network/agent-eval/experiment`), the record carries the seal as `experimentDigest` — the registered rule is the addressing scheme.
+Each record's typed fields and evidence-state enum are owned by `evidenceRegistryRecordSchema` in `@tangle-network/agent-eval/experiment` (`src/experiment/evidence-record.ts`).
+Write claims so they can fail; never leave artifacts empty; never silently treat uncaptured cost as zero.
+When a sealed experiment governed the run, carry `experimentDigest` from `@tangle-network/agent-eval/experiment`.
 
 ## How to add a record
 

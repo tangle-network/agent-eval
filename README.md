@@ -99,65 +99,23 @@ The [existing-agent example](./examples/foreign-agent-quickstart/) shows how to 
 
 ## Choose a workflow
 
-| Goal | Start with |
-|---|---|
-| Score one change on the same cases | `defineAgentEval` — see the Quickstart above |
-| Compare two candidates on paired cases | `runComparison` — [example](./examples/evaluate-a-change/) |
-| Apply a release rule without search | `createHeldOutGate` — [example](./examples/held-out-gate/) |
-| Improve a prompt surface | `optimize` — [example](./examples/agent-engine-optimizer/) |
-| Analyze what happened | `analyzeRuns` — [docs](./docs/analyze-runs.md) |
-| Trace analysts (RLM) | [`@tangle-network/agent-runtime` — analysts guide](https://github.com/tangle-network/agent-runtime/blob/main/docs/analysts.md) |
-
-| Intent | Start with | Result |
-|---|---|---|
-| Score one change | [`defineAgentEval()`](./examples/evaluate-a-change/) from `/contract` | Cell results, failures, score distributions, and measured cost. |
-| Search for a better surface | [`selfImprove()`](./examples/selfimprove-quickstart/) from `/contract` | A selected surface, final comparison, and `gateDecision`. |
-| Compare search methods | [`compareOptimizationMethods()`](./examples/compare-optimization-methods/) from `/campaign` | Paired final comparisons, uncertainty, coverage, and costs under declared budgets. |
-| Register evidence and decision rules | [`defineEvaluationClaim()` and `sealExperiment()`](./docs/evaluation-integrity.md) from `/experiment` | A declared population, independent unit, optional practical effect, and sealed rules. |
-| Check the evaluator | [`auditEvaluator()`](./docs/evaluation-integrity.md), [calibration tools](./docs/outcome-validity.md) and the [judge gate](./docs/concepts.md#gate-only-on-a-calibrated-judge) from `/meta-eval` | Error rates, admission evidence, agreement with owner verdicts, drift, bias diagnostics, and outcome associations. |
-| Analyze completed work | [`analyzeRuns()`](./examples/analyze-existing-runs/) from `/contract`; [trace analysts](./docs/trace-analysis.md) from `/analyst` | Comparisons and findings with links to recorded evidence. |
-| Gate on the path a run took | A [trace contract](./docs/trace-contracts.md) (`compileTraceContractSpec()` from the root), or `traces check` in CI | `pass`, `fail`, or `error` per rule, with the spans that broke it. |
-
-`defineAgentEval()` also exposes `improve()` when the same agent, cases, judge, and baseline should share configuration.
-Use direct [campaign controls](./docs/eval-surface-map.md) for scheduling, durable caches, model matrices, or custom release rules.
-The [example index](./examples/README.md) covers fixtures, trace intake, code verification, replay, and training-data exports.
+Pick the next maintained path from the [example index](./examples/README.md) or the [surface map](./docs/eval-surface-map.md) (`/contract`, `/campaign`, `/experiment`, `/meta-eval`, `/analyst`).
+Trace analysts (RLM) live in the [`@tangle-network/agent-runtime` analysts guide](https://github.com/tangle-network/agent-runtime/blob/main/docs/analysts.md).
 
 ## Make automated improvement accountable
 
 Use reusable evaluations for development feedback.
 For a direct edit, compare the baseline and candidate on the same cases.
-Claims, evaluator audits, and final-evidence tracking are optional.
 Add stronger controls when a result must support performance on new tasks or an adaptive release decision.
-
-1. Pass a `claim` describing the population, sampling frame, and independent unit to the comparison.
-   Declare `minimumEffect` when the decision concerns a useful improvement.
-2. When introducing an evaluator, check known good and known bad controls with `auditEvaluator()`.
-3. Give search separate training and selection cases.
-4. For fresh confirmation, supply `finalEvidence` with a shared ledger, request ID, and evaluator digest.
-   This reserves final units before search and records exposure before measurement.
-5. Inspect the final comparison, gate contributions, exclusions, uncertainty, cost, and search history before releasing.
-
-Repeated attempts on one task do not create new independent tasks.
-The top-level `claim` controls unit aggregation for reusable comparisons.
-Power checks assess the declared minimum effect.
-Optional `finalEvidence` binds fresh confirmation to that claim and refuses reused final units across campaigns sharing the ledger.
-
-The host must enforce access isolation and author/auditor separation.
-A digest records identity; it cannot prove secrecy or that a benchmark represents future users.
-Custom gates remain responsible for their decision rules.
-See [evaluation integrity](./docs/evaluation-integrity.md) for the complete API and its boundaries.
 
 These controls check the evidence behind a result.
 They do not establish that an optimizer beats a direct edit or simple search.
-The [historical evidence audit](./archive/2026-09-13-self-improvement-evidence-audit.md) records prior gains, failed transfer, and missing comparisons.
+The host must enforce access isolation and author/auditor separation.
+A digest records identity; it cannot prove secrecy or that a benchmark represents future users.
 
-Set `searchHistoryPolicy: 'require-complete'` when a method's search must be closed, with every cell, operation and node accounted for, before final evidence is exposed.
-The [search ledger](./docs/search-ledger.md) records every search as nodes, edges and cells, and its receipt is the bounded proof.
-Eight [lenses](./docs/search-ledger.md#all-eight-lenses-one-page) read that ledger and each expose one named signal a `SearchPolicy` can read — `operatorYield` for operator choice, `landscape` for a plateau-triggered draft, `skillManifold` for adaptive unit selection, `metaSearch` for tuning the climber itself — so `agent-eval search show <ledger> --operator-yield` prints the same numbers a policy or Intelligence would use.
-
-A `gateDecision` is `ship`, `hold`, `need_more_work`, `model_ceiling`, or `arch_ceiling`.
-Gate contributions distinguish missing evidence from measured failures and successful checks.
-[Concepts](./docs/concepts.md) explains these decisions and how gates compose.
+API, claim/final-evidence rules, and search-ledger receipts live in [evaluation integrity](./docs/evaluation-integrity.md) and the [search ledger](./docs/search-ledger.md).
+Gate decisions and composition are in [concepts](./docs/concepts.md).
+Prior measured self-improvement evidence is archived in the [historical evidence audit](./archive/2026-09-13-self-improvement-evidence-audit.md).
 
 ## Configure model calls
 
@@ -187,17 +145,9 @@ The [Python client](./clients/python/README.md) and [wire protocol](./docs/wire-
 ## Public imports and evidence
 
 Use `/contract` for a product integration, `/campaign` for execution controls, `/experiment` for registered decisions, and `/meta-eval` for evaluator checks.
-Root `Scenario`, `JudgeScore`, and `GateDecision` are the same types as `/contract`.
-Product judging retains the explicit root names `ProductScenario` and `DimensionJudgeScore` beside its functions.
-`HeldOutGate.evaluate()` returns `HeldOutGateDecision`.
-Import `Dataset` from the package root to create versioned scenario manifests, JSONL transfers and holdout-aware slices with the maintained dataset implementation.
-
-Specialist subpaths and their examples are listed in the [surface map](./docs/eval-surface-map.md).
-Current canonical envelopes are required for seals, attestations, and profile identities.
-Retired or incomplete formats fail verification; historical reports retain their recorded identities.
+Export names, specialist subpaths, and examples are listed in the [surface map](./docs/eval-surface-map.md).
 
 Published measurements live in the [evidence registry](./evidence/README.md).
-The [benchmark-book review](./docs/design/mlbenchmarks-book-review.md) records the source analysis and reproduced defects behind these integrity changes.
 [The charter](./docs/charter.md) defines package ownership and the remaining research boundaries.
 
 ## Development
