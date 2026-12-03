@@ -75,6 +75,13 @@ function normal(random: () => number): number {
 const simulationError = (rate: number, replicates: number): number =>
   3 * Math.sqrt((rate * (1 - rate)) / replicates)
 
+/**
+ * The gap allowed between a planned power and the observed one. Both are
+ * simulated: the plan's from 500 decisions, the observed from 600 or more
+ * replicates. At a power near 0.88 that is about three standard errors of the gap.
+ */
+const POWER_TOLERANCE = 0.06
+
 async function openRecorder(input: {
   searchId: string
   train?: number
@@ -824,7 +831,7 @@ describe('seeded simulation: pairwise and set contrasts', () => {
   const TAU = SD / Math.SQRT2
   const EFFECT = 0.2
   const UNITS = 40
-  const REPLICATES = 300
+  const REPLICATES = 600
   const c = Math.sqrt(7 / 8)
   const z = [1, -1, 1, -1, 1, -1, 1, -1].map((value) => c * value)
   const w = [1, 1, -1, -1, 1, 1, -1, -1].map((value) => c * value)
@@ -925,9 +932,8 @@ describe('seeded simulation: pairwise and set contrasts', () => {
       `claim-forms power: root planned ${rootPower.powerAtMinimumEffect} observed ${observedRoot}; pairwise planned ${pairPower.powerAtMinimumEffect} observed ${observedPair}`,
     )
     expect(rootPower.adequate && pairPower.adequate).toBe(true)
-    // The planned figure is itself 500 simulations; the tolerance covers both.
-    expect(Math.abs(observedRoot - rootPower.powerAtMinimumEffect)).toBeLessThan(0.08)
-    expect(Math.abs(observedPair - pairPower.powerAtMinimumEffect)).toBeLessThan(0.08)
+    expect(Math.abs(observedRoot - rootPower.powerAtMinimumEffect)).toBeLessThan(POWER_TOLERANCE)
+    expect(Math.abs(observedPair - pairPower.powerAtMinimumEffect)).toBeLessThan(POWER_TOLERANCE)
     expect(wrongWay).toBe(0)
   }, 600_000)
 
@@ -948,14 +954,14 @@ describe('seeded simulation: pairwise and set contrasts', () => {
       `claim-forms power: set planned ${setPower.powerAtMinimumEffect} observed ${observed}`,
     )
     expect(setPower.adequate).toBe(true)
-    expect(Math.abs(observed - setPower.powerAtMinimumEffect)).toBeLessThan(0.08)
+    expect(Math.abs(observed - setPower.powerAtMinimumEffect)).toBeLessThan(POWER_TOLERANCE)
   }, 600_000)
 })
 
 describe('seeded simulation: the censored cost outcome', () => {
   const CAP = 2
   const UNITS = 40
-  const REPLICATES = 400
+  const REPLICATES = 800
   const outcome = {
     kind: 'cost-to-first-correct',
     correctAt: 1,
@@ -1048,7 +1054,7 @@ describe('seeded simulation: the censored cost outcome', () => {
     expect(power.adequate).toBe(true)
     expect(censored / readings.length).toBeGreaterThan(0.3)
     expect(censored / readings.length).toBeLessThan(0.6)
-    expect(Math.abs(observed - power.powerAtMinimumEffect)).toBeLessThan(0.08)
+    expect(Math.abs(observed - power.powerAtMinimumEffect)).toBeLessThan(POWER_TOLERANCE)
   }, 600_000)
 })
 
