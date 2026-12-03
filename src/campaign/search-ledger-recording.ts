@@ -65,7 +65,7 @@ import {
   searchNodeId,
   searchTaskSetDigest,
 } from './search-state'
-import { acquireSingleRunLock } from './single-run-lock'
+import { acquireSingleRunLock, type SingleRunLock } from './single-run-lock'
 import { type CampaignStorage, fsCampaignStorage } from './storage'
 import { renderSurfaceDiff, surfaceContentHash } from './surface-identity'
 import type { MutableSurface } from './types'
@@ -232,7 +232,7 @@ export class SearchRecorder {
   ): Promise<SearchRecorder> {
     // A protected opening spans two journals. Serialize openers of the same search
     // while the final-evidence journal serializes different searches sharing units.
-    let lock
+    let lock: SingleRunLock | undefined
     if (options.ledger instanceof FileSearchLedger) {
       mkdirSync(dirname(options.ledger.path), { recursive: true })
       lock = acquireSingleRunLock({ lockPath: `${options.ledger.path}.open.lock` })
@@ -274,7 +274,9 @@ export class SearchRecorder {
     const normalized = canonicalHeader(event)
     const requiredUnits = normalized.objective.claim.requiredFinalUnits
     if (normalized.finalEvidence !== undefined)
-      throw new Error('supply the final evidence policy; the recorder creates its reservation reference')
+      throw new Error(
+        'supply the final evidence policy; the recorder creates its reservation reference',
+      )
     if (requiredUnits !== undefined && !options.finalEvidence)
       throw new Error('a claim with requiredFinalUnits needs the shared final evidence policy')
     const state = await options.ledger.state()
@@ -285,7 +287,9 @@ export class SearchRecorder {
       normalized.objective.claim.use !== 'development' &&
       normalized.splits.test.tasks.length > 0
     ) {
-      throw new Error('a new sealed comparison or certification needs the shared final evidence policy')
+      throw new Error(
+        'a new sealed comparison or certification needs the shared final evidence policy',
+      )
     }
     const recorder = new SearchRecorder(options, normalized, state.lastOccurredAt)
     const evidence = options.finalEvidence

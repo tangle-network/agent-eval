@@ -107,7 +107,9 @@ export class SearchState implements LedgerProjector<SearchLedgerEntry, SearchSta
         throw integrity('search-opened must be the first and only opening event')
       }
       if (event.objective.claim.requiredFinalUnits !== undefined && !event.finalEvidence)
-        throw integrity('a sealed claim with requiredFinalUnits needs its final evidence reservation')
+        throw integrity(
+          'a sealed claim with requiredFinalUnits needs its final evidence reservation',
+        )
       this.open(event)
     } else {
       if (!this.header) {

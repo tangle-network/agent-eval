@@ -59,7 +59,9 @@ export function captureClaimEvidencePolicy(
   policy: FinalEvidencePolicy | undefined,
 ): FinalEvidencePolicy | undefined {
   if (claim?.requiredFinalUnits !== undefined && !policy)
-    throw new ValidationError('a claim with requiredFinalUnits needs the shared final evidence policy')
+    throw new ValidationError(
+      'a claim with requiredFinalUnits needs the shared final evidence policy',
+    )
   return policy && captureFinalEvidencePolicy(policy)
 }
 
@@ -184,7 +186,10 @@ export async function reserveFinalEvidence<TScenario extends Scenario>(
     developmentScenarios,
   )
   const record = await reserveSearchUnits(
-    policy, reservation, evaluationUnitMap(claim, scenarios), claim.requiredFinalUnits,
+    policy,
+    reservation,
+    evaluationUnitMap(claim, scenarios),
+    claim.requiredFinalUnits,
   )
   if (record.exposure !== null) {
     throw new FinalEvidenceConflictError(
@@ -273,7 +278,12 @@ export async function prepareSearchFinalEvidence<TScenario extends Scenario>(
   if (!state.header || hashCanonical(state.header.objective.claim) !== hashCanonical(input.claim)) {
     throw new ValidationError('final evidence claim does not match the opened search')
   }
-  return bindSearchFinalEvidence(input, state, state.header, state.header.objective.claim.requiredFinalUnits)
+  return bindSearchFinalEvidence(
+    input,
+    state,
+    state.header,
+    state.header.objective.claim.requiredFinalUnits,
+  )
 }
 
 /** Distinct unused independent units in a candidate pool. This read is advisory;
@@ -293,13 +303,18 @@ export async function countUnusedFinalUnits<TScenario extends Scenario>(
   return unusedUnitCount(records, units, sources)
 }
 
-function assertSourceUnitBindings(units: ReadonlyMap<string, string>, sources: ReadonlyMap<string, LedgerHash>): void {
+function assertSourceUnitBindings(
+  units: ReadonlyMap<string, string>,
+  sources: ReadonlyMap<string, LedgerHash>,
+): void {
   const unitBySource = new Map<LedgerHash, string>()
   for (const [id, unit] of units) {
     const source = sources.get(id)
     if (!source) throw new ValidationError(`final evidence source identity is missing for '${id}'`)
     if (unitBySource.has(source) && unitBySource.get(source) !== unit) {
-      throw new ValidationError('identical final source content cannot name different independent units')
+      throw new ValidationError(
+        'identical final source content cannot name different independent units',
+      )
     }
     unitBySource.set(source, unit)
   }
@@ -322,7 +337,9 @@ function unusedUnitCount(
   for (const { reservation } of records) {
     if (reservation.requestId === resumeRequestId) continue
     if (Boolean(reservation.sourceDigests) !== Boolean(sourceById)) {
-      throw new FinalEvidenceConflictError('comparable source identities are required to count unused units')
+      throw new FinalEvidenceConflictError(
+        'comparable source identities are required to count unused units',
+      )
     }
     for (const id of reservation.unitIds) unavailable.add(id)
     for (const source of reservation.sourceDigests ?? []) sources.add(source)
@@ -344,7 +361,9 @@ async function assertUnusedCapacity(
 ): Promise<void> {
   const records = await readFinalHistory(policy.ledger)
   if (expectedReservation && !records.some((r) => r.reservationHash === expectedReservation)) {
-    throw new FinalEvidenceConflictError('the shared ledger does not contain the opening reservation')
+    throw new FinalEvidenceConflictError(
+      'the shared ledger does not contain the opening reservation',
+    )
   }
   const unused = unusedUnitCount(records, units, policy.sourceDigestByScenarioId, policy.requestId)
   if (unused < required) refuseInsufficientUnits(required, unused)
@@ -399,7 +418,11 @@ export async function bindSearchFinalEvidence(
     ...header.splits.selection.tasks,
   ])
   const record = await reserveSearchUnits(
-    policy, reservation, finalUnits, requiredUnits, state.header?.finalEvidence?.reservationHash,
+    policy,
+    reservation,
+    finalUnits,
+    requiredUnits,
+    state.header?.finalEvidence?.reservationHash,
   )
   let use: FinalEvidenceUse = { claim, record }
   const expose = async (sealed: SearchClaimExposure): Promise<void> => {
