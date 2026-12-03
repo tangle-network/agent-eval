@@ -208,12 +208,19 @@ export async function releaseCaseEnvironment(
     size = ids.size
     for (const r of records) if (r.Parents?.some((id) => ids.has(id))) ids.add(r.ID)
   }
-  if (ids.size)
-    await execute(
-      'docker',
-      ['buildx', 'prune', '-f', '--all', '--filter', `id~=^(${[...ids].join('|')})$`],
-      {
-        env,
-      },
-    )
+  if (!ids.size) return
+  // Freeze the scope before pruning. BuildKit can retain a parent through a prune
+  // pass; later builds must not expand the set of records this release can remove.
+  const exactIds = [...ids].map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const filter = `id~=^(${exactIds.join('|')})$`
+  const readback = ['buildx', 'du', '--filter', filter, '--format', '{{.ID}}']
+  let remaining = ''
+  for (const delayMs of [0, 250, 1000, 4000]) {
+    if (delayMs) await sleep(delayMs)
+    await execute('docker', ['buildx', 'prune', '-f', '--all', '--filter', filter], { env })
+    const check = await execute('docker', readback, { env })
+    remaining = check.stdout.trim()
+    if (!remaining) return
+  }
+  throw new Error(`BuildKit retained cache records for Harbor case ${item.id}: ${remaining}`)
 }
