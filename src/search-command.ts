@@ -358,7 +358,9 @@ function showLenses(
  * the ledger, where `SearchRecorder` writes them. Bytes that do not hash to the
  * reference's digest and length read as unavailable, never as content.
  */
-function ledgerBlobReader(ledgerPath: string): (ref: SearchArtifactRef) => unknown | undefined {
+export function ledgerBlobReader(
+  ledgerPath: string,
+): (ref: SearchArtifactRef) => unknown | undefined {
   const cache = new Map<string, unknown>()
   return (ref) => {
     if (cache.has(ref.sha256)) return cache.get(ref.sha256)
@@ -492,7 +494,7 @@ function parseShipArgs(argv: string[]): { path: string; flags: Record<string, st
 }
 
 /** The ledger names its search on every line; read the first. */
-async function firstLineSearchId(path: string): Promise<string> {
+export async function firstLineSearchId(path: string): Promise<string> {
   const handle = await open(path, 'r')
   try {
     // A line longer than one request's limit cannot ship anyway.

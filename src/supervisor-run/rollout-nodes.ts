@@ -238,6 +238,7 @@ function rootRolloutNode(ctx: RolloutContext): RolloutLine | null {
     tree.startedAt !== null && tree.completedAt !== null && tree.completedAt >= tree.startedAt
       ? tree.completedAt - tree.startedAt
       : null
+  const rootTokensKnown = src.limits.managerTokens === null && tree.brain.tokensUnknownCount === 0
   const captures = src.rootWorkspaceCaptures
   const captureGap = noteCaptureGaps(`root ${JSON.stringify(rootId)}`, rootId, captures)
   return {
@@ -305,8 +306,10 @@ function rootRolloutNode(ctx: RolloutContext): RolloutLine | null {
           : typeof stateResult.spentUsd === 'number'
             ? stateResult.spentUsd
             : tree.brain.usd,
-      tokens_in: src.limits.managerTokens === null ? tree.brain.tokensIn : null,
-      tokens_out: src.limits.managerTokens === null ? tree.brain.tokensOut : null,
+      // A metered row marked `tokensKnown: false` is left out of the sum, so the sum is then
+      // a subtotal: the row reports no count rather than a low one.
+      tokens_in: rootTokensKnown ? tree.brain.tokensIn : null,
+      tokens_out: rootTokensKnown ? tree.brain.tokensOut : null,
       cache_read:
         src.limits.managerTokens === null && tree.brain.hasCache ? tree.brain.cacheRead : null,
       cache_write:
@@ -448,8 +451,13 @@ function workerRolloutNode(
     cost: {
       ...EMPTY_COST,
       usd: src.limits.spendUsd !== null || !close?.hasSpend ? null : close.spend.usd,
-      tokens_in: workerSource?.tokensIn ?? (close?.hasSpend ? close.spend.tokens.input : null),
-      tokens_out: workerSource?.tokensOut ?? (close?.hasSpend ? close.spend.tokens.output : null),
+      // A spend the store marked `tokensKnown: false` holds a subtotal, not the count.
+      tokens_in:
+        workerSource?.tokensIn ??
+        (close?.hasSpend && close.spend.tokensKnown ? close.spend.tokens.input : null),
+      tokens_out:
+        workerSource?.tokensOut ??
+        (close?.hasSpend && close.spend.tokensKnown ? close.spend.tokens.output : null),
       // Mirror the tokens_in/out journal fallback so a source whose
       // `settled` spend carries cache counters is not reported as null cache
       // beside real tokens. Gate on `hasCache` — a spend object without cache

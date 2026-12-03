@@ -10,11 +10,18 @@
  *     (`extract.py`): spawn rows `{ kind, journal, id, at }`, coordination
  *     rows `{ at, type, owner, toWorker?, from?, by?, delivered? }`.
  *
- * Three edge sets over the agents:
- *   - E, command, parent → child. The parent is the child id minus its last
- *     `:sN` segment (`R:s1:s0` is child `s0` of `R:s1`); the spawn journal has
- *     no parent field. An id outside that path is an unplaced agent: its E
- *     edge is not observable, and it is never read as depth 1.
+ * `readTeamStructure` reads the agents, the messages between them and the
+ * graph's deliveries, and stops there. It is the reading every consumer that
+ * describes an organization builds on (`src/organization`), and it succeeds
+ * on a tree no class matches. `classifyTeamShape` adds a class label on top.
+ *
+ * Four edge sets over the agents:
+ *   - E, command, parent → child. The parent is the spawn row's own `parent`
+ *     field when the row carries one, else the child id minus its last `:sN`
+ *     segment (`R:s1:s0` is child `s0` of `R:s1`). An agent neither rule
+ *     places is unplaced: its E edge is not observable, and it is never read
+ *     as depth 1. Stated parents that form a loop place none of the agents on
+ *     the loop, so every walk up the tree ends.
  *   - G, governance, receiver → child: the agent whose journal holds the
  *     child's `settled` row, plus the sender of each `steer`.
  *   - C, communication, sender → receiver: coordination rows that name a
@@ -22,8 +29,25 @@
  *     agent, else the log owner's digest, which no record joins to an agent.
  *     `instruction` and `delivery-attempt` rows are the queue and transport
  *     stages of the steer row that follows them, so they are not counted.
+ *     Peer mail names its endpoints in an `envelope` (`from`, `to`).
+ *   - D, data, owner → reader: journal `edge` rows of kind `data` that were
+ *     delivered: a payload the graph bound to the reader's input. The reader
+ *     is the row's destination agent. The owner is the agent bound to the
+ *     edge's source node: an `edge` row whose destination is an agent says
+ *     which agent its `to` node is, within the graph the row names. A source
+ *     node bound to no agent, or to several, leaves that owner not
+ *     observable. A journal with no `data` edge row does not show that
+ *     nothing was delivered, so D is then not observable. D is a delivery by
+ *     the graph; it is not a member reading another member's stored state,
+ *     which no journal row records.
  *
- * Classes, version 1, checked in order; the first the record shows wins:
+ * The classes are a provisional label for a reader, not a formation check: a
+ * design the list does not name (explorers with one team per candidate answer
+ * and a judge, or a shared store with rules) matches no class or the wrong
+ * one. Whether a design formed is decided by the invariants it declares
+ * against the features (`src/organization`), never by a class.
+ *
+ * Classes, version 2, checked in order; the first the record shows wins:
  *   1. single              — one agent.
  *   2. governed-swarm      — E runs between peers, or a team's governor
  *                            changes over the run.
@@ -56,8 +80,12 @@ const TEAM_SHAPE_THRESHOLDS = {
   rootIntegrationShare: 0.5,
 } as const
 
-/** Version 1, provisional, with the thresholds it was decided at. */
-export const TEAM_SHAPE_VERSION = `1-provisional;hive-delegating=${TEAM_SHAPE_THRESHOLDS.hiveDelegatingShare};fleet-lateral-c=${TEAM_SHAPE_THRESHOLDS.fleetLateralCShare};root-integration=${TEAM_SHAPE_THRESHOLDS.rootIntegrationShare}`
+/**
+ * Version 2, provisional, with the thresholds it was decided at. Version 2
+ * reads E from the spawn row's own `parent` before the id path and reads peer
+ * mail into C, so a finding under it is not pooled with a version 1 finding.
+ */
+export const TEAM_SHAPE_VERSION = `2-provisional;hive-delegating=${TEAM_SHAPE_THRESHOLDS.hiveDelegatingShare};fleet-lateral-c=${TEAM_SHAPE_THRESHOLDS.fleetLateralCShare};root-integration=${TEAM_SHAPE_THRESHOLDS.rootIntegrationShare}`
 
 export const TEAM_SHAPE_CLASSES = [
   'single',
@@ -122,6 +150,52 @@ export interface TeamShapeFeatures {
   rootIntegrationShare: TeamShapeObserved<number>
 }
 
+export interface TeamStructureAgent {
+  id: string
+  /** Null for the root; not observable for an agent the record does not place. */
+  parent: TeamShapeObserved<string | null>
+  /** The spawn row's own role, when it carries one. */
+  role: string | null
+  /** The spawn row's own label, when it carries one. */
+  label: string | null
+  /** Epoch milliseconds of the first spawn row. */
+  spawnedAt: number
+  /** Epoch milliseconds of the last settlement another agent holds; null when none does. */
+  settledAt: number | null
+}
+
+/** One coordination message that reached an agent. */
+export interface TeamStructureExchange {
+  /** Not observable when the row names an owner digest no record joins to an agent. */
+  from: TeamShapeObserved<string>
+  to: string
+  at: number | null
+  type: string
+}
+
+/** One delivered data edge: the graph bound what `owner` produced to `reader`'s input. */
+export interface TeamStructureDelivery {
+  owner: TeamShapeObserved<string>
+  reader: TeamShapeObserved<string>
+  at: number
+}
+
+/** The agents of a supervision tree and what passed between them, with no class applied. */
+export interface TeamStructure {
+  rootId: string
+  agents: TeamStructureAgent[]
+  /** Not observable when the run kept no coordination log. */
+  exchanges: TeamShapeObserved<TeamStructureExchange[]>
+  /** Not observable when the journal holds no `data` edge row. */
+  deliveries: TeamShapeObserved<TeamStructureDelivery[]>
+  /** First and last instant of any row; null when no row carries one. */
+  window: { from: string; to: string } | null
+}
+
+export type TeamStructureOutcome =
+  | { succeeded: true; value: TeamStructure }
+  | { succeeded: false; error: { message: string } }
+
 export interface TeamShapeCheck {
   result: 'yes' | 'no' | NotObservable
   reason: string
@@ -155,6 +229,27 @@ interface SpawnRow {
   journal: string
   id: string
   at: number
+  /** The row's own parent field; null when the row carries none. */
+  parent: string | null
+  role: string | null
+  label: string | null
+}
+
+interface DataEdgeRow {
+  /** Destination agent id as the row names it. */
+  id: string
+  /** Source graph node. */
+  from: string
+  /** The agent that drives the edge's graph; null for the run's own graph. */
+  graph: string | null
+  at: number
+}
+
+/** An `edge` row whose destination is an agent: that agent is the graph's `node`. */
+interface NodeBinding {
+  graph: string | null
+  node: string
+  agent: string
 }
 
 interface CoordinationRow {
@@ -189,7 +284,79 @@ export function teamShapeInputFromSources(
   }
 }
 
-export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
+/** The agents of the tree and what passed between them, readable whether or not a class matches it. */
+export function readTeamStructure(input: TeamShapeInput): TeamStructureOutcome {
+  const read = readStructure(input)
+  if (!read.succeeded) return read
+  const { rootId, agentRows, exchanges, deliveries, window } = read.value
+  return { succeeded: true, value: { rootId, agents: agentRows, exchanges, deliveries, window } }
+}
+
+/**
+ * A parent map with every loop removed, so a walk up it always ends. Each
+ * agent on a loop loses its parent and is listed in `looped`; an agent that
+ * hangs below a loop keeps its parent.
+ */
+export function acyclicParents(stated: ReadonlyMap<string, string>): {
+  parentOf: Map<string, string>
+  looped: string[]
+} {
+  const parentOf = new Map(stated)
+  const looped: string[] = []
+  const walked = new Set<string>()
+  for (const start of stated.keys()) {
+    const path: string[] = []
+    const onPath = new Set<string>()
+    let at: string | undefined = start
+    while (at !== undefined && !walked.has(at) && !onPath.has(at)) {
+      onPath.add(at)
+      path.push(at)
+      at = stated.get(at)
+    }
+    if (at !== undefined && onPath.has(at)) {
+      for (const id of path.slice(path.indexOf(at))) {
+        parentOf.delete(id)
+        looped.push(id)
+      }
+    }
+    for (const id of path) walked.add(id)
+  }
+  return { parentOf, looped }
+}
+
+/** Children per parent, in the order the parent map lists them. */
+export function childrenByParent(parentOf: ReadonlyMap<string, string>): Map<string, string[]> {
+  const children = new Map<string, string[]>()
+  for (const [child, parent] of parentOf) {
+    children.set(parent, [...(children.get(parent) ?? []), child])
+  }
+  return children
+}
+
+/** An agent and its ancestors, nearest first, up a parent map without loops (`acyclicParents`). */
+export function ancestorChain(parentOf: ReadonlyMap<string, string>, id: string): string[] {
+  const chain = [id]
+  for (let at = parentOf.get(id); at !== undefined; at = parentOf.get(at)) chain.push(at)
+  return chain
+}
+
+/**
+ * Fan-out under one root: the root's children, those of them that have
+ * children of their own, and the most children under any one agent.
+ */
+export function treeFanOut(
+  children: ReadonlyMap<string, readonly string[]>,
+  rootId: string,
+): { rootChildren: readonly string[]; leads: string[]; max: number } {
+  const rootChildren = children.get(rootId) ?? []
+  return {
+    rootChildren,
+    leads: rootChildren.filter((child) => (children.get(child)?.length ?? 0) > 0),
+    max: Math.max(0, ...[...children.values()].map((ids) => ids.length)),
+  }
+}
+
+function readStructure(input: TeamShapeInput) {
   const spawnLog = parseSpawnRows(input.spawnJournal)
   const coordination =
     typeof input.coordinationLog === 'string' ? parseCoordinationRows(input.coordinationLog) : null
@@ -207,7 +374,7 @@ export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
   ]
   if (rootIds.length !== 1) {
     return {
-      succeeded: false,
+      succeeded: false as const,
       error: {
         message: `spawn journal for ${input.runRef} has ${rootIds.length} root markers; team-shape needs exactly one`,
       },
@@ -216,35 +383,35 @@ export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
   const rootId = rootIds[0]!
   const agents = new Set(spawnedAt.keys())
 
-  // E: the id path. A parent outside the record leaves the agent unplaced.
-  const parentOf = new Map<string, string>()
-  let unplacedAgents = 0
+  // E: the row's own parent, else the id path. A parent outside the record, or a loop of
+  // stated parents, leaves the agent unplaced.
+  const statedParent = new Map<string, string>()
+  for (const row of spawnLog.rows) {
+    if (row.kind === 'spawned' && row.parent !== null) statedParent.set(row.id, row.parent)
+  }
+  const candidateParent = new Map<string, string>()
   for (const id of agents) {
     if (id === rootId) continue
-    const parent = pathParent(id)
-    if (parent !== null && agents.has(parent) && id.startsWith(`${rootId}:`)) {
-      parentOf.set(id, parent)
-    } else unplacedAgents += 1
+    const stated = statedParent.get(id)
+    const parent = stated ?? (id.startsWith(`${rootId}:`) ? pathParent(id) : null)
+    if (parent !== null && parent !== id && agents.has(parent)) candidateParent.set(id, parent)
   }
-  const children = new Map<string, string[]>()
+  const { parentOf } = acyclicParents(candidateParent)
+  const unplacedAgents = agents.size - 1 - parentOf.size
+  const children = childrenByParent(parentOf)
   const command = new Map<string, TeamShapeEdge>()
-  for (const [child, parent] of parentOf) {
-    children.set(parent, [...(children.get(parent) ?? []), child])
-    addEdge(command, parent, child)
-  }
-  const depthOf = (id: string): number => {
-    let hops = 0
-    for (let at = parentOf.get(id); at !== undefined; at = parentOf.get(at)) hops += 1
-    return hops
-  }
-  const depth = Math.max(0, ...[...parentOf.keys()].map(depthOf))
-  const rootChildren = children.get(rootId) ?? []
-  const leads = rootChildren.filter((child) => (children.get(child)?.length ?? 0) > 0)
+  for (const [child, parent] of parentOf) addEdge(command, parent, child)
+  const depth = Math.max(
+    0,
+    ...[...parentOf.keys()].map((id) => ancestorChain(parentOf, id).length - 1),
+  )
+  const fanOut = treeFanOut(children, rootId)
+  const { rootChildren, leads } = fanOut
   const delegatingShare = rootChildren.length === 0 ? null : leads.length / rootChildren.length
+  // The child of the root an agent is, or is under; null for the root and for an unplaced chain.
   const subtreeOf = (id: string): string | null => {
-    let at: string | undefined = id
-    while (at !== undefined && parentOf.get(at) !== rootId) at = parentOf.get(at)
-    return at ?? null
+    const chain = ancestorChain(parentOf, id)
+    return chain.length >= 2 && chain[chain.length - 1] === rootId ? chain[chain.length - 2]! : null
   }
 
   // A spawn row in a journal that belongs to neither the parent nor the child itself.
@@ -283,6 +450,7 @@ export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
 
   // C, and G from steers.
   const communication = new Map<string, TeamShapeEdge>()
+  const exchangeRows: TeamStructureExchange[] = []
   let messages = 0
   let cResolved = 0
   let cUnresolved = 0
@@ -307,6 +475,12 @@ export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
     const sender = agentSender ?? (row.owner === null ? null : `owner:${row.owner}`)
     if (sender === null) continue
     addEdge(communication, sender, receiver)
+    exchangeRows.push({
+      from: agentSender ?? NOT_OBSERVABLE,
+      to: receiver,
+      at: row.at,
+      type: row.type,
+    })
     if (agentSender === undefined) cUnresolved += 1
     else {
       cResolved += 1
@@ -350,10 +524,7 @@ export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
     tasks: agents.size - 1,
     unplacedAgents,
     depth,
-    fanOut: {
-      root: rootChildren.length,
-      max: Math.max(0, ...[...children.values()].map((c) => c.length)),
-    },
+    fanOut: { root: rootChildren.length, max: fanOut.max },
     delegatingShare,
     reHires,
     settlementsByReceiver,
@@ -363,6 +534,133 @@ export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
     nonParentGShare,
     rootIntegrationShare,
   }
+
+  const settledAt = new Map<string, number>()
+  for (const row of spawnLog.rows) {
+    if (row.kind !== 'settled' || row.owner === row.id) continue
+    settledAt.set(row.id, Math.max(row.at, settledAt.get(row.id) ?? Number.NEGATIVE_INFINITY))
+  }
+  const firstSpawn = new Map<string, SpawnRow>()
+  for (const row of spawnLog.rows) {
+    if (row.kind === 'spawned' && !firstSpawn.has(row.id)) firstSpawn.set(row.id, row)
+  }
+  const agentRows: TeamStructureAgent[] = [...agents].map((id) => ({
+    id,
+    parent: id === rootId ? null : (parentOf.get(id) ?? NOT_OBSERVABLE),
+    role: firstSpawn.get(id)?.role ?? null,
+    label: firstSpawn.get(id)?.label ?? null,
+    spawnedAt: spawnedAt.get(id)!,
+    settledAt: settledAt.get(id) ?? null,
+  }))
+
+  // D: delivered data edges. A source node is the one agent an edge row binds to it in its graph.
+  const boundAgents = new Map<string, Set<string>>()
+  const nodeKey = (graph: string | null, node: string) => JSON.stringify([graph, node])
+  for (const binding of spawnLog.nodeBindings) {
+    if (!agents.has(binding.agent)) continue
+    const key = nodeKey(binding.graph, binding.node)
+    boundAgents.set(key, (boundAgents.get(key) ?? new Set<string>()).add(binding.agent))
+  }
+  const deliveries: TeamShapeObserved<TeamStructureDelivery[]> =
+    spawnLog.dataEdgeRows === 0
+      ? NOT_OBSERVABLE
+      : spawnLog.dataEdges.map((row) => {
+          const owners = [...(boundAgents.get(nodeKey(row.graph, row.from)) ?? [])]
+          return {
+            owner: owners.length === 1 ? owners[0]! : NOT_OBSERVABLE,
+            reader: agents.has(row.id) ? row.id : NOT_OBSERVABLE,
+            at: row.at,
+          }
+        })
+
+  const exchanges: TeamShapeObserved<TeamStructureExchange[]> =
+    coordination === null ? NOT_OBSERVABLE : exchangeRows
+
+  const times = [
+    ...spawnLog.rows.map((row) => row.at),
+    ...(coordination?.rows ?? []).flatMap((row) => (row.at === null ? [] : [row.at])),
+  ]
+  return {
+    succeeded: true as const,
+    value: {
+      rootId,
+      agents,
+      agentRows,
+      spawnRows: spawnLog.rows,
+      hasCoordination: coordination !== null,
+      unplacedAgents,
+      children,
+      depth,
+      rootChildren,
+      leads,
+      delegatingShare,
+      peerSpawns,
+      governorsByParent,
+      gNonParent,
+      gUnresolved,
+      cUnresolved,
+      cLateral,
+      cTotal,
+      gCrossSubtree,
+      cCrossSubtree,
+      lateralCShare,
+      rootIntegrationShare,
+      features,
+      graph: {
+        command: [...command.values()],
+        governance: [...governance.values()],
+        communication: [...communication.values()],
+      },
+      exchanges,
+      deliveries,
+      invalidRows: { spawn: spawnLog.invalid, coordination: coordination?.invalid ?? 0 },
+      window:
+        times.length === 0
+          ? null
+          : {
+              from: new Date(Math.min(...times)).toISOString(),
+              to: new Date(Math.max(...times)).toISOString(),
+            },
+    },
+  }
+}
+
+/**
+ * The provisional class label for a tree. A tree that matches no class fails
+ * here and still reads through `readTeamStructure`.
+ *
+ * @deprecated Use `organizationFeatures` and `checkOrganizationInvariants`
+ * (`src/organization`, entry `./supervisor-run`) to describe the organization
+ * that ran and to decide whether a design formed. A class names seven shapes
+ * and cannot say whether a design outside them was built.
+ */
+export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
+  const read = readStructure(input)
+  if (!read.succeeded) return read
+  const {
+    rootId,
+    agents,
+    spawnRows,
+    hasCoordination,
+    unplacedAgents,
+    children,
+    depth,
+    rootChildren,
+    leads,
+    delegatingShare,
+    peerSpawns,
+    governorsByParent,
+    gNonParent,
+    gUnresolved,
+    cUnresolved,
+    cLateral,
+    cTotal,
+    gCrossSubtree,
+    cCrossSubtree,
+    lateralCShare,
+    rootIntegrationShare,
+    features,
+  } = read.value
 
   const checks = {} as Record<TeamShapeClass, TeamShapeCheck>
   checks.single = verdict(agents.size === 1, `${agents.size} agents`)
@@ -403,7 +701,7 @@ export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
   } else if (gUnresolved > 0 || lateralCShare === NOT_OBSERVABLE) {
     checks.fleet = {
       result: NOT_OBSERVABLE,
-      reason: `one dispatcher; ${gUnresolved} steer G and ${cUnresolved} C edges are sent from owner digests that no record joins to an agent${coordination === null ? ', and the run has no coordination log' : ''}`,
+      reason: `one dispatcher; ${gUnresolved} steer G and ${cUnresolved} C edges are sent from owner digests that no record joins to an agent${hasCoordination ? '' : ', and the run has no coordination log'}`,
     }
   } else {
     checks.fleet = verdict(
@@ -412,7 +710,7 @@ export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
     )
   }
 
-  const rootSettledByLeads = spawnLog.rows.filter(
+  const rootSettledByLeads = spawnRows.filter(
     (row) => row.kind === 'settled' && row.owner === rootId && leads.includes(row.id),
   ).length
   if (leads.length < 2 || rootSettledByLeads > 0 || gCrossSubtree > 0 || cCrossSubtree > 0) {
@@ -420,7 +718,7 @@ export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
       false,
       `${leads.length} lead subtrees, ${rootSettledByLeads} lead settlements to the root, ${gCrossSubtree + cCrossSubtree} edges between subtrees`,
     )
-  } else if (gUnresolved > 0 || cUnresolved > 0 || coordination === null) {
+  } else if (gUnresolved > 0 || cUnresolved > 0 || !hasCoordination) {
     checks.partition = {
       result: NOT_OBSERVABLE,
       reason: `${leads.length} lead subtrees and no lead settles to the root, but edges sent from owner digests cannot be placed in a subtree`,
@@ -457,10 +755,6 @@ export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
         ? shapeClass
         : `${shapeClass} (${qualifier})`
 
-  const times = [
-    ...spawnLog.rows.map((row) => row.at),
-    ...(coordination?.rows ?? []).flatMap((row) => (row.at === null ? [] : [row.at])),
-  ]
   return {
     succeeded: true,
     value: {
@@ -471,19 +765,9 @@ export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
       rootId,
       features,
       checks,
-      graph: {
-        command: [...command.values()],
-        governance: [...governance.values()],
-        communication: [...communication.values()],
-      },
-      invalidRows: { spawn: spawnLog.invalid, coordination: coordination?.invalid ?? 0 },
-      window:
-        times.length === 0
-          ? null
-          : {
-              from: new Date(Math.min(...times)).toISOString(),
-              to: new Date(Math.max(...times)).toISOString(),
-            },
+      graph: read.value.graph,
+      invalidRows: read.value.invalidRows,
+      window: read.value.window,
     },
   }
 }
@@ -530,6 +814,10 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null
 }
 
+function nonEmpty(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null
+}
+
 function epochMs(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value
   if (typeof value === 'string') {
@@ -541,12 +829,22 @@ function epochMs(value: unknown): number | null {
 
 /**
  * Spawned and settled rows from a Runtime envelope (`{ root, event }`) or a
- * reduced row (`{ kind, journal, id, at }`). Other Runtime event kinds are
- * read and skipped; a spawned or settled row without an id, journal or time
- * is invalid.
+ * reduced row (`{ kind, journal, id, at }`). From a Runtime journal's `edge`
+ * events: the delivered `data` rows, the count of `data` rows of any outcome,
+ * and which agent each graph node is. Other Runtime event kinds are read and
+ * skipped; a spawned or settled row without an id, journal or time is invalid.
  */
-function parseSpawnRows(text: string): { rows: SpawnRow[]; invalid: number } {
+function parseSpawnRows(text: string): {
+  rows: SpawnRow[]
+  dataEdges: DataEdgeRow[]
+  dataEdgeRows: number
+  nodeBindings: NodeBinding[]
+  invalid: number
+} {
   const rows: SpawnRow[] = []
+  const dataEdges: DataEdgeRow[] = []
+  const nodeBindings: NodeBinding[] = []
+  let dataEdgeRows = 0
   let invalid = 0
   for (const line of jsonLines(text)) {
     if (line === null) {
@@ -556,15 +854,44 @@ function parseSpawnRows(text: string): { rows: SpawnRow[]; invalid: number } {
     const event = asRecord(line.event) ?? line
     const journal = event === line ? line.journal : line.root
     const { kind, id } = event
+    if (kind === 'edge') {
+      const edge = asRecord(event.edge)
+      const graph = nonEmpty(event.graph)
+      const edgeAt = epochMs(event.at)
+      // A destination the graph did not spawn is written `graph:<node>`: it binds no agent.
+      if (typeof id === 'string' && !id.startsWith('graph:') && typeof edge?.to === 'string') {
+        nodeBindings.push({ graph, node: edge.to, agent: id })
+      }
+      if (edge?.kind !== 'data') continue
+      dataEdgeRows += 1
+      if (
+        event.outcome === 'delivered' &&
+        typeof id === 'string' &&
+        typeof edge.from === 'string' &&
+        edgeAt !== null
+      ) {
+        dataEdges.push({ id, from: edge.from, graph, at: edgeAt })
+      }
+      continue
+    }
     if (kind !== 'spawned' && kind !== 'settled') continue
     const at = epochMs(event.at)
     if (typeof id !== 'string' || typeof journal !== 'string' || at === null) {
       invalid += 1
       continue
     }
-    rows.push({ kind, journal, owner: journal.slice(journal.lastIndexOf('/') + 1), id, at })
+    rows.push({
+      kind,
+      journal,
+      owner: journal.slice(journal.lastIndexOf('/') + 1),
+      id,
+      at,
+      parent: nonEmpty(event.parent),
+      role: nonEmpty(event.role),
+      label: nonEmpty(event.label),
+    })
   }
-  return { rows, invalid }
+  return { rows, dataEdges, dataEdgeRows, nodeBindings, invalid }
 }
 
 /**
@@ -598,6 +925,12 @@ function parseCoordinationRows(text: string): { rows: CoordinationRow[]; invalid
       const value = body[key]
       if (typeof value === 'string') row[key] = value
     }
+    // Peer mail names its endpoints in an envelope instead of on the body.
+    const envelope = asRecord(body.envelope)
+    if (envelope !== null) {
+      if (typeof envelope.from === 'string') row.from = envelope.from
+      if (typeof envelope.to === 'string') row.toWorker = envelope.to
+    }
     const delivered = body.delivered ?? line.delivered
     if (typeof delivered === 'boolean') row.delivered = delivered
     rows.push(row)
@@ -609,6 +942,10 @@ function parseCoordinationRows(text: string): { rows: CoordinationRow[]; invalid
  * The team-shape analyst: one `team`-layer finding per run naming its class,
  * with the features and every class check in metadata. A record with no
  * timestamps fails the analyst instead of emitting a shape it did not measure.
+ *
+ * @deprecated Use `organizationFeatures` (`src/organization`, entry
+ * `./supervisor-run`): it describes the organization by features and reads a
+ * design's own invariants, where this names one of seven classes.
  */
 export function teamShapeAnalyst(): Analyst<TeamShapeInput> {
   return {

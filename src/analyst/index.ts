@@ -468,10 +468,16 @@ export type {
   TeamShapeInput,
   TeamShapeObserved,
   TeamShapeOutcome,
+  TeamStructure,
+  TeamStructureAgent,
+  TeamStructureDelivery,
+  TeamStructureExchange,
+  TeamStructureOutcome,
 } from './team-shape'
 export {
   classifyTeamShape,
   NOT_OBSERVABLE,
+  readTeamStructure,
   TEAM_SHAPE_ANALYST_ID,
   TEAM_SHAPE_CLASSES,
   TEAM_SHAPE_VERSION,

@@ -124,18 +124,46 @@ export function measureSteers(a: Analysis) {
   }
 }
 
-/** Waves, peak concurrency, idle time and summed worker wall from the spawn/close timeline. */
-export function measureConcurrency(a: Analysis, wallEndAt: number | null) {
-  const { workerSpawns, workerCloses, startedAt } = a
-  const timeline: { at: number; delta: 1 | -1 }[] = []
-  for (const s of workerSpawns) if (s.at !== null) timeline.push({ at: s.at, delta: 1 })
-  for (const c of workerCloses) if (c.at !== null) timeline.push({ at: c.at, delta: -1 })
-  timeline.sort((a, b) => a.at - b.at || a.delta - b.delta)
+/** One member starting (`1`) or ending (`-1`) at an instant. */
+export interface LiveStep {
+  at: number
+  delta: 1 | -1
+}
 
+/**
+ * Start and end instants as one ordered step list. An end sorts before a start
+ * at the same instant, so a hand-over never reads as two members live at once.
+ * An instant the record does not carry (`null`) contributes no step.
+ */
+export function liveSteps(
+  starts: readonly (number | null)[],
+  ends: readonly (number | null)[],
+): LiveStep[] {
+  const steps: LiveStep[] = []
+  for (const at of starts) if (at !== null) steps.push({ at, delta: 1 })
+  for (const at of ends) if (at !== null) steps.push({ at, delta: -1 })
+  return steps.sort((a, b) => a.at - b.at || a.delta - b.delta)
+}
+
+/** Members live after each step: the fan-out over time, one point per instant. */
+export function liveCountSeries(steps: readonly LiveStep[]): { at: number; live: number }[] {
+  const series: { at: number; live: number }[] = []
+  let live = 0
+  for (const step of steps) {
+    live += step.delta
+    const last = series[series.length - 1]
+    if (last !== undefined && last.at === step.at) last.live = live
+    else series.push({ at: step.at, live })
+  }
+  return series
+}
+
+/** Waves and their sizes: a wave is a run of starts with no end between them. */
+export function liveWaves(steps: readonly LiveStep[]): { waves: number; waveSizes: number[] } {
   let waves = 0
   const waveSizes: number[] = []
   let closedSinceWaveStart = true
-  for (const step of timeline) {
+  for (const step of steps) {
     if (step.delta === 1) {
       if (closedSinceWaveStart) {
         waves += 1
@@ -147,28 +175,57 @@ export function measureConcurrency(a: Analysis, wallEndAt: number | null) {
       closedSinceWaveStart = true
     }
   }
+  return { waves, waveSizes }
+}
 
+/**
+ * The live count over a window: its peak and when the peak was first reached,
+ * the time nobody was live, and the live time summed over members. Time counts
+ * from `from` to `to`; a null bound leaves that end of the window open, so no
+ * time is counted before the first step or after the last.
+ */
+export function integrateLive(
+  steps: readonly LiveStep[],
+  from: number | null,
+  to: number | null,
+): { peak: number; peakAt: number | null; idleMs: number; liveMs: number } {
   let live = 0
-  let maxConcurrency = 0
+  let peak = 0
+  let peakAt: number | null = null
   let idleMs = 0
-  let sumWorkerWallMs = 0
-  let prev = startedAt
-  for (const step of timeline) {
+  let liveMs = 0
+  let prev = from
+  for (const step of steps) {
     if (prev !== null && step.at >= prev) {
       const span = step.at - prev
       if (live === 0) idleMs += span
-      sumWorkerWallMs += span * live
+      liveMs += span * live
     }
     live += step.delta
-    if (live > maxConcurrency) maxConcurrency = live
+    if (live > peak) {
+      peak = live
+      peakAt = step.at
+    }
     prev = step.at
   }
-  if (prev !== null && wallEndAt !== null && wallEndAt >= prev) {
-    const span = wallEndAt - prev
+  if (prev !== null && to !== null && to >= prev) {
+    const span = to - prev
     if (live === 0) idleMs += span
-    sumWorkerWallMs += span * live
+    liveMs += span * live
   }
-  return { waves, waveSizes, maxConcurrency, idleMs, sumWorkerWallMs }
+  return { peak, peakAt, idleMs, liveMs }
+}
+
+/** Waves, peak concurrency, idle time and summed worker wall from the spawn/close timeline. */
+export function measureConcurrency(a: Analysis, wallEndAt: number | null) {
+  const { workerSpawns, workerCloses, startedAt } = a
+  const timeline = liveSteps(
+    workerSpawns.map((s) => s.at),
+    workerCloses.map((c) => c.at),
+  )
+  const { waves, waveSizes } = liveWaves(timeline)
+  const { peak, idleMs, liveMs } = integrateLive(timeline, startedAt, wallEndAt)
+  return { waves, waveSizes, maxConcurrency: peak, idleMs, sumWorkerWallMs: liveMs }
 }
 
 /** Respawn counts per parent, split by whether a sibling closed in between. */

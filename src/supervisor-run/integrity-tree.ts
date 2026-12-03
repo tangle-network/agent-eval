@@ -57,6 +57,11 @@ function nodeRecord(value: unknown, index: number): NodeRecord {
   }
 }
 
+/** Metric keys a rollout row carries its start instant under; the first present wins. */
+export const ROLLOUT_START_KEYS = ['spawned_at', 'started_at'] as const
+/** Metric keys a rollout row carries its end instant under; the first present wins. */
+export const ROLLOUT_END_KEYS = ['settled_at', 'completed_at', 'finished_at'] as const
+
 function metric(
   record: NodeRecord,
   keys: readonly string[],
@@ -386,8 +391,8 @@ function edgeIssues(view: TreeView): SupervisorRunIntegrityIssue[] {
       )
     }
 
-    const childStart = metric(record, ['spawned_at', 'started_at'])
-    const parentStart = metric(parent, ['spawned_at', 'started_at'])
+    const childStart = metric(record, ROLLOUT_START_KEYS)
+    const parentStart = metric(parent, ROLLOUT_START_KEYS)
     if (childStart !== null && parentStart !== null && childStart.value < parentStart.value) {
       out.push(
         issue({
@@ -406,7 +411,7 @@ function edgeIssues(view: TreeView): SupervisorRunIntegrityIssue[] {
       )
     }
 
-    const parentClose = metric(parent, ['settled_at', 'completed_at', 'finished_at'])
+    const parentClose = metric(parent, ROLLOUT_END_KEYS)
     if (childStart !== null && parentClose !== null && childStart.value > parentClose.value) {
       out.push(
         issue({
@@ -435,8 +440,8 @@ function closeBeforeStartIssues(view: TreeView): SupervisorRunIntegrityIssue[] {
   const { unique } = view
   const out: SupervisorRunIntegrityIssue[] = []
   for (const record of unique) {
-    const start = metric(record, ['spawned_at', 'started_at'])
-    const close = metric(record, ['settled_at', 'completed_at', 'finished_at'])
+    const start = metric(record, ROLLOUT_START_KEYS)
+    const close = metric(record, ROLLOUT_END_KEYS)
     if (start === null || close === null || close.value >= start.value) continue
     out.push(
       issue({
