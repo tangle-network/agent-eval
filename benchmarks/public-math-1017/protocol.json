@@ -1,0 +1,131 @@
+{
+  "spec": {
+    "id": "public-math-1017-repeat-20261203",
+    "hypothesis": "How often does a fresh answer turn a historical red green on the fixed public cohort?",
+    "arms": [
+      {
+        "id": "free-1017",
+        "role": "treatment",
+        "policyDigest": "a79d3364da3de6574f95d31edb93b780f225a5d9a6dcba95b602379e103688f6",
+        "pins": {
+          "frozenAt": "2026-12-03T02:03:26.508260+00:00",
+          "historicalConfig": "deepseek/deepseek_v41_flash_1017",
+          "cohort": "Every numeric item with direct canonical red in the frozen catalog. Historical red denotes the table cell; previous attempt counts may be unknown.",
+          "catalogSha256": "a154ff92ddfa49b112196a54ee45e6eba9bff4ebe10a8b04f51555307796b4dd",
+          "catalogInputs": {
+            "frontier-method/deepseek-provider-news.html": "af626232a43a198bffff1cb98a78d94be56a5faca3beefa9faaa0baac9fa28da",
+            "frontier-method/deepseek-provider-pricing.html": "92048d20fbc5dd6be1f045cb3d09c706a8a60262f638cfe5f2688be0053ed157",
+            "frontier-method/matrix.jsonl": "7c7ae2b214d0f3256f219008c8161cc9dcf73105cd4d670bc65b1c138f231842",
+            "frontier-method/output-cards.jsonl": "e7a409d3cb2d713b70c94491c118649321df939ad53fc04da1acac67f78d1659",
+            "frontier-method/sources.jsonl": "4e14f9d5942a99de4ebb333cbf820e1c64798844d4f8aef89fe74baf4d2e1ad1",
+            "public-hard-stratum/ranking.jsonl": "aac9f1ccba35c218ca2b6029fee9da77aa83c75e9f1bc0ae8c8b4199f39c4b25"
+          },
+          "rosterSha256": "4733d7bdee6555e311c73b4bea3a0f08fe162686b876aaab1960b59b5d3c3496",
+          "assignmentsSha256": "a79d3364da3de6574f95d31edb93b780f225a5d9a6dcba95b602379e103688f6",
+          "checker": "benchmarks/agent-organization/objective.py:score",
+          "checkerSha256": "59299528483f931ced155579d92609cc69427545e021c76da05aa5da5e082ee2",
+          "endpoint": "opencode/opencode/deepseek-v4.1-flash-free",
+          "canonicalId": "deepseek/deepseek-v4.1-flash-1017",
+          "modelCardUrl": "https://opencode.ai/zen/v1/models",
+          "modelCardSha256": "5ac9d1c3ebb80765a824cea0e8eb13c020a2303854344fb46ba6606b22803f55",
+          "identity": "For each scored final response retain its request/response or provider-native trace ID, served model and contemporaneous catalog mapping of that exact free route to canonicalId with zero prices. A requested model alone is insufficient. Quarantine mismatches and stop further dispatch on systematic gaps.",
+          "design": "Three independent fresh sessions per case. Each has a unique random 31-bit assignment seed. Send it to the sampler when the route supports this and record the actual request or session binding. Never claim deterministic provider seed support from an assignment identifier.",
+          "solver": "One public question in a fresh context. No reference, source lookup, tools for retrieving answers, past response, internal content, or other assignment. Request one exact number, integer or rational in a final answer. Reasoning effort max where served; record effective settings and output limits.",
+          "grade": "Use the first completed final answer in the assigned session. Strip an explicit Final answer: or Answer: prefix from the last nonempty line, unwrap a single outer balanced \\boxed{...}, and apply the pinned numeric scorer to that line and the answer from the frozen dataset row. A completed malformed response is incorrect. Refusal, missing completion or identity is missing. Never retry a completed response.",
+          "quota": "Zero-price free model only. No model fallback. One disposable Sandbox per cell, one root, zero workers, fixed short wall of 15 minutes. Before dispatch reserve maximum box charge using owner general-pool resource tariff and enforced lifetime including overhead. Start serially. Count settled actuals plus outstanding maximum reservations, including unresolved teardowns; admit only if total including the next reservation fits USD 15. Log lag, refusals and reset. Suspend on quota until official reset, same assignment only after definitive no inference. Ambiguous in-flight attempts remain missing and reserved until reconciled.",
+          "stop": "Finish the fixed 66 slots or hold at Sandbox ceiling, exhausted authorized route, unresolved validity or admission. No stop based on scores. Preserve all assignments and actual costs.",
+          "analysis": "Headline is the percentage of graded canonical fresh responses that flip green. With complete coverage this is the equal-weight mean over the 22 questions. Give pass/graded/planned per question, contributing questions and slots/66. Report worst-case full-roster bounds [green/66,(green+missing)/66]. Use the registered percentile interval on complete coverage by resampling whole questions with their three responses; with missing outcomes, report identification bounds and withhold the full-cohort interval. Secondary is the fraction of questions with at least one flip, with analogous missing bounds. Both refer to the selected historical reds only."
+        }
+      }
+    ],
+    "outcome": {
+      "kind": "binary",
+      "source": "Frozen public answer key; exact numeric equivalence",
+      "pass": "grade equals 1",
+      "droppedRollouts": "forbidden"
+    },
+    "sealedSubsets": {
+      "historicalReds": [
+        "arxivmath-0826/5",
+        "arxivmath-0826/9",
+        "arxivmath-0826/13",
+        "arxivmath-0826/24",
+        "arxivmath-0826/28",
+        "arxivmath-0826/29",
+        "arxivmath-0826/45",
+        "arxivmath-0826/56",
+        "arxivmath-0826/57",
+        "arxivmath-0926/1",
+        "arxivmath-0926/5",
+        "arxivmath-0926/6",
+        "arxivmath-0926/8",
+        "arxivmath-0926/12",
+        "arxivmath-0926/18",
+        "arxivmath-0926/24",
+        "arxivmath-0926/25",
+        "arxivmath-0926/28",
+        "arxivmath-0926/43",
+        "arxivmath-0926/48",
+        "arxivmath-0926/49",
+        "arxivmath-0926/52"
+      ]
+    },
+    "estimands": {
+      "flip": {
+        "kind": "rate",
+        "event": {
+          "kind": "compare",
+          "field": "green",
+          "op": "eq",
+          "value": true
+        },
+        "over": "rollouts"
+      },
+      "anyFlip": {
+        "kind": "rate-at-least-once",
+        "event": {
+          "kind": "compare",
+          "field": "green",
+          "op": "eq",
+          "value": true
+        },
+        "groupBy": "caseId"
+      }
+    },
+    "intervals": {
+      "flip": {
+        "kind": "cluster-bootstrap",
+        "clusterBy": "caseId",
+        "value": "green",
+        "resamples": 20000,
+        "seed": 4731017,
+        "level": 0.95,
+        "method": "percentile"
+      }
+    },
+    "decision": {
+      "kind": "report-only",
+      "estimands": [
+        "flip",
+        "anyFlip"
+      ],
+      "intervals": [
+        "flip"
+      ],
+      "perRow": [
+        "caseId",
+        "repeat",
+        "seed",
+        "green",
+        "status",
+        "trace",
+        "actualSandboxUsd"
+      ]
+    }
+  },
+  "digest": "764054257920a67a3a30b044cc86fa052e601840f7fd2bef1a335ee154a1b518",
+  "algo": "sha256-rfc8785",
+  "sealedAt": "2026-12-03T02:03:40.769Z",
+  "initialDigest": "764054257920a67a3a30b044cc86fa052e601840f7fd2bef1a335ee154a1b518",
+  "amendments": []
+}
