@@ -4,6 +4,15 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [2.0.50] — 2026-12-03
+
+- Match Eval import order and formatting
+- Register the single real-work pricing cell and bound the math calibration
+- Keep deterministic graph checks out of native transcript gaps
+- Register repeated public DeepSeek 1017 math responses
+- style(campaign): apply repository formatting to sealed admission
+- feat(campaign): reserve sealed units when a search opens
+
 ## [2.0.49] — 2026-12-03
 
 - style(eval): format the retained capture coordinates
