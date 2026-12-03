@@ -22,7 +22,12 @@ import { sameNativeCaptureIdentity, unresolvedNativeCaptures } from '../rollout/
 import { expandJournalEventGroup } from './journal-event-group'
 import { supervisorRunRolloutLinesFromFacts } from './rollout-nodes'
 import { readRuntimeSupervisorRun } from './runtime-reader'
-import { parseJsonRecord, parseJsonl, parseSupervisorTree, recordOrNull as record } from './source-facts'
+import {
+  parseJsonl,
+  parseJsonRecord,
+  parseSupervisorTree,
+  recordOrNull as record,
+} from './source-facts'
 import type { SupervisorRunTreeGap } from './types'
 
 interface Execution {
