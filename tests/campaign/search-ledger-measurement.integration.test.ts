@@ -959,7 +959,8 @@ describe('the native path records and shows what each cell measured', () => {
       lowerBound: { inputTokens: 0, outputTokens: 0, cachedTokens: 0 },
     })
     const proposal = events.find(
-      (event) => event.kind === 'operation-recorded' && event.operationKind === 'candidate-generation',
+      (event) =>
+        event.kind === 'operation-recorded' && event.operationKind === 'candidate-generation',
     )
     expect(proposal?.accounting?.tokens).toEqual({
       status: 'unknown',

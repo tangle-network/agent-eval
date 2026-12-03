@@ -36,7 +36,10 @@ export class SearchSpendBook {
 
   /** Book an attempt's or operation's accounting into the running totals. An
    * unknown cost counts as its proven floor. */
-  book(accounting: SearchAttemptAccounting, measuredZero = true): {
+  book(
+    accounting: SearchAttemptAccounting,
+    measuredZero = true,
+  ): {
     usd: number
     unknown: boolean
     subscription: boolean
