@@ -3,14 +3,15 @@
  * its sealed test split, after the search stops expanding.
  *
  * `planSearchClaim` fixes the claim's design from the ledger before any test
- * cell runs: the finalists ranked by selection mean, the estimator the paired
- * decision will use, the family of decisions the family-wise confidence is
- * divided among, and a power check of every kind of contrast on selection
- * data. The kernel stores the plan on the ledger's `claim` operation, so the
- * ledger proves the design was fixed before the test data existed.
- * `decideSearchClaim` then reads the test cells of the root and the
- * finalists, which ran together, and decides each contrast with
- * `decidePairedPromotion` at the Bonferroni confidence `1 - 0.05 / family`.
+ * cell runs: the finalists, the estimator the paired decision will use, which
+ * contrasts decide and which are only estimated, the family of decisions the
+ * family-wise confidence is divided among, and a power check of every kind of
+ * contrast on selection data. The kernel stores the plan on the ledger's
+ * `claim` operation, so the ledger proves the design was fixed before the
+ * test data existed. `decideSearchClaim` then reads the test cells of the root
+ * and the finalists, which ran together, and decides each deciding contrast
+ * with `decidePairedPromotion` at the Bonferroni confidence
+ * `1 - 0.05 / family`.
  *
  * The header's `objective.claimForm` names the settings: how many finalists,
  * which contrasts beyond finalist against root, what a contrast that cannot
@@ -23,7 +24,6 @@
  */
 
 import { canonicalString, hashCanonical } from '../ledger-core/canonical'
-import { type JudgePlantCounts, sumJudgePlantCounts } from '../meta-eval/plants'
 import { decidePairedPromotion, type PairedPromotionDecision } from '../paired-promotion-decision'
 import {
   type PairedPromotionAlternative,
@@ -32,32 +32,36 @@ import {
 } from '../paired-promotion-power'
 import {
   type CensoredObservation,
-  censoredPairOrder,
+  censoredPairedContrast,
   costToFirstEvent,
 } from '../statistics/censored-paired'
+import { meanConfidenceInterval } from '../statistics/descriptive'
 import { mean } from '../statistics/mean'
 import { bonferroniConfidence } from '../statistics/multiplicity'
 import { normalizeSignedZero as plain } from '../statistics/normalize-signed-zero'
-import { wilson } from '../statistics/paired-binary'
 import { estimateNode, searchPosterior, seedFromDigest } from './estimate-node'
 import {
   DEFAULT_SEARCH_CLAIM_MAX_FINALISTS,
   type ResolvedSearchClaimForm,
   resolveSearchClaimForm,
+  searchClaimDecidingAll,
+  searchClaimDecidingUnits,
   searchClaimFamily,
   searchClaimSetSize,
+  searchJudgeError,
+  searchJudgeErrorBlockers,
 } from './search-ledger-constraints'
 import { compareStrings } from './search-ledger-ordering'
 import type {
   NodeEstimate,
   SearchClaim,
   SearchClaimContrast,
+  SearchClaimDeciding,
   SearchClaimEstimator,
   SearchClaimFinalist,
   SearchClaimGradingStratum,
   SearchClaimJudgeError,
   SearchClaimOutcome,
-  SearchClaimPlantRate,
   SearchClaimPower,
   SearchClaimTest,
   SearchCloseReason,
@@ -78,7 +82,8 @@ const TAIL_RESAMPLES = 16
 
 type CostOutcome = Extract<SearchClaimOutcome, { kind: 'cost-to-first-correct' }>
 type KnownPower = Extract<SearchClaimPower, { adequate: boolean }>
-type ContrastKind = 'root' | 'pairwise' | 'set'
+/** A finalist against the root, a pair of finalists, or the top-k set. */
+export type SearchClaimContrastKind = 'root' | 'pairwise' | 'set'
 type TestForm = 'decision' | 'estimate'
 
 /**
@@ -87,20 +92,26 @@ type TestForm = 'decision' | 'estimate'
  * revision moves with it.
  */
 const CLAIM_DEFINITION = {
-  name: 'tangle.search-claim.2026-09',
-  settings: `the header's objective.claimForm; absent fields take maxFinalists ${DEFAULT_SEARCH_CLAIM_MAX_FINALISTS}, no pairwise or set contrast, onUnresolvable estimate, outcome score, no judge-error bound, no grading methods`,
-  finalists:
-    "up to maxFinalists non-root nodes not decided invalid that scored every selection unit and beat the root's mean on the selection units they share, ranked by selection mean in the objective's direction, then registration order",
+  name: 'tangle.search-claim.2026-12',
+  settings: `the header's objective.claimForm; absent fields take maxFinalists ${DEFAULT_SEARCH_CLAIM_MAX_FINALISTS}, no pairwise or set contrast, onUnresolvable estimate (refuse when the header reserves sealed final evidence), outcome score, no judge-error bound, no grading methods`,
+  finalists: {
+    score:
+      "up to maxFinalists non-root nodes not decided invalid that scored every selection unit and beat the root's mean on the selection units they share, ranked by selection mean in the objective's direction, then registration order",
+    costToFirstCorrect:
+      'up to maxFinalists non-root nodes not decided invalid whose cost to the first correct answer was read on every selection unit and that reached a correct answer first on more selection units than the root did, ranked by that net count, then registration order',
+  },
   familyConfidence: FAMILY_CONFIDENCE,
   family:
-    'one decision per finalist against the root, two per pair of finalists when pairwise contrasts are registered, one for the set when a top-k set is registered and 2 or more finalists go to test',
+    'one decision per deciding finalist against the root, two per pair of finalists when the pairs decide, one for the set when it decides; at least 1; an estimate takes no share',
   correction: 'Bonferroni: every contrast at 1 - (1 - familyConfidence) / family',
   outcome: {
     score: 'the per-unit mean score',
     repeated:
-      'the per-unit mean score over at least minReps scored runs; a unit with fewer is not read',
+      'the per-unit mean score over the scored runs; a unit with fewer than minReps scored runs is not read',
+    complete:
+      'a decision needs every deciding unit read on both sides with every run of it scored; an estimate reads what was scored',
     costToFirstCorrect:
-      'per unit, runs in (repeat, task) order; a run is correct at correctAt or better in the objective direction; the cost is summed through the first correct run, a run past capPerCell is cut at the cap without a correct answer, and a unit with no correct run is censored at what it spent; a unit with an unscored run or an unknown cost is not read; a pair is ordered by Gehan rule and enters the paired decision as a win, a loss or neither',
+      'per unit, runs in (repeat, task) order; a run is correct at correctAt or better in the objective direction; the cost is summed through the first correct run, and a run past capPerCell is cut at the cap without a correct answer; a unit with no correct run is censored at its runs times capPerCell, a horizon every node shares, or at Infinity without a cap; the usd meter needs a known dollar cost for every run and the tokens meter counts input, cached and output tokens; a unit with an unscored run or an unknown cost is not read; censoredPairedContrast orders each pair by Gehan rule into a win, a loss or neither',
   },
   units:
     'the test units whose grading method is in the primary set, or every test unit without one',
@@ -108,7 +119,7 @@ const CLAIM_DEFINITION = {
     'binary with scale s when every train, selection and test unit has one task at one repeat and every pre-test score is 0 or s; continuous otherwise, for a repeated outcome and for the set; binary with scale 1 on win and loss indicators for the cost outcome',
   power: {
     method:
-      'pairedPromotionPower of the contrast decision, simulated at the minimum effect: the claim minimumEffect, or the cost outcome minimumEffect as a net share of units',
+      'pairedPromotionPower of the contrast decision in the family of the design, simulated at the minimum effect: the claim minimumEffect, or the cost outcome minimumEffect as a net share of units',
     variance: {
       root: 'the pooled selection variance of per-unit improvement over the root across every non-root node',
       pairwise:
@@ -120,26 +131,32 @@ const CLAIM_DEFINITION = {
       'discordant units at that variance over 2 s^2 per side, shifted by minimumEffect / s; concordant units pass at the root selection pass rate',
     targetPower: TARGET_POWER,
     simulations: POWER_SIMULATIONS,
-    seed: 'the first 32 bits of hashCanonical([search seed, k]) for the root contrast and of hashCanonical([search seed, k, kind]) for the others',
+    seed: 'the first 32 bits of hashCanonical([search seed, kind, family])',
   },
-  finalistCount: {
+  design: {
+    finalists:
+      'the best k candidates in rank order; a registered pairwise or set contrast needs 2, so when 2 or more candidates exist the claim tests at least 2',
     refuse:
-      'the largest k whose test cells the unspent claim reserve and headroom cover and at which every registered contrast reaches the target power; with none, the claim cannot resolve and no test cell runs',
+      'the largest k whose test cells the unspent claim reserve and headroom cover and at which every contrast of k finalists the header registers decides and reaches the target power in that family; with none, the claim cannot resolve and no test cell runs',
     estimate:
-      'the same k when one exists; else the largest covered k at which the root contrast reaches the target; else the largest covered k; a contrast below the target, or with no power figure, is an estimate',
+      'among covered designs, the most deciding registered pairwise and set contrasts, then the most deciding finalists against the root (best first), then the fewest finalists, such that every deciding contrast reaches the target power in the family of the deciding contrasts; every other contrast is an estimate; with no deciding contrast, the fewest finalists the registered contrasts need, every contrast an estimate',
+    reported:
+      'each kind of contrast reports its power in the family of the design when it decides, and in that family with it added when it is an estimate',
   },
   decision: {
-    call: 'decidePairedPromotion(control, node) on per-unit outcomes in the objective direction',
+    call: 'decidePairedPromotion(control, node) on per-unit outcomes in the objective direction, with studentTVeto on the continuous estimator',
     threshold: 0,
     minPairs: 'every deciding unit',
     resamples: `the larger of ${RESAMPLES} and ${TAIL_RESAMPLES} divided by half of one minus the contrast confidence`,
     seed: "the first 32 bits of the finalist's test cellSetDigest; for a pair, a set or a grading stratum, of the digest of its kind and the cellSetDigests it reads",
+    interval:
+      "Tango's score interval on the binary estimator; the Student-t interval of the mean per-unit difference on the continuous estimator",
     pairwise: 'both directions; the node whose direction promotes is the better one',
     set: 'the per-unit mean of the first topK finalists against the root, continuous',
-    estimate: 'the same call, reported as delta and interval; it promotes nothing',
+    estimate: 'the interval alone, at the claim confidence; it promotes nothing',
   },
   judgeError:
-    'per node, plant counts summed over the scored test cells that recorded them; rates with Wilson intervals at the family confidence; under a registered bound the root and the selected finalist each need minPlants decided plants of a bounded kind and a rate at or under the bound',
+    'per node, the plant records of its scored test cells read by judgeErrorFromRecords: distinct plants are the units, a plant errs when any grading of it erred, and an undecided plant counts as an error in the upper bound; under a registered bound the root and the selected finalist each need every bounded rate to pass, its exact upper bound at or under the limit, and both the same plant sets',
   grading:
     'per grading method, each finalist against the root on the units of that method, as an estimate',
   select:
@@ -173,6 +190,11 @@ export function searchClaimReserveUsd(input: {
   return (1 + finalists) * input.testTasks * input.reps * input.cellUsd
 }
 
+/** The confidence of every contrast of a claim whose family holds `family` decisions. */
+export function searchClaimConfidence(family: number): number {
+  return bonferroniConfidence(FAMILY_CONFIDENCE, family)
+}
+
 /**
  * The claim's design, fixed before any test cell runs, and stored as the
  * `claim-plan` artifact of the ledger's `claim` operation.
@@ -194,9 +216,10 @@ export interface SearchClaimPlan {
   estimator?: SearchClaimEstimator
   /** Decisions the family-wise confidence is divided among. Present when the test runs. */
   family?: number
-  /** `estimate`: the finalists' tests against the root report effects and
-   * decide nothing. Present when the test runs. */
+  /** `estimate`: no finalist's test against the root decides. Present when the test runs. */
   form?: TestForm
+  /** Which contrasts decide. Present when the test runs. */
+  deciding?: SearchClaimDeciding
   /** The power check of the pairwise and set contrasts the header registers. */
   contrastPower?: { pairwise?: SearchClaimPower; set?: SearchClaimPower }
 }
@@ -215,7 +238,7 @@ export function planSearchClaim(
   input: PlanSearchClaimInput,
 ): SearchClaimPlan {
   const header = requireHeader(state)
-  const form = resolveSearchClaimForm(header.objective.claimForm)
+  const form = resolveSearchClaimForm(header)
   const root = state.rootNodeId!
   const plan = (
     finalists: SearchClaimPlan['finalists'],
@@ -248,163 +271,282 @@ export function planSearchClaim(
       'the search has no selection split, so no finalist can be chosen without the test data',
     )
   }
-  const candidates = rankFinalists(state, selectionUnits, form.maxFinalists)
+  const cost = form.outcome.kind === 'cost-to-first-correct'
+  const candidates = rankFinalists(state, form, selectionUnits)
   if (candidates.length === 0) {
     return plan(
       [],
       { unknown: 'no node went to test' },
       'hold',
-      "no node scored every selection unit and beat the root's selection mean, so the search keeps the root",
+      cost
+        ? 'no node was read on every selection unit and reached a correct answer first on more of them than the root, so the search keeps the root'
+        : "no node scored every selection unit and beat the root's selection mean, so the search keeps the root",
     )
   }
-  const units = decidingUnits(header, form).length
+  const units = searchClaimDecidingUnits(header, form).length
   const estimator = claimEstimator(state, input.reps, form.outcome)
   const minimumEffect =
     form.outcome.kind === 'cost-to-first-correct'
       ? form.outcome.minimumEffect
       : header.objective.claim.minimumEffect
-  const rootVariance =
-    form.outcome.kind === 'cost-to-first-correct'
-      ? pooledGainVariance(
-          state
-            .nodeIds()
-            .filter((nodeId) => nodeId !== root)
-            .map((nodeId) => unitGains(state, header, form.outcome, nodeId, root)),
-        )
-      : searchPosterior(state, { split: 'selection' }).pooledVariance
-  const rootPassRate =
-    form.outcome.kind === 'cost-to-first-correct'
-      ? 0
-      : passRate(state.unitScores(root, 'selection'), estimator)
+  const rootVariance = cost
+    ? pooledGainVariance(
+        state
+          .nodeIds()
+          .filter((nodeId) => nodeId !== root)
+          .map((nodeId) => unitGains(state, header, form.outcome, nodeId, root)),
+      )
+    : searchPosterior(state, { split: 'selection' }).pooledVariance
+  const rootPassRate = cost ? 0 : passRate(state.unitScores(root, 'selection'), estimator)
+  const membersOf = (k: number) => candidates.slice(0, k).map((entry) => entry.nodeId)
 
-  /** One finalist count: its family and the power of each contrast it makes. */
-  const design = (k: number) => {
-    const family = searchClaimFamily(form, k)
-    const members = candidates.slice(0, k).map((entry) => entry.nodeId)
-    const powerOf = (
-      kind: ContrastKind,
-      variance: number | null,
-      missing: string,
-      contrastEstimator: SearchClaimEstimator,
-    ): SearchClaimPower => {
-      if (minimumEffect === undefined) return { unknown: 'the claim declares no minimumEffect' }
-      if (variance === null) return { unknown: missing }
-      return contrastPower({
-        kind,
-        units,
-        finalists: k,
-        family,
-        minimumEffect,
-        variance,
-        estimator: contrastEstimator,
-        rootPassRate,
-        seed: header.policy.seed,
-      })
-    }
-    const setSize = searchClaimSetSize(form, k)
-    return {
-      k,
-      family,
-      root: powerOf(
-        'root',
-        rootVariance,
-        'no node shares 2 selection units with the root, so the variance is unknown',
-        estimator,
-      ),
-      ...(form.pairwise && k >= 2
-        ? {
-            pairwise: powerOf(
-              'pairwise',
-              pooledGainVariance(
+  // Variances depend on the finalists, powers on the variance and the family;
+  // both are memoized so a design search never simulates one power twice.
+  const variances = new Map<string, number | null>()
+  const varianceOf = (kind: SearchClaimContrastKind, k: number): number | null => {
+    const key = `${kind}:${kind === 'root' ? 0 : k}`
+    if (!variances.has(key)) {
+      const members = membersOf(k)
+      variances.set(
+        key,
+        kind === 'root'
+          ? rootVariance
+          : kind === 'pairwise'
+            ? pooledGainVariance(
                 members.flatMap((nodeId, index) =>
                   members
                     .slice(index + 1)
                     .map((other) => unitGains(state, header, form.outcome, nodeId, other)),
                 ),
-              ),
-              'no two finalists share 2 selection units, so the variance of their difference is unknown',
-              estimator,
-            ),
-          }
-        : {}),
-      ...(setSize > 0
-        ? {
-            set: powerOf(
-              'set',
-              pooledGainVariance([
-                setGains(state, header, form.outcome, members.slice(0, setSize), root),
+              )
+            : pooledGainVariance([
+                setGains(
+                  state,
+                  header,
+                  form.outcome,
+                  members.slice(0, searchClaimSetSize(form, k)),
+                  root,
+                ),
               ]),
-              'the set and the root share fewer than 2 selection units, so the variance is unknown',
-              { kind: 'continuous' },
-            ),
-          }
-        : {}),
+      )
     }
+    return variances.get(key)!
   }
-  const options = Array.from({ length: candidates.length }, (_, index) =>
-    design(candidates.length - index),
-  )
-  const adequate = (power: SearchClaimPower | undefined): boolean =>
-    power === undefined || ('adequate' in power && power.adequate)
-  const resolves = (option: (typeof options)[number]): boolean =>
-    adequate(option.root) && adequate(option.pairwise) && adequate(option.set)
-  const covered = options.filter((option) => input.affordable(option.k))
-  const single = options.at(-1)!
-  const chosen =
-    covered.find(resolves) ??
-    (form.onUnresolvable === 'estimate'
-      ? (covered.find((option) => adequate(option.root)) ?? covered[0])
-      : undefined)
-
-  if (chosen === undefined) {
-    const budgetBound = form.onUnresolvable === 'estimate' || options.some(resolves)
-    return plan(
-      candidates.slice(0, 1),
-      single.root,
-      'test-cannot-resolve',
-      budgetBound
-        ? 'the unspent claim reserve and headroom do not cover the test cells of the root and one finalist'
-        : !('adequate' in single.root)
-          ? minimumEffect === undefined
-            ? 'the claim declares no minimumEffect, so no test split can be shown to resolve it'
-            : 'the selection split gives no variance for the power check, so the test cannot be shown to resolve the minimum effect'
-          : `even one finalist reaches power ${round(single.root.powerAtMinimumEffect)} at an improvement of ${minimumEffect} on ${units} test units, below ${TARGET_POWER}`,
+  const missing: Record<SearchClaimContrastKind, string> = {
+    root: 'no node shares 2 selection units with the root, so the variance is unknown',
+    pairwise:
+      'no two finalists share 2 selection units, so the variance of their difference is unknown',
+    set: 'the set and the root share fewer than 2 selection units, so the variance is unknown',
+  }
+  const simulated = new Map<string, number>()
+  const powerOf = (kind: SearchClaimContrastKind, k: number, family: number): SearchClaimPower => {
+    if (minimumEffect === undefined) return { unknown: 'the claim declares no minimumEffect' }
+    const variance = varianceOf(kind, k)
+    if (variance === null) return { unknown: missing[kind] }
+    return claimPower(
+      {
+        kind,
+        units,
+        finalists: k,
+        family,
+        minimumEffect,
+        pooledVariance: variance,
+        estimator: kind === 'set' ? { kind: 'continuous' } : estimator,
+        rootPassRate,
+        seed: header.policy.seed,
+      },
+      simulated,
     )
   }
-
-  const { k, family } = chosen
-  const confidence = bonferroniConfidence(FAMILY_CONFIDENCE, family)
-  const rootForm: TestForm =
-    'adequate' in chosen.root && chosen.root.adequate ? 'decision' : 'estimate'
-  const each = `${k} finalist${k === 1 ? '' : 's'}`
-  const describe = (label: string, power: SearchClaimPower): string =>
-    'adequate' in power
-      ? `${label}: power ${round(power.powerAtMinimumEffect)}${power.adequate ? '' : `, below ${TARGET_POWER}, so an estimate`}`
-      : `${label}: an estimate, because ${power.unknown}`
-  const extras = [
-    ...(chosen.pairwise ? [describe('pairwise contrasts', chosen.pairwise)] : []),
-    ...(chosen.set ? [describe(`the set of ${searchClaimSetSize(form, k)}`, chosen.set)] : []),
+  const decidingKinds = (deciding: SearchClaimDeciding): SearchClaimContrastKind[] => [
+    ...(deciding.finalists > 0 ? (['root'] as const) : []),
+    ...(deciding.pairwise ? (['pairwise'] as const) : []),
+    ...(deciding.set ? (['set'] as const) : []),
   ]
+  const resolves = (k: number, deciding: SearchClaimDeciding): boolean => {
+    const family = searchClaimFamily(form, k, deciding)
+    return decidingKinds(deciding).every((kind) => adequate(powerOf(kind, k, family)))
+  }
+
+  const most = candidates.length
+  const registered = form.pairwise || form.topK !== null
+  const fewest = registered && most >= 2 ? 2 : 1
+  const ks = Array.from({ length: most - fewest + 1 }, (_, index) => most - index)
+  const covered = new Set(ks.filter((k) => input.affordable(k)))
+
+  // Every registered contrast decides: the only design `refuse` accepts, and
+  // the first `estimate` prefers.
+  const resolvesFully = (k: number) => resolves(k, searchClaimDecidingAll(form, k))
+  let chosen: { k: number; deciding: SearchClaimDeciding } | null = null
+  const fullK = ks.find((k) => covered.has(k) && resolvesFully(k))
+  if (fullK !== undefined) chosen = { k: fullK, deciding: searchClaimDecidingAll(form, fullK) }
+  if (chosen === null && form.onUnresolvable === 'estimate') {
+    chosen = estimateDesign(form, most, fewest, covered, resolves)
+  }
+
+  if (chosen === null) {
+    const k = fewest
+    const deciding = searchClaimDecidingAll(form, k)
+    const family = searchClaimFamily(form, k, deciding)
+    const rootPower = powerOf('root', k, family)
+    const extras = registeredPower(form, k, deciding, family, powerOf)
+    const budgetBound = form.onUnresolvable === 'estimate' || ks.some(resolvesFully)
+    const shortfall = [
+      describePower('one finalist against the root', rootPower),
+      ...(extras.pairwise ? [describePower('the pairwise contrasts', extras.pairwise)] : []),
+      ...(extras.set ? [describePower('the set', extras.set)] : []),
+    ].join('; ')
+    return {
+      ...plan(
+        candidates.slice(0, k),
+        rootPower,
+        'test-cannot-resolve',
+        budgetBound
+          ? `the unspent claim reserve and headroom do not cover the test cells of the root and ${k} finalist${k === 1 ? '' : 's'}`
+          : minimumEffect === undefined
+            ? 'the claim declares no minimumEffect, so no test split can be shown to resolve it'
+            : `no finalist count lets every registered contrast decide at power ${TARGET_POWER}: with ${k} finalist${k === 1 ? '' : 's'} at an improvement of ${minimumEffect} on ${units} test units and confidence ${round(searchClaimConfidence(family))} each, ${shortfall}`,
+      ),
+      ...(extras.pairwise || extras.set ? { contrastPower: extras } : {}),
+    }
+  }
+
+  const { k, deciding } = chosen
+  const family = searchClaimFamily(form, k, deciding)
+  const confidence = searchClaimConfidence(family)
+  const rootPower = powerOf(
+    'root',
+    k,
+    deciding.finalists > 0
+      ? family
+      : searchClaimFamily(form, k, { ...deciding, finalists: Math.min(1, k) }),
+  )
+  const extras = registeredPower(form, k, deciding, family, powerOf)
+  const each = `${k} finalist${k === 1 ? '' : 's'}`
+  const at = `at an improvement of ${minimumEffect} on ${units} test units`
   const lead =
-    'adequate' in chosen.root
-      ? chosen.root.adequate
-        ? `${each} go to test: power ${round(chosen.root.powerAtMinimumEffect)} at an improvement of ${minimumEffect} on ${units} test units reaches ${TARGET_POWER} at confidence ${round(confidence)} each`
-        : `${each} go to test as estimates: power ${round(chosen.root.powerAtMinimumEffect)} at an improvement of ${minimumEffect} on ${units} test units is below ${TARGET_POWER}, so the claim reports each effect with its interval at confidence ${round(confidence)} and decides nothing`
-      : `${each} go to test as estimates: ${chosen.root.unknown}, so the claim reports each effect with its interval at confidence ${round(confidence)} and decides nothing`
+    deciding.finalists === k
+      ? `${each} go to test and each against the root decides: power ${round((rootPower as KnownPower).powerAtMinimumEffect)} ${at} reaches ${TARGET_POWER} at confidence ${round(confidence)} each`
+      : deciding.finalists > 0
+        ? `${each} go to test; the best ${deciding.finalists} against the root decide${deciding.finalists === 1 ? 's' : ''} at power ${round((rootPower as KnownPower).powerAtMinimumEffect)} ${at} and confidence ${round(confidence)} each, and the other ${k - deciding.finalists} are estimates`
+        : `${each} go to test and each against the root is an estimate: ${describePower('the power', rootPower)}`
+  const extraNotes = [
+    ...(extras.pairwise ? [describePower('pairwise contrasts', extras.pairwise)] : []),
+    ...(extras.set
+      ? [describePower(`the set of ${searchClaimSetSize(form, k)}`, extras.set)]
+      : []),
+  ]
+  const nothing = decidingKinds(deciding).length === 0
   return {
-    ...plan(candidates.slice(0, k), chosen.root, 'run', [lead, ...extras].join('; ')),
+    ...plan(
+      candidates.slice(0, k),
+      rootPower,
+      'run',
+      [
+        lead,
+        ...extraNotes,
+        ...(nothing
+          ? [
+              `the claim reports each effect with its interval at confidence ${round(confidence)} and decides nothing`,
+            ]
+          : []),
+      ].join('; '),
+    ),
     estimator,
     family,
-    form: rootForm,
-    ...(chosen.pairwise || chosen.set
+    form: deciding.finalists > 0 ? 'decision' : 'estimate',
+    deciding,
+    ...(extras.pairwise || extras.set ? { contrastPower: extras } : {}),
+  }
+}
+
+/**
+ * Under `estimate`, the covered design with the most deciding registered
+ * contrasts beyond finalist against root, then the most deciding finalists,
+ * then the fewest finalists; with none that decides anything, the fewest
+ * finalists the registered contrasts need, every contrast an estimate. Null
+ * when the budget covers no design.
+ */
+function estimateDesign(
+  form: ResolvedSearchClaimForm,
+  most: number,
+  fewest: number,
+  covered: ReadonlySet<number>,
+  resolves: (k: number, deciding: SearchClaimDeciding) => boolean,
+): { k: number; deciding: SearchClaimDeciding } | null {
+  const extras = [
+    { pairwise: true, set: true },
+    { pairwise: true, set: false },
+    { pairwise: false, set: true },
+    { pairwise: false, set: false },
+  ].filter((subset) => (!subset.pairwise || form.pairwise) && (!subset.set || form.topK !== null))
+  for (const subset of extras) {
+    const needsPair = subset.pairwise || subset.set
+    for (let decided = most; decided >= 0; decided--) {
+      if (decided === 0 && !needsPair) continue
+      for (let k = Math.max(decided, fewest, needsPair ? 2 : 1); k <= most; k++) {
+        if (!covered.has(k)) continue
+        const deciding = { finalists: decided, pairwise: subset.pairwise, set: subset.set }
+        if (resolves(k, deciding)) return { k, deciding }
+      }
+    }
+  }
+  return covered.has(fewest)
+    ? { k: fewest, deciding: { finalists: 0, pairwise: false, set: false } }
+    : null
+}
+
+/** The power of each kind the header registers beyond finalist against root,
+ * in the design's family when it decides and with it added when it does not. */
+function registeredPower(
+  form: ResolvedSearchClaimForm,
+  k: number,
+  deciding: SearchClaimDeciding,
+  family: number,
+  powerOf: (kind: SearchClaimContrastKind, k: number, family: number) => SearchClaimPower,
+): { pairwise?: SearchClaimPower; set?: SearchClaimPower } {
+  const notMade = (contrast: string): SearchClaimPower => ({
+    unknown: `${k} finalist${k === 1 ? '' : 's'} went to test, and ${contrast} needs 2`,
+  })
+  return {
+    ...(form.pairwise
       ? {
-          contrastPower: {
-            ...(chosen.pairwise ? { pairwise: chosen.pairwise } : {}),
-            ...(chosen.set ? { set: chosen.set } : {}),
-          },
+          pairwise:
+            k < 2
+              ? notMade('a pairwise contrast')
+              : powerOf(
+                  'pairwise',
+                  k,
+                  deciding.pairwise
+                    ? family
+                    : searchClaimFamily(form, k, { ...deciding, pairwise: true }),
+                ),
+        }
+      : {}),
+    ...(form.topK !== null
+      ? {
+          set:
+            searchClaimSetSize(form, k) === 0
+              ? notMade('a set contrast')
+              : powerOf(
+                  'set',
+                  k,
+                  deciding.set ? family : searchClaimFamily(form, k, { ...deciding, set: true }),
+                ),
         }
       : {}),
   }
+}
+
+/** A decision is allowed only when its power was shown to reach the target. */
+function adequate(power: SearchClaimPower): boolean {
+  return 'adequate' in power && power.adequate
+}
+
+function describePower(label: string, power: SearchClaimPower): string {
+  return 'adequate' in power
+    ? `${label}: power ${round(power.powerAtMinimumEffect)} in a family of ${power.family}${power.adequate ? '' : `, below ${TARGET_POWER}, so an estimate`}`
+    : `${label}: an estimate, because ${power.unknown}`
 }
 
 /** A node decision the claim makes, ready for `recorder.decideNode`. */
@@ -459,6 +601,7 @@ export function decideSearchClaim(
         selected: keepRoot,
         decision: plan.test,
         reason: plan.reason,
+        ...(plan.contrastPower ? { contrastPower: plan.contrastPower } : {}),
       },
       decisions,
     }
@@ -469,12 +612,12 @@ export function decideSearchClaim(
     family: plan.family,
     estimator: plan.estimator,
     power: plan.power,
-    form: plan.form,
+    deciding: plan.deciding,
   })
-  const { form, k, family, confidence, units } = design
+  const { form, k, family, confidence, units, deciding } = design
   const rootArm = readArm(state, design, root)
   const arms = new Map(plan.finalists.map(({ nodeId }) => [nodeId, readArm(state, design, nodeId)]))
-  const tested = plan.finalists.map(({ nodeId }) => {
+  const tested = plan.finalists.map(({ nodeId }, rank) => {
     const estimate = estimateNode(state, nodeId, { against: root, split: 'test' })
     const result = contrast({
       control: rootArm,
@@ -482,7 +625,7 @@ export function decideSearchClaim(
       units,
       design,
       estimator: design.estimator,
-      form: design.rootForm,
+      form: rank < deciding.finalists ? 'decision' : 'estimate',
       seed: seedFromDigest(estimate.cellSetDigest),
     })
     return { nodeId, estimate, ...result }
@@ -491,7 +634,6 @@ export function decideSearchClaim(
 
   const contrasts: SearchClaimContrast[] = []
   if (form.pairwise) {
-    const pairForm = powerForm(plan.contrastPower?.pairwise)
     for (const [index, { nodeId }] of plan.finalists.entries()) {
       for (const { nodeId: against } of plan.finalists.slice(index + 1)) {
         const seed = seedFromDigest(
@@ -501,7 +643,7 @@ export function decideSearchClaim(
           units,
           design,
           estimator: design.estimator,
-          form: pairForm,
+          form: (deciding.pairwise ? 'decision' : 'estimate') as TestForm,
           seed,
         }
         const forward = contrast({ ...pair, control: arms.get(against)!, node: arms.get(nodeId)! })
@@ -525,7 +667,7 @@ export function decideSearchClaim(
       units,
       design,
       estimator: { kind: 'continuous' },
-      form: powerForm(plan.contrastPower?.set),
+      form: deciding.set ? 'decision' : 'estimate',
       seed: seedFromDigest(hashCanonical(['set', ...nodes.map((nodeId) => digestOf.get(nodeId)!)])),
     })
     contrasts.push({
@@ -550,28 +692,34 @@ export function decideSearchClaim(
   if (!header.splits.heldOutUnits) blockers.push('the test units also appear in train or selection')
   if ('unknown' in header.objective.judge) blockers.push('the judge is not pinned')
   if (winner !== null) {
-    blockers.push(...judgeErrorBlockers(form, judgeError, [root, winner.nodeId]))
+    blockers.push(...searchJudgeErrorBlockers(form, judgeError, root, winner.nodeId))
   }
   const ship = winner !== null && blockers.length === 0
   const selected = ship ? winner.nodeId : keepRoot
   const note =
-    family === k
+    family === k && deciding.finalists === k
       ? `${k} finalist${k === 1 ? '' : 's'}, family-wise ${FAMILY_CONFIDENCE}`
-      : `${k} finalist${k === 1 ? '' : 's'}, ${family} decisions, family-wise ${FAMILY_CONFIDENCE}`
+      : `${k} finalist${k === 1 ? '' : 's'}, ${family} decision${family === 1 ? '' : 's'}, family-wise ${FAMILY_CONFIDENCE}`
   const subject =
     units.length === unitIds(header.splits.test.tasks).length ? 'test' : 'primary test'
   const closest = [...tested]
     .filter((entry) => entry.test !== null)
-    .sort((a, b) => b.improvement! - a.improvement!)[0]
+    .sort(
+      (a, b) => (b.test!.delta - a.test!.delta) * improvementSign(design),
+    )[0]
+  const measured = closest
+    ? `finalist ${closest.nodeId} measured ${round(closest.test!.delta)} [${round(closest.test!.interval[0])}, ${round(closest.test!.interval[1])}] against the root at confidence ${round(confidence)} (${note})`
+    : `no finalist and the root were read on a common ${subject} unit (${note})`
+  const extrasDecide = deciding.pairwise || deciding.set
   const reason = ship
     ? `finalist ${winner.nodeId} beat the root on the ${units.length} ${subject} units at confidence ${round(confidence)} (${note})`
     : winner !== null
       ? `finalist ${winner.nodeId} beat the root, but the claim cannot ship: ${blockers.join('; ')}`
-      : design.rootForm === 'estimate'
-        ? closest
-          ? `the claim reports estimates and decides nothing: finalist ${closest.nodeId} measured ${round(closest.test!.delta)} [${round(closest.test!.interval[0])}, ${round(closest.test!.interval[1])}] against the root at confidence ${round(confidence)} (${note})`
-          : `the claim reports estimates and decides nothing: no finalist and the root were read on a common ${subject} unit (${note})`
-        : `no finalist beat the root on the test split at confidence ${round(confidence)} (${note})`
+      : deciding.finalists === 0
+        ? extrasDecide
+          ? `no finalist against the root decides, so the claim keeps the root and reports those as estimates: ${measured}`
+          : `the claim reports estimates and decides nothing: ${measured}`
+        : `no deciding finalist beat the root on the ${subject} split at confidence ${round(confidence)} (${note})`
 
   for (const entry of tested) {
     decisions.push({
@@ -609,7 +757,8 @@ export function decideSearchClaim(
       selected,
       decision: ship ? 'ship' : 'hold',
       reason,
-      form: design.rootForm,
+      form: deciding.finalists > 0 ? 'decision' : 'estimate',
+      deciding,
       family,
       estimator: design.estimator,
       outcome: form.outcome,
@@ -634,11 +783,12 @@ export type SearchClaimVerification =
 
 /**
  * Make a closed search's claim again from its ledger alone and compare it with
- * the recorded one, byte for byte: the power checks, the finalists, each
- * finalist's test estimate and deciding interval, every contrast, the judge
- * error, the results by grading method, the selection, the decision and the
- * reason. A producer's claim is not evidence until this holds; a store keeps
- * what this function derives, not what the producer wrote.
+ * the recorded one, byte for byte: the power checks, the finalists, which
+ * contrasts decide, each finalist's test estimate and interval, every
+ * contrast, the judge error, the results by grading method, the selection,
+ * the decision and the reason. A producer's claim is not evidence until this
+ * holds; a store keeps what this function derives, not what the producer
+ * wrote.
  *
  * It needs no blob, so it works on a store that keeps digests only. The
  * finalists are the nodes the ledger decided `finalist`, in decision order.
@@ -703,6 +853,7 @@ export function verifySearchClaim(state: SearchStateView): SearchClaimVerificati
     'power',
     'reason',
     'form',
+    'deciding',
     'family',
     'estimator',
     'outcome',
@@ -773,7 +924,7 @@ export function searchClaimDecision(
     family: claim.family,
     estimator: claim.estimator,
     power: claim.power,
-    form: claim.form,
+    deciding: claim.deciding,
   })
   const estimate = estimateNode(state, nodeId, { against: root, split: 'test' })
   const tested = contrast({
@@ -782,7 +933,7 @@ export function searchClaimDecision(
     units: design.units,
     design,
     estimator: design.estimator,
-    form: design.rootForm,
+    form: 'decision',
     seed: seedFromDigest(estimate.cellSetDigest),
   })
   if (tested.decision === null || canonicalString(tested.test) !== canonicalString(finalist.test)) {
@@ -798,12 +949,11 @@ interface ClaimDesign {
   form: ResolvedSearchClaimForm
   /** Finalists that went to test. */
   k: number
+  deciding: SearchClaimDeciding
   family: number
   /** The confidence of every contrast. */
   confidence: number
   estimator: SearchClaimEstimator
-  /** Whether a finalist's test against the root decides. */
-  rootForm: TestForm
   /** The units the claim decides on. */
   units: string[]
   maximize: boolean
@@ -816,31 +966,32 @@ function claimDesign(
     family: number | undefined
     estimator: SearchClaimEstimator | undefined
     power: SearchClaimPower
-    form: TestForm | undefined
+    deciding: SearchClaimDeciding | undefined
   },
 ): ClaimDesign {
-  const form = resolveSearchClaimForm(header.objective.claimForm)
+  const form = resolveSearchClaimForm(header)
   const estimator =
     recorded.estimator ?? ('adequate' in recorded.power ? recorded.power.estimator : undefined)
   if (estimator === undefined) {
     throw new Error('a claim that runs its test cells fixes its estimator first')
   }
-  const family = recorded.family ?? searchClaimFamily(form, recorded.finalists)
+  const deciding = recorded.deciding ?? searchClaimDecidingAll(form, recorded.finalists)
+  const family = recorded.family ?? searchClaimFamily(form, recorded.finalists, deciding)
   return {
     form,
     k: recorded.finalists,
+    deciding,
     family,
-    confidence: bonferroniConfidence(FAMILY_CONFIDENCE, family),
+    confidence: searchClaimConfidence(family),
     estimator,
-    rootForm: recorded.form ?? powerForm(recorded.power),
-    units: decidingUnits(header, form),
+    units: searchClaimDecidingUnits(header, form),
     maximize: header.objective.direction === 'maximize',
   }
 }
 
-/** A contrast decides only when its power was shown to reach the target. */
-function powerForm(power: SearchClaimPower | undefined): TestForm {
-  return power !== undefined && 'adequate' in power && power.adequate ? 'decision' : 'estimate'
+/** +1 when a larger recorded delta is an improvement, else -1. */
+function improvementSign(design: ClaimDesign): number {
+  return design.maximize || design.form.outcome.kind === 'cost-to-first-correct' ? 1 : -1
 }
 
 /** Bootstrap resamples for an interval at `confidence`. */
@@ -868,49 +1019,64 @@ function rootDecision(
   }
 }
 
-/** Nodes eligible to go to test, best first, at most `limit`. */
+/**
+ * Nodes eligible to go to test, best first, at most `maxFinalists`. Under the
+ * cost outcome a node is read the way the claim reads it: by which of it and
+ * the root reached a correct answer first on each selection unit, so a node
+ * as accurate as the root but cheaper is a candidate.
+ */
 function rankFinalists(
   state: SearchStateView,
+  form: ResolvedSearchClaimForm,
   selectionUnits: readonly string[],
-  limit: number,
 ): Array<{ nodeId: string; selectionMean: number }> {
   const header = requireHeader(state)
-  const sign = header.objective.direction === 'maximize' ? 1 : -1
+  const maximize = header.objective.direction === 'maximize'
+  const sign = maximize ? 1 : -1
   const root = state.rootNodeId!
   const rootMeans = new Map(
     state.unitScores(root, 'selection').map((unit) => [unit.unitId, unit.mean]),
   )
-  const ranked: Array<{ nodeId: string; selectionMean: number; ordinal: number }> = []
+  const cost = form.outcome.kind === 'cost-to-first-correct'
+  const rootCost = cost ? readOutcome(state, form.outcome, maximize, root, 'selection') : null
+  const ranked: Array<{ nodeId: string; selectionMean: number; gain: number; ordinal: number }> =
+    []
   for (const node of state.nodes()) {
     if (node.nodeId === root || node.status === 'invalid') continue
     const units = state.unitScores(node.nodeId, 'selection')
     if (units.length !== selectionUnits.length) continue
     let gain = 0
     let shared = 0
-    for (const unit of units) {
-      const rootMean = rootMeans.get(unit.unitId)
-      if (rootMean === undefined) continue
-      gain += sign * (unit.mean - rootMean)
-      shared += 1
+    if (rootCost !== null) {
+      const arm = readOutcome(state, form.outcome, maximize, node.nodeId, 'selection')
+      if (arm.values.size !== selectionUnits.length) continue
+      const { before, after } = pairArms(rootCost, arm, selectionUnits, maximize)
+      shared = before.length
+      gain = after.reduce((sum, value) => sum + value, 0) - before.reduce((sum, value) => sum + value, 0)
+    } else {
+      for (const unit of units) {
+        const rootMean = rootMeans.get(unit.unitId)
+        if (rootMean === undefined) continue
+        gain += sign * (unit.mean - rootMean)
+        shared += 1
+      }
     }
     if (shared === 0 || gain <= 0) continue
     ranked.push({
       nodeId: node.nodeId,
       selectionMean: mean(units.map((unit) => unit.mean)),
+      gain,
       ordinal: node.ordinal,
     })
   }
-  ranked.sort((a, b) => sign * (b.selectionMean - a.selectionMean) || a.ordinal - b.ordinal)
-  return ranked.slice(0, limit).map(({ nodeId, selectionMean }) => ({ nodeId, selectionMean }))
-}
-
-/** The test units the claim decides on: those of a primary grading method,
- * or every one when the header names no primary set. In unitId order. */
-function decidingUnits(header: SearchOpenedEvent, form: ResolvedSearchClaimForm): string[] {
-  const all = unitIds(header.splits.test.tasks).sort(compareStrings)
-  const primary = form.grading?.primary
-  if (!form.grading || !primary) return all
-  return all.filter((unit) => primary.includes(form.grading!.byUnit[unit]!))
+  ranked.sort((a, b) =>
+    cost
+      ? b.gain - a.gain || a.ordinal - b.ordinal
+      : sign * (b.selectionMean - a.selectionMean) || a.ordinal - b.ordinal,
+  )
+  return ranked
+    .slice(0, form.maxFinalists)
+    .map(({ nodeId, selectionMean }) => ({ nodeId, selectionMean }))
 }
 
 /**
@@ -954,8 +1120,9 @@ function passRate(units: readonly SearchUnitScore[], estimator: SearchClaimEstim
 
 /** What one node recorded on each unit of a split, in the claim's outcome. */
 type Arm =
-  /** A unit with fewer scored runs than a repeated outcome registers is absent. */
-  | { kind: 'score'; values: Map<string, number> }
+  /** A unit with fewer scored runs than a repeated outcome registers is
+   * absent; `incomplete` names the units with a run that was not scored. */
+  | { kind: 'score'; values: Map<string, number>; incomplete: Set<string> }
   /** A unit with an unscored run or an unknown cost is absent. */
   | { kind: 'cost'; values: Map<string, CensoredObservation> }
 
@@ -970,20 +1137,24 @@ function readOutcome(
   nodeId: string,
   split: SearchSplit,
 ): Arm {
-  if (outcome.kind !== 'cost-to-first-correct') {
-    const minRuns = outcome.kind === 'repeated' ? outcome.minReps : 1
-    const values = new Map<string, number>()
-    for (const unit of state.unitScores(nodeId, split)) {
-      if (unit.count >= minRuns) values.set(unit.unitId, unit.mean)
-    }
-    return { kind: 'score', values }
-  }
   const byUnit = new Map<string, SearchCell[]>()
   for (const cell of state.cells({ nodeId })) {
     if (cell.split !== split) continue
     const cells = byUnit.get(cell.unitId)
     if (cells) cells.push(cell)
     else byUnit.set(cell.unitId, [cell])
+  }
+  if (outcome.kind !== 'cost-to-first-correct') {
+    const minRuns = outcome.kind === 'repeated' ? outcome.minReps : 1
+    const values = new Map<string, number>()
+    for (const unit of state.unitScores(nodeId, split)) {
+      if (unit.count >= minRuns) values.set(unit.unitId, unit.mean)
+    }
+    const incomplete = new Set<string>()
+    for (const [unitId, cells] of byUnit) {
+      if (cells.some((cell) => cell.score === null)) incomplete.add(unitId)
+    }
+    return { kind: 'score', values, incomplete }
   }
   const values = new Map<string, CensoredObservation>()
   for (const [unitId, cells] of byUnit) {
@@ -1003,12 +1174,19 @@ function readOutcome(
   return { kind: 'cost', values }
 }
 
-/** What a run spent on the registered meter; null when the ledger does not know. */
+/**
+ * What a run spent on the registered meter; null when the ledger does not
+ * know. Tokens count the cached prompt as well: the ledger keeps cached
+ * tokens apart from input tokens, and two arms that differ in cache use
+ * would otherwise be compared on a meter that omits one arm's prompt.
+ */
 function runCost(cell: SearchCell, outcome: CostOutcome): number | null {
   if (outcome.meter === 'usd') {
     return cell.costKnown && cell.subscriptionAttempts === 0 ? cell.spentUsd : null
   }
-  return cell.tokensKnown ? cell.tokens.inputTokens + cell.tokens.outputTokens : null
+  return cell.tokensKnown
+    ? cell.tokens.inputTokens + cell.tokens.cachedTokens + cell.tokens.outputTokens
+    : null
 }
 
 /** The per-unit mean of several score arms, on the units every one holds. */
@@ -1026,14 +1204,15 @@ function meanArm(arms: readonly Arm[]): Arm {
     })
     if (members.length === scores.length) values.set(unitId, mean(members))
   }
-  return { kind: 'score', values }
+  const incomplete = new Set(scores.flatMap((arm) => [...arm.incomplete]))
+  return { kind: 'score', values, incomplete }
 }
 
 /**
  * The paired samples of a contrast on `units`: `after - before` is the
  * node's improvement over the control. Scores pair in the objective's
- * direction. Costs pair as indicators of which side reached a correct answer
- * more cheaply, so the difference is +1, -1 or 0.
+ * direction. Costs pair through `censoredPairedContrast`, as indicators of
+ * which side reached a correct answer first, so the difference is +1, -1 or 0.
  */
 function pairArms(
   control: Arm,
@@ -1041,17 +1220,24 @@ function pairArms(
   units: readonly string[],
   maximize: boolean,
 ): { before: number[]; after: number[] } {
-  const before: number[] = []
-  const after: number[] = []
-  for (const unitId of units) {
-    if (control.kind === 'cost' && node.kind === 'cost') {
+  if (control.kind === 'cost' && node.kind === 'cost') {
+    const controls: CensoredObservation[] = []
+    const nodes: CensoredObservation[] = []
+    for (const unitId of units) {
       const controlCost = control.values.get(unitId)
       const nodeCost = node.values.get(unitId)
       if (controlCost === undefined || nodeCost === undefined) continue
-      const order = censoredPairOrder(controlCost, nodeCost)
-      before.push(order === 'control-first' ? 1 : 0)
-      after.push(order === 'treatment-first' ? 1 : 0)
-    } else if (control.kind === 'score' && node.kind === 'score') {
+      controls.push(controlCost)
+      nodes.push(nodeCost)
+    }
+    if (controls.length === 0) return { before: [], after: [] }
+    const ordered = censoredPairedContrast(controls, nodes)
+    return { before: ordered.control, after: ordered.treatment }
+  }
+  const before: number[] = []
+  const after: number[] = []
+  if (control.kind === 'score' && node.kind === 'score') {
+    for (const unitId of units) {
       const controlMean = control.values.get(unitId)
       const nodeMean = node.values.get(unitId)
       if (controlMean === undefined || nodeMean === undefined) continue
@@ -1087,13 +1273,13 @@ function setGains(
   members: readonly string[],
   root: string,
 ): number[] {
+  if (outcome.kind === 'cost-to-first-correct') return []
   const each = members.map(
     (nodeId) =>
       new Map(
         state.unitScores(nodeId, 'selection').map((unit) => [unit.unitId, unit.mean] as const),
       ),
   )
-  if (outcome.kind === 'cost-to-first-correct') return []
   const sign = header.objective.direction === 'maximize' ? 1 : -1
   const gains: number[] = []
   for (const unit of state.unitScores(root, 'selection')) {
@@ -1119,82 +1305,119 @@ function pooledGainVariance(samples: ReadonlyArray<readonly number[]>): number |
   return degreesOfFreedom > 0 ? squares / degreesOfFreedom : null
 }
 
-function contrastPower(input: {
-  kind: ContrastKind
+/** What one power check of the claim's design simulates. */
+export interface SearchClaimPowerInput {
+  /** Independent test units the contrast decides on. */
   units: number
+  /** Finalists that go to test. */
   finalists: number
-  family: number
   minimumEffect: number
-  variance: number
+  pooledVariance: number
   estimator: SearchClaimEstimator
+  /** The root's selection pass rate, for concordant units under the binary estimator. */
   rootPassRate: number
+  /** The search's seed. */
   seed: number
-}): KnownPower {
-  const { units, finalists, family, minimumEffect, variance, estimator } = input
-  const confidence = bonferroniConfidence(FAMILY_CONFIDENCE, family)
-  let alternative: PairedPromotionAlternative
-  let call: PairedPromotionPowerCall
-  if (estimator.kind === 'binary') {
-    const s = estimator.scale
-    const shift = Math.min(1, minimumEffect / s)
-    const discordance = Math.min(0.5, variance / (2 * s * s))
-    const loss = Math.max(0, discordance - shift / 2)
-    const win = Math.min(1 - loss, loss + shift)
-    const concordant = Math.max(0, 1 - win - loss)
-    alternative = {
-      cells: [
-        {
-          probability: win,
-          pass: { control: false, treatment: true },
-          delta: { kind: 'point', value: s },
-        },
-        {
-          probability: loss,
-          pass: { control: true, treatment: false },
-          delta: { kind: 'point', value: -s },
-        },
-        {
-          probability: concordant * input.rootPassRate,
-          pass: { control: true, treatment: true },
-          delta: { kind: 'point', value: 0 },
-        },
-        {
-          probability: concordant * (1 - input.rootPassRate),
-          pass: { control: false, treatment: false },
-          delta: { kind: 'point', value: 0 },
-        },
-      ],
-    }
-    call = { outcome: 'pass', options: { binaryScale: s, confidence, threshold: 0 } }
-  } else {
-    alternative = {
-      cells: [
-        {
-          probability: 1,
-          delta: { kind: 'normal', mean: minimumEffect, sd: Math.sqrt(variance) },
-        },
-      ],
-    }
-    call = {
-      outcome: 'delta',
-      options: { continuous: true, confidence, threshold: 0, resamples: resamplesAt(confidence) },
-    }
-  }
-  const simulated = pairedPromotionPower({
-    n: units,
-    alternative,
-    calls: [call],
-    simulations: POWER_SIMULATIONS,
-    seed: seedFromDigest(
-      hashCanonical(
-        input.kind === 'root' ? [input.seed, finalists] : [input.seed, finalists, input.kind],
-      ),
-    ),
-  })
-  return {
-    adequate: simulated.power >= TARGET_POWER,
+  /** Decisions the family-wise confidence is divided among. Default `finalists`. */
+  family?: number
+  /** Default `root`. */
+  kind?: SearchClaimContrastKind
+}
+
+/**
+ * The power of one contrast of the claim: `pairedPromotionPower` of the same
+ * decision the claim makes, at a true improvement of `minimumEffect`, at the
+ * Bonferroni confidence of `family` decisions. The search plan and the claim
+ * read power through this one function.
+ */
+export function searchClaimPower(input: SearchClaimPowerInput): KnownPower {
+  return claimPower(input, new Map())
+}
+
+function claimPower(input: SearchClaimPowerInput, cache: Map<string, number>): KnownPower {
+  const { units, finalists, minimumEffect, pooledVariance: variance, estimator } = input
+  const family = input.family ?? finalists
+  const kind = input.kind ?? 'root'
+  const confidence = searchClaimConfidence(family)
+  const key = canonicalString([
+    kind,
+    family,
+    units,
     minimumEffect,
-    powerAtMinimumEffect: simulated.power,
+    variance,
+    estimator,
+    input.rootPassRate,
+    input.seed,
+  ])
+  let power = cache.get(key)
+  if (power === undefined) {
+    let alternative: PairedPromotionAlternative
+    let call: PairedPromotionPowerCall
+    if (estimator.kind === 'binary') {
+      const s = estimator.scale
+      const shift = Math.min(1, minimumEffect / s)
+      const discordance = Math.min(0.5, variance / (2 * s * s))
+      const loss = Math.max(0, discordance - shift / 2)
+      const win = Math.min(1 - loss, loss + shift)
+      const concordant = Math.max(0, 1 - win - loss)
+      alternative = {
+        cells: [
+          {
+            probability: win,
+            pass: { control: false, treatment: true },
+            delta: { kind: 'point', value: s },
+          },
+          {
+            probability: loss,
+            pass: { control: true, treatment: false },
+            delta: { kind: 'point', value: -s },
+          },
+          {
+            probability: concordant * input.rootPassRate,
+            pass: { control: true, treatment: true },
+            delta: { kind: 'point', value: 0 },
+          },
+          {
+            probability: concordant * (1 - input.rootPassRate),
+            pass: { control: false, treatment: false },
+            delta: { kind: 'point', value: 0 },
+          },
+        ],
+      }
+      call = { outcome: 'pass', options: { binaryScale: s, confidence, threshold: 0 } }
+    } else {
+      alternative = {
+        cells: [
+          {
+            probability: 1,
+            delta: { kind: 'normal', mean: minimumEffect, sd: Math.sqrt(variance) },
+          },
+        ],
+      }
+      call = {
+        outcome: 'delta',
+        options: {
+          continuous: true,
+          confidence,
+          threshold: 0,
+          resamples: resamplesAt(confidence),
+          studentTVeto: true,
+        },
+      }
+    }
+    power = pairedPromotionPower({
+      n: units,
+      alternative,
+      calls: [call],
+      simulations: POWER_SIMULATIONS,
+      seed: seedFromDigest(hashCanonical([input.seed, kind, family])),
+    }).power
+    cache.set(key, power)
+  }
+  return {
+    adequate: power >= TARGET_POWER,
+    minimumEffect,
+    powerAtMinimumEffect: power,
     targetPower: TARGET_POWER,
     units,
     finalists,
@@ -1214,8 +1437,11 @@ interface ContrastResult {
 
 /**
  * One node against a control on `units`, in the objective's direction. A
- * decision needs every unit read on both sides; an estimate reports whatever
- * pairs exist and promotes nothing.
+ * decision needs every unit read on both sides with every run scored; an
+ * estimate reports whatever pairs exist and promotes nothing. The recorded
+ * interval is Tango's on the binary estimator and the Student-t interval of
+ * the mean difference on the continuous one; a continuous decision also
+ * needs the paired bootstrap to clear 0.
  */
 function contrast(input: {
   control: Arm
@@ -1227,45 +1453,65 @@ function contrast(input: {
   seed: number
 }): ContrastResult {
   const { design, estimator, units } = input
+  const none = (why: string): ContrastResult => ({
+    test: null,
+    decision: null,
+    promote: false,
+    improvement: null,
+    why,
+  })
   const { before, after } = pairArms(input.control, input.node, units, design.maximize)
   const pairs = before.length
-  if (pairs === 0) {
-    return {
-      test: null,
-      decision: null,
-      promote: false,
-      improvement: null,
-      why: 'no test unit was read on both sides of its contrast',
-    }
-  }
+  if (pairs === 0) return none('no test unit was read on both sides of its contrast')
   if (
     estimator.kind === 'binary' &&
     [...before, ...after].some((value) => value !== 0 && value !== estimator.scale)
   ) {
-    return {
-      test: null,
-      decision: null,
-      promote: false,
-      improvement: null,
-      why: `a test score left the two-point scale {0, ${estimator.scale}} the claim fixed before the test`,
+    return none(
+      `a test score left the two-point scale {0, ${estimator.scale}} the claim fixed before the test`,
+    )
+  }
+  const deciding = input.form === 'decision'
+  let decision: PairedPromotionDecision | null = null
+  let delta: number
+  let low: number
+  let high: number
+  let method: SearchClaimTest['method']
+  if (estimator.kind === 'binary') {
+    decision = decidePairedPromotion(before, after, {
+      confidence: design.confidence,
+      threshold: 0,
+      minPairs: units.length,
+      binaryScale: estimator.scale,
+    })
+    ;({ delta, low, high } = decision)
+    method = 'score-interval'
+  } else {
+    const t = meanConfidenceInterval(
+      after.map((value, index) => value - before[index]!),
+      design.confidence,
+    )
+    if (t.mean === null || t.low === null || t.high === null) {
+      return none(`its paired interval needs 2 test units read on both sides, and ${pairs} were`)
+    }
+    delta = t.mean
+    low = t.low
+    high = t.high
+    method = 'student-t'
+    if (deciding) {
+      decision = decidePairedPromotion(before, after, {
+        confidence: design.confidence,
+        threshold: 0,
+        minPairs: units.length,
+        resamples: resamplesAt(design.confidence),
+        seed: input.seed,
+        continuous: true,
+        studentTVeto: true,
+      })
     }
   }
-  const decision: PairedPromotionDecision = decidePairedPromotion(before, after, {
-    confidence: design.confidence,
-    threshold: 0,
-    minPairs: units.length,
-    resamples: resamplesAt(design.confidence),
-    seed: input.seed,
-    ...(estimator.kind === 'binary' ? { binaryScale: estimator.scale } : { continuous: true }),
-  })
-  if (![decision.delta, decision.low, decision.high].every(Number.isFinite)) {
-    return {
-      test: null,
-      decision: null,
-      promote: false,
-      improvement: null,
-      why: `its paired test has no finite interval on ${pairs} test units`,
-    }
+  if (![delta, low, high].every(Number.isFinite)) {
+    return none(`its paired test has no finite interval on ${pairs} test units`)
   }
   // A score reads node minus control in the metric's units. A cost reads the
   // node's net share of units, which has no direction to restore.
@@ -1273,121 +1519,60 @@ function contrast(input: {
   const test: SearchClaimTest = {
     pairs,
     confidence: design.confidence,
-    method: decision.method,
-    delta: plain(native ? decision.delta : -decision.delta),
-    interval: native
-      ? [plain(decision.low), plain(decision.high)]
-      : [plain(-decision.high), plain(-decision.low)],
+    method,
+    delta: plain(native ? delta : -delta),
+    interval: native ? [plain(low), plain(high)] : [plain(-high), plain(-low)],
     form: input.form,
   }
-  const complete = pairs === units.length
-  const promote = input.form === 'decision' && decision.promote && complete
+  const unscored = [input.control, input.node].some(
+    (arm) => arm.kind === 'score' && units.some((unitId) => arm.incomplete.has(unitId)),
+  )
+  const complete = pairs === units.length && !unscored
+  const promote = deciding && decision !== null && decision.promote && complete
   const dropped =
     input.node.kind === 'cost' || input.control.kind === 'cost'
       ? 'a run without a score or a known cost leaves a unit unread'
-      : design.form.outcome.kind === 'repeated'
-        ? `a unit needs ${design.form.outcome.minReps} scored runs`
-        : 'a claim needs every one'
-  const why =
-    input.form === 'estimate'
-      ? `an estimate, not a decision: it measured ${round(test.delta)} [${round(test.interval[0])}, ${round(test.interval[1])}] on ${pairs} of ${units.length} test units at confidence ${round(design.confidence)}, and the test was not shown to reach its planned power`
-      : !complete
-        ? `both sides were read on ${pairs} of ${units.length} test units, and ${dropped}`
-        : decision.promote
-          ? 'promoted'
-          : !decision.sufficient
-            ? `${pairs} test units are below the ${decision.minimumPairs} its paired test needs`
-            : decision.indeterminate
-              ? `its test interval has no width: ${decision.indeterminateCause}`
-              : decision.exactTestVetoes
-                ? "McNemar's exact test vetoes the improvement"
-                : `its improvement interval [${round(decision.low)}, ${round(decision.high)}] at confidence ${round(design.confidence)} does not exclude 0`
-  return { test, decision, promote, improvement: decision.delta, why }
+      : unscored
+        ? 'a decision needs every run of a deciding unit scored'
+        : design.form.outcome.kind === 'repeated'
+          ? `a unit needs ${design.form.outcome.minReps} scored runs`
+          : 'a claim needs every one'
+  const why = !deciding
+    ? `an estimate, not a decision: it measured ${round(test.delta)} [${round(test.interval[0])}, ${round(test.interval[1])}] on ${pairs} of ${units.length} test units at confidence ${round(design.confidence)}, and the plan did not show this contrast reaching its power`
+    : !complete
+      ? `both sides were read on ${pairs} of ${units.length} test units, and ${dropped}`
+      : decision!.promote
+        ? 'promoted'
+        : !decision!.sufficient
+          ? `${pairs} test units are below the ${decision!.minimumPairs} its paired test needs`
+          : decision!.indeterminate
+            ? `its test interval has no width: ${decision!.indeterminateCause}`
+            : decision!.exactTestVetoes
+              ? "McNemar's exact test vetoes the improvement"
+              : decision!.studentTVetoes
+                ? `its Student-t interval [${round(test.interval[0])}, ${round(test.interval[1])}] at confidence ${round(design.confidence)} does not exclude 0`
+                : `its improvement interval [${round(decision!.low)}, ${round(decision!.high)}] at confidence ${round(design.confidence)} does not exclude 0`
+  return { test, decision, promote, improvement: test.delta * improvementSign(design), why }
 }
 
-/** Each node's judge error on the plants its scored test cells recorded. */
+/** Each node's judge error on the plant records its scored test cells hold. */
 function judgeErrors(
   state: SearchStateView,
   form: ResolvedSearchClaimForm,
   nodeIds: readonly string[],
 ): SearchClaimJudgeError[] {
-  const read = nodeIds.map((nodeId) => {
-    const recorded = state
+  const read = nodeIds.map((nodeId) => ({
+    nodeId,
+    records: state
       .cells({ nodeId })
-      .filter((cell) => cell.split === 'test' && cell.judgePlants !== null)
-      .map((cell) => cell.judgePlants)
-    return { nodeId, cells: recorded.length, counts: sumJudgePlantCounts(recorded) }
-  })
+      .flatMap((cell) =>
+        cell.split === 'test' && cell.judgePlants !== null ? [cell.judgePlants] : [],
+      ),
+  }))
   // With no bound and no plant anywhere there is nothing to report. Under a
   // bound, a node with no plant is reported as unmeasured.
-  if (form.judgeError === null && read.every((entry) => entry.counts === null)) return []
-  return read.map(({ nodeId, cells, counts }) => ({
-    nodeId,
-    cells,
-    falseAccept: plantRate(counts, 'wrong', 'falseAccepts'),
-    falseReject: plantRate(counts, 'equivalent', 'falseRejects'),
-    undecided: counts?.undecided ?? 0,
-  }))
-}
-
-function plantRate(
-  counts: JudgePlantCounts | null,
-  decided: 'wrong' | 'equivalent',
-  erred: 'falseAccepts' | 'falseRejects',
-): SearchClaimPlantRate {
-  const plants = counts?.[decided] ?? 0
-  const errors = counts?.[erred] ?? 0
-  if (plants === 0) return { plants, errors, rate: null, interval: null }
-  const interval = wilson(errors, plants, FAMILY_CONFIDENCE)
-  return {
-    plants,
-    errors,
-    rate: errors / plants,
-    interval: [plain(interval.lower), plain(interval.upper)],
-  }
-}
-
-/** Why the registered judge-error bound stops a ship, for the nodes it reads. */
-function judgeErrorBlockers(
-  form: ResolvedSearchClaimForm,
-  judgeError: readonly SearchClaimJudgeError[],
-  nodeIds: readonly string[],
-): string[] {
-  const bound = form.judgeError
-  if (bound === null) return []
-  const blockers: string[] = []
-  for (const nodeId of nodeIds) {
-    const entry = judgeError.find((candidate) => candidate.nodeId === nodeId)
-    const kinds = [
-      {
-        verb: 'accepted',
-        plant: 'known-wrong',
-        max: bound.maxFalseAcceptRate,
-        rate: entry?.falseAccept,
-      },
-      {
-        verb: 'rejected',
-        plant: 'known-equivalent',
-        max: bound.maxFalseRejectRate,
-        rate: entry?.falseReject,
-      },
-    ]
-    for (const { verb, plant, max, rate } of kinds) {
-      if (max === null) continue
-      const plants = rate?.plants ?? 0
-      const errors = rate?.errors ?? 0
-      if (plants < bound.minPlants) {
-        blockers.push(
-          `the judge of ${nodeId} decided ${plants} ${plant} plants on the test split, below the ${bound.minPlants} its error rate needs`,
-        )
-      } else if (errors / plants > max + 1e-12) {
-        blockers.push(
-          `the judge of ${nodeId} ${verb} ${errors} of ${plants} ${plant} plants (${round(errors / plants)}), above the registered ${max}`,
-        )
-      }
-    }
-  }
-  return blockers
+  if (form.judgeError === null && read.every((entry) => entry.records.length === 0)) return []
+  return read.map(({ nodeId, records }) => searchJudgeError(form, nodeId, records))
 }
 
 /** Each finalist against the root on the units of each grading method. */

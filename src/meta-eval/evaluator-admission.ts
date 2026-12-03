@@ -96,8 +96,16 @@ export interface EvaluatorAdmissionReport {
   falseRejection: EvaluatorErrorRate
 }
 
-function errorRate(
-  rows: readonly EvaluatorAuditObservation[],
+/**
+ * One class of evaluator error over independent units, judged against its
+ * limit: the rule `auditEvaluator` applies to each class. A unit errs when any
+ * of its controls is misjudged, an unknown judgment counts both ways in the
+ * exact bounds, and the class passes only when the upper bound is at or under
+ * the limit. `level` is the confidence of the interval; use
+ * {@link evaluatorIntervalConfidence} for the two classes of one policy.
+ */
+export function evaluatorErrorRate(
+  rows: ReadonlyArray<Pick<EvaluatorAuditObservation, 'independentUnitId' | 'expected' | 'observed'>>,
   expected: 'accept' | 'reject',
   limit: number,
   level: number,
@@ -182,7 +190,9 @@ function eligibleControls<
   return { eligible, exclusions }
 }
 
-function simultaneousIntervalConfidence(confidence: number): number {
+/** The confidence of each of a policy's two error-rate intervals, so that
+ * both hold together at the policy's `confidence`. */
+export function evaluatorIntervalConfidence(confidence: number): number {
   const level = 1 - (1 - confidence) / 2
   if (level >= 1)
     throw new ValidationError(
@@ -232,7 +242,7 @@ export function planEvaluatorAudit(input: EvaluatorAuditPlanInput) {
     throw new ValidationError(`invalid evaluator audit plan: ${parsed.error.message}`)
   const { policy, controls } = parsed.data
   const { eligible } = eligibleControls(controls)
-  const level = simultaneousIntervalConfidence(policy.confidence)
+  const level = evaluatorIntervalConfidence(policy.confidence)
   const capacity = (expected: EvaluatorAuditObservation['expected'], limit: number) => {
     const independentUnits = new Set(
       eligible.filter((row) => row.expected === expected).map((row) => row.independentUnitId),
@@ -274,14 +284,14 @@ export function auditEvaluator(input: EvaluatorAuditInput): EvaluatorAdmissionRe
     throw new ValidationError('evaluator admission requires a separate declared audit authority')
   }
   const { eligible, exclusions } = eligibleControls(audit.observations)
-  const intervalConfidence = simultaneousIntervalConfidence(audit.policy.confidence)
-  const falseAcceptance = errorRate(
+  const intervalConfidence = evaluatorIntervalConfidence(audit.policy.confidence)
+  const falseAcceptance = evaluatorErrorRate(
     eligible,
     'reject',
     audit.policy.maxFalseAcceptanceRate,
     intervalConfidence,
   )
-  const falseRejection = errorRate(
+  const falseRejection = evaluatorErrorRate(
     eligible,
     'accept',
     audit.policy.maxFalseRejectionRate,

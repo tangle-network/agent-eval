@@ -31,6 +31,7 @@ import {
   type LedgerTrustedHeadRemoval,
 } from '../ledger-core'
 import { MemoryLedgerJournal, replayLedgerText } from '../ledger-core/journal'
+import { judgePlantRecordSchema } from '../meta-eval/plants'
 import { isMixedModelList, MIXED_MODELS, modelHasSnapshot } from '../run-record'
 import {
   SearchLedgerConflictError,
@@ -206,13 +207,21 @@ const MetricsSchema = z.record(NON_EMPTY, FINITE_NUMBER).superRefine((metrics, c
 })
 
 const OutcomeSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('passed'), score: FINITE_NUMBER, metrics: MetricsSchema }).strict(),
+  z
+    .object({
+      status: z.literal('passed'),
+      score: FINITE_NUMBER,
+      metrics: MetricsSchema,
+      judgePlants: judgePlantRecordSchema.optional(),
+    })
+    .strict(),
   z
     .object({
       status: z.literal('failed'),
       score: FINITE_NUMBER,
       metrics: MetricsSchema,
       failure: FailureReasonSchema,
+      judgePlants: judgePlantRecordSchema.optional(),
     })
     .strict(),
   z
@@ -269,6 +278,8 @@ const TaskSchema = z
 const SplitTasksSchema = z.object({ taskSetDigest: HASH, tasks: z.array(TaskSchema) }).strict()
 
 const RATE = z.number().min(0).max(1)
+/** An error-rate limit, as `EvaluatorAdmissionPolicy` takes it. */
+const ERROR_LIMIT = z.number().finite().min(0).lt(1)
 
 const ClaimOutcomeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('score') }).strict(),
@@ -298,9 +309,9 @@ const ClaimFormSchema = z
     outcome: ClaimOutcomeSchema.optional(),
     judgeError: z
       .object({
-        maxFalseAcceptRate: RATE.optional(),
-        maxFalseRejectRate: RATE.optional(),
-        minPlants: POSITIVE_INT.optional(),
+        confidence: z.number().gt(0).lt(1).optional(),
+        maxFalseAcceptanceRate: ERROR_LIMIT.optional(),
+        maxFalseRejectionRate: ERROR_LIMIT.optional(),
       })
       .strict()
       .optional(),
@@ -597,7 +608,7 @@ const ClaimTestSchema = z
   .object({
     pairs: NON_NEGATIVE_INT,
     confidence: CONFIDENCE,
-    method: z.enum(['score-interval', 'bootstrap-ci', 'exact-sign']),
+    method: z.enum(['score-interval', 'student-t', 'bootstrap-ci', 'exact-sign']),
     delta: FINITE_NUMBER,
     interval: z.tuple([FINITE_NUMBER, FINITE_NUMBER]),
     form: z.enum(['decision', 'estimate']).optional(),
@@ -606,10 +617,14 @@ const ClaimTestSchema = z
 
 const ClaimPlantRateSchema = z
   .object({
+    gradings: NON_NEGATIVE_INT,
     plants: NON_NEGATIVE_INT,
     errors: NON_NEGATIVE_INT,
+    undecided: NON_NEGATIVE_INT,
     rate: RATE.nullable(),
     interval: z.tuple([RATE, RATE]).nullable(),
+    limit: ERROR_LIMIT.nullable(),
+    verdict: z.enum(['pass', 'fail', 'inconclusive']).nullable(),
   })
   .strict()
 
@@ -632,6 +647,10 @@ const ClaimSchema = z
     decision: z.enum(['ship', 'hold', 'test-cannot-resolve']),
     reason: NON_EMPTY,
     form: z.enum(['decision', 'estimate']).optional(),
+    deciding: z
+      .object({ finalists: NON_NEGATIVE_INT, pairwise: z.boolean(), set: z.boolean() })
+      .strict()
+      .optional(),
     family: POSITIVE_INT.optional(),
     estimator: ClaimEstimatorSchema.optional(),
     outcome: ClaimOutcomeSchema.optional(),
@@ -669,9 +688,10 @@ const ClaimSchema = z
           .object({
             nodeId: NODE_ID,
             cells: NON_NEGATIVE_INT,
-            falseAccept: ClaimPlantRateSchema,
-            falseReject: ClaimPlantRateSchema,
-            undecided: NON_NEGATIVE_INT,
+            plantSets: z.array(HASH),
+            intervalConfidence: CONFIDENCE,
+            falseAcceptance: ClaimPlantRateSchema,
+            falseRejection: ClaimPlantRateSchema,
           })
           .strict(),
       )

@@ -45,6 +45,8 @@ export {
   type EvaluatorErrorRate,
   evaluatorAdmissionPolicySchema,
   evaluatorAuditObservationSchema,
+  evaluatorErrorRate,
+  evaluatorIntervalConfidence,
   type ProbabilityPolicyAuditInput,
   type ProbabilityPolicyAuditReport,
   planEvaluatorAudit,

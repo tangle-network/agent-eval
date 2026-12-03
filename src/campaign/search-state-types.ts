@@ -1,6 +1,6 @@
 /** Read-model contracts and the projection's indexed search records. */
 
-import type { JudgePlantCounts } from '../meta-eval/plants'
+import type { JudgePlantRecord } from '../meta-eval/plants'
 import type {
   NodeEstimate,
   SearchArtifactRef,
@@ -127,9 +127,10 @@ export interface SearchCell {
   /** Every attempt reported its wall time; false once one did not, and the sum above is then a floor. */
   wallKnown: boolean
   traceId: string | null
-  /** Plant counts the scored attempt recorded for its judge; null when it
-   * recorded none, which is an unmeasured judge and not an error-free one. */
-  judgePlants: JudgePlantCounts | null
+  /** What the scored attempt's judge did with the planted items it graded
+   * beside the real output; null when it recorded none, which is an
+   * unmeasured judge and not an error-free one. */
+  judgePlants: JudgePlantRecord | null
   allocatedSequence: number
   updatedSequence: number
 }

@@ -10,7 +10,7 @@
  */
 
 import type { CostReceipt } from '../cost-ledger'
-import { type JudgePlantCounts, judgePlantMetrics } from '../meta-eval/plants'
+import type { JudgePlantRecord } from '../meta-eval/plants'
 import { isMixedModelList, MIXED_MODELS, modelHasSnapshot } from '../run-record'
 import { cellReceiptModels } from './cell-cache'
 import { projectCampaignCellQuality } from './run-record'
@@ -91,13 +91,13 @@ export function campaignCellMeasurement<TArtifact>(
  * keeps an unknown reference that names the attempt whose trace writer
  * received its spans.
  *
- * `judgePlants` are the counts of planted items the cell's judge graded
- * beside the real output (`gradeWithPlants`). They are recorded as metrics of
- * a scored outcome, which is where the claim reads its judge error per node.
+ * `judgePlants` is what the cell's judge did with the planted items it graded
+ * beside the real output (`gradeWithPlants`). A scored outcome records it,
+ * which is where the claim reads its judge error per node.
  */
 export function campaignCellSearchResult<TArtifact>(
   cell: CampaignCellResult<TArtifact> | CampaignCellMeasurement,
-  input: { execution: SearchExecutionIdentity; lane: string; judgePlants?: JudgePlantCounts },
+  input: { execution: SearchExecutionIdentity; lane: string; judgePlants?: JudgePlantRecord },
 ): SearchCellResult {
   const measured = 'outcome' in cell ? cell : campaignCellMeasurement(cell)
   const measurement =
@@ -130,16 +130,10 @@ export function campaignCellSearchResult<TArtifact>(
   }
 }
 
-/** A scored outcome with its judge's plant counts among its metrics. An
- * errored outcome has no grade, so it records none. */
-function withJudgePlants(outcome: SearchTaskOutcome, counts: JudgePlantCounts): SearchTaskOutcome {
-  if (outcome.status === 'errored') return outcome
-  const plants = judgePlantMetrics(counts)
-  const taken = Object.keys(plants).filter((key) => Object.hasOwn(outcome.metrics, key))
-  if (taken.length > 0) {
-    throw new Error(`the cell's metrics already use the plant keys ${taken.join(', ')}`)
-  }
-  return { ...outcome, metrics: { ...outcome.metrics, ...plants } }
+/** A scored outcome with its judge's plant record. An errored outcome has
+ * no grade, so it records none. */
+function withJudgePlants(outcome: SearchTaskOutcome, record: JudgePlantRecord): SearchTaskOutcome {
+  return outcome.status === 'errored' ? outcome : { ...outcome, judgePlants: record }
 }
 
 /** The trace reference of a cell recorded before cells carried one. */

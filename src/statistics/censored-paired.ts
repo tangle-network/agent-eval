@@ -9,10 +9,16 @@
  *
  * The comparison here orders each pair only where the data decide the order
  * (Gehan's rule), then applies the paired sign machinery to the ordered
- * pairs. When the two arms are exchangeable within a pair, a pair is as
- * likely to be ordered one way as the other whatever the stopping rule is, so
- * the exact test keeps its level at any share of censored observations and
- * needs no model of the censoring.
+ * pairs. When the two arms are exchangeable within a pair and both are
+ * censored by one rule, a pair is as likely to be ordered one way as the
+ * other, so the exact test keeps its level at any share of censored
+ * observations and needs no model of the censoring.
+ *
+ * The censoring point must not depend on the arm. An arm censored at what it
+ * spent failing is censored early when it fails cheaply; the other arm's
+ * later success is then unordered while its own successes still win, and the
+ * test favours the cheap failure. `costToFirstEvent` therefore censors a
+ * series with no event at a horizon every arm shares, never at its own spend.
  */
 
 import { ValidationError } from '../errors'
@@ -20,7 +26,9 @@ import { mcnemar, pairedRiskDifferenceScore } from './paired-binary'
 
 /** A cost or time to an event, or the point where observation stopped. */
 export interface CensoredObservation {
-  /** The value at the event when `observed`; otherwise where observation stopped. */
+  /** The value at the event when `observed`; otherwise where observation
+   * stopped. Infinity, for a censored observation only, says no horizon was
+   * set: the event never came, and every observed value orders before it. */
   time: number
   /** The event happened at `time`. False: the true value is greater than `time`. */
   observed: boolean
@@ -55,8 +63,13 @@ export function censoredPairOrder(
  * The cost to the first event over an ordered series of runs: the cost of
  * every run up to and including the first that reached the event. A run that
  * cost more than `cap` is read as stopped at the cap without the event, so a
- * late event past the cap does not count. With no event the result is
- * censored at the total spent.
+ * late event past the cap does not count.
+ *
+ * With no event the result is censored at the horizon the series could have
+ * spent, `runs.length * cap`, whatever it did spend: two arms that fail a
+ * unit are censored at the same point, so neither is ordered by how cheaply
+ * it failed. Without a cap there is no finite horizon and the result is
+ * censored at Infinity, after every observed cost.
  */
 export function costToFirstEvent(
   runs: ReadonlyArray<{ cost: number; event: boolean }>,
@@ -79,7 +92,7 @@ export function costToFirstEvent(
     spent += past ? cap : run.cost
     if (run.event && !past) return { time: spent, observed: true }
   }
-  return { time: spent, observed: false }
+  return { time: cap === null ? Number.POSITIVE_INFINITY : runs.length * cap, observed: false }
 }
 
 export interface CensoredPairedContrast {
@@ -161,9 +174,10 @@ export function censoredPairedContrast(
 }
 
 function assertObservation(fn: string, label: string, value: CensoredObservation): void {
-  if (!Number.isFinite(value.time) || value.time < 0) {
+  const unbounded = value.time === Number.POSITIVE_INFINITY && !value.observed
+  if (!unbounded && (!Number.isFinite(value.time) || value.time < 0)) {
     throw new ValidationError(
-      `${fn}: ${label}.time must be finite and nonnegative, got ${value.time}`,
+      `${fn}: ${label}.time must be finite and nonnegative, or Infinity when censored, got ${value.time}`,
     )
   }
 }

@@ -1,6 +1,7 @@
 import type { AgentProfileDiff } from '@tangle-network/agent-interface'
 import type { EvaluationClaim } from '../experiment/claim'
 import type { LedgerHash } from '../ledger-core'
+import type { JudgePlantRecord, JudgePlantRate } from '../meta-eval/plants'
 
 /**
  * Schema tag every search-ledger entry carries. A ledger written under another
@@ -197,19 +198,27 @@ export interface SearchFailureReason {
   message: string
 }
 
-/** `failed` is the agent's defect and carries a score; `errored` is the
- * environment's fault, carries none, and may be retried. */
+/**
+ * `failed` is the agent's defect and carries a score; `errored` is the
+ * environment's fault, carries none, and may be retried.
+ *
+ * `judgePlants` is what the cell's judge did with the planted items it
+ * graded beside the real output (`gradeWithPlants`, `plantedJudge`). Absent:
+ * the judge was not measured in this cell, which is not a judge without error.
+ */
 export type SearchTaskOutcome =
   | {
       status: 'passed'
       score: number
       metrics: Record<string, number>
+      judgePlants?: JudgePlantRecord
     }
   | {
       status: 'failed'
       score: number
       metrics: Record<string, number>
       failure: SearchFailureReason
+      judgePlants?: JudgePlantRecord
     }
   | {
       status: 'errored'
@@ -318,16 +327,20 @@ export type SearchClaimEstimator = { kind: 'continuous' } | { kind: 'binary'; sc
  * cell runs.
  *
  * - `score`: the unit's mean score.
- * - `repeated`: the unit's mean score over at least `minReps` scored runs.
- *   Runs average inside the unit and the paired test resamples whole units,
- *   so repeats of one unit never count as independent units.
+ * - `repeated`: the unit's mean score over its runs, when it has at least
+ *   `minReps` and every one is scored. Runs average inside the unit and the
+ *   paired test reads whole units, so repeats of one unit never count as
+ *   independent units.
  * - `cost-to-first-correct`: what the node spent on the unit's runs, in run
  *   order, up to its first correct answer. A run is correct when its score is
- *   at `correctAt` or better in the objective's direction. A run past
- *   `capPerCell`, and a unit with no correct run, is censored where it
- *   stopped. Nodes are compared by which reached a correct answer more
- *   cheaply on each unit, and `minimumEffect` is the net share of units the
- *   test must resolve.
+ *   at `correctAt` or better in the objective's direction, and a run past
+ *   `capPerCell` is cut at the cap without an answer. A unit with no correct
+ *   run is censored at the horizon every node shares, its runs times
+ *   `capPerCell`, or after every correct answer when no cap is named: never
+ *   at what the node spent failing. Nodes are compared by which reached a
+ *   correct answer more cheaply on each unit, finalists are chosen on the
+ *   same reading of the selection split, and `minimumEffect` is the net
+ *   share of units the test must resolve.
  */
 export type SearchClaimOutcome =
   | { kind: 'score' }
@@ -336,18 +349,18 @@ export type SearchClaimOutcome =
       kind: 'cost-to-first-correct'
       correctAt: number
       /** `usd`: every attempt's cost is a known dollar figure. `tokens`:
-       * input plus output tokens, known for every attempt. */
+       * input, cached and output tokens, known for every attempt. */
       meter: 'usd' | 'tokens'
-      /** Absent: a run is never cut, and one without a correct answer is
-       * censored at what it spent. */
+      /** Absent: a run is never cut. */
       capPerCell?: number
       minimumEffect: number
     }
 
 /**
- * The claim's named settings. A header without them makes the claim every
- * search made before they existed: 3 finalists against the root on unit mean
- * scores, with no bound on judge error.
+ * The claim's named settings. A header without them tests up to 3 finalists
+ * against the root on unit mean scores, with no bound on judge error. One
+ * thing differs from the claim made before these settings existed: see
+ * `onUnresolvable`.
  */
 export interface SearchClaimForm {
   /** Finalists the claim may test. Default 3. */
@@ -362,28 +375,35 @@ export interface SearchClaimForm {
   }
   /**
    * What the claim does with a contrast that cannot reach its planned power.
-   * `estimate` (default): the test cells run and the claim reports the
-   * paired effect with its interval, labelled an estimate, and decides
-   * nothing from it. `refuse`: the claim closes `test-cannot-resolve` and
-   * spends nothing on test cells.
+   * `estimate`: the test cells run and the claim reports the paired effect
+   * with its interval, labelled an estimate, and decides nothing from it.
+   * `refuse`: the claim closes `test-cannot-resolve` and spends nothing on
+   * test cells, which is what every claim did before this setting.
+   *
+   * Default `estimate`, except in a search that reserved sealed final
+   * evidence (`finalEvidence` in the header), where it is `refuse`: an
+   * estimate exposes the reserved units, and they are spent for good only
+   * when the header asks for it by name.
    */
   onUnresolvable?: 'estimate' | 'refuse'
   /** Default `score`. */
   outcome?: SearchClaimOutcome
   /**
    * The judge error a shipped claim tolerates, measured per node on planted
-   * items graded beside the real outputs of its test cells. A claim ships
-   * only when the root and the finalist each record at least `minPlants`
-   * decided plants of every bounded kind and a rate at or under the bound.
-   * Default: no bound.
+   * items graded beside the real outputs of its test cells, by the rule that
+   * admits an evaluator (`EvaluatorAdmissionPolicy`, whose field names these
+   * are). A claim ships only when, for the root and for the finalist, the
+   * exact upper bound of every bounded rate over distinct plants is at or
+   * under its limit, with plants the judge gave no verdict counted as
+   * errors, and both graded the same plant sets. Default: no bound.
    */
   judgeError?: {
+    /** Joint confidence of the two error-rate intervals. Default 0.95. */
+    confidence?: number
     /** Largest share of known-wrong plants the judge may accept. */
-    maxFalseAcceptRate?: number
+    maxFalseAcceptanceRate?: number
     /** Largest share of known-equivalent plants the judge may reject. */
-    maxFalseRejectRate?: number
-    /** Decided plants a rate needs. Default 1. */
-    minPlants?: number
+    maxFalseRejectionRate?: number
   }
   /**
    * How each test unit's answer is graded, so results read by grading
@@ -414,8 +434,9 @@ export type SearchClaimPower =
       units: number
       /** Finalists that go to test. */
       finalists: number
-      /** Decisions the family-wise confidence is divided among. Absent on a
-       * claim made before contrasts existed, where it equals `finalists`. */
+      /** Decisions the family-wise confidence is divided among in the design
+       * this power was simulated for. Absent on a claim made before contrasts
+       * existed, where it equals `finalists`. */
       family?: number
       /** Between-unit variance of selection improvements over the root, pooled
        * across every node with 2 or more shared units. */
@@ -430,7 +451,14 @@ export interface SearchClaimTest {
   pairs: number
   /** `1 - (1 - claim.confidence) / family`. */
   confidence: number
-  method: 'score-interval' | 'bootstrap-ci' | 'exact-sign'
+  /**
+   * `score-interval`: Tango's interval on a pass rate or a net share.
+   * `student-t`: the Student-t interval on the mean per-unit difference; a
+   * decision on it also needs the paired bootstrap of `decidePairedPromotion`
+   * to promote. `bootstrap-ci` and `exact-sign` appear on claims made before
+   * the Student-t interval was recorded.
+   */
+  method: 'score-interval' | 'student-t' | 'bootstrap-ci' | 'exact-sign'
   /** Node minus control in the metric's units, like `NodeEstimate.delta`; a
    * `minimize` improvement is negative. Under the cost outcome it is the net
    * share of units the node reached a correct answer more cheaply on. */
@@ -465,27 +493,37 @@ export type SearchClaimContrast =
       promote: boolean
     }
 
-/** One kind of plant error of one node's judge. */
-export interface SearchClaimPlantRate {
-  /** Decided plants of the kind. */
-  plants: number
-  errors: number
-  /** `errors / plants`; null when no plant of the kind was decided, which
-   * is an unmeasured rate and not a rate of zero. */
-  rate: number | null
-  /** Wilson interval at the claim's family-wise confidence; null with `rate`. */
-  interval: [number, number] | null
-}
+/** One kind of plant error of one node's judge, over distinct plants. */
+export type SearchClaimPlantRate = JudgePlantRate
 
 /** A node's judge error on the plants graded in its test cells. */
 export interface SearchClaimJudgeError {
   nodeId: string
-  /** Test cells of the node that recorded plant counts. */
+  /** Scored test cells of the node that recorded a plant record. */
   cells: number
-  falseAccept: SearchClaimPlantRate
-  falseReject: SearchClaimPlantRate
-  /** Plants the judge returned no verdict for. */
-  undecided: number
+  /** The distinct plant sets those cells graded. A bound compares the root
+   * with a finalist only when both lists are the same. */
+  plantSets: SearchLedgerHash[]
+  /** The confidence of each rate's interval. */
+  intervalConfidence: number
+  /** Known-wrong plants the judge accepted. */
+  falseAcceptance: SearchClaimPlantRate
+  /** Known-equivalent plants the judge rejected. */
+  falseRejection: SearchClaimPlantRate
+}
+
+/**
+ * Which of a claim's contrasts decide. The plan fixes it from selection data
+ * before any test cell runs; every other contrast is an estimate, and only
+ * the deciding ones share the family-wise confidence.
+ */
+export interface SearchClaimDeciding {
+  /** How many finalists, best first, are decided against the root. */
+  finalists: number
+  /** Every pair of finalists is decided, in both directions. */
+  pairwise: boolean
+  /** The set is decided. */
+  set: boolean
 }
 
 /** The claim's results on the test units of one grading method. */
@@ -531,15 +569,21 @@ export interface SearchClaim {
    * test cell.
    */
   form?: 'decision' | 'estimate'
-  /** Decisions the family-wise confidence is divided among: one per finalist
-   * against the root, two per pair of finalists, one for the set. */
+  /** Which contrasts decide. Absent on a claim made before forms existed,
+   * where every finalist is decided, and on one that ran no test cell. */
+  deciding?: SearchClaimDeciding
+  /** Decisions the family-wise confidence is divided among: one per deciding
+   * finalist against the root, two per pair of finalists when the pairs
+   * decide, one for the set when it decides; 1 when nothing decides. */
   family?: number
   /** How the paired tests read the outcome. */
   estimator?: SearchClaimEstimator
   outcome?: SearchClaimOutcome
   /** The pairwise and set contrasts the header asked for. */
   contrasts?: SearchClaimContrast[]
-  /** The power check of each kind of contrast beyond finalist against root. */
+  /** The power check of each kind of contrast the header registers, in the
+   * family where every registered contrast decides. `unknown` also names a
+   * registered contrast that was not made, with the reason. */
   contrastPower?: { pairwise?: SearchClaimPower; set?: SearchClaimPower }
   /** The root's and each finalist's judge error, when any recorded plants. */
   judgeError?: SearchClaimJudgeError[]

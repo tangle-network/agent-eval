@@ -54,7 +54,12 @@ export class SearchKernelClaim {
     if (header.splits.selection.tasks.length === 0) {
       refuse('no selection split to choose its finalists on')
     }
-    if (header.objective.claim.minimumEffect === undefined) {
+    const form = resolveSearchClaimForm(header)
+    // The cost outcome registers its own minimum effect, a net share of units.
+    if (
+      form.outcome.kind !== 'cost-to-first-correct' &&
+      header.objective.claim.minimumEffect === undefined
+    ) {
       refuse('its claim declares no minimumEffect for the power check')
     }
     if ('unknown' in header.objective.judge) {
@@ -62,7 +67,6 @@ export class SearchKernelClaim {
         'its judge is not pinned; a claim with an unknown judge cannot ship, and a resumed search could mix two judges',
       )
     }
-    const form = resolveSearchClaimForm(header.objective.claimForm)
     if (form.outcome.kind === 'repeated') {
       const perUnit = new Map<string, number>()
       for (const task of header.splits.test.tasks) {
@@ -262,7 +266,7 @@ export class SearchKernelClaim {
     const { claim, decisions } = decideSearchClaim(this.host.state, plan)
     const decided = new Set(decisions.map((decision) => decision.nodeId))
     const root = this.host.state.rootNodeId!
-    const { maxFinalists } = resolveSearchClaimForm(this.host.state.header!.objective.claimForm)
+    const { maxFinalists } = resolveSearchClaimForm(this.host.state.header!)
     const rest = this.host.state
       .nodes()
       .filter((node) => !decided.has(node.nodeId) && !isTerminal(node))
