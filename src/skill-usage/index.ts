@@ -22,6 +22,14 @@ export type { ClaudeCodeSkillSessionsOptions } from './claude-code'
 export { claudeCodeSkillSessions } from './claude-code'
 export type { CodexSkillSessionsOptions } from './codex'
 export { codexSkillSessions } from './codex'
+export type { DocumentInventory, DocumentInventoryEntry } from './document-visibility'
+export {
+  assessDocumentVisibility,
+  classifyToolCallForPath,
+  normalizeDocumentPath,
+  parseDocumentInventory,
+  sessionAllowsAbsenceClaim,
+} from './document-visibility'
 export type {
   HarnessSkillMarkers,
   LoadedSkillText,
@@ -38,9 +46,15 @@ export type {
 } from './report'
 export { buildSkillUsageReport, renderSkillUsageTable } from './report'
 export type {
+  DocumentAccessEvidence,
+  DocumentAccessKind,
+  DocumentAccessOutcome,
+  DocumentVisibilityStatus,
   ModelCallEvent,
   SessionChange,
   SessionContractCheck,
+  SessionDocumentRow,
+  SessionDocumentVisibility,
   SessionInjectedTurn,
   SessionInstructionFile,
   SessionUserTurn,

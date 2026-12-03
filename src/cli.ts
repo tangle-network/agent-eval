@@ -108,7 +108,7 @@ Commands:
   search show <search-ledger.jsonl>
         Verify a search ledger and print its summary: leading nodes, recently
         discarded nodes and recent proposals, the same text a proposer reads.
-  skill-usage <transcripts-dir> [--since <7d|36h|90m|ISO time>] [--format both|json|table] [--limit <rows>] [--pricing <rates.json>]
+  skill-usage <transcripts-dir> [--since <7d|36h|90m|ISO time>] [--format both|json|table] [--limit <rows>] [--pricing <rates.json>] [--documents <inventory.json>]
         Read a directory of Claude Code transcripts and report each skill and
         version: invocations by agent, user and harness, sessions, and the tool
         calls, tool errors, tokens, wall time and cost after its first invocation.

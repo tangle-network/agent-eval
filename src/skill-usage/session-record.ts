@@ -121,6 +121,55 @@ export interface SessionContractCheck {
 }
 
 /**
+ * - `prompt-load`: skill invocation whose loaded file is this path
+ * - `read`: path-attributed direct open (native Read, or a simple shell viewer)
+ * - `directory-load`: harness joined instructions for a directory (Codex AGENTS);
+ *   not an exact-file open
+ * - `instruction-load`: exact instruction file by named path, or by verified
+ *   content hash against a directory-joined load
+ */
+export type DocumentAccessKind = 'prompt-load' | 'read' | 'directory-load' | 'instruction-load'
+/** Outcome of one piece of evidence. `opaque` is never a successful open. */
+export type DocumentAccessOutcome = 'succeeded' | 'failed' | 'unsettled' | 'opaque'
+export type DocumentVisibilityStatus = 'opened' | 'opened-failed' | 'never-opened' | 'unknown'
+
+export interface DocumentAccessEvidence {
+  callId: string
+  kind: DocumentAccessKind
+  outcome: DocumentAccessOutcome
+}
+
+export interface SessionDocumentRow {
+  id: string
+  path: string
+  pathSha256: string
+  promptLoads: number
+  /** Codex-style joined AGENTS load for a directory that contains this path. */
+  directoryLoads: number
+  /** Exact instruction file by path or verified content hash. */
+  instructionLoads: number
+  readsSucceeded: number
+  readsFailed: number
+  readsUnsettled: number
+  readsOpaque: number
+  status: DocumentVisibilityStatus
+  evidence: DocumentAccessEvidence[]
+}
+
+/** Visibility for every inventoried path in one session. */
+export interface SessionDocumentVisibility {
+  sessionId: string
+  source: string
+  /**
+   * True only when absence may be claimed as `never-opened`: no gaps, session
+   * demonstrably closed, and every tool call is a path-attributed native read.
+   * Otherwise untouched paths stay `unknown`. Positive opens/failures still report.
+   */
+  visibilityComplete: boolean
+  documents: SessionDocumentRow[]
+}
+
+/**
  * An instruction file the harness loaded into the session: a CLAUDE.md, an
  * AGENTS.md, a memory index. The text is the user's own: a consumer that keeps
  * it keeps it where the user keeps the session.
@@ -182,6 +231,12 @@ export interface SkillSessionRecord {
    * order. Undefined when the reader was given none.
    */
   contractChecks?: SessionContractCheck[]
+  /**
+   * Per-path repository-document visibility for an inventory the reader was
+   * given. Undefined when the reader was given none (default). Ids, paths and
+   * hashes only — never file bodies or command text.
+   */
+  documentVisibility?: SessionDocumentVisibility
   /** What the reader could not read in this session, in its own words. */
   gaps: string[]
 }
