@@ -167,7 +167,7 @@ export async function runDesignSearch<
   const proposer = searchPoolProposer<SearchDesign<TSpec, TFactors>>({
     candidates: pool.map((design) => ({ artifact: design, label: design.label })),
     digest: searchDesignDigest,
-    then: options.proposer,
+    followOn: options.proposer,
   })
   const { draw, splits } = drawSearchTasks({ ...options.tasks, seed })
   if (splits.selection.length === 0 || splits.test.length === 0) {

@@ -5,8 +5,9 @@
  * Each candidate becomes a node with no parent, registered before any cell
  * runs. The pool is part of the proposer's identity: its revision covers the
  * candidates' digests, so a restart with another pool is refused. Without a
- * `then` proposer the pool is the whole search and `propose` stops expansion;
- * with one, every later proposal is the `then` proposer's, under its identity.
+ * `followOn` proposer the pool is the whole search and `propose` stops
+ * expansion; with one, every later proposal is that proposer's, under its
+ * identity.
  */
 import { compareCodeUnits, hashCanonical } from '../ledger-core/canonical'
 import type {
@@ -42,7 +43,7 @@ export interface SearchPoolProposerOptions<TArtifact> {
   /** Who wrote the candidates. Default `human`. */
   kind?: SearchProposerKind
   /** Derives further children once the pool is screened. Default: none. */
-  then?: SearchProposerPort<TArtifact>
+  followOn?: SearchProposerPort<TArtifact>
 }
 
 /** A pool costs nothing to hand over: a measured zero, not an unknown. */
@@ -54,7 +55,7 @@ const FREE: SearchAttemptAccounting = {
 export function searchPoolProposer<TArtifact>(
   options: SearchPoolProposerOptions<TArtifact>,
 ): SearchProposerPort<TArtifact> {
-  const { then } = options
+  const { followOn } = options
   const digests = options.candidates.map((candidate) => options.digest(candidate.artifact))
   const seen = new Set<string>()
   for (const [index, digest] of digests.entries()) {
@@ -70,23 +71,25 @@ export function searchPoolProposer<TArtifact>(
     revision: hashCanonical({
       definition: POOL_PROPOSER_DEFINITION,
       candidates: [...digests].sort(compareCodeUnits),
-      then: then ? then.source : null,
+      followOn: followOn ? followOn.source : null,
     }),
   }
-  const followOn = then ? { kind: then.kind, name: then.name, source: then.source } : null
+  const method = followOn
+    ? { kind: followOn.kind, name: followOn.name, source: followOn.source }
+    : null
   return {
     name: options.name ?? 'pool',
     kind: options.kind ?? 'human',
     source,
     execution: { kind: 'deterministic', source },
     intakeChildren: options.candidates.length,
-    ...(then?.reservationUsd === undefined ? {} : { reservationUsd: then.reservationUsd }),
-    ...(then?.reservationFloorUsd === undefined
+    ...(followOn?.reservationUsd === undefined ? {} : { reservationUsd: followOn.reservationUsd }),
+    ...(followOn?.reservationFloorUsd === undefined
       ? {}
-      : { reservationFloorUsd: then.reservationFloorUsd }),
-    ...(then?.childrenPerProposal === undefined
+      : { reservationFloorUsd: followOn.reservationFloorUsd }),
+    ...(followOn?.childrenPerProposal === undefined
       ? {}
-      : { childrenPerProposal: then.childrenPerProposal }),
+      : { childrenPerProposal: followOn.childrenPerProposal }),
     async intake() {
       return {
         children: options.candidates.map(
@@ -101,18 +104,18 @@ export function searchPoolProposer<TArtifact>(
       }
     },
     async propose(request): Promise<SearchProposalResult<TArtifact>> {
-      if (!then || !followOn) {
+      if (!followOn || !method) {
         return {
           children: [],
           stop: 'the pool holds every candidate of this search',
           accounting: FREE,
         }
       }
-      const result = await then.propose(request)
+      const result = await followOn.propose(request)
       return {
         ...result,
-        execution: result.execution ?? then.execution,
-        children: result.children.map((child) => ({ ...child, method: child.method ?? followOn })),
+        execution: result.execution ?? followOn.execution,
+        children: result.children.map((child) => ({ ...child, method: child.method ?? method })),
       }
     },
   }

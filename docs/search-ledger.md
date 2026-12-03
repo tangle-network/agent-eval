@@ -368,7 +368,7 @@ The ports:
   Each child becomes a node with a `seed` edge: no parent, no proposer, and `intake-<n>:<position>` as its proposal key.
   The kernel orders the children itself, by a seeded permutation of their artifact digests, so the registration order does not depend on how the caller listed them.
   `intakeChildren` declares how many the intake returns: the kernel refuses a `maxNodes` that cannot hold them, and a search with a test split refuses a cap that cannot screen them.
-  `searchPoolProposer({ candidates, digest, then })` is the port for a fixed pool; its revision covers the candidates' digests, and `then` names a proposer that derives further children once the pool is screened.
+  `searchPoolProposer({ candidates, digest, followOn })` is the port for a fixed pool; its revision covers the candidates' digests, and `followOn` names a proposer that derives further children once the pool is screened.
 - **Codec:** `node(recorder, artifact)` content-addresses an artifact, `diff` stores the parent-to-child diff, and `load` reads a node's artifact back.
 - **Policy:** `expand(view)` returns parents and an operator, or null to wait; `leader(view)` names the node the search keeps.
   The view holds the policy split (selection, or train when a search has none) and no test cell: per-unit scores, paired estimates, every node's lineage, status and defect count (`nodes()`), and each node's posterior on its improvement over the root (`posterior`, from `searchPosterior`, computed once per ledger state).
@@ -461,7 +461,7 @@ Each part of the full path is an option that is off by default: `splits.selectio
 `runOptimization` opens through it.
 Its `search` option exposes what it used to fix: `allocation` (default `uniform({ reps })`), `selectionScenarios` and `testScenarios` (default none) and `reservedClaimUsd` (default 0).
 A caller that sets none of them gets the header it always got.
-With a selection split the policy ranks on it and the proposer still reads only train cells; with a test split the search closes with its claim, which `RunOptimizationResult.claim` returns.
+With a selection split the policy ranks on it and the proposer still reads only train cells; with a test split the search closes with its claim, which `RunOptimizationResult.searchClaim` returns.
 
 ### Run a pool of designs: `runDesignSearch`
 

@@ -539,8 +539,10 @@ function optimizationResult<TScenario extends Scenario, TArtifact>(
       runId: runDir,
     }),
     paretoFrontier: nodes.frontier(state),
-    ...(result.claim ? { claim: result.claim } : {}),
-    ...(result.claimVerification ? { claimVerification: result.claimVerification } : {}),
+    ...(result.claim ? { searchClaim: result.claim } : {}),
+    ...(result.claimVerification
+      ? { searchClaimVerification: result.claimVerification }
+      : {}),
   }
 }
 
@@ -736,9 +738,9 @@ export interface RunOptimizationResult<TArtifact, TScenario extends Scenario> {
   /** The non-dominated set of measured surfaces by per-scenario composite. */
   paretoFrontier: ParetoParent[]
   /** The claim on the sealed test scenarios; absent when the search declared none. */
-  claim?: SearchClaim
+  searchClaim?: SearchClaim
   /** The claim made again from the ledger alone; absent without a claim. */
-  claimVerification?: SearchClaimVerification
+  searchClaimVerification?: SearchClaimVerification
 }
 
 function immutableProposalSnapshot<T>(value: T, label: string): T {

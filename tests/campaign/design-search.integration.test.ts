@@ -153,9 +153,12 @@ it('runs a pool of designs to a sealed claim across a killed search process', as
     expect(edge.parents).toEqual([])
     expect(edge.proposer).toBeNull()
   }
-  expect(edges.slice(1).map((edge) => edge.label).sort()).toEqual(
-    POOL.map((design) => design.label).sort(),
-  )
+  expect(
+    edges
+      .slice(1)
+      .map((edge) => edge.label)
+      .sort(),
+  ).toEqual(POOL.map((design) => design.label).sort())
 
   // ── A reader that holds only the ledger and its blobs ─────────────────
   const ledger = openSearchLedger({ path: ledgerPath(), searchId: SEARCH_ID })

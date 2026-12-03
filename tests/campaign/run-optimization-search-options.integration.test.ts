@@ -78,8 +78,8 @@ it('opens the search it always opened when no search option is set', async () =>
     runDir,
   })
   expect(result.winnerSurface).toBe('WINNER')
-  expect(result.claim).toBeUndefined()
-  expect(result.claimVerification).toBeUndefined()
+  expect(result.searchClaim).toBeUndefined()
+  expect(result.searchClaimVerification).toBeUndefined()
 
   const events = ledgerEvents(join(runDir, 'search', 'ledger.jsonl'))
   const header = events[0]!
@@ -153,8 +153,8 @@ it('runs a selection split, asha and a sealed claim when the options turn them o
   })
 
   expect(result.winnerSurface).toBe('WINNER')
-  expect(result.claim?.decision).toBe('ship')
-  expect(result.claimVerification).toEqual({ status: 'verified' })
+  expect(result.searchClaim?.decision).toBe('ship')
+  expect(result.searchClaimVerification).toEqual({ status: 'verified' })
 
   // The proposer read train cells only: the two feedback scenarios the
   // allocator gave the baseline, never a selection or test scenario.
