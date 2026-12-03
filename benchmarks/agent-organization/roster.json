@@ -1,0 +1,163 @@
+[
+  {
+    "case": "september/p41",
+    "firstLoneMiss": true,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p15",
+    "firstLoneMiss": true,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p33",
+    "firstLoneMiss": true,
+    "keyKind": "numeric",
+    "objective": true,
+    "origin": "historical-development"
+  },
+  {
+    "case": "september/p43",
+    "firstLoneMiss": true,
+    "keyKind": "numeric",
+    "objective": true,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p40",
+    "firstLoneMiss": true,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "september/p12",
+    "firstLoneMiss": true,
+    "keyKind": "numeric",
+    "objective": true,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p45",
+    "firstLoneMiss": true,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "september/p48",
+    "firstLoneMiss": true,
+    "keyKind": "numeric",
+    "objective": true,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p11",
+    "firstLoneMiss": true,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p29",
+    "firstLoneMiss": true,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "september/p25",
+    "firstLoneMiss": false,
+    "keyKind": "numeric",
+    "objective": true,
+    "origin": "historical-development"
+  },
+  {
+    "case": "september/p37",
+    "firstLoneMiss": false,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p24",
+    "firstLoneMiss": true,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p42",
+    "firstLoneMiss": true,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "september/p1",
+    "firstLoneMiss": true,
+    "keyKind": "numeric",
+    "objective": true,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p28",
+    "firstLoneMiss": true,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "september/p30",
+    "firstLoneMiss": false,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p13",
+    "firstLoneMiss": true,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p22",
+    "firstLoneMiss": true,
+    "keyKind": "numeric",
+    "objective": true,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p41",
+    "firstLoneMiss": true,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "september/p9",
+    "firstLoneMiss": true,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p39",
+    "firstLoneMiss": true,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  },
+  {
+    "case": "october/p38",
+    "firstLoneMiss": false,
+    "keyKind": "adjudication",
+    "objective": false,
+    "origin": "historical-development"
+  }
+]
