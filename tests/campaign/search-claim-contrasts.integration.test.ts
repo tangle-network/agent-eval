@@ -38,7 +38,10 @@ const readContrasts = (claim: SearchClaim, world: World) => {
     firstBetter: pairs.some((pair) => pair.better === first),
     /** Any finalist declared better than the first world arm. */
     firstWorse: pairs.some(
-      (pair) => pair.better !== null && pair.better !== first && [pair.nodeId, pair.against].includes(first),
+      (pair) =>
+        pair.better !== null &&
+        pair.better !== first &&
+        [pair.nodeId, pair.against].includes(first),
     ),
     setPromoted: set?.kind === 'set' && set.promote,
     shipped: claim.decision === 'ship',
@@ -165,7 +168,9 @@ describe('seeded simulation: pairwise and set contrasts on a continuous outcome'
     expect(setPower.pooledVariance).toBeCloseTo(0.75 * SD * SD, 10)
     expect(setPower.estimator).toEqual({ kind: 'continuous' })
     const observed = rate(readings.map((reading) => reading.setPromoted))
-    console.log(`continuous power: set planned ${setPower.powerAtMinimumEffect} observed ${observed}`)
+    console.log(
+      `continuous power: set planned ${setPower.powerAtMinimumEffect} observed ${observed}`,
+    )
     expect(setPower.adequate).toBe(true)
     expect(Math.abs(observed - setPower.powerAtMinimumEffect)).toBeLessThan(POWER_TOLERANCE)
   }, 600_000)

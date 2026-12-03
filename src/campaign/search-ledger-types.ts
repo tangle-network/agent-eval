@@ -1,7 +1,7 @@
 import type { AgentProfileDiff } from '@tangle-network/agent-interface'
 import type { EvaluationClaim } from '../experiment/claim'
 import type { LedgerHash } from '../ledger-core'
-import type { JudgePlantRecord, JudgePlantRate } from '../meta-eval/plants'
+import type { JudgePlantRate, JudgePlantRecord } from '../meta-eval/plants'
 
 /**
  * Schema tag every search-ledger entry carries. A ledger written under another

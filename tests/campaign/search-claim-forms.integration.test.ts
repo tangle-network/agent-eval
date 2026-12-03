@@ -168,7 +168,9 @@ describe('contrasts beyond finalist against root', () => {
         cell,
       })
       expect(result.claim.decision).toBe('test-cannot-resolve')
-      expect(result.claim.reason).toMatch(/the pairwise contrasts: power [\d.]+ in a family of 4, below 0.8/)
+      expect(result.claim.reason).toMatch(
+        /the pairwise contrasts: power [\d.]+ in a family of 4, below 0.8/,
+      )
       expect(result.claim.contrastPower?.pairwise).toMatchObject({ adequate: false })
       expect(result.claimCells).toBe(0)
       expect(result.claimVerification).toEqual({ status: 'verified' })
@@ -233,9 +235,9 @@ describe('a contrast that cannot reach its planned power', () => {
       reservationHash: `sha256:${'b'.repeat(64)}`,
     }
     expect(resolveSearchClaimForm({ objective: {} }).onUnresolvable).toBe('estimate')
-    expect(
-      resolveSearchClaimForm({ objective: {}, finalEvidence: reserved }).onUnresolvable,
-    ).toBe('refuse')
+    expect(resolveSearchClaimForm({ objective: {}, finalEvidence: reserved }).onUnresolvable).toBe(
+      'refuse',
+    )
     expect(
       resolveSearchClaimForm({
         objective: { claimForm: { onUnresolvable: 'estimate' } },
@@ -601,8 +603,7 @@ describe('judge error on the ledger', () => {
         realItemId: `real-x${unit}`,
         plants: plantsFor(`x${unit}`),
         seed: unit,
-        grade: (itemId) =>
-          itemId.startsWith('plant-wrong') ? (itemId.endsWith('-0') ? 1 : 0) : 1,
+        grade: (itemId) => (itemId.startsWith('plant-wrong') ? (itemId.endsWith('-0') ? 1 : 0) : 1),
       })
       records.push(graded.record)
     }

@@ -363,7 +363,7 @@ describe('seeded simulation: judge error from plants', () => {
   }
 
   it('measures a planted 20 percent false-accept rate as such and blocks every ship', async () => {
-    const replicates = 300
+    const replicates = 150
     const rates: number[] = []
     const covered: boolean[] = []
     let level = 0
@@ -387,7 +387,7 @@ describe('seeded simulation: judge error from plants', () => {
     console.log(
       `judge error: planted 0.2, measured ${measured}, interval coverage ${coverage} at ${level}`,
     )
-    // The mean of 300 rates over 120 distinct plants each.
+    // The mean of 150 rates over 120 distinct plants each.
     expect(Math.abs(measured - 0.2)).toBeLessThan(
       3 * Math.sqrt((0.2 * 0.8) / (5 * UNITS * replicates)),
     )

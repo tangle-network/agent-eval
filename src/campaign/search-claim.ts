@@ -886,7 +886,9 @@ export function verifySearchClaim(state: SearchStateView): SearchClaimVerificati
  * control, in the objective's direction (its `delta` is the improvement), at
  * the claim's Bonferroni confidence, with the claim's estimator, resamples
  * and seed. A consumer cites it with the claim as the evidence that promoted
- * the finalist, instead of deciding a second time from the same cells.
+ * the finalist, instead of deciding a second time from the same cells. On
+ * the continuous estimator the claim records the decision's `studentT`
+ * interval, which the decision had to clear beside its paired bootstrap.
  *
  * It is made again from the ledger alone and must reproduce the claim's
  * recorded test for the finalist byte for byte; it throws when it does not,
@@ -1524,7 +1526,7 @@ function contrast(input: {
     (arm) => arm.kind === 'score' && units.some((unitId) => arm.incomplete.has(unitId)),
   )
   const complete = pairs === units.length && !unscored
-  const promote = deciding && decision !== null && decision.promote && complete
+  const promote = deciding && decision?.promote === true && complete
   const dropped =
     input.node.kind === 'cost' || input.control.kind === 'cost'
       ? 'a run without a score or a known cost leaves a unit unread'
