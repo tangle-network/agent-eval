@@ -700,7 +700,7 @@ export {
 
 // ── Noise floor, pooled estimates and the screen's random-promotion share ──
 
-export { SEARCH_RANDOM_PROMOTION_RULE } from './allocation'
+export { SEARCH_RANDOM_PROMOTION_RULE, searchRandomPromotionDrawn } from './allocation'
 export {
   type SearchNodeStage,
   type SearchPooling,
@@ -714,16 +714,22 @@ export {
   isNoiseFloorSearch,
   measureNoiseFloor,
   NOISE_FLOOR_EXPANSION,
+  NOISE_FLOOR_REPLICATION_SOURCE,
   NOISE_FLOOR_RULE,
   type NoiseFloorArm,
+  type NoiseFloorComparison,
   type NoiseFloorMeasure,
   type NoiseFloorOptions,
   type NoiseFloorRate,
   type NoiseFloorRecord,
+  type NoiseFloorSettings,
   noiseFloor,
   noiseFloorDifference,
+  noiseFloorExpansion,
+  noiseFloorSettings,
 } from './noise-floor'
 export {
+  type NoiseFloorOpeningOptions,
   type NoiseFloorRun,
   noiseFloorOpening,
   type RunNoiseFloorOptions,

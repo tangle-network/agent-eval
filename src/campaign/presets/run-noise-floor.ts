@@ -1,26 +1,35 @@
 /**
- * `runNoiseFloor`: an A/A search. One design runs as the root and as
- * `replicates` further nodes through the kernel, on the caller's own executor,
- * lanes and judge, so the only thing that differs between two nodes is the
- * path's noise. The closed ledger is read into a `NoiseFloorRecord`
- * (`../noise-floor`), which a later `noiseFloor(state)` over the same ledger
- * reproduces.
+ * `runNoiseFloor`: an A/A search. One design runs as the root and as several
+ * copies through the kernel, on the caller's own executor, lanes and judge, so
+ * the only thing that differs between two copies is the path's noise. The
+ * closed ledger is read into a `NoiseFloorRecord` (`../noise-floor`); the
+ * header carries every setting the record was read at, so `noiseFloor(state)`
+ * over the same ledger, and `agent-eval search show --noise-floor`, reproduce
+ * it.
  *
  * Run it on the executor, lanes and judge of the search whose claim it backs,
  * before that search: a difference the claim reports is believable only above
  * this floor. `noiseFloorOpening` derives the A/A header from that search's
- * header. An A/A never spends test units: its header carries no test split
- * and no count of final units to reserve, so the units a claim is sealed on
- * stay unseen and unreserved.
+ * header and carries over what the claim decides with: its test unit count
+ * (the comparison size), its finalist count (the decision's confidence) and
+ * whether its estimator can be the two-point one. An A/A never spends test
+ * units: its header carries no test split and no count of final units to
+ * reserve, so the units a claim is sealed on stay unseen and unreserved.
+ *
+ * The executor must run every copy: one that returns a cached result for a
+ * repeated design measures no noise, and the record says so
+ * (`identicalCopies`).
  */
 
 import { hashCanonical } from '../../ledger-core/canonical'
 import { uniform } from '../allocation'
 import {
-  NOISE_FLOOR_EXPANSION,
+  NOISE_FLOOR_REPLICATION_SOURCE,
   type NoiseFloorOptions,
   type NoiseFloorRecord,
   noiseFloor,
+  noiseFloorExpansion,
+  noiseFloorSettings,
 } from '../noise-floor'
 import { runSearch } from '../search-kernel'
 import type {
@@ -34,28 +43,34 @@ import type {
   SearchOpening,
   SearchRecorder,
 } from '../search-ledger-recording'
-import type { SearchSourceRef } from '../search-ledger-types'
+import type { SearchTask } from '../search-ledger-types'
 import type { SearchPolicy } from '../search-policy'
 
 const REPLICATE_BLOB = 'noise-floor-replicate'
 
-/** Every choice the A/A procedure depends on; its digest is the proposer's revision. */
-const REPLICATION_DEFINITION = {
-  name: 'tangle.noise-floor-replication.2026-12',
-  nodes:
-    'the root holds the design; one expansion registers every replicate as a child of the root',
-  replicate:
-    'the design unchanged, under the digest of {kind, design digest, replicate index}, so each copy is its own node',
-  allocation: 'uniform: every node runs every train and selection task at every repeat',
-  leader: 'the root: no copy of a design replaces it',
-} as const
+/** The claim's family error rate, split over its finalists (`search-claim.ts`). */
+const CLAIM_FAMILY_ERROR = 0.05
 
-const REPLICATION_SOURCE: SearchSourceRef = {
-  uri: 'npm:@tangle-network/agent-eval#runNoiseFloor',
-  revision: hashCanonical(REPLICATION_DEFINITION),
+export interface NoiseFloorOpeningOptions {
+  /** Copies of the design beside the root. Default 2, the fewest that give a
+   * comparison: the root runs before every copy, so it is compared with none.
+   * Every 2 copies give one comparison per block of the claim's test units. */
+  replicates?: number
+  /** Repeats of each task, as the backed search runs them. Default 1. */
+  reps?: number
+  /** Finalists the backed claim decides among: it decides each at
+   * 1 - 0.05 / finalists, and so does the floor. Default 1. */
+  finalists?: number
+  /** Units in one comparison. Default: the backed search's test units, the
+   * count its claim decides on; unset when it declares none. */
+  comparisonUnits?: number
+  /** Run the train split too when the backed search declares a selection
+   * split. Default false: the record reads selection, and train cells would
+   * only feed the divergence rule, whose false alarms the record then counts. */
+  keepTrain?: boolean
 }
 
-export interface RunNoiseFloorOptions<TDesign> extends NoiseFloorOptions {
+export interface RunNoiseFloorOptions<TDesign> extends Omit<NoiseFloorOptions, 'comparisonUnits' | 'confidence'> {
   /** A recorder opened on an A/A header (`noiseFloorOpening`). */
   recorder: SearchRecorder
   /** The design measured against itself. */
@@ -64,11 +79,6 @@ export interface RunNoiseFloorOptions<TDesign> extends NoiseFloorOptions {
   codec: SearchArtifactCodec<TDesign>
   /** The executor of the search whose noise this measures: same lanes, same judge. */
   executor: SearchExecutor<TDesign>
-  /** Copies of the design beside the root. Default 1: one pair. Every 2 arms
-   * give one independent comparison per block of `comparisonUnits`. */
-  replicates?: number
-  /** Repeats of each task, as the measured search runs them. Default 1. */
-  reps?: number
   /** Attempts per cell for retryable environment errors, as `runSearch`. */
   maxAttempts?: number
   /** Aborting pauses the A/A; run it again on the same ledger to continue. */
@@ -86,67 +96,116 @@ export interface NoiseFloorRun {
 /**
  * The header of the A/A that backs a search: the search's own subject,
  * objective, judge, identity, train and selection tasks, seed and budget, with
- * the A/A's policy, room for its nodes, no test split, no count of final
- * units for the claim to reserve, and no claim reserve.
+ * the A/A's policy (whose name carries the backed claim's unit count,
+ * confidence and estimator), room for exactly its nodes and cells, no test
+ * split, no count of final units for the claim to reserve, and no claim
+ * reserve.
  */
 export function noiseFloorOpening(
   opening: SearchOpening,
-  options: { replicates?: number; reps?: number } = {},
+  options: NoiseFloorOpeningOptions = {},
 ): SearchOpening {
-  const replicates = positiveInteger('replicates', options.replicates ?? 1)
+  const replicates = positiveInteger('replicates', options.replicates ?? 2)
+  if (replicates < 2) {
+    throw new TypeError(
+      `noiseFloorOpening: replicates must be at least 2, got ${replicates}; the root runs before every copy, so it is compared with none`,
+    )
+  }
+  const reps = positiveInteger('reps', options.reps ?? 1)
+  const finalists = positiveInteger('finalists', options.finalists ?? 1)
+  const testUnits = new Set(opening.splits.test.map((task) => task.unitId)).size
+  const comparisonUnits =
+    options.comparisonUnits === undefined
+      ? testUnits > 0
+        ? testUnits
+        : undefined
+      : positiveInteger('comparisonUnits', options.comparisonUnits)
+  // The claim decides on the two-point estimator only when every unit holds
+  // one task in every split and each runs once; otherwise it cannot.
+  const oneTaskPerUnit = (['train', 'selection', 'test'] as const).every((split) =>
+    distinctUnits(opening.splits[split]),
+  )
+  const selection = opening.splits.selection.length > 0
+  const train = selection && !options.keepTrain ? [] : opening.splits.train
   // An A/A makes no claim, so it reserves none of the final units the backed
   // search's claim counts on.
   const { requiredFinalUnits: _finalUnits, ...claim } = opening.objective.claim
   return {
     ...opening,
     objective: { ...opening.objective, claim },
-    splits: { ...opening.splits, test: [] },
+    splits: { ...opening.splits, train, test: [] },
     policy: {
-      expansion: NOISE_FLOOR_EXPANSION,
-      allocation: uniform({ reps: options.reps ?? 1 }).name,
+      expansion: noiseFloorExpansion({
+        ...(comparisonUnits === undefined ? {} : { comparisonUnits }),
+        confidence: 1 - CLAIM_FAMILY_ERROR / finalists,
+        ...(oneTaskPerUnit && reps === 1 ? {} : { estimator: 'continuous' as const }),
+      }),
+      allocation: uniform({ reps }).name,
       seed: opening.policy.seed,
     },
     budget: {
       ...opening.budget,
-      maxCells: null,
+      maxCells: (1 + replicates) * (train.length + opening.splits.selection.length) * reps,
       maxNodes: 1 + replicates,
       reservedClaimUsd: 0,
     },
   }
 }
 
-/** Run one design against itself and read the noise floor of the path. */
+/**
+ * Run one design against itself and read the noise floor of the path. The
+ * header sets the run: its node limit the copies, its allocation the repeats,
+ * its policy name the claim settings the record is read at.
+ */
 export async function runNoiseFloor<TDesign>(
   options: RunNoiseFloorOptions<TDesign>,
 ): Promise<NoiseFloorRun> {
-  const replicates = positiveInteger('replicates', options.replicates ?? 1)
   const { recorder } = options
   const header = (await recorder.state()).header
   if (!header) throw new Error(`runNoiseFloor: search ${recorder.searchId} has not been opened`)
+  const fail = (why: string) =>
+    new TypeError(`runNoiseFloor: search ${recorder.searchId} ${why}; open it with noiseFloorOpening`)
+  if (noiseFloorSettings(header.policy.expansion) === null) {
+    throw fail(`has expansion policy ${header.policy.expansion}, not an A/A`)
+  }
   if (header.splits.test.tasks.length > 0) {
-    throw new TypeError(
-      `runNoiseFloor: search ${recorder.searchId} declares test tasks; an A/A measures noise on train and selection units and leaves a claim's test units unseen`,
+    throw fail(
+      'declares test tasks; an A/A measures noise on train and selection units and leaves a claim\'s test units unseen',
     )
   }
+  const maxNodes = header.budget.maxNodes
+  if (maxNodes === null || maxNodes < 3) {
+    throw fail(`allows ${maxNodes ?? 'any number of'} nodes, not the root and at least 2 copies`)
+  }
+  const reps = /^uniform(?:\(reps=(\d+)\))?$/.exec(header.policy.allocation)
+  if (!reps) throw fail(`allocates by ${header.policy.allocation}, not uniform`)
   const search = await runSearch<Replicate<TDesign>>({
     recorder,
     root: { design: options.design, replicate: 0 },
     codec: replicateCodec(options.codec),
-    policy: REPLICATE_POLICY,
-    allocation: uniform({ reps: options.reps ?? 1 }),
-    proposer: replicateProposer(replicates),
+    policy: replicatePolicy(header.policy.expansion),
+    allocation: uniform({ reps: reps[1] === undefined ? 1 : Number(reps[1]) }),
+    proposer: replicateProposer(maxNodes - 1),
     executor: replicateExecutor(options.executor),
     ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.now === undefined ? {} : { now: options.now }),
   })
-  const { comparisonUnits, confidence, resamples } = options
-  const record = noiseFloor(search.state, {
-    ...(comparisonUnits === undefined ? {} : { comparisonUnits }),
-    ...(confidence === undefined ? {} : { confidence }),
-    ...(resamples === undefined ? {} : { resamples }),
-  })
-  return { search, record }
+  const {
+    recorder: _recorder,
+    design: _design,
+    codec: _codec,
+    executor: _executor,
+    maxAttempts: _maxAttempts,
+    signal: _signal,
+    now: _now,
+    ...read
+  } = options
+  return { search, record: noiseFloor(search.state, read) }
+}
+
+function distinctUnits(tasks: readonly SearchTask[]): boolean {
+  return new Set(tasks.map((task) => task.unitId)).size === tasks.length
 }
 
 /** The design as one node of the A/A: replicate 0 is the root. */
@@ -161,26 +220,29 @@ interface ReplicateBlob {
   design: RegisterSearchNodeInput
 }
 
-/** Expands the root once and keeps it: no copy of a design replaces it. */
-const REPLICATE_POLICY: SearchPolicy = {
-  name: NOISE_FLOOR_EXPANSION,
-  expand(view) {
-    if (view.expansions > 0 || !view.screened.includes(view.rootNodeId)) return null
-    return {
-      parents: [view.rootNodeId],
-      operator: 'improve',
-      selection: { rule: NOISE_FLOOR_EXPANSION, evidence: {} },
-    }
-  },
-  leader: (view) => view.rootNodeId,
+/** Expands the root once, after it is measured, and keeps it: no copy of a
+ * design replaces it. Named after the header's expansion policy. */
+function replicatePolicy(name: string): SearchPolicy {
+  return {
+    name,
+    expand(view) {
+      if (view.expansions > 0 || !view.screened.includes(view.rootNodeId)) return null
+      return {
+        parents: [view.rootNodeId],
+        operator: 'improve',
+        selection: { rule: name, evidence: {} },
+      }
+    },
+    leader: (view) => view.rootNodeId,
+  }
 }
 
 function replicateProposer<TDesign>(replicates: number): SearchProposerPort<Replicate<TDesign>> {
   return {
-    name: NOISE_FLOOR_EXPANSION,
+    name: 'noise-floor-replicates',
     kind: 'optimizer',
-    source: REPLICATION_SOURCE,
-    execution: { kind: 'deterministic', source: REPLICATION_SOURCE },
+    source: NOISE_FLOOR_REPLICATION_SOURCE,
+    execution: { kind: 'deterministic', source: NOISE_FLOOR_REPLICATION_SOURCE },
     childrenPerProposal: replicates,
     async propose(request) {
       const { design } = request.parents[0]!.artifact

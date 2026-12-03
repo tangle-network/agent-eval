@@ -219,12 +219,12 @@ export interface NodePosterior {
    * `mean` partially pooled toward the node's peers (`SearchPosterior.pooling`):
    * the estimate to read when the node was picked for its `mean`. Equal to
    * `mean` when the search has no pool or the node is outside it; null without
-   * a mean.
+   * a mean. `searchPosterior` always sets it; a view built by hand may omit it.
    */
-  shrunkenMean: number | null
+  shrunkenMean?: number | null
   /** The share of the node's deviation from its peers that pooling removed,
    * in [0, 1]; 0 when nothing was pooled. */
-  shrinkage: number
+  shrinkage?: number
 }
 
 /** How a search's nodes were pooled; see `searchPosterior`. */
@@ -255,8 +255,9 @@ export interface SearchPosterior {
   /** Sum over the pooled nodes of their shared units minus one. */
   degreesOfFreedom: number
   /** The partial pooling behind every `shrunkenMean`. Null when fewer than 2
-   * nodes share a unit or their gains show no error to pool over. */
-  pooling: SearchPooling | null
+   * nodes share a unit or their gains show no error to pool over.
+   * `searchPosterior` always sets it; a view built by hand may omit it. */
+  pooling?: SearchPooling | null
   /** Every node in registration order; the root first, at exactly 0. */
   nodes: NodePosterior[]
 }
@@ -273,10 +274,13 @@ export interface SearchPosterior {
  * deviation is its gain minus its peers' mean gain, unit by unit, over the
  * units a peer also scored; that removes the unit's difficulty and the root's
  * error, which all peers share and which pooling cannot reduce. The deviations
- * go through `partialPooling` with the residual variance over the unit count as
- * each one's error, and the node's mean moves by the part of its deviation
- * pooling removed. Units only one node scored stay as measured. The root and
- * nodes decided invalid are outside the pool.
+ * go through `partialPooling`, each with the residual variance it carries: a
+ * deviation from the mean of m peers keeps 1 - 1/m of a gain's variance, so a
+ * unit few peers shared contributes less error than one many did. The node's
+ * mean moves by the part of its deviation pooling removed. Units only one node
+ * scored stay as measured. The root and nodes decided invalid are outside the
+ * pool. Under an adaptive allocator such as `asha` a later rung's peers are
+ * the nodes the screen kept, so a survivor is pooled toward survivors there.
  */
 export function searchPosterior(
   state: SearchStateView,
@@ -376,7 +380,12 @@ function poolTowardPeers(members: readonly PoolMember[]): SearchPooling | null {
       }
     })
   }
-  const pooled: Array<{ member: PoolMember; deviation: number; units: number }> = []
+  const pooled: Array<{
+    member: PoolMember
+    deviation: number
+    units: number
+    retained: number
+  }> = []
   let squares = 0
   let degreesOfFreedom = 0
   for (const member of members) {
@@ -393,14 +402,15 @@ function poolTowardPeers(members: readonly PoolMember[]): SearchPooling | null {
     const deviation = sum(deviations) / deviations.length
     squares += sum(deviations.map((value) => (value - deviation) ** 2))
     degreesOfFreedom += (1 - 1 / deviations.length) * retained
-    pooled.push({ member, deviation, units: deviations.length })
+    pooled.push({ member, deviation, units: deviations.length, retained })
   }
   if (degreesOfFreedom <= 0 || squares <= 0) return null
   const residualVariance = squares / degreesOfFreedom
+  // The mean of U deviations, each keeping 1 - 1/m of the residual variance.
   const pooling = partialPooling(
-    pooled.map(({ deviation, units }) => ({
+    pooled.map(({ deviation, units, retained }) => ({
       estimate: deviation,
-      variance: residualVariance / units,
+      variance: (residualVariance * retained) / (units * units),
     })),
   )
   if (!pooling) return null
@@ -432,15 +442,26 @@ export interface SearchReportedEstimate {
   shrunken: number | null
   shrinkage: number
   /**
-   * Mean improvement over the root on the test split: units no rank, promotion
-   * or selection read, so the estimate owes nothing to how the node was
-   * picked. Null when the node and the root share no scored test unit.
+   * Mean improvement over the root on the test split. No rank or promotion
+   * read those units, so a finalist's test gain, read whatever the claim
+   * decided, owes nothing to how the node was picked. The claim does read
+   * them to decide: `conditioned` is set for the node the claim shipped, whose
+   * test gain had to clear 0 and, with several finalists, was the largest of
+   * `finalists` on the same units. `pooled` is that gain partially pooled
+   * toward the other finalists' test gains, which removes the best-of-k part
+   * of the overstatement; null with one finalist or no spread to pool over.
+   * Null when the node and the root share no scored test unit.
    */
-  retest: { mean: number; pairs: number } | null
-  /** The estimate to report: `retest` where it exists, else `shrunken`. */
+  retest: {
+    mean: number
+    pairs: number
+    conditioned: { finalists: number; pooled: number | null } | null
+  } | null
+  /** The estimate to report: `retest` where it exists (its pooled value for
+   * the shipped node when there is one), else `shrunken`. */
   reported: number | null
   /** Which estimate `reported` is. `raw` when the node was not pooled. */
-  source: 'retest' | 'shrunken' | 'raw' | null
+  source: 'retest' | 'retest-pooled' | 'shrunken' | 'raw' | null
 }
 
 export interface SearchReportedEstimates {
@@ -469,38 +490,81 @@ export function searchReportedEstimates(
   const posterior = searchPosterior(state, { split })
   const sign = header.objective.direction === 'maximize' ? 1 : -1
   const rootTest = unitMeans(state.unitScores(posterior.rootNodeId, 'test'))
+  const claim = state.closed?.claim ?? null
+  const shipped = claim !== null && claim.decision === 'ship' ? claim.selected : null
+  const testGains = new Map<string, number[]>()
+  for (const node of posterior.nodes) {
+    if (node.nodeId === posterior.rootNodeId || rootTest.size === 0) continue
+    const test = pairUnits(state.unitScores(node.nodeId, 'test'), rootTest)
+    if (test.node.length === 0) continue
+    testGains.set(
+      node.nodeId,
+      test.node.map((value, index) => sign * (value - test.other[index]!)),
+    )
+  }
+  const pooledShipped = shipped === null ? null : poolShipped(shipped, testGains)
   const nodes = posterior.nodes.map((node): SearchReportedEstimate => {
+    const shrunken = node.shrunkenMean === undefined ? node.mean : node.shrunkenMean
+    const shrinkage = node.shrinkage ?? 0
     const base = {
       nodeId: node.nodeId,
       pairs: node.pairs,
       raw: node.mean,
-      shrunken: node.shrunkenMean,
-      shrinkage: node.shrinkage,
+      shrunken,
+      shrinkage,
     }
-    const test: { node: number[]; other: number[] } =
-      node.nodeId === posterior.rootNodeId || rootTest.size === 0
-        ? { node: [], other: [] }
-        : pairUnits(state.unitScores(node.nodeId, 'test'), rootTest)
-    if (test.node.length > 0) {
-      const gains = test.node.map((value, index) => sign * (value - test.other[index]!))
+    const gains = testGains.get(node.nodeId)
+    if (gains) {
       const mean = plain(sum(gains) / gains.length)
-      return { ...base, retest: { mean, pairs: gains.length }, reported: mean, source: 'retest' }
+      const conditioned =
+        node.nodeId === shipped
+          ? { finalists: claim!.finalists.length, pooled: pooledShipped }
+          : null
+      const pooledGain = conditioned === null ? null : conditioned.pooled
+      return {
+        ...base,
+        retest: { mean, pairs: gains.length, conditioned },
+        reported: pooledGain ?? mean,
+        source: pooledGain === null ? 'retest' : 'retest-pooled',
+      }
     }
-    const pooled = node.shrunkenMean !== null && node.shrinkage > 0
+    const pooled = shrunken !== null && shrinkage > 0
     return {
       ...base,
       retest: null,
-      reported: node.shrunkenMean,
+      reported: shrunken,
       source: node.mean === null ? null : pooled ? 'shrunken' : 'raw',
     }
   })
-  return { split, rootNodeId: posterior.rootNodeId, pooling: posterior.pooling, nodes }
+  return {
+    split,
+    rootNodeId: posterior.rootNodeId,
+    pooling: posterior.pooling ?? null,
+    nodes,
+  }
+}
+
+/** The shipped finalist's test gain pooled toward every finalist that ran the
+ * test, each at its own sampling variance; null without a pool. */
+function poolShipped(shipped: string, testGains: ReadonlyMap<string, number[]>): number | null {
+  const members: Array<{ nodeId: string; estimate: number; variance: number }> = []
+  for (const [nodeId, gains] of testGains) {
+    if (gains.length < 2) continue
+    const mean = sum(gains) / gains.length
+    const variance = sum(gains.map((gain) => (gain - mean) ** 2)) / (gains.length - 1)
+    if (!(variance > 0)) continue
+    members.push({ nodeId, estimate: mean, variance: variance / gains.length })
+  }
+  const index = members.findIndex((member) => member.nodeId === shipped)
+  if (index < 0) return null
+  const pooling = partialPooling(members)
+  return pooling === null ? null : plain(pooling.estimates[index]!.shrunken)
 }
 
 /** A node's scored cells on one split that one promotion opened. */
 export interface SearchNodeStage {
   /** 0 for the cells allocated before the node's first `advanced` decision;
-   * k for the cells its k-th `advanced` decision opened. */
+   * k for the cells its k-th promotion to a deeper rung opened. */
   stage: number
   /** The decision that opened the stage; null for stage 0. */
   opened: { sequence: number; rung: number; rule: string } | null
@@ -510,9 +574,12 @@ export interface SearchNodeStage {
 
 /**
  * A node's evidence on `split`, split by the promotion that opened it: stage 0
- * first, then one stage per `advanced` decision, in order. A promotion read
- * the stages before it and bought the stage it opened, so a later stage is
- * evidence the promotion never saw. A stage with no scored cell has no units.
+ * first, then one stage per `advanced` decision that moved the node to a
+ * deeper rung, in order. A second `advanced` decision to a rung the node
+ * already reached (the rank advancing a node the random-promotion share moved
+ * earlier) opens no stage. A promotion read the stages before it and bought
+ * the stage it opened, so a later stage is evidence the promotion never saw.
+ * A stage with no scored cell has no units.
  */
 export function searchNodeStages(
   state: SearchStateView,
@@ -522,8 +589,11 @@ export function searchNodeStages(
   const node = state.node(nodeId)
   if (!node) throw new SearchLedgerError(`node ${nodeId} is not in search ${state.searchId}`)
   const promotions: NonNullable<SearchNodeStage['opened']>[] = []
+  let deepest = 0
   for (const { decision, sequence, rule } of node.decisions) {
-    if (decision.status === 'advanced') promotions.push({ sequence, rung: decision.rung, rule })
+    if (decision.status !== 'advanced' || decision.rung <= deepest) continue
+    deepest = decision.rung
+    promotions.push({ sequence, rung: decision.rung, rule })
   }
   const cells: SearchScoredCell[][] = [[], ...promotions.map(() => [])]
   for (const cell of state.cells({ nodeId })) {

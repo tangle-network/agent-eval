@@ -122,6 +122,7 @@ export { tree } from './tree'
 
 export {
   formatReportedEstimates,
+  type ReportedEstimatesData,
   type ReportedEstimatesSignal,
   reportedEstimates,
 } from './reported-estimates'

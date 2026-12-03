@@ -108,6 +108,7 @@ export {
 export {
   formatReportedEstimates,
   formatScreenFalseDrop,
+  type ReportedEstimatesData,
   type ReportedEstimatesSignal,
   reportedEstimates,
   type ScreenFalseDropData,
