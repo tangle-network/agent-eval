@@ -133,7 +133,8 @@ export function drawSearchTasks(options: SearchTaskDrawOptions): SearchTaskDrawR
   const test = unitsFor('test', 0)
   const selection = unitsFor('selection', sizes.test)
   const train = unitsFor('train', sizes.test + sizes.selection)
-  const unused = pinned === undefined ? order.slice(wanted) : order.filter(id => !assigned.has(id))
+  const unused =
+    pinned === undefined ? order.slice(wanted) : order.filter((id) => !assigned.has(id))
   const tasksOf = (unitIds: readonly string[]): SearchTask[] =>
     unitIds.flatMap((unitId) => byUnit.get(unitId)!)
   return {
