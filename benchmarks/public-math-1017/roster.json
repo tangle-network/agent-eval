@@ -1,0 +1,380 @@
+[
+  {
+    "caseId": "arxivmath-0826/5",
+    "paper": "2608.03684",
+    "sourcePublishedAt": "2026-08-04T13:54:53Z",
+    "datasetPublishedAt": "2026-09-13T19:08:36.000Z",
+    "revision": "977a3a0083198e11ac4f20fe79288351cebd6281",
+    "source": "MathArena/arxivmath-0826",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "a635931866406bbe7eb5cee8a4e47e188634b3c25b0b0b83dc06d36435e75609",
+    "sourceRow": 5,
+    "questionSha256": "9db7ecc31a9af15f5da98d723a6075b9f51edb5f28e86af653c0e08242f4181d",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": [
+        0,
+        1
+      ],
+      "trace_tab_sha256": "84a8ce5c2fa5a194eef692d84cccf92b1c4dc5cb1057815657c85e18514c9c6c"
+    }
+  },
+  {
+    "caseId": "arxivmath-0826/9",
+    "paper": "2608.06920",
+    "sourcePublishedAt": "2026-08-07T07:52:39Z",
+    "datasetPublishedAt": "2026-09-13T19:08:36.000Z",
+    "revision": "977a3a0083198e11ac4f20fe79288351cebd6281",
+    "source": "MathArena/arxivmath-0826",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "a635931866406bbe7eb5cee8a4e47e188634b3c25b0b0b83dc06d36435e75609",
+    "sourceRow": 9,
+    "questionSha256": "44e45fbb8a6e16f3ec3dcd5b0e36ed0a1f715969705864e34a20eb047f1bcf55",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0826/13",
+    "paper": "2608.08421",
+    "sourcePublishedAt": "2026-08-09T02:32:31Z",
+    "datasetPublishedAt": "2026-09-13T19:08:36.000Z",
+    "revision": "977a3a0083198e11ac4f20fe79288351cebd6281",
+    "source": "MathArena/arxivmath-0826",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "a635931866406bbe7eb5cee8a4e47e188634b3c25b0b0b83dc06d36435e75609",
+    "sourceRow": 13,
+    "questionSha256": "481cd631c039e7327492f748ede9b15d314e014cac396f735d260fcaecf0719b",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0826/24",
+    "paper": "2608.12579",
+    "sourcePublishedAt": "2026-08-12T20:50:44Z",
+    "datasetPublishedAt": "2026-09-13T19:08:36.000Z",
+    "revision": "977a3a0083198e11ac4f20fe79288351cebd6281",
+    "source": "MathArena/arxivmath-0826",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "a635931866406bbe7eb5cee8a4e47e188634b3c25b0b0b83dc06d36435e75609",
+    "sourceRow": 24,
+    "questionSha256": "caabb76689a50bd8d5ed14f0ce0f3bedb3a1a44b145416c349e5b6661522fc8d",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0826/28",
+    "paper": "2608.14340",
+    "sourcePublishedAt": "2026-08-14T14:26:39Z",
+    "datasetPublishedAt": "2026-09-13T19:08:36.000Z",
+    "revision": "977a3a0083198e11ac4f20fe79288351cebd6281",
+    "source": "MathArena/arxivmath-0826",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "a635931866406bbe7eb5cee8a4e47e188634b3c25b0b0b83dc06d36435e75609",
+    "sourceRow": 28,
+    "questionSha256": "d90eac8c91e355f86661afbafd9f0841af59d5d2989a92be7115bbc5b9d244ad",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0826/29",
+    "paper": "2608.14695",
+    "sourcePublishedAt": "2026-08-09T20:41:29Z",
+    "datasetPublishedAt": "2026-09-13T19:08:36.000Z",
+    "revision": "977a3a0083198e11ac4f20fe79288351cebd6281",
+    "source": "MathArena/arxivmath-0826",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "a635931866406bbe7eb5cee8a4e47e188634b3c25b0b0b83dc06d36435e75609",
+    "sourceRow": 29,
+    "questionSha256": "0c385e38529ec010d24818f30b76649ccc5c8131bf915b16b8a4c4cc17c61e1a",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0826/45",
+    "paper": "2608.22271",
+    "sourcePublishedAt": "2026-08-23T08:01:05Z",
+    "datasetPublishedAt": "2026-09-13T19:08:36.000Z",
+    "revision": "977a3a0083198e11ac4f20fe79288351cebd6281",
+    "source": "MathArena/arxivmath-0826",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "a635931866406bbe7eb5cee8a4e47e188634b3c25b0b0b83dc06d36435e75609",
+    "sourceRow": 45,
+    "questionSha256": "1673bbf143c2c6b18f8be30ec44232fa4aa132d53c43c079738bd59119fb8f73",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0826/56",
+    "paper": "2608.27274",
+    "sourcePublishedAt": "2026-08-27T15:51:20Z",
+    "datasetPublishedAt": "2026-09-13T19:08:36.000Z",
+    "revision": "977a3a0083198e11ac4f20fe79288351cebd6281",
+    "source": "MathArena/arxivmath-0826",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "a635931866406bbe7eb5cee8a4e47e188634b3c25b0b0b83dc06d36435e75609",
+    "sourceRow": 56,
+    "questionSha256": "65ef805159b58ed1becd92cacbea064d67768896087c57fea55400ef06ed6cbf",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0826/57",
+    "paper": "2608.27434",
+    "sourcePublishedAt": "2026-08-27T17:53:45Z",
+    "datasetPublishedAt": "2026-09-13T19:08:36.000Z",
+    "revision": "977a3a0083198e11ac4f20fe79288351cebd6281",
+    "source": "MathArena/arxivmath-0826",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "a635931866406bbe7eb5cee8a4e47e188634b3c25b0b0b83dc06d36435e75609",
+    "sourceRow": 57,
+    "questionSha256": "95b6c6dbc44b2a8965f2d1a44f63127a66e6f0accd85073bee88fe1607b5c462",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0926/1",
+    "paper": "2609.04659",
+    "sourcePublishedAt": "2026-09-04T02:46:48Z",
+    "datasetPublishedAt": "2026-10-16T12:35:16.000Z",
+    "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
+    "source": "MathArena/arxivmath-0926",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+    "sourceRow": 1,
+    "questionSha256": "d02fb7e492cd410512f5ae3f27af0165e4f8ada6a4d046e3842d218b3d025357",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0926/5",
+    "paper": "2609.11388",
+    "sourcePublishedAt": "2026-09-10T11:21:49Z",
+    "datasetPublishedAt": "2026-10-16T12:35:16.000Z",
+    "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
+    "source": "MathArena/arxivmath-0926",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+    "sourceRow": 5,
+    "questionSha256": "b99b7b88bd56d134e9d0b1c930a770fb4655b19df8311f1b17721f544fc72c80",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0926/6",
+    "paper": "2609.11980",
+    "sourcePublishedAt": "2026-09-06T03:35:41Z",
+    "datasetPublishedAt": "2026-10-16T12:35:16.000Z",
+    "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
+    "source": "MathArena/arxivmath-0926",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+    "sourceRow": 6,
+    "questionSha256": "e0fe1c769504ffc3c49f8b56ff62d31dc6d6914a1feee33e5b97911e6de47711",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0926/8",
+    "paper": "2609.14553",
+    "sourcePublishedAt": "2026-09-13T14:40:02Z",
+    "datasetPublishedAt": "2026-10-16T12:35:16.000Z",
+    "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
+    "source": "MathArena/arxivmath-0926",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+    "sourceRow": 8,
+    "questionSha256": "5ea9158568fdf9aec80d86c1af386d867707ceb2b64c9d51026d57cf29590eff",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0926/12",
+    "paper": "2609.15949",
+    "sourcePublishedAt": "2026-09-14T17:47:46Z",
+    "datasetPublishedAt": "2026-10-16T12:35:16.000Z",
+    "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
+    "source": "MathArena/arxivmath-0926",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+    "sourceRow": 12,
+    "questionSha256": "5ee90f21f152cf84f26d7b6431cf55f0ad4f5d74fdbedf17b7e2c7900621161a",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0926/18",
+    "paper": "2609.22469",
+    "sourcePublishedAt": "2026-09-18T18:29:24Z",
+    "datasetPublishedAt": "2026-10-16T12:35:16.000Z",
+    "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
+    "source": "MathArena/arxivmath-0926",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+    "sourceRow": 18,
+    "questionSha256": "21cab411a380efaeaa44d5fda1f30366016d68a7e73aa6b72e46c480899ea8f0",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0926/24",
+    "paper": "2609.25185",
+    "sourcePublishedAt": "2026-09-21T16:29:35Z",
+    "datasetPublishedAt": "2026-10-16T12:35:16.000Z",
+    "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
+    "source": "MathArena/arxivmath-0926",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+    "sourceRow": 24,
+    "questionSha256": "a59bfa711331706c918270383aebf895a42120962af2d8ff5e956bb074367bb4",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0926/25",
+    "paper": "2609.25390",
+    "sourcePublishedAt": "2026-09-21T20:30:23Z",
+    "datasetPublishedAt": "2026-10-16T12:35:16.000Z",
+    "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
+    "source": "MathArena/arxivmath-0926",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+    "sourceRow": 25,
+    "questionSha256": "1e294f9b17422d6c2a6987715d697a0be7ac108ee55a8a19ef468735074ac78f",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0926/28",
+    "paper": "2609.26089",
+    "sourcePublishedAt": "2026-09-14T05:53:59Z",
+    "datasetPublishedAt": "2026-10-16T12:35:16.000Z",
+    "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
+    "source": "MathArena/arxivmath-0926",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+    "sourceRow": 28,
+    "questionSha256": "6afaa02dcea174c4ec242121a4eff4856a5e2fc08bb6bdbedefe4a11842ac433",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0926/43",
+    "paper": "2609.33626",
+    "sourcePublishedAt": "2026-09-27T14:41:46Z",
+    "datasetPublishedAt": "2026-10-16T12:35:16.000Z",
+    "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
+    "source": "MathArena/arxivmath-0926",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+    "sourceRow": 43,
+    "questionSha256": "4fb3bb28dce81d2864eaee8e8d49a11eb1ddd93b372eefe47e2106220e271f8f",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0926/48",
+    "paper": "2609.37309",
+    "sourcePublishedAt": "2026-09-29T11:44:10Z",
+    "datasetPublishedAt": "2026-10-16T12:35:16.000Z",
+    "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
+    "source": "MathArena/arxivmath-0926",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+    "sourceRow": 48,
+    "questionSha256": "329b6b9f09394705b40e803d8464489dd6689fab5ca87a8e1e454f57e98dd61f",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0926/49",
+    "paper": "2609.37439",
+    "sourcePublishedAt": "2026-09-29T13:00:02Z",
+    "datasetPublishedAt": "2026-10-16T12:35:16.000Z",
+    "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
+    "source": "MathArena/arxivmath-0926",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+    "sourceRow": 49,
+    "questionSha256": "127b9a1571497d17e97d9211b1d27fc7ad916b0a77933b48d82c9611a9027839",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  },
+  {
+    "caseId": "arxivmath-0926/52",
+    "paper": "2609.38284",
+    "sourcePublishedAt": "2026-09-29T16:22:20Z",
+    "datasetPublishedAt": "2026-10-16T12:35:16.000Z",
+    "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
+    "source": "MathArena/arxivmath-0926",
+    "sourceFile": "data/train-00000-of-00001.parquet",
+    "fileSha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+    "sourceRow": 52,
+    "questionSha256": "9ea8e6746a3d170e3b1013b81fe8ba045fccdf2576fa5c71146d1444af8d9220",
+    "historical": {
+      "archive": null,
+      "color": "red",
+      "trace": null
+    }
+  }
+]
