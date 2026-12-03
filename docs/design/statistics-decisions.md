@@ -24,6 +24,12 @@ promotion gate. `pairedBootstrap.gateEligible` exposes that restriction.
 `pairedPromotionPower` sizes the complete sealed decision by simulation; closed-form power
 functions cannot account for its sufficiency gates, vetoes or repeated reads.
 
+For paired records with several measured objectives, use `buildPairedObjectiveEvidence`
+and `paretoPolicy` from the `/campaign` entry point. Pass the independent unit for each
+scenario when several rows share one task. Named dimensions can carry measured latency
+or token use. A required dimension with no paired measurements has insufficient evidence.
+`buildEvidenceVector` also carries measured aggregate dollars for budget-aware policies.
+
 ## Clustered observations and time drift
 
 `clusterBootstrap` redraws whole clusters with replacement, preserving each stratum's cluster
