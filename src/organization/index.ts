@@ -51,6 +51,7 @@ export {
   type NodeOrganization,
   type NodeOrganizationCell,
   type NodeOrganizationPopulation,
+  type NodeOrganizationScore,
   ORGANIZATION_ATTRIBUTION_KEY,
   ORGANIZATION_ATTRIBUTION_SCHEMA,
   type OrganizationDesignAttribution,
