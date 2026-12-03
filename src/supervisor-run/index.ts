@@ -66,6 +66,7 @@ export {
 } from './runtime-rollouts'
 export {
   type CloseRow,
+  type MeteredRow,
   parseSupervisorTree,
   type SpawnRow,
   type SteerAcknowledgementFact,

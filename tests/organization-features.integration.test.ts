@@ -361,6 +361,82 @@ describe('organization features read the run record', () => {
     }
   })
 
+  it('reads a team lead that drives its own tree: its own turns apart from the work under it', async () => {
+    // No committed run record has a member below the root that drives a tree, so this one is
+    // written the way Runtime journals one: the lead meters its own turns in its own tree,
+    // settles with its member's work in the root's tree, and the root's tree also holds the
+    // lead's re-homed inference under the lead's id.
+    const dir = await mkdtemp(join(tmpdir(), 'organization-lead-'))
+    try {
+      const root = 'deep-run'
+      const lead = `${root}:s0`
+      let seq = 0
+      const row = (tree: string, fields: Record<string, unknown>) =>
+        JSON.stringify({
+          kind: 'event',
+          root: tree,
+          event: {
+            ...fields,
+            seq,
+            at: new Date(Date.parse('2026-11-01T00:00:00.000Z') + 1000 * seq++).toISOString(),
+          },
+        })
+      const tokens = (input: number, output: number) => ({ tokens: { input, output } })
+      const journal = [
+        JSON.stringify({ kind: 'begin', root, at: '2026-11-01T00:00:00.000Z' }),
+        JSON.stringify({ kind: 'begin', root: lead, at: '2026-11-01T00:00:00.000Z' }),
+        row(root, { kind: 'spawned', id: root, label: 'root' }),
+        row(root, { kind: 'metered', id: root, spend: tokens(1000, 100) }),
+        row(root, { kind: 'spawned', id: lead, label: 'lead', parent: root }),
+        row(root, { kind: 'spawned', id: `${root}:s1`, label: 'solo', parent: root }),
+        row(lead, { kind: 'spawned', id: `${lead}:s0`, label: 'member', parent: lead }),
+        row(lead, { kind: 'metered', id: lead, spend: tokens(200, 20) }),
+        row(lead, { kind: 'settled', id: `${lead}:s0`, status: 'done', spent: tokens(100, 10) }),
+        row(root, { kind: 'settled', id: lead, status: 'done', spent: tokens(100, 10) }),
+        row(root, { kind: 'metered', id: lead, spend: tokens(200, 20) }),
+        row(root, { kind: 'settled', id: `${root}:s1`, status: 'done', spent: tokens(50, 5) }),
+      ]
+      await writeFile(join(dir, 'spawn-journal.jsonl'), `${journal.join('\n')}\n`)
+      const sources = await readRuntimeSupervisorRun(dir)
+      const record = ok(organizationRecordFromSources(sources))
+      const member = (id: string) => record.members.find((m) => m.id === id)!
+      expect(member(lead)).toMatchObject({
+        role: 'supervisor',
+        tokens: { input: 200, output: 20 },
+        subtreeTokens: { input: 300, output: 30 },
+      })
+      expect(member(`${lead}:s0`)).toMatchObject({
+        role: 'worker',
+        tokens: { input: 100, output: 10 },
+      })
+      const direct = organizationFeatures(record)
+      expect(direct.values).toMatchObject({
+        depth: 2,
+        teams: 1,
+        'tokens.reporting-share': 1,
+        'tokens.total': 1100 + 220 + 110 + 55,
+      })
+      expect(direct.values['tokens.root-share']).toBeCloseTo(1100 / 1485, 12)
+      expect(direct.tokensByRole).toEqual({
+        supervisor: { input: 1200, output: 120, members: 2 },
+        worker: { input: 150, output: 15, members: 2 },
+      })
+
+      // Written as rollout rows, the lead's cost block no longer says what it holds: the
+      // total is unknown, never a second number for the same run.
+      const rows = supervisorRunRolloutLines(sources)
+      expect(rows.nodes).toHaveLength(4)
+      const viaRows = organizationFeatures(
+        ok(organizationRecordFromRollouts(rows.rootId!, rows.nodes)),
+      )
+      expect(viaRows.values['tokens.reporting-share']).toBe(0.75)
+      expect(isUnavailable(viaRows.values['tokens.total'])).toBe(true)
+      expect(isUnavailable(viaRows.tokensByRole)).toBe(true)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('reads a supervision tree written as rollout rows', async () => {
     const lines = (await readFile(TREE_ROWS, 'utf8'))
       .split('\n')

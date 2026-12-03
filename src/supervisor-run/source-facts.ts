@@ -322,12 +322,20 @@ export interface SupervisorTreeFacts {
   readonly journalIgnoredRowsByKind: Readonly<Record<string, number>>
   /**
    * Every metered event read, root-attributed or not. `brain.meteredCount` covers only the
-   * root's own spend; a nested driver's metered rows are understood but reach this tree
-   * through that driver's settled close. Event counters count each group member, while
-   * journalRows and journalInvalidRows count input lines. Without groups, journalRows equals
+   * root's own spend. Event counters count each group member, while journalRows and
+   * journalInvalidRows count input lines. Without groups, journalRows equals
    * spawns + closes + journalMeteredRows + ignored + journalInvalidRows.
    */
   readonly journalMeteredRows: number
+  /**
+   * Every metered event, with the journal tree it was written in. A nested driver meters
+   * its own turns under its id in the tree it owns, and its parent journals the driver
+   * inference of the driver's whole subtree as one more metered event under the same id in
+   * the parent's tree; the driver's settled `spent` is the work of the nodes under it only.
+   */
+  readonly meteredRows: readonly MeteredRow[]
+  /** The journal tree each node's first spawn row was written in; null for a flat row. */
+  readonly spawnTrees: ReadonlyMap<string, string | null>
   /** Which dialect(s) the journal's rows were actually written in. */
   readonly journalDialect: SupervisorJournalDialect
   /** Parsed once with the journal and worker artifacts. */
@@ -570,9 +578,17 @@ function cancelledCloseOf(ev: JournalEvent, id: string): CloseRow {
       usd: 0,
       usdKnown: true,
     },
-    outRef: null,
+    outRef: typeof ev.outRef === 'string' && ev.outRef.length > 0 ? ev.outRef : null,
     hasSpend: false,
   }
+}
+
+/** One metered event and the journal tree it was written in; `tree` is null for a flat row. */
+export interface MeteredRow {
+  id: string
+  tree: string | null
+  spend: SpendLike
+  at: number | null
 }
 
 /** What the journal rows add up to: spawn and close rows, the root, and the rows set aside. */
@@ -584,7 +600,8 @@ interface JournalReading {
   ignoredByKind: Map<string, number>
   dialectsSeen: Set<JournalRowDialect>
   resourceRecords: ResourceSpendRecord[]
-  meteredRows: Array<{ id: string; spend: SpendLike; at: number | null }>
+  meteredRows: MeteredRow[]
+  spawnTrees: Map<string, string | null>
 }
 
 function readJournal(events: Record<string, unknown>[]): JournalReading {
@@ -595,7 +612,8 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
   const ignoredByKind = new Map<string, number>()
   const dialectsSeen = new Set<JournalRowDialect>()
   const resourceRecords: ResourceSpendRecord[] = []
-  const meteredRows: Array<{ id: string; spend: SpendLike; at: number | null }> = []
+  const meteredRows: MeteredRow[] = []
+  const spawnTrees = new Map<string, string | null>()
   for (const [sourceRow, row] of events.entries()) {
     const expanded = expandJournalEventGroup(row)
     if (!expanded.succeeded) {
@@ -619,6 +637,7 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
       }
       const { kind, event: ev } = reading
       const id = typeof ev.id === 'string' ? ev.id : ''
+      const tree = nonEmptyString(eventRow.root)
       if (kind === 'metered' || kind === 'settled' || kind === 'cancelled') {
         const field = kind === 'metered' ? 'spend' : 'spent'
         const prefix =
@@ -637,6 +656,7 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
       if (kind === 'spawned') {
         const spawn = spawnRowOf(ev, id, sourceRow, rootId)
         if (spawn.valid && spawn.parent === null && rootId === null) rootId = id
+        if (!spawnTrees.has(id)) spawnTrees.set(id, tree)
         spawns.push(spawn)
       } else if (kind === 'settled') {
         closes.push(settledCloseOf(ev, id))
@@ -645,7 +665,7 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
       } else if (kind === 'metered') {
         // Deferred: rows are attributed after the loop, once the root is known, so a metered
         // event that precedes the root spawn is never misattributed.
-        meteredRows.push({ id, spend: readSpend(ev.spend), at: ms(ev.at) })
+        meteredRows.push({ id, tree, spend: readSpend(ev.spend), at: ms(ev.at) })
       } else {
         // `TREE_EVENT_KINDS` and these branches are one contract: adding a kind to the set
         // without a branch here would silently drop its rows, which is the defect this
@@ -664,10 +684,11 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
     dialectsSeen,
     resourceRecords,
     meteredRows,
+    spawnTrees,
   }
 }
 
-/** Only root-attributed metered events are the supervisor brain's own spend. A nested driver meters under its own id; its spend reaches this tree through its settled close, so folding it into the brain here would count the same tokens twice. */
+/** Only root-attributed metered events are the supervisor brain's own spend. A nested driver meters under its own id, in its own tree and again, re-homed, in its parent's (`SupervisorTreeFacts.meteredRows`); none of that is the root's own. */
 function foldBrainSpend(
   meteredRows: JournalReading['meteredRows'],
   rootId: string | null,
@@ -875,6 +896,7 @@ export function parseSupervisorTree(src: SupervisorRunSources): SupervisorTreeFa
     dialectsSeen,
     resourceRecords,
     meteredRows,
+    spawnTrees,
   } = readJournal(events)
   const brain = foldBrainSpend(meteredRows, rootId)
 
@@ -921,6 +943,8 @@ export function parseSupervisorTree(src: SupervisorRunSources): SupervisorTreeFa
     journalMalformedJsonRows: parsedJournal.invalidRows,
     journalIgnoredRowsByKind: Object.fromEntries(ignoredByKind),
     journalMeteredRows: meteredRows.length,
+    meteredRows,
+    spawnTrees,
     journalDialect: summarizeDialect(dialectsSeen),
     state,
     startedAt,
