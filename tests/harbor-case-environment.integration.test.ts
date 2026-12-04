@@ -65,6 +65,28 @@ const PATCH = `diff --git a/greeting.txt b/greeting.txt
 `
 
 describe.skipIf(!harborAndDocker)('a Harbor case environment on a real docker host', () => {
+  it('reports that shared BuildKit cache is deferred to the Docker builder', async () => {
+    const id = `deferred-${MARK}`
+    const root = await dataset(id)
+    const context = join(root, 'tasks', id, 'environment')
+    await writeFile(join(context, 'greeting.txt'), 'hello')
+    await writeFile(join(context, 'Dockerfile'), 'FROM scratch\nCOPY greeting.txt /greeting.txt\n')
+    const [item] = await createHarborBenchmarkAdapter({
+      id: 'case-env',
+      datasetDir: root,
+      source: { name: 'synthetic-case-env', revision: 'local' },
+      grade: gradeHarborPatch(),
+    }).loadAll()
+    const lines: string[] = []
+    const tag = await prepareCaseEnvironment(item!, {
+      freeFloorBytes: 0,
+      log: (line) => lines.push(line),
+    })
+    await releaseCaseEnvironment(item!)
+    expect(docker('images', '--format', '{{.Repository}}:{{.Tag}}').split('\n')).not.toContain(tag)
+    expect(lines).toContain(`Harbor case ${id}: shared BuildKit cache deferred to Docker builder GC`)
+  }, 120_000)
+
   it('is built once for its grades, and released with its build cache', async () => {
     const root = await dataset()
     const adapter = createHarborBenchmarkAdapter<{ patch: string }>({
