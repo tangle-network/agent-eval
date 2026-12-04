@@ -38,7 +38,12 @@ pnpm add --save-dev tsx
 pnpm exec tsx eval.mts
 ```
 
-On the three support cases, the baseline scores zero and the candidate scores one. For a release decision on independent cases, see the [held-out gate example](./examples/held-out-gate/).
+```text
+baseline: 0
+candidate: 1
+```
+
+For a release decision on independent cases, see the [held-out gate example](./examples/held-out-gate/).
 
 A **case** is one task.
 A **surface** is the prompt, skill, or configuration being changed.
