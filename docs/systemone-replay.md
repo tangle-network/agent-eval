@@ -10,21 +10,12 @@ From a repository checkout with dependencies installed:
 pnpm exec tsx examples/systemone-replay.ts request.json response.json
 ```
 
-Supply the original native request and response as separate JSON files. The
-command validates the saved request, then checks the response's question names,
-answer kinds, distributions, rubric legend and usage against it. Successful
-output is the preserved response serialized as JSON, including extension
-metadata such as generation IDs and decimal receipt strings. Neither input file
-is rewritten. This is offline inspection, not replay of a paid provider request.
-
 Historical null state and null score levels remain readable through
 `parseSystemOneRecordedRequest`. They are still invalid for new paid calls through
 `parseSystemOneRequest`. Do not cast a historical request to the live type, or change
 its stored rubric just to satisfy today's admission schema.
 
-A mismatch, unreadable file or malformed record returns exit code 1 with a
-redacted diagnostic. Incorrect command-line arguments return exit code 2. The
-successful response may contain private trace evidence; select an appropriate
+The successful response may contain private trace evidence; select an appropriate
 terminal or output destination and retain its existing access controls.
 
 The same helper is importable from the example:
