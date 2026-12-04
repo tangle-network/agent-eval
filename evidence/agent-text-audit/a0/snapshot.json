@@ -18,8 +18,8 @@
   "supportingBytes": 705348,
   "claimCoordinates": "inclusive 1-based lines in the pinned tree",
   "claimCounts": {
-    "enforceable": 652,
-    "judgment": 1315,
+    "enforceable": 649,
+    "judgment": 1313,
     "restates": 2524
   },
   "classifiedPaths": 126,
@@ -27,6 +27,7 @@
     "Each row names the pinned source range, category, proposition, owner and rationale. Overlapping ranges record different claims on the same lines.",
     "Generated API export rows are grouped by subpath and share their named generator and evidence source.",
     "Supporting data, code and proof logs are indexed by path, byte size and Git blob. They are evidence for prose claims.",
-    "The enforceable category includes proposed checks. A row alone does not establish that the check currently runs."
+    "The enforceable category includes proposed checks. A row alone does not establish that the check currently runs.",
+    "Coordinates were checked against pinned Git text. Five duplicate descriptions of the same propositions and source passages were consolidated."
   ]
 }
