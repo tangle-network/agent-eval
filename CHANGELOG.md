@@ -4,6 +4,25 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [3.0.4] — 2026-12-04
+
+- Retire the prepared tag across source changes and join duplicate releases
+- fix(harbor): retire owned tags and leave shared cache with BuildKit
+- test(harbor): expect shared cache deferral on case release
+- Keep the remaining routing instructions actionable
+- Remove repeated navigation and optimizer tables from instructions
+- Report observed repository document access in skill usage
+- Replace duplicate guide tables with checked public contracts
+- Decide grouped binary objectives on independent unit means
+- Classify the full pinned agent-facing text inventory
+- Generate the public API census when packing the package
+- docs: align maintainer entry points with the pruned root
+- feat(lint): enforce package boundaries and canonical serialization
+- docs(audit): inventory the pinned agent-facing text corpus
+- Register the native-subagent-enabled root before the first cell
+- Use the configured member count for the campaign reserve
+- Register the request crossing and campaign reserve for the development A/A
+
 ## [3.0.3] — 2026-12-03
 
 - Regenerate the Eval public API census
