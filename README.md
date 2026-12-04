@@ -31,47 +31,7 @@ pnpm add @tangle-network/agent-eval
 
 ## Quickstart
 
-This complete example runs offline.
-Save it as `eval.mts`.
-
-```ts
-import { defineAgentEval } from '@tangle-network/agent-eval/contract'
-
-interface SupportCase {
-  id: string
-  kind: 'support'
-}
-
-const evalKit = defineAgentEval<SupportCase, string>({
-  scenarios: [
-    { id: 'refund', kind: 'support' },
-    { id: 'shipping', kind: 'support' },
-    { id: 'cancel', kind: 'support' },
-  ],
-  agent: async (prompt, scenario) =>
-    String(prompt).includes('ticket') ? `Ticket ${scenario.id}: on it.` : 'On it.',
-  judge: {
-    name: 'ticket-id',
-    dimensions: [{ key: 'present', description: 'The answer includes the ticket id' }],
-    score: ({ artifact, scenario }) => {
-      const present = artifact.includes(scenario.id) ? 1 : 0
-      return { dimensions: { present }, composite: present, notes: '' }
-    },
-  },
-  baselineSurface: 'Answer politely.',
-  expectUsage: 'off',
-})
-
-const baseline = await evalKit.evaluate()
-const candidate = await evalKit.evaluate({
-  surface: 'Answer politely and cite the ticket id.',
-})
-
-console.log('baseline:', baseline.aggregates.byJudge['ticket-id']?.mean)
-console.log('candidate:', candidate.aggregates.byJudge['ticket-id']?.mean)
-```
-
-Run it with a TypeScript runner:
+Save the [offline evaluation](./examples/evaluate-a-change/index.ts) as `eval.mts` in the project where you installed the package, then run it.
 
 ```sh
 pnpm add --save-dev tsx
@@ -83,10 +43,7 @@ baseline: 0
 candidate: 1
 ```
 
-The baseline scores `0`; the candidate scores `1` on all three cases.
-These scores describe the three examples.
-They do not establish a release decision or performance on new tasks.
-For a release decision, including the cases where the evidence justifies no change, see the [held-out gate example](./examples/held-out-gate/).
+For a release decision on independent cases, see the [held-out gate example](./examples/held-out-gate/).
 
 A **case** is one task.
 A **surface** is the prompt, skill, or configuration being changed.

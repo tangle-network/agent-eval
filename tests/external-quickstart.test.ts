@@ -8,10 +8,10 @@ import { type DeploymentOutcome, InMemoryOutcomeStore } from '../src/rl/index'
 const repoRoot = fileURLToPath(new URL('../', import.meta.url))
 
 function quickstartProgram(): string {
-  const doc = readFileSync(join(repoRoot, 'docs/quickstart-external.md'), 'utf8')
-  const program = doc.match(/<!-- external-quickstart:program -->\s*```ts\n([\s\S]*?)\n```/)?.[1]
-  if (!program) throw new Error('The external quickstart must contain its runnable program')
-  return program
+  const guide = new URL('../docs/quickstart-external.md', import.meta.url)
+  const source = readFileSync(guide, 'utf8').match(/\[[^\]]+\]\((\.\/[^\s)]+\.mts)\)/)?.[1]
+  if (!source) throw new Error('The external quickstart must link to its runnable program')
+  return readFileSync(new URL(source, guide), 'utf8')
 }
 
 // CI tests before build. Resolve the documented package specifiers to the
