@@ -33,7 +33,7 @@ afterAll(() => Promise.all(roots.map((root) => rm(root, { recursive: true, force
 const MARK = `case-env-${randomUUID().slice(0, 8)}`
 
 /** A one-task Harbor dataset whose environment has two build steps. */
-async function dataset(id = 'prepared'): Promise<string> {
+async function dataset(id = 'prepared', marker = MARK): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'eval-harbor-case-env-'))
   roots.push(root)
   const task = join(root, 'tasks', id)
@@ -46,7 +46,7 @@ async function dataset(id = 'prepared'): Promise<string> {
   await writeFile(join(task, 'instruction.md'), 'Make greeting.txt say world.\n')
   await writeFile(
     join(task, 'environment/Dockerfile'),
-    `FROM alpine:3.20\nRUN apk add --no-cache bash git # ${MARK}\nWORKDIR /app\nRUN printf 'hello\\n' > greeting.txt\nLABEL harbor.case=${id}\n`,
+    `FROM alpine:3.20\nRUN apk add --no-cache bash git # ${marker}\nWORKDIR /app\nRUN printf 'hello\\n' > greeting.txt\nLABEL harbor.case=${id}\n`,
   )
   await writeFile(
     join(task, 'tests/test.sh'),
@@ -65,29 +65,86 @@ const PATCH = `diff --git a/greeting.txt b/greeting.txt
 `
 
 describe.skipIf(!harborAndDocker)('a Harbor case environment on a real docker host', () => {
-  it('reports that shared BuildKit cache is deferred to the Docker builder', async () => {
+  it('releases only the owned case tag and defers shared BuildKit cache to the Docker builder', async () => {
+    const load = async (datasetDir: string) =>
+      (
+        await createHarborBenchmarkAdapter({
+          id: 'case-env',
+          datasetDir,
+          source: { name: 'synthetic-case-env', revision: 'local' },
+          grade: gradeHarborPatch(),
+        }).loadAll()
+      )[0]!
     const id = `deferred-${MARK}`
     const root = await dataset(id)
     const context = join(root, 'tasks', id, 'environment')
-    await writeFile(join(context, 'greeting.txt'), 'hello')
+    await writeFile(join(context, 'greeting.txt'), id)
     await writeFile(join(context, 'Dockerfile'), 'FROM scratch\nCOPY greeting.txt /greeting.txt\n')
-    const [item] = await createHarborBenchmarkAdapter({
-      id: 'case-env',
-      datasetDir: root,
-      source: { name: 'synthetic-case-env', revision: 'local' },
-      grade: gradeHarborPatch(),
-    }).loadAll()
+    const canary = await load(root)
     const lines: string[] = []
-    const tag = await prepareCaseEnvironment(item!, {
+    const tag = await prepareCaseEnvironment(canary, {
       freeFloorBytes: 0,
       log: (line) => lines.push(line),
     })
-    await releaseCaseEnvironment(item!)
-    expect(docker('images', '--format', '{{.Repository}}:{{.Tag}}').split('\n')).not.toContain(tag)
+    const blocker = docker('create', tag, '/greeting.txt').trim()
+    try {
+      await expect(releaseCaseEnvironment(canary)).rejects.toThrow('could not retire owned image tag')
+      expect(docker('image', 'inspect', '-f', '{{.RepoTags}}', tag)).toContain(tag)
+    } finally {
+      docker('rm', blocker)
+      await releaseCaseEnvironment(canary)
+    }
+    const tags = () => docker('images', '--format', '{{.Repository}}:{{.Tag}}').split('\n')
+    expect(tags()).not.toContain(tag)
     expect(lines).toContain(`Harbor case ${id}: shared BuildKit cache deferred to Docker builder GC`)
-  }, 120_000)
 
-  it('is built once for its grades, and released with its build cache', async () => {
+    const released = await load(await dataset(`release-${MARK}`))
+    const live = await load(await dataset(`live-${MARK}`))
+    const parked = await load(await dataset(`parked-${MARK}`))
+    const cases = [released, live, parked]
+    const independent = `standalone-${MARK}`
+    const externalMarker = `${MARK}-standalone`
+    const externalRoot = await dataset(independent, externalMarker)
+    const externalTag = `${independent}:fixture`
+    const imageId = (name: string) => docker('image', 'inspect', '-f', '{{.Id}}', name).trim()
+    const cacheIds = (marker: string) =>
+      docker('buildx', 'du', '--filter', `description~=${marker}`, '--format', 'json')
+        .split('\n')
+        .filter(Boolean)
+        .map((row) => JSON.parse(row).ID as string)
+
+    docker('build', '-q', '-t', externalTag, join(externalRoot, 'tasks', independent, 'environment'))
+    try {
+      const options = { freeFloorBytes: 0, maxLive: cases.length }
+      const firstTag = await prepareCaseEnvironment(released, options)
+      const liveTag = await prepareCaseEnvironment(live, options)
+      const parkedTag = await prepareCaseEnvironment(parked, options)
+      parkCaseEnvironment(parked)
+      const parkedId = imageId(parkedTag)
+      const externalId = imageId(externalTag)
+      const before = cacheIds(MARK)
+      const external = cacheIds(externalMarker)
+      expect(external.length).toBeGreaterThan(0)
+      expect(before.some((record) => !external.includes(record))).toBe(true)
+
+      await releaseCaseEnvironment(released)
+      expect(tags()).not.toContain(firstTag)
+      expect(cacheIds(MARK)).toEqual(expect.arrayContaining(before))
+      expect(docker('run', '--rm', liveTag, 'cat', '/app/greeting.txt').trim()).toBe('hello')
+      expect(await prepareCaseEnvironment(parked, { ...options, expectedImageId: parkedId })).toBe(
+        parkedTag,
+      )
+      expect(imageId(externalTag)).toBe(externalId)
+    } finally {
+      try {
+        await Promise.all(cases.map((item) => releaseCaseEnvironment(item)))
+      } finally {
+        docker('image', 'rm', externalTag)
+      }
+    }
+  }, 300_000)
+
+  it('is built once for its grades, then releases its image tag', async () => {
     const root = await dataset()
     const adapter = createHarborBenchmarkAdapter<{ patch: string }>({
       id: 'case-env',
@@ -113,7 +170,6 @@ describe.skipIf(!harborAndDocker)('a Harbor case environment on a real docker ho
       await releaseCaseEnvironment(task!)
     }
     expect(docker('images', '--format', '{{.Repository}}:{{.Tag}}')).not.toContain(image)
-    expect(docker('buildx', 'du', '--format', 'json')).not.toContain(MARK)
   }, 900_000)
 
   it('keeps at most maxLive case images alive, admitting the next case on a release', async () => {
@@ -145,7 +201,6 @@ describe.skipIf(!harborAndDocker)('a Harbor case environment on a real docker ho
     const tags = docker('images', '--format', '{{.Repository}}:{{.Tag}}')
     expect(tags).not.toContain(image)
     expect(tags).not.toContain(nextImage)
-    expect(docker('buildx', 'du', '--format', 'json')).not.toContain(MARK)
   }, 300_000)
 
   it.each([1, 2])(
@@ -292,7 +347,6 @@ describe.skipIf(!harborAndDocker)('a Harbor case environment on a real docker ho
       expect(new Set(results.map((result) => result.image)).size).toBe(count)
       const tags = docker('images', '--format', '{{.Repository}}:{{.Tag}}')
       for (const { image } of results) expect(tags).not.toContain(image)
-      expect(docker('buildx', 'du', '--format', 'json')).not.toContain(MARK)
     },
     1_800_000,
   )
@@ -349,7 +403,6 @@ describe.skipIf(!harborAndDocker)('a Harbor case environment on a real docker ho
     await expect(preparing).rejects.toThrow(/aborted|timeout/i)
     expect(docker('images', '--format', '{{.Repository}}:{{.Tag}}')).not.toContain(orphan)
     await releaseCaseEnvironment(task!)
-    expect(docker('buildx', 'du', '--format', 'json')).not.toContain(MARK)
   }, 600_000)
 
   it("shares a live owner's image without waiting for build space", async () => {
@@ -378,7 +431,6 @@ describe.skipIf(!harborAndDocker)('a Harbor case environment on a real docker ho
       await releaseCaseEnvironment(first)
       await releaseCaseEnvironment(second)
     }
-    expect(docker('buildx', 'du', '--format', 'json')).not.toContain(MARK)
   }, 600_000)
 
   it('pauses, never fails, while the docker host is below its free-space floor', async () => {
@@ -402,6 +454,5 @@ describe.skipIf(!harborAndDocker)('a Harbor case environment on a real docker ho
     expect(lines[0]).toMatch(
       /^PAUSE host-owned: the local docker host has [\d.]+ GiB free, below the [\d.]+ GiB floor; prepared builds after 0.2 s$/,
     )
-    expect(docker('buildx', 'du', '--format', 'json')).not.toContain(MARK)
   }, 60_000)
 })

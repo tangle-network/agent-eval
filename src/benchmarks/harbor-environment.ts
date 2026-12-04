@@ -1,6 +1,6 @@
 /**
  * The Docker host lifecycle of a Harbor case. An idle case can retain the same tagged image
- * between rounds without holding a live slot. Release removes the tag and its build cache.
+ * between rounds without holding a live slot. Release removes the case tag; Docker manages shared build cache.
  *
  * `prepareCaseEnvironment` keeps at most `maxLive` prepared cases active in this process, admitting
  * cases in call order. It pauses below the Docker host's free-space floor, or reports a capacity
@@ -20,7 +20,6 @@
 
 import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -44,7 +43,7 @@ export interface CaseEnvironmentOptions {
   retentionKey?: string
   /** How long a paused build waits before reading free space again. Default 60 s. */
   recheckMs?: number
-  /** Where pause lines go. Default `console.error`. */
+  /** Receives capacity pauses and cache deferral on release. Defaults to `console.error`. */
   log?: (line: string) => void
   signal?: AbortSignal
 }
@@ -60,9 +59,11 @@ type CaseEnvironment = {
   image: Promise<string>
   environment?: string | null
   retentionKey?: string
+  log?: CaseEnvironmentOptions['log']
 }
 const live = new Map<string, CaseEnvironment>()
 const parked = new Map<string, CaseEnvironment>()
+const releasing = new Map<string, Promise<void>>()
 const waiters: (() => void)[] = []
 const wake = () => {
   for (const resume of waiters.splice(0)) resume()
@@ -97,6 +98,23 @@ function retainedCaseTag(digest: string, retentionKey: string): string {
   return `${digest}-retained-${retentionKey}`
 }
 
+async function removeTag(image: string, env: NodeJS.ProcessEnv): Promise<void> {
+  try {
+    await execute('docker', ['image', 'rm', image], { env })
+  } catch (cause) {
+    // A concurrent release may have already removed this exact tag.
+    const { stdout } = await execute(
+      'docker',
+      ['images', '--filter', `reference=${image}`, '--format', '{{.Repository}}:{{.Tag}}'],
+      { env },
+    )
+    if (stdout.split('\n').includes(image))
+      throw new HarborCaseEnvironmentFault(`Harbor could not retire owned image tag ${image}`, {
+        cause,
+      })
+  }
+}
+
 /**
  * Remove the case's tags whose owner is a dead process of this machine, and return the tags left.
  * Tags of other machines' processes stay, since their liveness is not known here.
@@ -108,8 +126,7 @@ async function reclaimDead(repository: string, env: NodeJS.ProcessEnv): Promise<
     const pid = Number(OWNED.exec(tag)?.[1] ?? process.pid)
     return pid !== process.pid && !alive(pid)
   }
-  for (const tag of tags.filter(dead))
-    await execute('docker', ['image', 'rm', `${repository}:${tag}`], { env }).catch(() => undefined)
+  for (const tag of tags.filter(dead)) await removeTag(`${repository}:${tag}`, env)
   return tags.filter((tag) => !dead(tag))
 }
 
@@ -222,7 +239,7 @@ export async function prepareCaseEnvironment(
   }
   await assertHarborTaskAssets(item.payload)
   const key = item.payload.taskDir
-  while (!live.has(key) && live.size >= maxLive) {
+  while (releasing.has(key) || (!live.has(key) && live.size >= maxLive)) {
     signal?.throwIfAborted()
     await new Promise<void>((resume) => {
       const wakeWaiter = () => {
@@ -248,7 +265,13 @@ export async function prepareCaseEnvironment(
       `Harbor case ${item.id} changed its host, environment or owner`,
     )
   }
-  const entry = existing ?? { host, environment, retentionKey, image: build(item, options) }
+  const entry = existing ?? {
+    host,
+    environment,
+    retentionKey,
+    log: options.log,
+    image: build(item, options),
+  }
   parked.delete(key)
   live.set(key, entry)
   entry.image.catch(() => {
@@ -281,75 +304,52 @@ export function parkCaseEnvironment(item: HarborTaskItem): void {
   wake()
 }
 
-/**
- * Remove the case's tag and its build cache: the records whose step is the Dockerfile's first
- * `RUN` line, and every record built on them. Frees the case's live slot. Another owner's tag of
- * the same image keeps that image, and pruning build cache never removes an image.
- *
- * The prune names the case's records and passes `--all`: without it BuildKit skips every record it
- * reports as shared with an image, and on a busy docker host it reported this case's records shared
- * after the case's last tag was gone, leaving them behind.
- */
-export async function releaseCaseEnvironment(
+async function retireCaseImage(
   item: HarborTaskItem,
-  options: Pick<CaseEnvironmentOptions, 'host' | 'retentionKey'> = {},
-) {
-  const entry = live.get(item.payload.taskDir) ?? parked.get(item.payload.taskDir)
-  if (entry && entry.retentionKey !== options.retentionKey)
-    throw new HarborCaseEnvironmentFault(`Harbor cannot retire another owner's case ${item.id}`)
-  live.delete(item.payload.taskDir)
-  parked.delete(item.payload.taskDir)
-  wake()
+  entry: CaseEnvironment | undefined,
+  options: Pick<CaseEnvironmentOptions, 'host' | 'retentionKey'>,
+): Promise<void> {
   const env = dockerHostEnv(entry?.host ?? options.host)
   const image = await entry?.image.catch(() => undefined)
   const { repository, digest } = await caseImage(item)
   const tags = await reclaimDead(repository, env)
   if (options.retentionKey !== undefined) {
     const tag = retainedCaseTag(digest, options.retentionKey)
-    if (!tags.includes(tag)) return
-    await execute('docker', ['image', 'rm', `${repository}:${tag}`], { env })
-  } else {
-    if (image) await execute('docker', ['image', 'rm', image], { env }).catch(() => undefined)
+    if (tags.includes(tag)) await removeTag(`${repository}:${tag}`, env)
+  } else if (image) {
+    await removeTag(image, env)
   }
-  const dockerfile = await readFile(join(item.payload.taskDir, 'environment/Dockerfile'), 'utf8')
-  const marker = /^RUN\s+(.*?)\s*\\?$/mu.exec(dockerfile)?.[1]
-  if (!marker) return
-  const { stdout } = await execute('docker', ['buildx', 'du', '--format', 'json'], {
-    env,
-    maxBuffer: 1 << 26,
-  })
-  const records = stdout
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as { ID: string; Description?: string; Parents?: string[] })
-  const ids = new Set(records.filter((r) => r.Description?.includes(marker)).map((r) => r.ID))
-  for (let size = -1; size !== ids.size; ) {
-    size = ids.size
-    for (const r of records) if (r.Parents?.some((id) => ids.has(id))) ids.add(r.ID)
+}
+
+/**
+ * Retire the case's image tag. Docker's shared BuildKit records have no exclusive case lease;
+ * the builder's garbage collector owns their lifetime, even after the final case tag is gone.
+ */
+export async function releaseCaseEnvironment(
+  item: HarborTaskItem,
+  options: Pick<CaseEnvironmentOptions, 'host' | 'retentionKey'> = {},
+): Promise<void> {
+  const key = item.payload.taskDir
+  const entry = live.get(key) ?? parked.get(key)
+  if (entry && entry.retentionKey !== options.retentionKey)
+    throw new HarborCaseEnvironmentFault(`Harbor cannot retire another owner's case ${item.id}`)
+
+  const pending = releasing.get(key)
+  if (pending) {
+    await pending
+    return releaseCaseEnvironment(item, options)
   }
-  if (!ids.size) return
-  // Freeze the scope before pruning. BuildKit can retain a parent through a prune
-  // pass; later builds must not expand the set of records this release can remove.
-  const exactIds = [...ids].map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  const filter = `id~=^(${exactIds.join('|')})$`
-  const readback = ['buildx', 'du', '--filter', filter, '--format', 'json']
-  let remaining: { ID: string; Reclaimable: boolean }[] = []
-  for (const delayMs of [0, 250, 1000, 4000]) {
-    if (delayMs) await sleep(delayMs)
-    await execute('docker', ['buildx', 'prune', '-f', '--all', '--filter', filter], { env })
-    const check = await execute('docker', readback, { env })
-    remaining = check.stdout
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line))
-    if (!remaining.length) return
+  // Free the live slot, but keep the exact tag available to retry if Docker refuses removal.
+  parkCaseEnvironment(item)
+  const retirement = retireCaseImage(item, entry, options)
+  releasing.set(key, retirement)
+  try {
+    await retirement
+    parked.delete(key)
+  } finally {
+    releasing.delete(key)
+    wake()
   }
-  // BuildKit marks records in active use unreclaimable, including under --all.
-  // Their owners can release them later. Surface any work this release still owes.
-  const reclaimable = remaining.filter((record) => record.Reclaimable !== false).map((r) => r.ID)
-  if (reclaimable.length) {
-    throw new Error(
-      `BuildKit retained cache records for Harbor case ${item.id}: ${reclaimable.join(', ')}`,
-    )
-  }
+  const log = entry?.log ?? console.error
+  log(`Harbor case ${item.id}: shared BuildKit cache deferred to Docker builder GC`)
 }
