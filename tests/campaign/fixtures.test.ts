@@ -6,6 +6,7 @@ import {
   type DispatchFn,
   discoverEvalFixtures,
   type EvalFixtureScenario,
+  type JudgeConfig,
   loadEvalFixture,
   loadEvalFixtureScenarios,
   planEvalFixtureRun,
@@ -91,11 +92,13 @@ describe('eval fixture UX', () => {
     expect(fixture.packageJsonPath).toBeUndefined()
   })
 
-  it('plans fixture campaigns before and after cached runs', async () => {
+  it('executes the previewed judged manifest and invalidates its cached cells on judge revision', async () => {
     writeFixture('alpha', { prompt: 'Fix alpha' })
     writeFixture('beta', { prompt: 'Fix beta' })
 
+    let dispatchCalls = 0
     const dispatch: DispatchFn<EvalFixtureScenario, FixtureArtifact> = async (scenario, ctx) => {
+      dispatchCalls += 1
       const paid = await ctx.cost.runPaidCall({
         actor: 'fixture-agent',
         model: 'fixture-model',
@@ -111,32 +114,50 @@ describe('eval fixture UX', () => {
       return paid.value
     }
 
-    const before = planEvalFixtureRun<FixtureArtifact>({
-      evalsDir,
-      runDir,
-      dispatchRef: 'fixture-dispatch',
-    })
+    const judge: JudgeConfig<FixtureArtifact, EvalFixtureScenario> = {
+      name: 'fixture-fingerprint',
+      dimensions: [{ key: 'match', description: 'Artifact identifies its source fixture.' }],
+      judgeVersion: '1',
+      score({ artifact, scenario }) {
+        const match = Number(artifact.fingerprint === scenario.fingerprint)
+        return { dimensions: { match }, composite: match, notes: scenario.fixtureName }
+      },
+    }
+    const fixtureOptions = { fingerprintConfig: { dispatchRef: 'fixture-dispatch' } }
+    const campaign = { runDir, dispatchRef: 'fixture-dispatch', judges: [judge] }
+    const plan = (judges = campaign.judges) =>
+      planEvalFixtureRun<FixtureArtifact>({ ...campaign, ...fixtureOptions, evalsDir, judges })
+    const before = plan()
     expect(before.totalCells).toBe(2)
     expect(before.cellsToRun).toBe(2)
     expect(before.cellsCached).toBe(0)
     expect(before.fixtures.map((fixture) => fixture.fixtureName)).toEqual(['alpha', 'beta'])
 
-    const scenarios = loadEvalFixtureScenarios(evalsDir)
-    await runCampaign({
-      scenarios,
-      dispatch,
-      dispatchRef: 'fixture-dispatch',
-      runDir,
-    })
+    const scenarios = loadEvalFixtureScenarios(evalsDir, fixtureOptions)
+    const run = (judges = campaign.judges, expectedManifestHash = before.manifestHash) =>
+      runCampaign({ ...campaign, scenarios, dispatch, judges, expectedManifestHash })
+    const first = await run()
+    expect(first.manifestHash).toBe(before.manifestHash)
+    expect(first.aggregates.byJudge[judge.name]?.mean).toBe(1)
+    expect(first.cells.every((cell) => !cell.cached)).toBe(true)
 
-    const after = planEvalFixtureRun<FixtureArtifact>({
-      evalsDir,
-      runDir,
-      dispatchRef: 'fixture-dispatch',
-    })
+    const after = plan()
+    expect(after.manifestHash).toBe(first.manifestHash)
     expect(after.cellsToRun).toBe(0)
     expect(after.cellsCached).toBe(2)
     expect(after.cells.every((cell) => existsSync(cell.cachePath))).toBe(true)
+
+    expect((await run()).cells.every((cell) => cell.cached)).toBe(true)
+    const revised = [{ ...judge, judgeVersion: '2' }]
+    const changed = plan(revised)
+    expect(changed.manifestHash).not.toBe(first.manifestHash)
+    expect(changed).toMatchObject({ cellsCached: 0, cellsToRun: 2 })
+    await expect(run(revised)).rejects.toThrow(/manifest differs from the supplied preview/)
+    expect(dispatchCalls).toBe(2)
+    const rerun = await run(revised, changed.manifestHash)
+    expect(rerun.manifestHash).toBe(changed.manifestHash)
+    expect(rerun.cells.every((cell) => !cell.cached)).toBe(true)
+    expect(dispatchCalls).toBe(4)
   })
 })
 

@@ -30,11 +30,7 @@ The stack context matters only if you adopt more of it later.
 
 ## The dependency rule
 
-This section is the public rationale.
-The enforceable maintainer rule lives in [`AGENTS.md`](../AGENTS.md#dependency-and-evidence-boundaries).
-
-**`agent-eval` has zero upward dependencies on a consumer.**
-This is what keeps the package reusable outside our own stack: nothing in here imports from `agent-runtime`, `agent-knowledge`, or `sandbox`, whether at runtime, in development dependencies, or as type-only imports.
+The [package boundary check](../scripts/check-package-boundaries.mjs) keeps Eval usable independently of its consumers.
 
 The placement test for any shared type: *does this concept make sense without a running agent loop?*
 

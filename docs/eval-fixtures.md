@@ -53,35 +53,7 @@ Use `validation: 'none'` for prompt-only corpora.
 
 ## Minimal Flow
 
-```ts
-const scenarios = loadEvalFixtureScenarios('evals', {
-  fingerprintConfig: {
-    model: 'claude-sonnet-5-5',
-    tools: ['shell', 'edit'],
-  },
-})
-
-const plan = planEvalFixtureRun({
-  evalsDir: 'evals',
-  runDir: '.agent-eval/runs/coding',
-  dispatchRef: 'codex/sandbox/v1',
-  fingerprintConfig: {
-    model: 'claude-sonnet-5-5',
-    tools: ['shell', 'edit'],
-  },
-})
-
-if (plan.cellsToRun > 0) {
-  await runCampaign({
-    scenarios,
-    dispatch,
-    dispatchRef: 'codex/sandbox/v1',
-    judges,
-    runDir: '.agent-eval/runs/coding',
-    expectUsage: 'assert',
-  })
-}
-```
+The [runnable fixture example](../examples/eval-fixtures-quickstart/index.ts) previews a judged campaign, passes its manifest hash to the executor and checks which cells can be reused on the next run.
 
 `dispatchRef` is part of the campaign manifest. Change it when the dispatch's
 real behavior changes: model, tool set, sandbox profile, prompt wrapper, or
@@ -99,9 +71,6 @@ Agents should add capability in this order:
    sandbox run.
 6. Add or tune judges only after deterministic checks exist.
 7. Run `planEvalFixtureRun()` before `runCampaign()` and report the counts.
-
-Do not add a parallel cache. `runCampaign` stores `manifestHash` on each cached
-cell and refuses stale reuse.
 
 ## Example
 

@@ -54,6 +54,8 @@ export interface RunCampaignOptions<TScenario extends Scenario, TArtifact> {
    * prompts, tools, or external config.
    */
   dispatchRef?: string
+  /** When supplied, refuse work if the current campaign differs from its preview. */
+  expectedManifestHash?: string
   judges?: JudgeConfig<TArtifact, TScenario>[]
   /** Required for reproducibility. Default 42. */
   seed?: number
@@ -333,6 +335,16 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
   if (typeof opts.runDir !== 'string' || opts.runDir.trim().length === 0) {
     throw new Error('runCampaign: runDir is required and must be a non-empty string')
   }
+  const manifestHash = computeManifestHash({
+    scenarios: opts.scenarios,
+    judges: judges as unknown as JudgeConfig<unknown>[],
+    dispatchRef: dispatchRefFor(opts.dispatch, opts.dispatchRef),
+    seed,
+    reps,
+  })
+  if (opts.expectedManifestHash !== undefined && opts.expectedManifestHash !== manifestHash) {
+    throw new Error('runCampaign: campaign manifest differs from the supplied preview')
+  }
   opts.runDir = resolveRunDir(opts.runDir, opts.repo)
   storage.ensureDir(opts.runDir)
   const costLedger =
@@ -347,13 +359,6 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
   }
   const maxConcurrency = opts.maxConcurrency ?? 2
 
-  const manifestHash = computeManifestHash({
-    scenarios: opts.scenarios,
-    judges: judges as unknown as JudgeConfig<unknown>[],
-    dispatchRef: dispatchRefFor(opts.dispatch, opts.dispatchRef),
-    seed,
-    reps,
-  })
   const splitDigest = campaignSplitDigest(opts.scenarios, reps)
 
   const startedAt = now()
