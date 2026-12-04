@@ -174,9 +174,10 @@ try {
 
   symlinkSync(packageDir, join(appDir, 'node_modules', '@tangle-network', 'agent-eval'), 'dir')
   verifyDistTypeRuntimeAgreement(packageJson, appDir)
-  const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8')
-  const quickstart = readme.match(/## Quickstart[\s\S]*?```ts\n([\s\S]*?)\n```/)?.[1]
-  if (!quickstart) throw new Error('README quickstart TypeScript block was not found')
+  const readme = readFileSync(join(packageDir, 'README.md'), 'utf8')
+  const quickstartPath = './examples/evaluate-a-change/index.ts'
+  if (!readme.includes(`](${quickstartPath})`)) throw new Error('Packed README must link to its runnable quickstart')
+  const quickstart = readFileSync(join(packageDir, quickstartPath), 'utf8')
   writeFileSync(join(appDir, 'quickstart.ts'), `${quickstart}
     for (const [result, expected] of [[baseline, 0], [candidate, 1]] as const) {
       const distribution = result.aggregates.byJudge['ticket-id']?.distribution
