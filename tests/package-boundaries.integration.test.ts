@@ -27,6 +27,7 @@ it('accepts a downstream name as data and rejects package declarations and modul
       JSON.stringify({
         devDependencies: { runtime: 'npm:@tangle-network/agent-runtime@^1.0.0' },
         peerDependencies: { '@tangle-network/agent-knowledge': '*' },
+        optionalDependencies: { box: 'npm:@tangle-network/sandbox@^1.0.0' },
       }),
     )
     writeFileSync(
@@ -37,11 +38,17 @@ it('accepts a downstream name as data and rejects package declarations and modul
       join(root, 'src', 'adapter.ts'),
       "export type { T } from '@tangle-network/agent-knowledge'\n",
     )
+    writeFileSync(
+      join(root, 'examples', 'box.ts'),
+      "import type { Session } from '@tangle-network/sandbox/runtime'\n",
+    )
     const rejected = check()
     expect(rejected.status).toBe(1)
     for (const edge of [
       'devDependencies.runtime',
       'peerDependencies.@tangle-network/agent-knowledge',
+      'optionalDependencies.box',
+      'examples/box.ts: @tangle-network/sandbox/runtime',
       'tests/consumer.ts: @tangle-network/agent-runtime/kernel',
       'src/adapter.ts: @tangle-network/agent-knowledge',
     ])
