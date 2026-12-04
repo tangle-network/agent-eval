@@ -14,8 +14,6 @@ Use it before you spend on an A/B comparison, not after.
 pnpm tsx examples/sealed-experiment/index.ts
 ```
 
-No API key is required.
-
 ## What it does
 
 1. `ExperimentSpec` states the arms, the outcome, the admission funnel, the estimand, the interval, and the decision table.

@@ -1,8 +1,6 @@
 # Tinker rollout sink and scripted Harbor dry run
 
-This recipe consumes the existing canonical rollout ledger. Tinker owns sampling,
-`forward_backward` and `optim_step`; the caller owns environment execution and its
-verifier. Eval adds neither a model client nor a training loop.
+Consumes the canonical rollout ledger. Tinker owns sampling, `forward_backward`, and `optim_step`; the caller owns environment execution and its verifier. Eval adds neither a model client nor a training loop.
 
 `toTinkerDatumRows` projects one captured model step into Tinker's text Datum. Supply
 an offline decoder for the exact captured model and an explicit advantage callback.
@@ -43,20 +41,20 @@ is discovered or read by the sink.
 `RolloutLine` and retains its exact environment/base/head/verifier artifacts. Its
 Harbor grade callback must run the task's real deterministic verifier. Loading a
 task directory proves neither a runnable image nor a green verifier. The recipe
-requires exactly20 tasks and records every returned attempt in `writeRolloutLedger`;
+requires exactly 20 tasks and records every returned attempt in `writeRolloutLedger`;
 unknown verifier results fail, never become zero. While the verifier runs, the
 persisted attempt has reward `null`; only its returned score and verifier identity
 are admitted into the canonical reward fields. Scripted actions do not have
 model sampling logprobs, so this dry run emits no trainable Datums and does not
 fabricate them as zeros.
 
-Current cleanup intake has **zero verified runnable environments**. Thus the real
-20-environment dry run is **blocked**, not completed by20 PR metadata rows or
-synthetic rewards. The recipe is prepared for the separately owned Harbor task
+Current cleanup intake has **zero verified runnable environments**. The real
+20-environment dry run is **blocked**, not completed by 20 PR metadata rows or
+synthetic rewards. The recipe waits on the separately owned Harbor task
 writer/executor once exact environment identities, resource admission and trusted
 verification are available. No sandbox, provider request or training has run.
 
-Official sources reviewed for this adapter:
+Official format sources (external; qualify before paid ops):
 
 - [Tinker loss layout and accepted RL tensors](https://tinker-docs.thinkingmachines.ai/tinker/losses/)
 - [Datum](https://tinker-docs.thinkingmachines.ai/tinker/api-reference/types/datum/)
@@ -64,6 +62,4 @@ Official sources reviewed for this adapter:
 - [TensorData](https://tinker-docs.thinkingmachines.ai/tinker/api-reference/types/tensordata/)
 - [Cookbook environment lifecycle](https://tinker-docs.thinkingmachines.ai/tutorials/cookbook-abstractions/env-and-envgroupbuilder/)
 
-These sources define the external format; current client qualification remains
-required before any paid operation. No Tinker SDK dependency, paid request,
-`forward_backward`, `optim_step`, weight update or model sampling is performed.
+No Tinker SDK dependency, paid request, `forward_backward`, `optim_step`, weight update or model sampling is performed.

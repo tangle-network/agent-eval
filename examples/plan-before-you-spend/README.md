@@ -14,9 +14,6 @@ Use it also when a run failed partway and you must decide what to rerun.
 pnpm tsx examples/plan-before-you-spend/index.ts
 ```
 
-No API key is required.
-The example writes its cache into a temporary directory.
-
 ## What it does
 
 1. `planCampaignRun()` prints the cell schedule before any work starts.

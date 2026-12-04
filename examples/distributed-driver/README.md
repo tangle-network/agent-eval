@@ -15,10 +15,6 @@ pnpm tsx examples/distributed-driver/worker.ts
 pnpm tsx examples/distributed-driver/driver.ts
 ```
 
-The coordinator POSTs each scenario to the worker over HTTP, the worker
-returns the artifact, the substrate aggregates judge scores as if
-everything were in-process.
-
 ## Multi-region fan-out
 
 Start three workers (different ports, different machines, different

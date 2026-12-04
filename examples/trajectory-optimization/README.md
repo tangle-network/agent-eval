@@ -1,16 +1,10 @@
 # Improve A Surface With A Custom Candidate Generator
 
-This offline example runs a caller-owned `SurfaceProposer` through `runImprovementLoop()`.
-It measures candidates on training cases and evaluates the selected candidate on a separate holdout set.
-
 ## Run
 
 ```sh
 pnpm exec tsx examples/trajectory-optimization/index.ts
 ```
-
-No API key is required.
-The agent echoes the candidate surface and the judge checks for one required directive.
 
 ## What It Shows
 

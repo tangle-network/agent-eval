@@ -17,14 +17,6 @@ When a cost ceiling is configured, a fifth check applies:
 Candidate and baseline rows pair only on the same `(experimentId, scenarioId, seed)` identity.
 Missing or duplicate identities fail loudly, and unmatched rows are reported in the decision evidence instead of being paired by input order.
 
-The example walks through three decisions:
-
-- a clean win that promotes,
-- a coverage rejection (too few runs),
-- the overfit pattern: search 0.95, holdout near 0.70. The candidate improves
-  on holdout, but its search-to-holdout gap exceeds the allowed increase.
-  The gate refuses to ship it.
-
 The example uses 20 paired holdout observations for the two decisions that
 estimate a continuous difference. The current mean estimator requires 20 pairs,
 even when `minProductiveRuns` is set lower.

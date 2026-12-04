@@ -91,21 +91,6 @@ The [implementation](./index.ts) records the selected recipe and limits with the
 
 ## Control work and spend
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `GEPA_MAX_EVALUATIONS` | SkillOpt core plan size, initially `33` | Maximum GEPA candidate-case evaluations. |
-| `SKILLOPT_MAX_EVALUATIONS` | Core plan size, initially `33` | Maximum SkillOpt candidate-case evaluations. |
-| `SKILLOPT_EPOCHS`, `SKILLOPT_BATCH_SIZE` | `2`, `2` | Trainer settings that determine the default evaluation plan. |
-| `MAX_OPTIMIZER_MODEL_COST_USD` | `5` | Default optimizer model spend limit per method. |
-| `GEPA_MAX_PROPOSER_COST_USD` | `5` | GEPA proposer ceiling, allocated across recipe stages. |
-| `GEPA_MAX_MODEL_COST_USD`, `SKILLOPT_MAX_MODEL_COST_USD` | `MAX_OPTIMIZER_MODEL_COST_USD` | Model spend limits for each optimizer. |
-| `GEPA_MAX_MODEL_REQUESTS`, `SKILLOPT_MAX_MODEL_REQUESTS` | `100` | Maximum model requests per optimizer. |
-| `MAX_TOTAL_COST_USD` | `20` | Shared ledger ceiling for search and final evaluation across all methods. |
-| `OPTIMIZATION_CONCURRENCY` | `1` | Methods allowed to search concurrently. |
-| `LLM_MAX_TOKENS` | `1000` | Worker output cap; allow extra headroom for reasoning models. |
-| `CALL_TIMEOUT_MS` | `30000` | Worker timeout per call. |
-| `OPTIMIZER_PYTHON` | `python` | Python executable containing the bridge and selected optimizers. |
-
 When both methods run, the script requires matching candidate-case evaluation limits.
 Model request and spend limits share defaults but can be overridden separately; record any differences.
 The shared whole-run ceiling can still exhaust before a later method or final evaluation finishes.

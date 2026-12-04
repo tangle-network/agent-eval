@@ -8,7 +8,6 @@ The report gives one decision (keep, cut or inconclusive), the clause that decid
 pnpm tsx examples/skill-eval/index.ts
 ```
 
-The agent and the judge in this example are simulated, so it runs offline and prints the same report every time.
 It walks through two suites:
 
 - 24 cases where the baseline passes 10 and the unit reaches 9 more. Judges prefer `with` over `without` and over the control: **keep**.

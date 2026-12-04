@@ -13,8 +13,6 @@ pnpm exec tsx examples/evaluation-integrity/index.ts
 The search evaluates two arithmetic behaviors and selects the one that adds correctly.
 Forty source tasks have two variants each.
 The final comparison keeps source families separate from candidate selection.
-The script checks the selected surface, observed lift, gate decision, cost, and durable exposure record.
-
 Outputs appear under `.agent-eval/evaluation-integrity-example/`:
 
 - `audit-controls.json` contains the executed good and bad controls.
