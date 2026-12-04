@@ -1,9 +1,5 @@
 # Search a pool of designs
 
-This example searches four retrieval settings against a baseline with `runDesignSearch`.
-A design is a program another package runs; this package stores it, digests it and measures it through the `run` callback.
-The callback here scores each setting from a fixed quality plus a per-question spread, so no API key or model call is required.
-
 ## Run
 
 From the repository root:
@@ -12,8 +8,6 @@ From the repository root:
 pnpm install --frozen-lockfile
 pnpm exec tsx examples/design-search/index.ts
 ```
-
-It prints each design's final status, the claim's decision with the design it selected, the cells its plan expected against the cells that ran, the effect to report for the selected design, the result of making the claim again from the ledger, and the ledger's path.
 
 ## What the search does
 

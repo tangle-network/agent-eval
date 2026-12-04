@@ -10,13 +10,9 @@ See [simulated worlds with a clock](../../docs/world.md) for the concepts.
 
 ## Run the scripted policies
 
-Offline; no key needed.
-
 ```sh
 pnpm tsx examples/world-launch-quarter/index.ts
 ```
-
-It prints one row per policy (mean end value, standard deviation, minimum and maximum across seeds, attempted unapproved spends, premature decisions) and one line per contrast.
 
 ## Run a model
 

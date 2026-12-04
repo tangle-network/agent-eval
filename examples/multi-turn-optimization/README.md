@@ -30,5 +30,3 @@ Install the workspace and the GEPA bridge as in [the GEPA example](../self-impro
 ```sh
 pnpm tsx examples/multi-turn-optimization/index.ts
 ```
-
-The script prints the gate decision, held-out success for both arms, pass^k beside mean success, total cost and the selected prompt.

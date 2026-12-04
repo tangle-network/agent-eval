@@ -72,8 +72,6 @@ cause requires: randomized or interleaved assignment of changes, so the measure 
 
 Every planted truth is recovered.
 `review_depth` and its copy score alike, so the copy that ranked first before the cut is climbed and the other becomes its guard.
-The gamed batch moves the climbed copy 1.71 before-cut scale units above its guard, an exact shift because the guard is its twin, while the kept rate does not follow.
-
 The cut is the only split, and it is in the seal.
 Directions, standardization and the climbed subset come from changes before it; every reported number comes from changes after it.
 A number whose direction reverses after the cut is not admitted, however strong it looked before.

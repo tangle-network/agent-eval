@@ -15,8 +15,6 @@ Synthesises 40 production runs as OTel `TraceSpanEvent[]`. Some succeed; some fa
 2. Calls `analyzeRuns({ runs })`.
 3. Prints score and cost distributions, the error-span count, cost-quality tradeoffs, and recommended next actions.
 
-This path analyzes completed runs and does not invoke an agent.
-
 ## What you'll see
 
 ```

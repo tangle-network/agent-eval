@@ -1,9 +1,6 @@
 # Examples
 
-Start with [`evaluate-a-change`](./evaluate-a-change/).
-It is the smallest complete path: cases in, scores out.
-
-Install and build from the repository root, then run the first offline example:
+Start with [`evaluate-a-change`](./evaluate-a-change/) — cases in, scores out.
 
 ```sh
 pnpm install
@@ -40,7 +37,7 @@ pnpm exec tsx examples/evaluate-a-change/index.ts
 | Search a pool of designs to a sealed claim | [`design-search`](./design-search/) | Offline |
 | Compare official GEPA and SkillOpt | [`compare-optimization-methods`](./compare-optimization-methods/) | Python optimizer packages and an LLM endpoint |
 
-See [`compare-optimization-methods`](./compare-optimization-methods/) for install, run, and GEPA recipes.
+Install and run details: [`compare-optimization-methods`](./compare-optimization-methods/).
 
 ## Prove A Result
 
@@ -69,7 +66,7 @@ See [`compare-optimization-methods`](./compare-optimization-methods/) for instal
 | Project captured rollout tokens to Tinker and prepare a scripted Harbor dry run | [`tinker-rollouts`](./tinker-rollouts/) |
 | Fine-tune through Prime Intellect | [`fine-tune-with-prime-rl`](./fine-tune-with-prime-rl/) |
 
-The AppWorld comparison requires separate AppWorld and optimizer Python environments, plus an LLM endpoint.
+AppWorld needs separate AppWorld and optimizer Python environments plus an LLM endpoint.
 
 The GSM8K comparison reads a local dataset file from `AGENT_EVAL_GSM8K_PATH`.
 Produce it from the GSM8K test split with Python and `datasets`:
@@ -101,5 +98,4 @@ Each output line holds `{id, question, answer}` — the exact shape [`benchmarks
 | Run setup, execution, and scoring in one work directory | [`same-sandbox-harness`](./same-sandbox-harness/) |
 | Receive shipped search ledgers and trace spans | [`hosted-ingest-server`](./hosted-ingest-server/) |
 
-`_shared/` holds fixtures reused by several examples.
-It is not a standalone example.
+`_shared/` holds fixtures reused by several examples. It is not a standalone example.

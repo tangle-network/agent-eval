@@ -1,7 +1,7 @@
 # Where evidence lives
 
-One home, one shape, one index.
-This directory is the canonical registry for measured claims about our agents, prompts, policies, and instruments — the numbers that used to rot in per-repo docs, `.evolve/` diaries, results directories, PR comments, and gists.
+Canonical registry for measured claims about agents, prompts, policies, and instruments.
+Numbers that used to live in per-repo docs, `.evolve/` diaries, results dirs, PR comments, and gists belong here.
 
 ## The rule
 

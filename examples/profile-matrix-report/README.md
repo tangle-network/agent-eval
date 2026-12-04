@@ -11,9 +11,6 @@ It runs doubling case batches, drops a profile once its paired interval against 
 
 ## How to run it
 
-This example converts cells you already ran, one JSONL file per cell, into records and renders the page.
-No model is called.
-
 ```sh
 pnpm tsx examples/profile-matrix-report/index.ts <rows-dir> \
   --truth <truth.json> --label <field> --slice <field> --cluster <field> \

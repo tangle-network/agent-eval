@@ -32,9 +32,6 @@ baseline: 0
 candidate: 1
 ```
 
-The example prints each mean.
-The returned aggregates also contain counts, intervals, and score distributions.
-
 ## Why it is built this way
 
 The surface is the only value that changes between the two calls.
