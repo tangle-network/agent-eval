@@ -82,21 +82,25 @@ describe.skipIf(!harborAndDocker)('a Harbor case environment on a real docker ho
     await writeFile(join(context, 'Dockerfile'), 'FROM scratch\nCOPY greeting.txt /greeting.txt\n')
     const canary = await load(root)
     const lines: string[] = []
+    const retentionKey = randomUUID().replaceAll('-', '').repeat(2)
     const tag = await prepareCaseEnvironment(canary, {
+      retentionKey,
       freeFloorBytes: 0,
       log: (line) => lines.push(line),
     })
+    await rm(context, { recursive: true })
+    const release = () => releaseCaseEnvironment(canary, { retentionKey })
     const blocker = docker('create', tag, '/greeting.txt').trim()
     try {
-      await expect(releaseCaseEnvironment(canary)).rejects.toThrow('could not retire owned image tag')
+      await expect(release()).rejects.toThrow('could not retire owned image tag')
       expect(docker('image', 'inspect', '-f', '{{.RepoTags}}', tag)).toContain(tag)
     } finally {
       docker('rm', blocker)
-      await releaseCaseEnvironment(canary)
+      await Promise.all([release(), release()])
     }
     const tags = () => docker('images', '--format', '{{.Repository}}:{{.Tag}}').split('\n')
     expect(tags()).not.toContain(tag)
-    expect(lines).toContain(`Harbor case ${id}: shared BuildKit cache deferred to Docker builder GC`)
+    expect(lines).toEqual([`Harbor case ${id}: shared BuildKit cache deferred to Docker builder GC`])
 
     const released = await load(await dataset(`release-${MARK}`))
     const live = await load(await dataset(`live-${MARK}`))

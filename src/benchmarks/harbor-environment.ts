@@ -63,7 +63,7 @@ type CaseEnvironment = {
 }
 const live = new Map<string, CaseEnvironment>()
 const parked = new Map<string, CaseEnvironment>()
-const releasing = new Map<string, Promise<void>>()
+const releasing = new Map<string, Map<string, Promise<void>>>()
 const waiters: (() => void)[] = []
 const wake = () => {
   for (const resume of waiters.splice(0)) resume()
@@ -80,13 +80,18 @@ const alive = (pid: number) => {
   }
 }
 
+const caseRepository = (item: HarborTaskItem) => `harbor-case/${item.payload.dir.toLowerCase()}`
+
 /** `harbor-case/<task dir>` and the digest of every file under `environment/`. */
-async function caseImage(item: HarborTaskItem): Promise<{ repository: string; digest: string }> {
+async function caseImage(
+  item: HarborTaskItem,
+  pinnedDigest?: string | null,
+): Promise<{ repository: string; digest: string }> {
   const dir = join(item.payload.taskDir, 'environment')
-  const digest = await harborDirectoryDigest(dir)
+  const digest = pinnedDigest ?? (await harborDirectoryDigest(dir))
   if (!digest) throw new Error('Harbor task has no environment directory')
   return {
-    repository: `harbor-case/${item.payload.dir.toLowerCase()}`,
+    repository: caseRepository(item),
     digest: digest.slice('sha256:'.length, 'sha256:'.length + 16),
   }
 }
@@ -311,13 +316,13 @@ async function retireCaseImage(
 ): Promise<void> {
   const env = dockerHostEnv(entry?.host ?? options.host)
   const image = await entry?.image.catch(() => undefined)
-  const { repository, digest } = await caseImage(item)
-  const tags = await reclaimDead(repository, env)
-  if (options.retentionKey !== undefined) {
-    const tag = retainedCaseTag(digest, options.retentionKey)
-    if (tags.includes(tag)) await removeTag(`${repository}:${tag}`, env)
-  } else if (image) {
+  const repository = image?.split(':')[0] ?? caseRepository(item)
+  await reclaimDead(repository, env)
+  if (image) {
     await removeTag(image, env)
+  } else if (options.retentionKey !== undefined) {
+    const { digest } = await caseImage(item, item.payload.assetIdentity?.components.environment)
+    await removeTag(`${repository}:${retainedCaseTag(digest, options.retentionKey)}`, env)
   }
 }
 
@@ -331,23 +336,33 @@ export async function releaseCaseEnvironment(
 ): Promise<void> {
   const key = item.payload.taskDir
   const entry = live.get(key) ?? parked.get(key)
-  if (entry && entry.retentionKey !== options.retentionKey)
+  if (
+    entry &&
+    (entry.retentionKey !== options.retentionKey ||
+      (options.host !== undefined && entry.host !== options.host))
+  )
     throw new HarborCaseEnvironmentFault(`Harbor cannot retire another owner's case ${item.id}`)
 
-  const pending = releasing.get(key)
-  if (pending) {
-    await pending
-    return releaseCaseEnvironment(item, options)
-  }
+  const owner = JSON.stringify([
+    entry?.host ?? options.host,
+    options.retentionKey,
+    entry?.environment ?? item.payload.assetIdentity?.components.environment,
+  ])
+  const retirements = releasing.get(key) ?? new Map<string, Promise<void>>()
+  const pending = retirements.get(owner)
+  if (pending) return pending
+
   // Free the live slot, but keep the exact tag available to retry if Docker refuses removal.
   parkCaseEnvironment(item)
   const retirement = retireCaseImage(item, entry, options)
-  releasing.set(key, retirement)
+  retirements.set(owner, retirement)
+  releasing.set(key, retirements)
   try {
     await retirement
-    parked.delete(key)
+    if (parked.get(key) === entry) parked.delete(key)
   } finally {
-    releasing.delete(key)
+    retirements.delete(owner)
+    if (retirements.size === 0) releasing.delete(key)
     wake()
   }
   const log = entry?.log ?? console.error
