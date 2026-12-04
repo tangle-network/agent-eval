@@ -2,7 +2,11 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import ts from 'typescript'
 
-const consumers = ['@tangle-network/agent-runtime', '@tangle-network/agent-knowledge']
+const consumers = [
+  '@tangle-network/agent-runtime',
+  '@tangle-network/agent-knowledge',
+  '@tangle-network/sandbox',
+]
 const sections = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']
 const violations = []
 

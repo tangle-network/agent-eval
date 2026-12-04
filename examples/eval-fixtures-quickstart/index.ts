@@ -4,6 +4,7 @@
  * Run with: pnpm tsx examples/eval-fixtures-quickstart/index.ts
  */
 
+import { strict as assert } from 'node:assert'
 import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -57,34 +58,26 @@ const judge: JudgeConfig<FixtureArtifact, EvalFixtureScenario> = {
 async function main() {
   rmSync(runDir, { recursive: true, force: true })
 
-  const before = planEvalFixtureRun<FixtureArtifact>({
-    evalsDir,
-    runDir,
-    dispatchRef,
-    judges: [judge],
-    fingerprintConfig: { dispatchRef },
-  })
+  const campaign = { runDir, dispatchRef, judges: [judge] }
+  const fixtureOptions = { fingerprintConfig: { dispatchRef } }
+  const preview = () =>
+    planEvalFixtureRun<FixtureArtifact>({ evalsDir, ...campaign, ...fixtureOptions })
+
+  const before = preview()
   console.log(`Before: ${before.cellsToRun} to run / ${before.cellsCached} cached`)
 
-  const scenarios = loadEvalFixtureScenarios(evalsDir, {
-    fingerprintConfig: { dispatchRef },
-  })
   const result = await runCampaign({
-    scenarios,
+    ...campaign,
+    scenarios: loadEvalFixtureScenarios(evalsDir, fixtureOptions),
     dispatch,
-    dispatchRef,
-    judges: [judge],
-    runDir,
+    expectedManifestHash: before.manifestHash,
     expectUsage: 'off',
   })
-
-  const after = planEvalFixtureRun<FixtureArtifact>({
-    evalsDir,
-    runDir,
-    dispatchRef,
-    judges: [judge],
-    fingerprintConfig: { dispatchRef },
-  })
+  assert.equal(result.manifestHash, before.manifestHash)
+  const after = preview()
+  assert.equal(after.manifestHash, result.manifestHash)
+  assert.equal(after.cellsToRun, 0)
+  assert.equal(after.cellsCached, result.cells.length)
 
   console.log(`After:  ${after.cellsToRun} to run / ${after.cellsCached} cached`)
   console.log(`Mean:   ${result.aggregates.byJudge['fixture-completion']?.mean.toFixed(3)}`)
