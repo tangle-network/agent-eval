@@ -143,6 +143,8 @@ export async function plateau(options: SimOptions, seeds: number) {
     ),
     perSeed: rows.map((row) => ({
       seed: row.seed,
+      cells: { incumbent: row.incumbent.cells, draftOnPlateau: row['draft-on-plateau'].cells },
+      bestQuality: { incumbent: row.incumbent.best, draftOnPlateau: row['draft-on-plateau'].best },
       incumbent: [row.incumbent.kept, row.incumbent.plateau, row.incumbent.basins],
       draftOnPlateau: [
         row['draft-on-plateau'].kept,
@@ -308,6 +310,8 @@ export async function adaptive(options: SimOptions, seeds: number, calibrationSe
       rows.map((row) => row.adaptive.cells - row.asha.cells),
       'lower',
     ),
+    // Equal winners can still cost different numbers of cells. Retain every pair.
+    perSeed: rows,
     differing: rows
       .filter((row) => row.asha.kept !== row.adaptive.kept)
       .map((row) => ({

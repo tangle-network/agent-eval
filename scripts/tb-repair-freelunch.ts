@@ -25,7 +25,7 @@
  */
 
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -33,6 +33,7 @@ import { type ContinuationMessage, type ContinuationRollout, createDockerContinu
 import { MINI_SWE_SYSTEM_MESSAGE, renderInstanceMessage, renderObservation } from '../src/trace-repair/mini-swe-scaffold'
 import { testSuiteDigest } from '../src/trace-repair/test-oracle'
 import type { RecordedTrajectoryStep } from '../src/trajectory-replay/steps'
+import { immutableImageId, pinnedRepairImage, verifyStopPointImage } from './tb-repair-image'
 import { routerContinuationModel } from './tb-repair-freelunch-model'
 import { readTerminalBenchTestSuite } from './terminal-bench-test-suite'
 
@@ -124,25 +125,12 @@ function loadSuite(task: string): TestSuiteFile[] {
 }
 
 async function loadTask(name: string): Promise<TaskFixture> {
-  const tag = `alexgshaw/${name}:20251031`
-  const { stdout: workdir } = await run('docker', [
-    'image',
-    'inspect',
-    tag,
-    '--format',
-    '{{.Config.WorkingDir}}',
-  ])
-  const { stdout: digest } = await run('docker', [
-    'image',
-    'inspect',
-    tag,
-    '--format',
-    '{{index .RepoDigests 0}}',
-  ])
+  const image = pinnedRepairImage(name)
+  const { stdout: workdir } = await run('docker', ['image', 'inspect', image, '--format', '{{.Config.WorkingDir}}'])
   const suite = loadSuite(name)
   return {
     name,
-    image: digest.trim(),
+    image,
     cwd: workdir.trim() || '/app',
     suite,
     suiteDigest: testSuiteDigest(suite),
@@ -171,6 +159,7 @@ function taskOracle(task: TaskFixture): TestOracle {
 async function startNetworkedContainer(image: string, name: string): Promise<string> {
   await run('docker', [
     'run',
+    '--pull=never',
     '-d',
     '--name',
     name,
@@ -306,8 +295,10 @@ function slug(rowId: string): string {
 }
 
 interface StopPoint {
-  /** Image holding the state the recording stopped at. */
+  /** The owned cache tag is used for cleanup. Execution uses its immutable image ID. */
   image: string
+  imageId: string
+  baseImageId: string
   replay: ReplayResult
   buildWallMs: number
   /** True when this invocation found the stop point already built. */
@@ -323,8 +314,8 @@ interface StopPoint {
  * the divergence count the replay produced, which cannot be recovered from the
  * image.
  */
-function stopPointRecordPath(rowId: string): string {
-  return join(WORK, 'stop-points', `${slug(rowId)}.json`)
+function stopPointRecordPath(cacheKey: string): string {
+  return join(WORK, 'stop-points', `${cacheKey}.json`)
 }
 
 /**
@@ -342,22 +333,21 @@ async function buildStopPoint(
 ): Promise<StopPoint> {
   const startedMs = Date.now()
   const base = `tbfl-${slug(row.rowId)}`.toLowerCase()
-  const image = `tbfl/stop:${base}`
-  const recordPath = stopPointRecordPath(row.rowId)
+  // Older cache records lack a base or snapshot digest. Preserve them and rebuild on first use.
+  const cacheKey = createHash('sha256').update(JSON.stringify([row.rowId, task.image])).digest('hex')
+  const image = `tbfl/stop:${cacheKey}`
+  const recordPath = stopPointRecordPath(cacheKey)
 
   const built = await run('docker', ['image', 'inspect', image, '--format', '{{.Id}}']).then(
-    () => true,
-    () => false,
+    ({ stdout }) => stdout.trim(),
+    (error: Error & { stderr?: string }) => {
+      if (/no such (image|object)/i.test(error.stderr ?? '')) return null
+      throw error
+    },
   )
-  if (built) {
-    const record = JSON.parse(readFileSync(recordPath, 'utf8')) as {
-      image: string
-      replay: ReplayResult
-      buildWallMs: number
-    }
-    if (record.image !== image) {
-      throw new Error(`stop-point record for ${row.rowId} names image ${record.image}, not ${image}`)
-    }
+  if (built !== null) {
+    const record = JSON.parse(readFileSync(recordPath, 'utf8')) as Omit<StopPoint, 'reused'>
+    verifyStopPointImage(record, task.image, image, built)
     return { ...record, reused: true }
   }
 
@@ -374,8 +364,14 @@ async function buildStopPoint(
       steps,
       systemInformation,
     )
-    await run('docker', ['commit', container, image])
-    const record = { image, replay, buildWallMs: Date.now() - startedMs }
+    const { stdout } = await run('docker', ['commit', container, image])
+    const record = {
+      image,
+      imageId: immutableImageId(stdout),
+      baseImageId: task.image,
+      replay,
+      buildWallMs: Date.now() - startedMs,
+    }
     mkdirSync(join(WORK, 'stop-points'), { recursive: true })
     writeFileSync(recordPath, JSON.stringify(record))
     return { ...record, reused: false }
@@ -393,13 +389,14 @@ async function runRollout(
 ): Promise<RolloutOutcome> {
   const startedMs = Date.now()
   const base = `tbfl-${slug(row.rowId)}-${rolloutIndex}-${randomUUID().slice(0, 6)}`.toLowerCase()
-  const replayImage = stopPoint.image
+  const replayImage = stopPoint.imageId
   const continuedImage = `tbfl/continued:${base}`
   const replay = stopPoint.replay
 
   const continuationStartedMs = Date.now()
   const continuationContainer = `${base}-cont`
   let rollout: ContinuationRollout
+  let continuedImageId: string
   try {
     const rollouts = await runContinuation({
       policy: CONTINUATION_POLICY,
@@ -416,6 +413,7 @@ async function runRollout(
         async create() {
           await run('docker', [
             'run',
+            '--pull=never',
             '-d',
             '--name',
             continuationContainer,
@@ -446,7 +444,8 @@ async function runRollout(
     const only = rollouts[0]
     if (only === undefined) throw new Error(`no rollout recorded for ${row.rowId}#${rolloutIndex}`)
     rollout = only
-    await run('docker', ['commit', continuationContainer, continuedImage])
+    const { stdout } = await run('docker', ['commit', continuationContainer, continuedImage])
+    continuedImageId = immutableImageId(stdout)
   } finally {
     // The environment factory keeps the container alive so it can be committed,
     // so the container is removed here whether the commit happened or a throw
@@ -456,7 +455,7 @@ async function runRollout(
   }
   const continuationWallMs = Date.now() - continuationStartedMs
 
-  const gradeContainer = await startNetworkedContainer(continuedImage, `${base}-grade`)
+  const gradeContainer = await startNetworkedContainer(continuedImageId, `${base}-grade`)
   const gradeSession = dockerSession(gradeContainer, task.cwd)
   try {
     const graded = await taskOracle(task).grade(gradeSession, {

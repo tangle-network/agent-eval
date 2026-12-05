@@ -1,6 +1,8 @@
+import { fork } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   type FinalEvidenceOutcome,
@@ -105,22 +107,71 @@ describe('durable final evidence lifecycle', () => {
     expect(value(await ledger.read())).toHaveLength(1)
   })
 
-  it('serializes competing owners and reports only one first exposure', async () => {
-    const attempts = await Promise.all(
-      Array.from({ length: 12 }, (_, i) =>
-        openFinalEvidenceLedger({ path }).reserve(reservation(`run-${i}`)),
-      ),
+  it('admits one process and replays its decision after the competing owners exit', async () => {
+    const worker = fileURLToPath(new URL('./final-evidence-owner.ts', import.meta.url))
+    const requests = ['campaign-a', 'campaign-b'].map((owner) => ({
+      ...reservation(owner),
+      unitIds: [`${owner}-local-name`],
+      sourceDigests: [hashCanonical('same source incident')],
+    }))
+    const children = requests.map(() => fork(worker, [path], { execArgv: ['--import', 'tsx'] }))
+    type Reserved = Awaited<ReturnType<ReturnType<typeof openFinalEvidenceLedger>['reserve']>>
+    let ready = 0
+    const completed = children.map(
+      (child) =>
+        new Promise<Reserved>((resolve, reject) => {
+          let result: Reserved | undefined
+          child.once('error', reject)
+          child.on('message', (message) => {
+            if (message !== 'ready') {
+              result = message as Reserved
+              return
+            }
+            if (++ready === children.length)
+              children.forEach((owner, index) => {
+                owner.send(requests[index]!)
+              })
+          })
+          child.once('close', (code) => {
+            if (code === 0 && result) resolve(result)
+            else reject(new Error(`Reservation owner exited ${code} without a result`))
+          })
+        }),
     )
-    const winners = attempts.filter((result) => result.succeeded)
-    expect(winners).toHaveLength(1)
-    const winner = value(winners[0]!)
-    const exposed = await Promise.all(
-      Array.from({ length: 4 }, () =>
-        openFinalEvidenceLedger({ path }).expose(winner.record.reservation.requestId, measurement),
-      ),
-    )
-    expect(exposed.map(value).filter((result) => !result.replayed)).toHaveLength(1)
-  })
+
+    try {
+      const attempts = await Promise.all(completed)
+      expect(attempts.filter((attempt) => attempt.succeeded)).toHaveLength(1)
+      const index = attempts.findIndex((attempt) => attempt.succeeded)
+      const winner = requests[index]!
+      const losingOwner = requests[1 - index]!
+      const reopened = openFinalEvidenceLedger({ path })
+      expect(value(await reopened.reserve(winner)).replayed).toBe(true)
+      const exposures = await Promise.all(
+        Array.from({ length: 4 }, () =>
+          openFinalEvidenceLedger({ path }).expose(winner.requestId, measurement),
+        ),
+      )
+      expect(exposures.map(value).filter((result) => !result.replayed)).toHaveLength(1)
+      expect(await reopened.reserve(losingOwner)).toMatchObject({
+        succeeded: false,
+        error: { kind: 'conflict' },
+      })
+      const records = value(await reopened.read())
+      expect(records).toHaveLength(1)
+      expect(records[0]).toMatchObject({
+        reservation: winner,
+        exposure: {
+          measurement: {
+            ...measurement,
+            candidateDigests: [...measurement.candidateDigests].sort(),
+          },
+        },
+      })
+    } finally {
+      for (const child of children) if (child.exitCode === null) child.kill()
+    }
+  }, 30_000)
 
   it.each(['rewrite', 'truncate', 'missing-pin'] as const)(
     'refuses %s instead of opening fresh evidence',

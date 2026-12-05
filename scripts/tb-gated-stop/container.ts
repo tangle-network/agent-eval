@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { type RepairSession, type TestSuiteFile } from '../../src/trace-repair'
 import { testSuiteDigest } from '../../src/trace-repair/test-oracle'
 import { readTerminalBenchTestSuite } from '../terminal-bench-test-suite'
+import { pinnedRepairImage } from '../tb-repair-image'
 import { TB2 } from './settings'
 
 const run = promisify(execFile)
@@ -22,13 +23,12 @@ export interface TaskFixture {
 }
 
 export async function loadTask(name: string): Promise<TaskFixture> {
-  const tag = `alexgshaw/${name}:20251031`
-  const { stdout: digest } = await run('docker', ['image', 'inspect', tag, '--format', '{{index .RepoDigests 0}}'])
-  const { stdout: workdir } = await run('docker', ['image', 'inspect', tag, '--format', '{{.Config.WorkingDir}}'])
+  const image = pinnedRepairImage(name)
+  const { stdout: workdir } = await run('docker', ['image', 'inspect', image, '--format', '{{.Config.WorkingDir}}'])
   const suite = readTerminalBenchTestSuite(join(TB2, name, 'tests'))
   return {
     name,
-    image: digest.trim(),
+    image,
     cwd: workdir.trim() || '/app',
     suite,
     suiteDigest: testSuiteDigest(suite),
@@ -45,7 +45,7 @@ interface ExecResult {
 export async function openContainer(task: TaskFixture, label: string): Promise<RepairSession & { exec2: (c: string, ms: number) => Promise<ExecResult> }> {
   const name = `gsab-${label}-${randomUUID().slice(0, 8)}`
   await run('docker', [
-    'run', '-d', '--name', name, '--entrypoint', '', '--memory', '2g', '--cpus', '1',
+    'run', '--pull=never', '-d', '--name', name, '--entrypoint', '', '--memory', '2g', '--cpus', '1',
     task.image, 'sleep', 'infinity',
   ])
   await run('docker', ['exec', name, 'mkdir', '-p', '/logs/verifier', '/logs/agent', '/logs/artifacts'])
