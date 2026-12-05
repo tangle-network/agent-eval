@@ -27,7 +27,7 @@ function checkContrast(report: Contrast, differences: number[], lowerIsBetter = 
 }
 
 it('can reconstruct both published policy contrasts from every seed in the CLI output', async () => {
-  const shared = ['--seed', '1', '--seeds', '2', '--delay-ms', '0', '--expansions', '6']
+  const shared = ['--seed', '1', '--seeds', '2', '--delay-ms', '0']
   const command = async (mode: string, args: string[]) => {
     const { stdout } = await run(process.execPath, [
       '--import',
@@ -40,7 +40,7 @@ it('can reconstruct both published policy contrasts from every seed in the CLI o
     return JSON.parse(stdout)
   }
 
-  const plateau = await command('plateau', ['--ceiling', '0.62'])
+  const plateau = await command('plateau', ['--ceiling', '0.62', '--expansions', '6'])
   const plateauPairs: Array<{
     seed: number
     incumbent: [number, ...unknown[]]
@@ -70,10 +70,14 @@ it('can reconstruct both published policy contrasts from every seed in the CLI o
     '0.05',
     '--selection',
     '12',
-    '--test',
-    '12',
-    '--min-effect',
-    '0.05',
+    '--train',
+    '8',
+    '--population',
+    '8',
+    '--expansions',
+    '8',
+    '--skill-spread',
+    '0.4',
   ])
   type Outcome = { quality: number; cells: number }
   const pairs: Array<{ seed: number; asha: Outcome; adaptive: Outcome }> = adaptive.perSeed
