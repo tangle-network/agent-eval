@@ -1,7 +1,5 @@
 # Analyze captured runs
 
-This example constructs twelve synthetic `RunRecord` rows for two candidates answering six shared cases.
-`analyzeRuns()` returns score distributions, cost, paired lift, and recommendations without rerunning the agent.
 No API key or model call is required.
 
 ## Run

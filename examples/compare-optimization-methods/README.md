@@ -1,7 +1,5 @@
 # Compare GEPA and SkillOpt
 
-This example runs GEPA, SkillOpt, or both on transaction extraction.
-Each method receives the same five train cases, three selection cases, starting prompt, worker, and deterministic field-matching judge.
 Agent Eval evaluates selected prompts on six separate final cases after every method finishes search.
 
 Worker and optimizer calls use a paid Chat Completions endpoint.
