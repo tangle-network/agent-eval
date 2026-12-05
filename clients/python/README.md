@@ -1,8 +1,6 @@
 # `agent-eval-rpc` Python Client
 
 `agent-eval-rpc` lets Python programs call the judging and ingestion APIs implemented by `@tangle-network/agent-eval`.
-The Python package validates requests and responses with Pydantic.
-The Node package owns rubric execution, model calls, and scoring.
 
 ## Install
 
