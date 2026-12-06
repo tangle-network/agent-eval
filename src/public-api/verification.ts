@@ -38,6 +38,14 @@ export type {
   SplitCoverage,
 } from '../held-out-gate'
 export type {
+  GuardedText,
+  HeldOutLeakReport,
+  HeldOutTextGuard,
+  HeldOutTextGuardOptions,
+  SharedWordRun,
+  TextSpan,
+} from '../held-out-text-guard'
+export type {
   BlendWeights,
   FieldDestination,
   HiddenCriteriaGrader,
@@ -133,6 +141,13 @@ export type {
 } from '../produced-state'
 export type { BootstrapOptions, BootstrapResult, Verdict } from '../promotion-gate'
 export type { RedTeamCase, RedTeamCategory, RedTeamFinding, RedTeamReport } from '../red-team'
+export type {
+  ReferenceCriterion,
+  ReferenceEquivalenceJudgeInput,
+  ReferenceEquivalenceJudgeOptions,
+  ReferenceEquivalenceJudgeResult,
+  ReferenceEquivalenceScenario,
+} from '../reference-equivalence-judge'
 export type {
   ReleaseConfidenceInput,
   ReleaseConfidenceIssue,

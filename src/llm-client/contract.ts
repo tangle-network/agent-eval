@@ -170,7 +170,10 @@ export interface LlmCallResult {
   raw: Record<string, unknown>
 }
 
-export type LlmCallMetadata = Pick<LlmCallResult, 'usage' | 'costUsd' | 'model' | 'durationMs'>
+export type LlmCallMetadata = Pick<
+  LlmCallResult,
+  'usage' | 'costUsd' | 'model' | 'servedModel' | 'durationMs'
+>
 
 export interface LlmClientOptions extends LlmChargeBounds {
   /** Base URL (without trailing slash), ending at the `/v1` prefix. Required: there is no default endpoint. */

@@ -97,6 +97,13 @@ export interface KeepRuleSettings {
    * Leak and safety checks belong here: a mean cannot outvote them.
    */
   hardFloors?: Array<{ stage: string; metric: string; floor?: number }>
+  /**
+   * The candidate id of a byte-identical copy of the champion, run as its own candidate on the same items under the
+   * same ruler and harness. The same rule decides the copy against the champion on the target, with the same panel,
+   * pairing and settings. A copy the rule would keep refuses the candidate: only noise could keep it, so the measure
+   * cannot tell this change from noise. A copy not measured on every target item the champion was refuses too.
+   */
+  nullCopy?: string
 }
 
 /**
@@ -217,6 +224,20 @@ export interface KeepHardFloorCheck {
   held: boolean
 }
 
+/** The null comparison: the champion's byte-identical copy decided by the same rule on the target. */
+export interface KeepNullCopyCheck {
+  candidate: string
+  /** The copy was paired with the champion on every target item, under every counted grader. */
+  measured: boolean
+  /** The rule would keep the copy on the target: k of N judges, or the code check, saw a gain. */
+  kept: boolean
+  wins: number
+  /** The copy's paired decision per grader, as the target's are reported. */
+  judges: KeepJudgeVerdict[]
+  /** Measured and not kept. */
+  held: boolean
+}
+
 export interface KeepDecision {
   keep: boolean
   path: string
@@ -245,6 +266,8 @@ export interface KeepDecision {
   /** The guard, or null when the settings name none. */
   guard: KeepGuardCheck | null
   hardFloors: KeepHardFloorCheck[]
+  /** The null comparison, or null when the settings name no copy or the candidates share no ruler and harness. */
+  nullCopy: KeepNullCopyCheck | null
   /** Every reason the candidate is not kept; empty when it is. */
   reasons: string[]
 }
@@ -283,6 +306,17 @@ export function decideKeep(
   }
   if (settings.champion === settings.candidate) {
     throw new ValidationError('keep rule: the champion and the candidate must differ')
+  }
+  if (
+    settings.nullCopy !== undefined &&
+    (typeof settings.nullCopy !== 'string' ||
+      settings.nullCopy.length === 0 ||
+      settings.nullCopy === settings.champion ||
+      settings.nullCopy === settings.candidate)
+  ) {
+    throw new ValidationError(
+      'keep rule: nullCopy names the copy of the champion by its own candidate id, other than the champion and the candidate',
+    )
   }
   const split = settings.split ?? 'test'
   const confidence = settings.confidence ?? 0.95
@@ -398,6 +432,7 @@ export function decideKeep(
     floors: [],
     guard: null,
     hardFloors: [],
+    nullCopy: null,
     ...fields,
   })
 
@@ -928,6 +963,58 @@ export function decideKeep(
     }
   }
 
+  // The null comparison: the champion's copy, decided against the champion by the same rule on the target alone. It is
+  // the champion's configuration, so only noise could keep it.
+  let nullCopy: KeepNullCopyCheck | null = null
+  if (settings.nullCopy !== undefined) {
+    const {
+      guard: _guard,
+      hardFloors: _hardFloors,
+      floors: _floors,
+      shown: _shown,
+      nullCopy: copy,
+      ...onTarget
+    } = settings
+    const copied = decideKeep(registry, rows, {
+      ...onTarget,
+      candidate: copy,
+      ruler,
+      harness,
+    })
+    const countedCopy = copied.judges.filter((verdict) => verdict.counted)
+    const measured =
+      countedCopy.length === (judgeCount ?? 1) &&
+      countedCopy.every(
+        (verdict) =>
+          verdict.decision !== null &&
+          verdict.candidateMissing.length === 0 &&
+          verdict.championMissing.length === 0 &&
+          verdict.shortItems.length === 0,
+      )
+    const kept = measured && copied.wins >= (quorum ?? 1)
+    if (!measured) {
+      const why = copied.reasons.filter((reason) => reason.startsWith(name))
+      reasons.push(
+        `null copy '${copy}': not paired with the champion on every ${name} item under every counted grader` +
+          (why.length > 0 ? ` (${why.join('; ')})` : ''),
+      )
+    } else if (kept) {
+      reasons.push(
+        `null copy '${copy}': the rule keeps the champion's own copy on ${name}` +
+          (judged ? ` (${copied.wins} of ${judgeCount} judges saw a gain)` : '') +
+          ', so it cannot tell this change from noise',
+      )
+    }
+    nullCopy = {
+      candidate: copy,
+      measured,
+      kept,
+      wins: copied.wins,
+      judges: copied.judges,
+      held: measured && !kept,
+    }
+  }
+
   return decision({
     ruler,
     harness,
@@ -938,6 +1025,7 @@ export function decideKeep(
     floors: floorChecks,
     guard,
     hardFloors: hardFloorChecks,
+    nullCopy,
     reasons,
   })
 }

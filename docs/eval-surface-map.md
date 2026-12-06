@@ -49,6 +49,8 @@ Coverage reports missing, failed, and zero-score rows separately.
 | Group reusable comparisons by source unit | `/contract` or `/campaign` | The top-level `claim` option. |
 | Reserve fresh evidence for confirmation | `/contract` or `/campaign` | Optional `finalEvidence: { ledger, requestId, evaluatorDigest }`. |
 | Admit an evaluator against both error limits | `/meta-eval` | `auditEvaluator()` |
+| Judge an answer against a reference, criterion by criterion | root or `/contract` | [`runReferenceEquivalenceJudge()`, `referenceEquivalenceMeasure()`](./stages-and-paths.md#judge-against-a-reference-answer) |
+| Find held-out text in a corpus or a candidate | root | [`heldOutTextGuard()`](./evaluation-integrity.md#guard-held-out-text) |
 | Test a grader with known incorrect items | `/meta-eval` | [`definePlant()`, `seedPlants()`, `catchRate()`](./plants.md) |
 | Measure agreement and known bias patterns | `/meta-eval` | `calibrateJudgeContinuous()`, `continuousAgreement()`, `positionalBias()`, `verbosityBias()`, `selfPreference()` |
 | Relate scores to declared deployment outcomes | `/meta-eval` | `rubricPredictiveValidity()`, `correlationStudy()`, `calibrationFromPairs()`, `calibrationCurve()` |

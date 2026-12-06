@@ -4,6 +4,19 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## Unreleased
+
+### Judging against a reference, guarding held-out text and the null copy
+
+- `runReferenceEquivalenceJudge()` and `createReferenceEquivalenceJudge()` are implemented again, now criterion by criterion: the caller passes yes/no `criteria` (`PERSON_ANSWER_CRITERIA` for a person's answers), and the result gives each verdict, the share that hold as `score`, `equivalent`, `version` and the `servedModel`. An unreadable answer throws `JudgeParseError`. `ReferenceEquivalenceJudgeOptions` now requires `criteria`, and the input takes an optional `context`. `referenceEquivalenceMeasure()` declares the matching stages measure (`needsReference: true`, `pass` 1). See docs/stages-and-paths.md.
+- `heldOutTextGuard()` reports every run of `SHARED_RUN_WORDS.default` (5) Unicode words a corpus, streamed or in memory, shares with held-out texts, with spans on both sides and the held-out texts too short to guard. Use it before a build and as a keep-rule hard floor. See docs/evaluation-integrity.md.
+- `decideKeep` takes `nullCopy`: the champion's byte-identical copy, decided by the same rule on the target. A copy the rule would keep, or one not measured on every target item, refuses the candidate. `KeepDecision.nullCopy` reports it.
+- `llmJudge` records the provider-echoed `servedModel` on `JudgeScore.llmCall`.
+
+### Migrating judge-family checks
+
+- `judgeFamily()` reads the maker past a host prefix: `bedrock/anthropic.claude-…` is `anthropic` (was `amazon`), `google-vertex/claude-…` is `anthropic` (was `google`), `openrouter/anthropic/…` is `anthropic`, and a hosted model whose maker it cannot read is `unknown`. A panel that passed `assertCrossFamily` only because a hosted Claude counted as Amazon or Google now fails it; add a judge of another maker.
+
 ## [3.0.4] — 2026-12-04
 
 - Retire the prepared tag across source changes and join duplicate releases

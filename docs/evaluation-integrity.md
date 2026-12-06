@@ -226,6 +226,22 @@ Only current canonical digest schemes can execute.
 Retain historical artifacts with their original identities; re-register current work under the supported format.
 See [registered experiments](./experiment.md) for the complete rule language.
 
+## Guard held-out text
+
+A held-out answer is held out only while its words stay out of everything a candidate is built from or carries: the training corpus, the knowledge base, the prompt, a proposed change.
+`heldOutTextGuard(heldOut, { words?, exempt? })` from the root banks every run of `words` consecutive words (default `SHARED_RUN_WORDS.default`, 5) of each held-out `{ id, text }`.
+`scan({ id, text })` returns the runs one text shares; `scanCorpus(corpus)` takes an array, any iterable or an async stream of corpus texts and returns `{ runs, leaked, contaminated, unguarded, scanned, clean }`.
+Each run names its words and its span on both sides: the text id, the offsets into the text as written, and the index of its first word.
+Words are Unicode word segments in any script, normalized and lowercased, so case, spacing and punctuation do not hide a copy, and text without spaces is split by dictionary.
+
+Run it before a build, over the corpus the build reads, and refuse the build when the report is not clean.
+Run it per candidate over what the candidate carries and write the result as a hard floor of the keep rule ([stages and paths](./stages-and-paths.md#keep-rule)), where no mean can outvote one leaked item.
+`exempt` names texts whose runs are not leaks wherever they occur, such as the questions the held-out answers reply to.
+A held-out text with no run to guard (fewer words than `words`, or only exempt runs) is listed in `unguarded`; it was not checked, and `clean` says nothing about it.
+
+The guard finds copied text, not paraphrase.
+Canaries (`checkCanaries`) find a planted token in an output, `assertNoHiddenLeak` finds a grading-only value inside an agent's context, and the split rules above keep one source on one side.
+
 ## Audit an evaluator's errors
 
 Use `auditEvaluator()` from `/meta-eval` when admitting a new checker or model judge.
