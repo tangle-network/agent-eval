@@ -34,6 +34,7 @@ import {
   type LlmCallMetadata,
   type LlmCallRequest,
   type LlmCallResult,
+  type LlmThinkingMode,
   type LlmTokenLogprob,
   maximumChargeForLlmRequest,
   stripFencedJson,
@@ -59,7 +60,10 @@ export interface LlmJudgeOptions<TArtifact, TScenario extends Scenario = Scenari
   /** Explicit scoring revision for opaque transport or renderer changes. */
   judgeVersion?: string
   temperature?: number
+  /** Output token cap, default 800. Reasoning models spend reasoning tokens from it. */
   maxTokens?: number
+  /** The provider's reasoning mode for each scoring call; omitted, the transport's default applies. */
+  thinking?: LlmThinkingMode
   /** Composite weights forwarded to `weightedComposite`: a partial map selects
    *  AND weights exactly the named dimensions. Omit for a uniform mean. */
   weights?: Record<string, number>
@@ -82,8 +86,9 @@ export interface LlmJudgeOptions<TArtifact, TScenario extends Scenario = Scenari
   /** Scale the model is prompted to score on, normalized into `[0,1]`:
    *   - `'unit'`  (default): the model returns `[0,1]` directly.
    *   - `'ten'`:  the model returns `[0,10]`; divided by 10 here.
-   *  The prompt is annotated with the expected range either way. */
-  scale?: 'unit' | 'ten'
+   *   - `'binary'`: each dimension is a yes/no answer, the integer 1 or 0; any other value throws.
+   *  The prompt states the same contract the parser enforces. */
+  scale?: 'unit' | 'ten' | 'binary'
   /** Run this judge only on matching scenarios (mirrors `JudgeConfig.appliesTo`). */
   appliesTo?: (scenario: TScenario) => boolean
   /** Render the artifact + scenario into the user message. Default:
@@ -176,6 +181,7 @@ export function llmJudge<TArtifact = unknown, TScenario extends Scenario = Scena
       maximumAttempts: opts.chat.maximumAttempts ?? null,
       temperature: opts.temperature ?? 0.1,
       maxTokens: opts.maxTokens ?? 800,
+      thinking: opts.thinking ?? null,
       weights: opts.weights ?? null,
       scale,
       scoring,
@@ -224,6 +230,7 @@ export function llmJudge<TArtifact = unknown, TScenario extends Scenario = Scena
           : {}),
         temperature: opts.temperature ?? 0.1,
         maxTokens: opts.maxTokens ?? 800,
+        ...(opts.thinking === undefined ? {} : { thinking: opts.thinking }),
       }
       const paid = await (costLedger ?? directCostLedger).runPaidCall({
         channel: 'judge',
@@ -271,6 +278,12 @@ export function llmJudge<TArtifact = unknown, TScenario extends Scenario = Scena
             cause: new Error(
               `dimension '${key}' missing or non-numeric (got ${JSON.stringify(raw)})`,
             ),
+            llmCall,
+          })
+        }
+        if (scale === 'binary' && raw !== 0 && raw !== 1) {
+          throw new JudgeParseError(name, response.content, {
+            cause: new Error(`dimension '${key}' must be the integer 0 or 1 (got ${JSON.stringify(raw)})`),
             llmCall,
           })
         }
@@ -449,7 +462,20 @@ function normalizeDimensions(
   return out
 }
 
-function renderContract(dimensions: JudgeDimension[], scale: 'unit' | 'ten'): string {
+function renderContract(dimensions: JudgeDimension[], scale: 'unit' | 'ten' | 'binary'): string {
+  if (scale === 'binary') {
+    const lines = dimensions.map((d) => `  - "${d.key}": ${d.description} (1 for yes, 0 for no)`)
+    const example = `{"dimensions": {${dimensions
+      .map((d) => `"${d.key}": <0 or 1>`)
+      .join(', ')}}, "notes": "<one-line rationale>"}`
+    return [
+      'Answer EACH of these yes/no questions:',
+      ...lines,
+      '',
+      'Respond with JSON ONLY, no prose. Every dimension is the integer 1 (yes) or 0 (no), never a fraction:',
+      example,
+    ].join('\n')
+  }
   const range = scale === 'ten' ? '0 to 10' : '0.0 to 1.0'
   const lines = dimensions.map((d) => `  - "${d.key}": ${d.description} (score ${range})`)
   const example = `{"dimensions": {${dimensions
