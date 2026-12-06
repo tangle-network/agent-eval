@@ -1,25 +1,6 @@
 # Finding layers
 
-Every analyst finding can say what it is about and what it was measured on.
-A claim measured on 4 runs of one play stays a play-level result until independent evidence lifts it.
-
-Source of truth: `src/analyst/finding-scope.ts`, `domain-taxonomy.ts`, `promote.ts`, `findings-ledger.ts`, `team-shape.ts`, `failure-modes.ts` and `rollup.ts`, all exported from `@tangle-network/agent-eval/analyst`.
-
-## The ladder
-
-| Layer | A claim about |
-| --- | --- |
-| `event`, `turn` | One step of one agent |
-| `agent` | One agent across its work |
-| `team` | How a supervision tree was organized |
-| `run` | One run |
-| `play` | Runs of one play |
-| `problem` | Plays of one problem (discovery-lab's theatre) |
-| `domain` | Problems under one domain node, at any depth |
-| `lab` | Everything |
-| `meta` | The instrument itself: a judge, a ruler, an analyst |
-
-## Schema 1.1.0
+Analyst findings carry scope, lineage, and promotion rules so a claim cannot be treated as broader than its evidence.
 
 AnalystFinding 1.1.0 adds `layer`, `scope`, `method`, `measure`, `confounders`, `valid_for`, `claim_id` and `evidence_units`.
 All are optional on the type, and `makeFinding` writes 1.1.0 only when one is set, so existing writers and stored 1.0.0 findings are unchanged.
@@ -32,8 +13,6 @@ All are optional on the type, and `makeFinding` writes 1.1.0 only when one is se
 `readFindingScope` labels a finding `anecdote` when n < 2, `uncalibrated` when it was judged without calibration, `lineage-unknown` when a unit's lineage was not recorded, and `unscoped` for 1.0.0.
 
 `scope.population` stores resolved unit ids, never a query: `n`, `evidence_units` and promotion's lineage check compare against those ids, and a query re-run later can select a different set. Select a population with `queryFindings` and store the ids it returned.
-
-## Lineage
 
 An evidence unit's `derived_from` names the unit it inherited state from, `null` records an independent start, and an absent field records lineage nobody captured.
 Units are grouped by lineage root.
@@ -54,23 +33,7 @@ Everything sits under the implicit `lab` root.
 
 Event, turn, agent, team and meta findings are never placed on the ladder.
 
-## Ledger
-
-`openFindingsLedger` stores findings in the ledger-core journal: canonical, hash-chained, fsynced, pinned to a trusted head, and validated by the finding schema on write and read.
-`read()` returns the rows and their Merkle root.
-`queryFindings` filters by layer, subject, analyst, run, claim and domain-path prefix.
-`diffFindingsOverTime` runs `diffFindings` between consecutive runs in ledger order.
-`FindingsStore` remains the unchained JSONL store for its existing consumers.
-
-## Analysts
-
-- `team-shape` (computed, `team`) reads a Runtime spawn journal and coordination log: `teamShapeInputFromSources` takes them from `readRuntimeSupervisorRun`, and the same parser reads the structure-only reductions `extract.py` writes. E (command) edges come from the spawn row's own `parent` field, or from the id path when the row has none (`R:s1:s0` is a child of `R:s1`), G (governance) edges from the journal holding each `settled` row plus each delivered steer's sender, and C (communication) edges from coordination rows naming a receiver, sent by `from`/`by` or else the log owner's digest; peer mail names its two ends in an `envelope` (`from`, `to`) and counts as one C edge between them. D (data) edges are the journal's delivered `data` edge rows, owner to reader, with the owner resolved through the edge rows that bind a graph node to an agent. Classes, version 2, checked in order: single, governed swarm, fleet, partition, `hive depth N`, star with sub-leads, flat star (`root integrates`, `root does not integrate` or `integration unknown`, from the caller's optional `integrations`). The 50% and 20% thresholds are provisional and carried in `method.version`. Every class check is reported as yes, no or `not observable from this record`; an owner digest is not an agent id, so lateral C and steer governance are usually not observable, and the record never reads them as absent. The four recorded Magnetar runs under `tests/fixtures/team-shape`, with the lead's gold labels, are the acceptance fixtures.
-  Version 2 differs from version 1 in three readings: a spawn row's own `parent` field places an agent before its id path does, stated parents that form a loop place none of the agents on the loop, and peer mail counts as communication. A record that carries none of the three classifies as it did under version 1.
-  `readTeamStructure` returns the agents, the messages between them and the graph's deliveries with no class applied, for a tree no class matches. The classes are a provisional label, not a check that a design formed: `classifyTeamShape` and `teamShapeAnalyst` are deprecated in favour of the features and invariants in [organization-features.md](organization-features.md).
-- `failure-modes` (judged, `agent`, `team` or `run`) asks fixed-choice questions through `systemOneAnalyst`: a MAST-adapted failure mode, delegation-brief completeness and steer handling. `createFailureModesAnalyst` refuses a rubric whose recorded calibration κ is below the source-owned `FAILURE_MODES_MIN_KAPPA`. `loadFailureModeGold` reads public AgentRx annotations through `loadPublicBenchmarkRows` plus a caller's gold file; `calibrateFailureModes` scores the judge's labels against that gold. The full AgentRx dataset is external; [recorded boundary fixtures](../tests/fixtures/agentrx-actor-boundary/README.md) retain only the cases needed to check admission and historical receipt preservation.
-- `rollup` (computed) pools run findings per play with a lineage-clustered bootstrap, then lets `promote` decide what climbs. Each lifted finding gets the pooled interval over every run beneath it and its observation and cluster counts.
-
-### Failure-mode gold admission
+## Failure-mode gold and questions
 
 [`loadFailureModeGold`](../src/analyst/failure-modes.ts) owns AgentRx's projection onto agent/team root-cause labels. It reads the annotated root failure, including its actor; it does not infer an assistant fault from a user's behavior. User-origin underspecification has no counterpart in the agent's `fail-to-ask-for-clarification` label. The source owns the recognized agent roles; unfamiliar or missing actors cannot silently become agents.
 
@@ -84,8 +47,6 @@ The category crosswalk does not establish semantic equivalence. In particular, A
 
 Existing receipt rows, source hashes, labels and verdicts are historical evidence. Loading a new mapping never regrades, relabels or filters a stored receipt. A new mapping, selection policy, question or input representation requires a new calibration configuration with its rule fixed before judging.
 
-### Calibration and runtime contract
-
 The maintained [`FAILURE_MODES_QUESTIONS`](../src/analyst/failure-modes.ts) object is the one question/criteria owner. Its failure-mode question targets the agent/team root cause, distinguishes downstream symptoms and corrected mistakes, and forbids inventing absent outcome/error evidence. A changed question advances `FAILURE_MODES_VERSION` and requires calibration against the exact new questions and input representation; an older receipt cannot qualify the changed rubric. Keep that receipt visible as the historical measured result while reporting current compatibility and qualification separately. Missing or clipped evidence remains an explicit consumer coverage limitation, never proof of no failure. `createFailureModesAnalyst` currently sends all its questions; calibration of `failure_mode` alone does not qualify the other outputs.
 
 | Output | Target and required evidence |
@@ -98,7 +59,7 @@ Before the next calibration, the consuming owner must use this full shared quest
 
 This is the required consumer migration, not a claim that it has shipped: Lab's existing calibration asks only `failure_mode` over public trajectories, while its runtime reads coordination/spawn logs and asks all outputs. Lab owns reconciling those inputs and recording the target, mapping version, selection/exclusions, questions, model/served identity and source hashes in its next receipt. An applicable task/policy may be supplied as observation context; expected benchmark actions/outputs, root annotations, category rationales and other gold must remain outside the judged state. No old receipt is promoted by this source correction.
 
-## Treatment and recorded conditions
+## Treatment composition
 
 Optional `treatment` and `conditions` arrays on a 1.1.0 finding preserve run composition.
 A treatment is a named bundle with an immutable definition digest, source references and
