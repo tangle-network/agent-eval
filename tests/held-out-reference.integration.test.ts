@@ -1,12 +1,15 @@
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
+  type ChatClient,
   contentHash,
   createChatClient,
   heldOutTextGuard,
   JudgeError,
+  judgeFamily,
   llmJudge,
   PERSON_ANSWER_CRITERIA,
   PERSON_ANSWER_PLANT_KINDS,
@@ -348,8 +351,13 @@ const chatClient = () =>
     maximumAttempts: 1,
     minIntervalMs: 0,
   })
-function judge(model: string, i: number, candidateOutput: string, context?: string) {
-  const chat = chatClient()
+function judge(
+  model: string,
+  i: number,
+  candidateOutput: string,
+  context?: string,
+  chat: ChatClient = chatClient(),
+) {
   return runReferenceEquivalenceJudge(
     {
       userRequest: question(i),
@@ -423,8 +431,16 @@ const PLANTS = ITEMS.flatMap((item, i) =>
   })),
 )
 /** Every plant graded by `model` through the judge, as rows of the `plants` candidate on the calibration split. */
-async function gradePlants(model: string) {
-  const results = await Promise.all(PLANTS.map((plant) => judge(model, plant.i, plant.answer)))
+async function gradePlants(model: string, chat?: ChatClient, concurrency = PLANTS.length) {
+  const results: ReferenceEquivalenceJudgeResult[] = new Array(PLANTS.length)
+  let next = 0
+  const worker = async () => {
+    for (let k = next++; k < PLANTS.length; k = next++) {
+      const plant = PLANTS[k]!
+      results[k] = await judge(model, plant.i, plant.answer, undefined, chat)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, PLANTS.length) }, worker))
   const rows = results.map((result, k) =>
     row({
       run: `calibration-${model}`,
@@ -435,7 +451,7 @@ async function gradePlants(model: string) {
       metric: 'matches_reference',
       value: result.score,
       // A calibration holds for the build that earned it, so the row names the served model.
-      judge: result.servedModel!,
+      judge: result.servedModel ?? model,
       timeMs: result.durationMs,
       costUsd: result.costUsd,
     }),
@@ -997,4 +1013,66 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
       /nullCopy names the copy of the champion/,
     )
   })
+})
+
+// The live calibration: the same plants through real judges of different makers. It runs only when
+// AGENT_EVAL_LIVE_JUDGES names the models (comma-separated) and AGENT_EVAL_LIVE_KEY_FILE the file holding the
+// provider key; AGENT_EVAL_LIVE_BASE_URL defaults to the Tangle Router. It prints one LIVE-CALIBRATION line with each
+// judge's served models, accept rate per plant kind, error-rate bounds, verdict and cost.
+const LIVE_JUDGES = (process.env.AGENT_EVAL_LIVE_JUDGES ?? '')
+  .split(',')
+  .map((model) => model.trim())
+  .filter(Boolean)
+const LIVE_KEY_FILE = process.env.AGENT_EVAL_LIVE_KEY_FILE
+const LIVE = LIVE_JUDGES.length > 0 && LIVE_KEY_FILE !== undefined
+describe.runIf(LIVE)('reference judge, live: real judges of different makers', () => {
+  it('admits each judge only when it accepts paraphrases and rejects same-question plants', async () => {
+    expect(new Set(LIVE_JUDGES.map(judgeFamily)).size).toBe(LIVE_JUDGES.length)
+    expect(LIVE_JUDGES.map(judgeFamily)).not.toContain('unknown')
+    const chat = createChatClient({
+      transport: 'openai-compatible',
+      apiKey: readFileSync(LIVE_KEY_FILE!, 'utf8').trim(),
+      baseUrl: process.env.AGENT_EVAL_LIVE_BASE_URL ?? 'https://router.tangle.tools/v1',
+      maximumAttempts: 3,
+    })
+    const report = []
+    for (const model of LIVE_JUDGES) {
+      const { results, rows } = await gradePlants(model, chat, 6)
+      const served = [...new Set(rows.map((r) => r.judge!))]
+      const byKind = Object.fromEntries(
+        PERSON_ANSWER_PLANT_KINDS.map(({ kind, expected }) => {
+          const graded = results.filter((_, k) => PLANTS[k]!.kind === kind)
+          const accepted = graded.filter((result) => result.equivalent).length
+          return [kind, { expected, plants: graded.length, accepted }]
+        }),
+      )
+      // One served build per calibration: a moved alias splits the rows, and each build is calibrated on its own.
+      const audits = served.map((build) => {
+        const builds = rows.filter((r) => r.judge === build)
+        const { audit } = calibrate(builds, build, results[0]!.version)
+        return {
+          build,
+          verdict: audit.verdict,
+          falseAcceptance: audit.falseAcceptance,
+          falseRejection: audit.falseRejection,
+          reasons: audit.reasons,
+        }
+      })
+      report.push({
+        model,
+        family: judgeFamily(model),
+        served,
+        version: results[0]!.version,
+        costUsd: results.reduce((sum, result) => sum + (result.costUsd ?? 0), 0),
+        byKind,
+        audits,
+      })
+    }
+    console.log(`LIVE-CALIBRATION ${JSON.stringify(report)}`)
+    for (const judged of report) {
+      for (const audit of judged.audits) {
+        expect(audit.verdict, `${judged.model} as ${audit.build}`).toBe('admit')
+      }
+    }
+  }, 3_600_000)
 })
