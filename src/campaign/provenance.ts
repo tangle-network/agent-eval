@@ -41,6 +41,12 @@ import {
   campaignMeanComposite,
   pairedCampaignComposites,
 } from './score-utils'
+import { type SearchHistoryReceipt, verifySearchHistoryArtifact } from './search-history-receipt'
+import { searchExpansionIndex } from './search-kernel-contract'
+import { screenedExpansionView } from './search-kernel-policy-view'
+import { crowdedFrontierParent, type SearchPolicy } from './search-policy'
+import { pairedResourceAdvance } from './search-policy-resources'
+import type { SearchStateView } from './search-state'
 import type { CampaignStorage } from './storage'
 import {
   renderSurfaceDiff,
@@ -84,6 +90,12 @@ export interface LoopProvenanceCandidate {
   composite: number | null
   /** Whether this candidate was promoted out of its generation. */
   promoted: boolean
+  /** Search leader change on measured resources at tied quality. Independent assessment stays in the gate. */
+  resourceAdvance?: ReturnType<typeof pairedResourceAdvance> & {
+    policy: string
+    ledgerDigest: string
+    incumbentContentHash: string
+  }
 }
 
 export interface LoopProvenanceBackend {
@@ -191,6 +203,7 @@ export interface BuildLoopProvenanceArgs<TArtifact, TScenario extends Scenario> 
   winnerRationale?: string
   /** Exact baseline campaign on the search split. */
   baselineSearchCampaign: CampaignResult<TArtifact, TScenario>
+  searchHistory?: SearchHistoryReceipt
   /** Per-generation candidate records straight off the loop result. */
   generations: Array<{
     generationIndex: number
@@ -198,6 +211,7 @@ export interface BuildLoopProvenanceArgs<TArtifact, TScenario extends Scenario> 
     promoted: string[]
     /** Set when `promoted` was decided on a selection split; see `GenerationRecord`. */
     promotedOn?: 'selection'
+    resourceAdvancePolicy?: SearchPolicy['resourceAdvancePolicy']
     /** Surfaces measured this generation, keyed by surface hash so the content
      *  hash can be computed and the loop identity rechecked from real bytes. */
     surfaces: Array<{
@@ -252,11 +266,13 @@ export function loopProvenanceArgsFromResult<TArtifact, TScenario extends Scenar
     ...(result.winnerLabel ? { winnerLabel: result.winnerLabel } : {}),
     ...(result.winnerRationale ? { winnerRationale: result.winnerRationale } : {}),
     baselineSearchCampaign: result.baselineCampaign,
+    ...(result.searchHistory && { searchHistory: result.searchHistory }),
     generations: result.generations.map(({ record, surfaces }) => ({
       generationIndex: record.generationIndex,
       candidates: record.candidates,
       promoted: record.promoted,
       ...(record.promotedOn ? { promotedOn: record.promotedOn } : {}),
+      ...(record.resourceAdvancePolicy && { resourceAdvancePolicy: record.resourceAdvancePolicy }),
       surfaces: surfaces.map(({ surfaceHash, surface, campaign }) => ({
         surfaceHash,
         surface,
@@ -283,12 +299,51 @@ export function loopProvenanceArgsFromResult<TArtifact, TScenario extends Scenar
   }
 }
 
+function verifiedResourceAdvance(
+  state: SearchStateView,
+  history: SearchHistoryReceipt,
+  options: NonNullable<SearchPolicy['resourceAdvancePolicy']>,
+  content: { root: string; winner: string; incumbent: string; candidate: string },
+): NonNullable<LoopProvenanceCandidate['resourceAdvance']> {
+  const policy = crowdedFrontierParent({ ...options, selectResourceAdvance: true })
+  const before = state.nodeIdForDigest(content.incumbent)
+  const after = state.nodeIdForDigest(content.candidate)
+  const firstEdge = after && state.node(after)?.edgeIds[0]
+  const operation = firstEdge && state.edge(firstEdge)?.proposer?.operationId
+  const expansion = operation ? searchExpansionIndex(operation) : null
+  if (
+    !history.complete ||
+    state.header?.policy.expansion !== policy.name ||
+    state.header.splits.selection.tasks.length ||
+    !before ||
+    !after ||
+    expansion === null ||
+    state.rootNodeId !== state.nodeIdForDigest(content.root) ||
+    history.summary.selectedNodeId !== state.nodeIdForDigest(content.winner)
+  ) {
+    throw new Error('Loop resource advance does not match its closed training search')
+  }
+  const observed = screenedExpansionView(state, expansion)
+  if (
+    policy.leader(screenedExpansionView(state, expansion - 1)) !== before ||
+    policy.leader(observed) !== after
+  ) {
+    throw new Error('Loop resource advance contradicts the recorded search policy')
+  }
+  return {
+    ...pairedResourceAdvance(observed, options.resources, before, after),
+    policy: policy.name,
+    ledgerDigest: history.ledger.sha256,
+    incumbentContentHash: content.incumbent,
+  }
+}
+
 /** Build the durable provenance record from a completed loop result. */
 function buildLoopProvenanceRecord<TArtifact, TScenario extends Scenario>(
-  args: BuildLoopProvenanceArgs<TArtifact, TScenario>,
+  args: EmitLoopProvenanceArgs<TArtifact, TScenario>,
 ): LoopProvenanceRecord {
   // This record is a chain of promotions each shown to beat the incumbent on
-  // the train composite. A search that promoted on its selection split has no
+  // the train composite or qualify under its registered resource policy. A search that promoted on its selection split has no
   // such chain; its decisions and their evidence are in its search ledger.
   if (args.generations.some((gen) => gen.promotedOn === 'selection')) {
     throw new Error(
@@ -313,6 +368,8 @@ function buildLoopProvenanceRecord<TArtifact, TScenario extends Scenario>(
 
   const candidates: LoopProvenanceCandidate[] = []
   let incumbentSurfaceHash = surfaceHash(args.baselineSurface)
+  let incumbentContentHash = surfaceContentHash(args.baselineSurface)
+  let verifiedHistory: SearchStateView | undefined
   let incumbentComposite = baselineSearchComposite
   let previousGeneration = -1
   for (const gen of args.generations) {
@@ -355,12 +412,33 @@ function buildLoopProvenanceRecord<TArtifact, TScenario extends Scenario>(
       }
     }
     for (const c of gen.candidates) {
-      validateCandidateMeasurement(c, incumbentComposite, promotedSet.has(c.surfaceHash))
       const measured = surfaceByHash.get(c.surfaceHash)
       if (measured === undefined) {
         throw new Error('buildLoopProvenanceRecord: measured candidate is missing its surface')
       }
       const { surface, campaign } = measured
+      const promoted = promotedSet.has(c.surfaceHash)
+      let resourceAdvance: LoopProvenanceCandidate['resourceAdvance']
+      if (
+        promoted &&
+        c.composite === incumbentComposite &&
+        gen.resourceAdvancePolicy &&
+        args.searchHistory
+      ) {
+        verifiedHistory ??= verifySearchHistoryArtifact(args.searchHistory, args.storage)
+        resourceAdvance = verifiedResourceAdvance(
+          verifiedHistory,
+          args.searchHistory,
+          gen.resourceAdvancePolicy,
+          {
+            root: surfaceContentHash(args.baselineSurface),
+            winner: surfaceContentHash(args.winnerSurface),
+            incumbent: incumbentContentHash,
+            candidate: surfaceContentHash(surface),
+          },
+        )
+      }
+      validateCandidateMeasurement(c, incumbentComposite, promoted, resourceAdvance !== undefined)
       if (!surfaceHashMatches(surface, c.surfaceHash)) {
         throw new Error(
           'buildLoopProvenanceRecord: candidate surface hash does not match its surface bytes',
@@ -383,7 +461,8 @@ function buildLoopProvenanceRecord<TArtifact, TScenario extends Scenario>(
           unscorableCells: c.coverage.unscorableCells.map((cell) => ({ ...cell })),
         },
         composite: c.composite,
-        promoted: promotedSet.has(c.surfaceHash),
+        promoted,
+        ...(resourceAdvance && { resourceAdvance }),
       }
       if (c.label) entry.label = c.label
       if (c.rationale) entry.rationale = c.rationale
@@ -394,6 +473,7 @@ function buildLoopProvenanceRecord<TArtifact, TScenario extends Scenario>(
     if (promotedHash) {
       const promoted = candidateByHash.get(promotedHash)!
       incumbentSurfaceHash = promoted.surfaceHash
+      incumbentContentHash = surfaceContentHash(surfaceByHash.get(promotedHash)!.surface)
       if (promoted.composite === null) {
         throw new Error('buildLoopProvenanceRecord: promoted candidate is missing a composite')
       }
@@ -677,6 +757,7 @@ function validateCandidateMeasurement(
   candidate: GenerationCandidate,
   incumbentComposite: number,
   promoted: boolean,
+  resourceAdvance: boolean,
 ): void {
   const coverage = candidate.coverage
   if (
@@ -722,7 +803,8 @@ function validateCandidateMeasurement(
   }
   if (
     promoted &&
-    (!complete || (candidate.composite ?? Number.NEGATIVE_INFINITY) <= incumbentComposite)
+    (!complete ||
+      (!resourceAdvance && (candidate.composite ?? Number.NEGATIVE_INFINITY) <= incumbentComposite))
   ) {
     throw new Error('buildLoopProvenanceRecord: promoted candidate must improve the incumbent')
   }

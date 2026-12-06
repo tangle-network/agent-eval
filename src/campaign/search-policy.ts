@@ -118,6 +118,11 @@ export interface SearchExpansion {
 export interface SearchPolicy {
   /** Recorded as the search's `policy.expansion`. */
   readonly name: string
+  /** The measured resources this policy can use to advance a quality tie. */
+  readonly resourceAdvancePolicy?: {
+    readonly seed: number
+    readonly resources: readonly SearchFrontierResource[]
+  }
   /** Stop after this many expansions without a new leader. */
   readonly patience?: number
   /** The next expansion, or null to wait for more evidence. */
@@ -288,7 +293,7 @@ export function crowdedFrontierParent(options: {
   if (selectResourceAdvance && resources.length === 0) {
     throw new TypeError('crowdedFrontierParent: selectResourceAdvance needs measured resources')
   }
-  return hillClimb({
+  const policy = hillClimb({
     name:
       resources.length === 0
         ? `crowded-frontier(seed=${seed})`
@@ -325,6 +330,7 @@ export function crowdedFrontierParent(options: {
       }
     },
   })
+  return selectResourceAdvance ? { ...policy, resourceAdvancePolicy: { seed, resources } } : policy
 }
 
 export interface AideOptions {

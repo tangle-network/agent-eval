@@ -30,8 +30,8 @@ import {
   type SearchCellWork,
   type SearchProposalBlob,
   searchExpansionIndex,
-  searchPolicyView,
 } from '../search-kernel'
+import { screenedExpansionView } from '../search-kernel-policy-view'
 import { type SearchRecorder, surfaceDiff, surfaceNode } from '../search-ledger-recording'
 import type { SearchExecutionIdentity } from '../search-ledger-types'
 import type { SearchPolicy } from '../search-policy'
@@ -329,18 +329,10 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
    * the lead, if any. */
   history(state: SearchStateView, policy: SearchPolicy): GenerationRecord[] {
     const records: GenerationRecord[] = []
-    const measured = (nodeId: string) =>
-      state.node(nodeId)!.status !== 'invalid' &&
-      state.cells({ nodeId }).every((cell) => cell.attempts > 0 || cell.cancelled !== null)
-    const screened: string[] = [state.rootNodeId!]
-    let leader = policy.leader(searchPolicyView(state, { screened, screening: 0, expansions: 0 }))
+    let leader = policy.leader(screenedExpansionView(state, -1))
     for (const [generation, expansion] of this.generations(state).entries()) {
       const nodeIds = this.expansionNodes(state, expansion)
-      screened.push(...nodeIds.filter(measured))
-      screened.sort((a, b) => state.node(a)!.ordinal - state.node(b)!.ordinal)
-      const next = policy.leader(
-        searchPolicyView(state, { screened, screening: 0, expansions: expansion + 1 }),
-      )
+      const next = policy.leader(screenedExpansionView(state, expansion))
       const candidates: GenerationCandidate[] = []
       for (const nodeId of nodeIds) {
         candidates.push(this.candidate(state, nodeId, expansion))
@@ -350,6 +342,9 @@ export class SurfaceNodes<TScenario extends Scenario, TArtifact> {
         candidates,
         promoted:
           next !== leader && nodeIds.includes(next) ? [surfaceHash(this.surface(state, next))] : [],
+        ...(next !== leader && policy.resourceAdvancePolicy
+          ? { resourceAdvancePolicy: policy.resourceAdvancePolicy }
+          : {}),
         // The policy ranks on selection when the search has that split; the
         // record says so, since its candidates carry train evidence only.
         ...(rankedOnSelection(state) ? { promotedOn: 'selection' as const } : {}),

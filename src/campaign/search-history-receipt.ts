@@ -107,7 +107,7 @@ export function createSearchHistoryReceipt(
 export function verifySearchHistoryArtifact(
   receipt: SearchHistoryReceipt,
   storage: Pick<CampaignStorage, 'read'>,
-): void {
+): SearchStateView {
   verifySearchHistoryReceipt(receipt)
   const path = receipt.ledger.uri.startsWith('file:')
     ? fileURLToPath(receipt.ledger.uri)
@@ -123,10 +123,9 @@ export function verifySearchHistoryArtifact(
   if (artifact.sha256 !== receipt.ledger.sha256) {
     throw new Error('search history ledger digest mismatch')
   }
-  assertSearchHistoryMatchesState(
-    receipt,
-    replaySearchLedgerText(text, receipt.summary.searchId, path),
-  )
+  const state = replaySearchLedgerText(text, receipt.summary.searchId, path)
+  assertSearchHistoryMatchesState(receipt, state)
+  return state
 }
 
 export interface SearchHistoryCoverageRow {

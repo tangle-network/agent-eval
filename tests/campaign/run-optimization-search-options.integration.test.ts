@@ -10,6 +10,7 @@ import {
   crowdedFrontierParent,
   developmentClaim,
   emitLoopProvenance,
+  fsCampaignStorage,
   type Gate,
   inMemoryCampaignStorage,
   type JudgeConfig,
@@ -17,13 +18,14 @@ import {
   type ProposeContext,
   runImprovementLoop,
   runOptimization,
-  SEARCH_KERNEL_SOURCE,
   type Scenario,
+  SEARCH_KERNEL_SOURCE,
   type SearchLedgerEvent,
   type SearchTask,
   searchTaskSetDigest,
   verifySearchClaim,
 } from '../../src/campaign'
+import { loopProvenanceArgsFromResult } from '../../src/campaign/provenance'
 import { openFinalEvidenceLedger } from '../../src/experiment'
 import { hashCanonical } from '../../src/ledger-core/canonical'
 
@@ -232,14 +234,22 @@ it('opens the search it always opened when no search option is set', async () =>
 
 it('selects a paired resource advance without rewarding a displaced task failure or unknown billing', async () => {
   const resourcePolicy = {
-    seed: 42,
+    seed: 137,
     resources: ['billedUsd'] as const,
     selectResourceAdvance: true,
   }
-  const result = await runOptimization<TestScenario, TestArtifact>({
+  const result = await runImprovementLoop<TestScenario, TestArtifact>({
     ...defaults,
     runDir,
     scenarios: train.slice(0, 2),
+    holdoutScenarios: [],
+    holdout: 'deferred',
+    gate: {
+      name: 'deferred',
+      decide: async () => {
+        throw new Error('held-out gate was opened')
+      },
+    },
     populationSize: 3,
     proposer: {
       kind: 'choose-resource-advance',
@@ -267,8 +277,7 @@ it('selects a paired resource advance without rewarding a displaced task failure
       {
         ...judge,
         score: ({ artifact, scenario }) => {
-          const quality =
-            artifact.text === 'SHIFTS_FAILURE' ? (scenario.index === 0 ? 0 : 1) : 0.5
+          const quality = artifact.text === 'SHIFTS_FAILURE' ? (scenario.index === 0 ? 0 : 1) : 0.5
           return { composite: quality, dimensions: { quality }, notes: '' }
         },
       },
@@ -278,6 +287,40 @@ it('selects a paired resource advance without rewarding a displaced task failure
   expect(result.winnerSurface).toBe('CHEAPER')
   expect(result.searchClaim).toBeUndefined()
   expect(result.heldOutCells).toBeUndefined()
+  const args = {
+    ...loopProvenanceArgsFromResult({
+      runId: 'paired-resources',
+      runDir,
+      timestamp: '2026-12-06T00:00:00.000Z',
+      baselineSurface: 'BASE',
+      result,
+      costReceipts: [],
+      totalCostUsd: 0,
+      totalDurationMs: 0,
+    }),
+    storage: fsCampaignStorage(),
+  }
+  const { record } = await emitLoopProvenance(args)
+  expect(record.candidates.find((c) => c.promoted)?.resourceAdvance).toMatchObject({
+    matchedTrials: 2,
+    resources: [{ resource: 'billedUsd', incumbent: 0.04, candidate: 0.02 }],
+    ledgerDigest: result.searchHistory.ledger.sha256,
+  })
+  expect(record.gate.decision).toBe('hold')
+  expect(record.heldOutLift).toBeUndefined()
+  const incorrectPolicy = { ...resourcePolicy, resources: ['attemptWallMs'] as const }
+  await expect(
+    emitLoopProvenance({
+      ...args,
+      generations: args.generations.map((gen) => ({
+        ...gen,
+        resourceAdvancePolicy: incorrectPolicy,
+      })),
+    }),
+  ).rejects.toThrow('does not match its closed training search')
+  await expect(emitLoopProvenance({ ...args, searchHistory: undefined })).rejects.toThrow(
+    'must improve the incumbent',
+  )
 })
 
 it('runs a selection split, asha and a sealed claim when the options turn them on', async () => {

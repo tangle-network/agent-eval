@@ -1,10 +1,31 @@
 /** Policy observations and divergence decisions from train and selection evidence. */
 import { type OperatorYieldSignal, operatorYield } from '../search/lenses/operator-yield'
 import { estimateNode, type SearchPosterior, searchPosterior } from './estimate-node'
-import { DEFAULT_MAX_ATTEMPTS } from './search-kernel-contract'
+import { DEFAULT_MAX_ATTEMPTS, searchExpansionIndex } from './search-kernel-contract'
 import type { NodeEstimate } from './search-ledger-types'
 import type { SearchPolicyNode, SearchPolicyView } from './search-policy'
 import type { SearchStateView } from './search-state'
+
+/** Screened nodes through an expansion, in registration order, as seen by a surface search. */
+export function screenedExpansionView(state: SearchStateView, expansion: number): SearchPolicyView {
+  const screened = state
+    .nodes()
+    .filter((node) => {
+      if (node.nodeId === state.rootNodeId) return true
+      const operation = state.edge(node.edgeIds[0]!)?.proposer?.operationId
+      const first = operation ? searchExpansionIndex(operation) : null
+      return (
+        first !== null &&
+        first <= expansion &&
+        node.status !== 'invalid' &&
+        state
+          .cells({ nodeId: node.nodeId })
+          .every((cell) => cell.attempts > 0 || cell.cancelled !== null)
+      )
+    })
+    .map((node) => node.nodeId)
+  return searchPolicyView(state, { screened, screening: 0, expansions: expansion + 1 })
+}
 
 /**
  * A policy's read of a search: `screened` lists the admitted nodes whose screen
