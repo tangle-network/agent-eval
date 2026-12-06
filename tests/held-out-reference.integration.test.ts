@@ -916,6 +916,39 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
     expect(cached.reasons).toEqual([
       "null copy 'agent-v1-cached': every answer.matches_reference trial repeats the champion's value under every counted grader, so it measured no noise; re-run the copy and judge it without response or verdict caches",
     ])
+    // On a binary target a consistent system repeats the champion's values with no cache: reported, not refused.
+    const check = (candidate: string, value: (i: number) => number) =>
+      ITEMS.map((item, i) =>
+        row({
+          run: `run-${candidate}`,
+          candidate,
+          item,
+          split: 'test',
+          stage: 'answer',
+          metric: 'held_out_text_absent',
+          value: value(i),
+          judge: null,
+        }),
+      )
+    const binary = decideKeep(
+      registry,
+      [
+        ...check('b-champion', (i) => i % 2),
+        ...check('b-candidate', () => 1),
+        ...check('b-copy', (i) => i % 2),
+      ],
+      {
+        path: 'person-answer',
+        target: { stage: 'answer', metric: 'held_out_text_absent' },
+        champion: 'b-champion',
+        candidate: 'b-candidate',
+        requireAdmittedRuler: false,
+        nullCopy: 'b-copy',
+        seed: 7,
+      },
+    )
+    expect(binary.nullCopy).toMatchObject({ measured: true, identical: true, kept: false, held: true })
+    expect(binary.reasons.filter((reason) => reason.startsWith('null copy'))).toEqual([])
     expect(() => decideKeep(registry, ledger, { ...settings, nullCopy: 'agent-v1' })).toThrow(
       /nullCopy names the copy of the champion/,
     )

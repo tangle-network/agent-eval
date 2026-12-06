@@ -104,9 +104,9 @@ export interface KeepRuleSettings {
    * same ruler and harness. The same rule decides the copy against the champion on the target, with the same panel,
    * pairing and settings. A copy the rule would keep refuses the candidate: only noise could keep it, so the measure
    * cannot tell this change from noise. A copy that did not measure noise refuses too: one not measured on every
-   * target item the champion was, one whose target rows share a run with the champion's, and one whose every target
-   * trial repeats the champion's value under every counted grader. Run the copy as its own run and judge it without
-   * response or verdict caches.
+   * target item the champion was, one whose target rows share a run with the champion's, and, on a target that is not
+   * binary, one whose every target trial repeats the champion's value under every counted grader. Run the copy as its
+   * own run and judge it without response or verdict caches.
    */
   nullCopy?: string
 }
@@ -239,12 +239,15 @@ export interface KeepNullCopyCheck {
   candidate: string
   /**
    * The copy measured noise: it was paired with the champion on every target item under every counted grader, it
-   * shares no run with the champion there, and it is not `identical`.
+   * shares no run with the champion there, and, on a target that is not binary, it is not `identical`.
    */
   measured: boolean
   /** Runs the copy's target rows share with the champion's: those rows are the champion's measurements again. */
   sharedRuns: string[]
-  /** Every target item has the same trial values for the copy as for the champion, under every counted grader. */
+  /**
+   * Every target item has the same trial values for the copy as for the champion, under every counted grader. On a
+   * graded target that is a cache's signature and refuses; a consistent system repeats a binary value without one.
+   */
   identical: boolean
   /** The rule would keep the copy on the target: k of N judges, or the code check, saw a gain. */
   kept: boolean
@@ -1015,8 +1018,9 @@ export function decideKeep(
           verdict.championMissing.length === 0 &&
           verdict.shortItems.length === 0,
       )
-    // A copy that repeats the champion's measurements, by sharing its runs or by reproducing every trial value, as a
-    // response or verdict cache would, measured no noise: its holding says nothing.
+    // A copy that repeats the champion's measurements, by sharing its runs or by reproducing every graded trial value,
+    // as a response or verdict cache would, measured no noise: its holding says nothing. A consistent system repeats a
+    // binary value on every item without any cache, so there the repeat is reported and only shared runs refuse.
     const targetRowsOf = (candidate: string, judge: string | null) =>
       scoped.filter(
         (row) =>
@@ -1063,13 +1067,14 @@ export function decideKeep(
           [...after].every(([item, values]) => before.has(item) && same(before.get(item)!, values))
         )
       })
-    const measured = paired && sharedRuns.length === 0 && !identical
+    const cachedLike = identical && !target.measure.binary
+    const measured = paired && sharedRuns.length === 0 && !cachedLike
     const kept = measured && copied.wins >= (quorum ?? 1)
     if (sharedRuns.length > 0) {
       reasons.push(
         `null copy '${copy}': its ${name} rows share ${sharedRuns.length} runs with the champion's (${listed(sharedRuns)}), so they repeat the champion's measurements; run the copy as its own run`,
       )
-    } else if (paired && identical) {
+    } else if (paired && cachedLike) {
       reasons.push(
         `null copy '${copy}': every ${name} trial repeats the champion's value under every counted grader, so it measured no noise; re-run the copy and judge it without response or verdict caches`,
       )
