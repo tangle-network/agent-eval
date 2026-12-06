@@ -753,6 +753,8 @@ export interface GenerationRecord {
    *  not the evidence `promoted` rests on. Absent when the lead was decided on
    *  train, the split every field describes. */
   promotedOn?: 'selection'
+  /** Declared by the search policy when it can select among quality ties. */
+  resourceAdvancePolicy?: import('./search-policy').SearchPolicy['resourceAdvancePolicy']
 }
 
 /** One scored candidate surface in a generation. `dimensions` + `scenarios`
