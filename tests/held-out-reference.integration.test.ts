@@ -1025,6 +1025,16 @@ const LIVE_JUDGES = (process.env.AGENT_EVAL_LIVE_JUDGES ?? '')
   .filter(Boolean)
 const LIVE_KEY_FILE = process.env.AGENT_EVAL_LIVE_KEY_FILE
 const LIVE = LIVE_JUDGES.length > 0 && LIVE_KEY_FILE !== undefined
+/** The HTTP status an error carries, read through its causes: a spent key answers 402. */
+function statusOf(error: unknown): number | null {
+  let at: unknown = error
+  while (at instanceof Error) {
+    const status = (at as { status?: unknown }).status
+    if (typeof status === 'number') return status
+    at = (at as { cause?: unknown }).cause
+  }
+  return /\b402\b/.test(String(error)) ? 402 : null
+}
 describe.runIf(LIVE)('reference judge, live: real judges of different makers', () => {
   it('admits each judge only when it accepts paraphrases and rejects same-question plants', async () => {
     expect(new Set(LIVE_JUDGES.map(judgeFamily)).size).toBe(LIVE_JUDGES.length)
@@ -1035,41 +1045,85 @@ describe.runIf(LIVE)('reference judge, live: real judges of different makers', (
       baseUrl: process.env.AGENT_EVAL_LIVE_BASE_URL ?? 'https://router.tangle.tools/v1',
       maximumAttempts: 3,
     })
+    // The first 402 stops every judge: the key's cap is spent, and no later call can be paid.
+    let spent: string | null = null
     const report = []
     for (const model of LIVE_JUDGES) {
-      const { results, rows } = await gradePlants(model, chat, 6)
+      if (spent !== null) break
+      const results: Array<ReferenceEquivalenceJudgeResult | undefined> = new Array(PLANTS.length)
+      const failures: Array<{ item: string; status: number | null; error: string }> = []
+      let next = 0
+      const worker = async () => {
+        for (let k = next++; k < PLANTS.length && spent === null; k = next++) {
+          const plant = PLANTS[k]!
+          try {
+            results[k] = await judge(model, plant.i, plant.answer, undefined, chat)
+          } catch (error) {
+            const status = statusOf(error)
+            failures.push({ item: plant.item, status, error: String(error).slice(0, 300) })
+            if (status === 402) spent = `${model} on ${plant.item}`
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: 6 }, worker))
+      // A plant with no answer has no row; the audit bounds it as an unknown judgment.
+      const graded = PLANTS.flatMap((plant, k) => {
+        const result = results[k]
+        return result === undefined ? [] : [{ plant, result }]
+      })
+      const rows = graded.map(({ plant, result }) =>
+        row({
+          run: `calibration-${model}`,
+          candidate: 'plants',
+          item: plant.item,
+          split: 'calibration',
+          stage: 'answer',
+          metric: 'matches_reference',
+          value: result.score,
+          judge: result.servedModel ?? model,
+          timeMs: result.durationMs,
+          costUsd: result.costUsd,
+        }),
+      )
       const served = [...new Set(rows.map((r) => r.judge!))]
       const byKind = Object.fromEntries(
         PERSON_ANSWER_PLANT_KINDS.map(({ kind, expected }) => {
-          const graded = results.filter((_, k) => PLANTS[k]!.kind === kind)
-          const accepted = graded.filter((result) => result.equivalent).length
-          return [kind, { expected, plants: graded.length, accepted }]
+          const ofKind = graded.filter(({ plant }) => plant.kind === kind)
+          const accepted = ofKind.filter(({ result }) => result.equivalent).length
+          const planted = PLANTS.filter((plant) => plant.kind === kind).length
+          return [kind, { expected, planted, answered: ofKind.length, accepted }]
         }),
       )
+      const version = graded[0]?.result.version ?? null
       // One served build per calibration: a moved alias splits the rows, and each build is calibrated on its own.
       const audits = served.map((build) => {
         const builds = rows.filter((r) => r.judge === build)
-        const { audit } = calibrate(builds, build, results[0]!.version)
+        const { audit } = calibrate(builds, build, version!)
         return {
           build,
           verdict: audit.verdict,
           falseAcceptance: audit.falseAcceptance,
           falseRejection: audit.falseRejection,
+          coverage: audit.coverage,
           reasons: audit.reasons,
         }
       })
-      report.push({
+      const judged = {
         model,
         family: judgeFamily(model),
         served,
-        version: results[0]!.version,
-        costUsd: results.reduce((sum, result) => sum + (result.costUsd ?? 0), 0),
+        version,
+        costUsd: graded.reduce((sum, { result }) => sum + (result.costUsd ?? 0), 0),
         byKind,
+        failures,
         audits,
-      })
+      }
+      report.push(judged)
+      console.log(`LIVE-CALIBRATION ${JSON.stringify(judged)}`)
     }
-    console.log(`LIVE-CALIBRATION ${JSON.stringify(report)}`)
+    expect(spent, `the key was spent: ${spent}`).toBeNull()
     for (const judged of report) {
+      expect(judged.audits.length, `${judged.model} answered no plant`).toBeGreaterThan(0)
       for (const audit of judged.audits) {
         expect(audit.verdict, `${judged.model} as ${audit.build}`).toBe('admit')
       }
