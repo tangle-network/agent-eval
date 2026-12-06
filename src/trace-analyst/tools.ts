@@ -3,6 +3,7 @@
  * here; recursive engines only translate calls across their process boundary.
  */
 
+import { z } from 'zod'
 import type { EvalToolDef } from '../eval-tools'
 import {
   type BoundedTraceAnalysisStoreOptions,
@@ -10,7 +11,20 @@ import {
   TRACE_ANALYSIS_LIMITS,
   type TraceAnalysisStore,
 } from './store'
+import { withinByteCeiling } from './store-bounds'
 import { parseTraceInput, toTraceJsonSchema, traceStoreInputSchemas } from './store-schemas'
+import { DEFAULT_TRACE_ANALYST_BUDGETS } from './types'
+
+const spanRead = traceStoreInputSchemas.viewSpans.omit({ per_attribute_byte_cap: true }).extend({
+  quote: z
+    .object({
+      attribute: z.string().min(1),
+      offset: z.number().int().nonnegative().default(0),
+      length: z.number().int().min(8).max(2000).default(160),
+    })
+    .strict()
+    .optional(),
+})
 
 export const TRACE_ANALYST_TOOL_NAMESPACE = 'traces' as const
 
@@ -111,19 +125,46 @@ export function buildTraceAnalysisToolDescriptors(
       name: 'viewSpans',
       description:
         `Read 1..${TRACE_ANALYSIS_LIMITS.viewSpans} specific spans. Every requested id is ` +
-        'accounted for in spans, missing_span_ids, or omitted_span_ids; retry omitted ids.',
-      parameters: toTraceJsonSchema(
-        traceStoreInputSchemas.viewSpans.omit({
-          per_attribute_byte_cap: true,
-        }),
-      ),
+        'accounted for in spans, missing_span_ids, or omitted_span_ids; retry omitted ids. ' +
+        'Set quote to {attribute, offset?, length?} to get ready-to-submit citations copied from that string attribute. Offsets and lengths count Unicode code points.',
+      parameters: toTraceJsonSchema(spanRead),
       handler: async (args, context) => {
-        const input = parseTraceInput(
+        const { quote, ...input } = parseTraceInput('viewSpans', spanRead, args)
+        const view = await store.viewSpans(input, context)
+        if (!quote) return view
+        const citations = []
+        const unquoted_span_ids = []
+        for (const span of view.spans) {
+          const field = Object.hasOwn(span.attributes, quote.attribute)
+            ? span.attributes[quote.attribute]
+            : undefined
+          // A truncated projection may end with the store's synthetic byte-count notice.
+          const text =
+            typeof field === 'string'
+              ? field.replace(/\n\[trace-analyst truncated: original \d+ bytes\]$/, '')
+              : ''
+          const excerpt = Array.from(text)
+            .slice(quote.offset, quote.offset + quote.length)
+            .join('')
+          const uri = `trace://${encodeURIComponent(span.trace_id)}/span/${encodeURIComponent(span.span_id)}`
+          if (excerpt.trim().length < 8 || excerpt.length > 2000 || uri.length > 2000) {
+            unquoted_span_ids.push(span.span_id)
+          } else {
+            citations.push({ uri, excerpt })
+          }
+        }
+        return withinByteCeiling(
           'viewSpans',
-          traceStoreInputSchemas.viewSpans.omit({ per_attribute_byte_cap: true }),
-          args,
+          {
+            trace_id: view.trace_id,
+            citations,
+            unquoted_span_ids,
+            missing_span_ids: view.missing_span_ids,
+            omitted_span_ids: view.omitted_span_ids,
+            has_more: view.has_more,
+          },
+          options.budgets?.perCallByteCeiling ?? DEFAULT_TRACE_ANALYST_BUDGETS.perCallByteCeiling,
         )
-        return store.viewSpans(input, context)
       },
     },
     {

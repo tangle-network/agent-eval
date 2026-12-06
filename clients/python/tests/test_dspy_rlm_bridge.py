@@ -73,7 +73,7 @@ def test_analyze_accepts_all_canonical_node_tool_schemas(tmp_path: Path) -> None
         "queryTraces": ["filters", "limit", "offset"],
         "countTraces": ["filters"],
         "viewTrace": ["trace_id"],
-        "viewSpans": ["trace_id", "span_ids"],
+        "viewSpans": ["trace_id", "span_ids", "quote"],
         "searchTrace": ["trace_id", "regex_pattern", "max_matches"],
         "searchSpan": ["trace_id", "span_id", "regex_pattern", "max_matches"],
     }
@@ -107,6 +107,11 @@ def test_analyze_accepts_all_canonical_node_tool_schemas(tmp_path: Path) -> None
 @pytest.mark.parametrize(
     ("function_name", "kwargs", "expected_args"),
     [
+        (
+            "viewSpans",
+            {"trace_id": "t1", "span_ids": ["s1"], "quote": {"attribute": "output.value"}},
+            {"trace_id": "t1", "span_ids": ["s1"], "quote": {"attribute": "output.value"}},
+        ),
         (
             "readSpanSource",
             {

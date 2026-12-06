@@ -59,10 +59,14 @@ def viewTrace(trace_id: str) -> Any:
     return _call_trace_tool("viewTrace", {"trace_id": trace_id})
 
 
-def viewSpans(trace_id: str, span_ids: list[str]) -> Any:
-    """Read a bounded set of spans from one trace."""
+def viewSpans(
+    trace_id: str, span_ids: list[str], quote: dict[str, Any] | None = None
+) -> Any:
+    """Read spans or copy a selected source field into verified citation objects."""
 
-    return _call_trace_tool("viewSpans", {"trace_id": trace_id, "span_ids": span_ids})
+    return _call_trace_tool(
+        "viewSpans", _without_none(trace_id=trace_id, span_ids=span_ids, quote=quote)
+    )
 
 
 def searchTrace(
@@ -147,7 +151,7 @@ _TRACE_TOOL_ARGUMENTS = {
     "queryTraces": frozenset({"filters", "limit", "offset"}),
     "countTraces": frozenset({"filters"}),
     "viewTrace": frozenset({"trace_id"}),
-    "viewSpans": frozenset({"trace_id", "span_ids"}),
+    "viewSpans": frozenset({"trace_id", "span_ids", "quote"}),
     "searchTrace": frozenset({"trace_id", "regex_pattern", "max_matches"}),
     "searchSpan": frozenset({"trace_id", "span_id", "regex_pattern", "max_matches"}),
 }

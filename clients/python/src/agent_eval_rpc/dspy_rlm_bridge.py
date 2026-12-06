@@ -681,7 +681,8 @@ def _validate_analyze_input(value: dict[str, Any]) -> dict[str, Any]:
         properties = parameters.get("properties")
         if not isinstance(properties, dict):
             raise ValueError(f"toolSpecs[{index}].parameters.properties must be an object")
-        if set(properties) != _TRACE_TOOL_ARGUMENTS[name]:
+        legacy_span_read = name == "viewSpans" and set(properties) == {"trace_id", "span_ids"}
+        if set(properties) != _TRACE_TOOL_ARGUMENTS[name] and not legacy_span_read:
             raise ValueError(f"toolSpecs[{index}].parameters.properties do not match {name}")
         required = parameters.get("required", [])
         if (
