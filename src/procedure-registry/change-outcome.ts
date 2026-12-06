@@ -70,16 +70,19 @@ export async function readConfirmedFixes(
     pairs.push({ ...candidate, confirmation: await confirmLaterFix(pair, options.read) })
   }
   const observedAt = Date.parse(options.observedAt)
-  const outcomes = blame.outcomes.filter((row) => wanted(row.ref)).map((row) => {
-    const own = pairs.filter((pair) => pair.earlier === row.ref)
-    const mergedAt = Date.parse((byRef.get(row.ref) as BlameFixChange).mergedAt)
-    // A blame pair the reading rejects says nothing about the rest of an open window.
-    const windowOpen = mergedAt + HOTFIX_WINDOW_DAYS * 86_400_000 > observedAt
-    let hotfixed: boolean | null = false
-    if (own.some((pair) => pair.confirmation.confirmed === true)) hotfixed = true
-    else if (windowOpen || own.some((pair) => pair.confirmation.confirmed === null)) hotfixed = null
-    return { ...row, hotfixed, hotfixMethod: 'blame-read-confirmed' as const }
-  })
+  const outcomes = blame.outcomes
+    .filter((row) => wanted(row.ref))
+    .map((row) => {
+      const own = pairs.filter((pair) => pair.earlier === row.ref)
+      const mergedAt = Date.parse((byRef.get(row.ref) as BlameFixChange).mergedAt)
+      // A blame pair the reading rejects says nothing about the rest of an open window.
+      const windowOpen = mergedAt + HOTFIX_WINDOW_DAYS * 86_400_000 > observedAt
+      let hotfixed: boolean | null = false
+      if (own.some((pair) => pair.confirmation.confirmed === true)) hotfixed = true
+      else if (windowOpen || own.some((pair) => pair.confirmation.confirmed === null))
+        hotfixed = null
+      return { ...row, hotfixed, hotfixMethod: 'blame-read-confirmed' as const }
+    })
   return { outcomes, pairs }
 }
 

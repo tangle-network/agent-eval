@@ -144,7 +144,8 @@ function readChanges(path: string): BlameFixChange[] {
   })
   const refs = new Set<string>()
   for (const change of changes) {
-    if (refs.has(change.ref)) throw new UsageError(`--changes ${path}: ${change.ref} is listed twice`)
+    if (refs.has(change.ref))
+      throw new UsageError(`--changes ${path}: ${change.ref} is listed twice`)
     refs.add(change.ref)
   }
   return changes
@@ -169,7 +170,12 @@ function commandReader(args: Args & { reader: string }) {
       timeoutMs: args.readerTimeoutMs,
     })
     // A failed reading is unknown: the reply is dropped, never parsed for a verdict.
-    if (!result.spawned || result.killedByTimeout || result.killedBySignal || result.exitCode !== 0) {
+    if (
+      !result.spawned ||
+      result.killedByTimeout ||
+      result.killedBySignal ||
+      result.exitCode !== 0
+    ) {
       tally.failed += 1
       return ''
     }
