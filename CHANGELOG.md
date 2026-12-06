@@ -4,7 +4,24 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
-## Unreleased
+## [3.0.6] — 2026-12-06
+
+- Preserve billing provenance when reporting a loop cost
+- Bind resource measurements to the policy quality leader across generations
+- test(reference-judge): grade both fixture judges again and assert what the live run owns
+- Retain measured resource ties in loop provenance
+- Advertise optional citation windows to DSPy before a span read
+- Let recursive trace analysts select exact span excerpts for findings
+- chore(analyst): re-pin the benchmark implementation digest after judge-families changed
+- test(reference-judge): the live calibration stops on the first 402 and keeps partial results
+- style: biome format
+- test(reference-judge): calibrate real judges of different makers on the same plants
+- fix(lint): format held-out guard and binary judge parse, drop the control-character regex
+- fix(llm-judge): a judge that sets no reasoning mode keeps its 3.0.5 version
+- fix(later-fix): a reading the reader got only part of stays unknown; tests run the CLI
+- docs(changelog): name the reference judge's required criteria as the break
+- fix(stages): a binary copy that repeats the champion still measured noise
+- fix(eval): close the reference-judge review findings
 
 ### Closing the reference-judge review findings
 
