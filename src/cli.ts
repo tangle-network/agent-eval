@@ -12,6 +12,7 @@
  *   agent-eval skill-usage <transcripts-dir> [--since 7d]
  *   agent-eval procedure-registry <sessions-dir> [--ledger <path>]... [--since 30d] [--outcomes <file>] [--change-ledger <file>]...
  *   agent-eval real-work <stage|build> <config.json>
+ *   agent-eval later-fix <git-dir> --changes <changes.jsonl> --observed-at <time> [--reader <command>]
  *   agent-eval openapi [--out path]  # write OpenAPI spec
  *   agent-eval version
  *
@@ -22,6 +23,7 @@ import { writeFileSync } from 'node:fs'
 import { runAnalystBenchmarkCommand } from './analyst/benchmark-command'
 import { resolveCliLlmConfig } from './cli-config'
 import { runProcedureRegistryCommand } from './procedure-registry/command'
+import { runLaterFixCommand } from './procedure-registry/later-fix-command'
 import { runRealWorkCommand } from './real-work/command'
 import { runRolloutReleaseCli } from './rollout/release/hf-dataset'
 import { runSearchCommand } from './search-command'
@@ -126,6 +128,12 @@ Commands:
         task starts before a merged change, holds back the tests it added or
         changed, and is graded by them. 'build' runs every stage; progress
         persists under the config's outDir, so a stopped build resumes.
+  later-fix <git-dir> --changes <changes.jsonl> --observed-at <ISO time> [--reader <command>] [--read-refs <refs.txt>] [--max-readings <n>] [--reader-timeout <seconds>] [--pairs <out.jsonl>]
+        Read which listed merged changes a later merge fixed within 7 days, from
+        one git directory, as ChangeOutcome JSONL. Without --reader, blame and
+        fix words decide (no model call); with it, the command reads each blame
+        pair ({system, user} JSON on stdin, the reply on stdout), and a failed,
+        capped or unparseable reading, or an open window, is unknown (null).
   version
         Print server + wire-protocol version JSON.
 
@@ -146,6 +154,7 @@ async function main(): Promise<number> {
   }
   if (command === 'search') return await runSearchCommand(process.argv.slice(3))
   if (command === 'real-work') return await runRealWorkCommand(process.argv.slice(3))
+  if (command === 'later-fix') return await runLaterFixCommand(process.argv.slice(3))
   if (flags.help === 'true') {
     process.stdout.write(`${HELP}\n`)
     return 0
@@ -260,6 +269,7 @@ function assertKnownFlags(command: string, flags: Record<string, string>): void 
     command === 'skill-usage' ||
     command === 'procedure-registry' ||
     command === 'real-work' ||
+    command === 'later-fix' ||
     command === 'search'
   ) {
     return
