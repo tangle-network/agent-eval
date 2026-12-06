@@ -1,62 +1,35 @@
 # Distributed campaign execution: coordinator-on-A, workers-on-B
 
+The coordinator process runs `runCampaign()`, `runImprovementLoop()`, or `compareOptimizationMethods()`. The worker runs your agent. They do not have to share a process, machine, region, or cloud. `Dispatch` is a function from scenario to artifact; the implementation can be local, remote, sandboxed, or spread across a worker fleet.
 
-The coordinator process runs `runCampaign()`, `runImprovementLoop()`, or `compareOptimizationMethods()`.
-The worker runs your actual agent.
-They do not have to live in the same process, machine, region, or cloud.
-`Dispatch` is a function from scenario to artifact.
-The implementation can be local, remote, sandboxed, or spread across a worker fleet.
-
-## Why you'd want this
-
-| Pattern | Reason |
-|---|---|
-| **Coordinator on your VPC, workers on our sandbox fleet** | Coordinator holds secrets, training data, prompt corpus; workers stay stateless and scale horizontally |
-| **Multi-region campaigns** | Each cell runs in the region closest to its target API (latency, compliance, data residency) |
-| **Coordinator-as-a-service** | Long-running optimization process; reuses across many short-lived worker invocations |
-| **Heterogeneous workers** | One cell on a CPU container, another on a GPU box, another against a third-party API: same Dispatch shape, different placement |
-| **Budget-isolated workers** | Worker boxes get scoped, time-bounded credentials; coordinator never holds production keys |
-
-## Two new pieces in 0.45.0
+## Placement and attempt identity
 
 | Where | What |
 |---|---|
-| **`DispatchContext.placement?: string`** | Opaque placement key the substrate forwards to the Dispatch. |
-| **`DispatchContext.runAttemptId: string`** | Unique identity for this campaign invocation, including failed retries. |
-| **`RunCampaignOptions.cellPlacement?(input) → string \| undefined`** | Strategy function the substrate calls per cell to compute the placement key. |
-| **`@tangle-network/agent-eval/adapters/http`** | `httpDispatch` (client) + `runDispatchServer` (server): wire shape for HTTP-based remote workers. |
+| `DispatchContext.placement?: string` | Opaque placement key the substrate forwards to the Dispatch. |
+| `DispatchContext.runAttemptId: string` | Unique identity for this campaign invocation, including failed retries. |
+| `RunCampaignOptions.cellPlacement?(input) → string \| undefined` | Strategy function the substrate calls per cell to compute the placement key. |
+| `@tangle-network/agent-eval/adapters/http` | `httpDispatch` (client) + `runDispatchServer` (server). |
 
-Both ends of the wire are in the same package; no peer dep, no separate
-install. The substrate doesn't strategy-pick; you provide the
-`cellPlacement` function, the substrate forwards its result, the
-Dispatch reads it. Clean seam, no policy baked in.
+`runAttemptId` is not part of the cache key. Completed cells remain reusable; each failed retry receives a new attempt identity. Keep this value in any worker workspace or receipt path that must not collide with another attempt.
 
-`runAttemptId` is not part of the cache key.
-Completed cells remain reusable, while each failed retry receives a new attempt identity.
-Keep this value in any worker workspace or receipt path that must not collide with another attempt.
+## Topologies
 
-## The three reference topologies
-
-### 1. In-process (the default: what you already have)
+### In-process
 
 ```ts
 await runCampaign({
   scenarios,
-  dispatch,            // runs in-process
+  dispatch,
   judges: [judge],
   storage,
   runDir,
 })
 ```
 
-`ctx.placement` is `undefined`; nothing changes for existing consumers.
-This shipped in 0.40.
+`ctx.placement` is `undefined`; existing consumers are unchanged.
 
-### 2. Single remote worker
-
-Coordinator-on-A talks to one worker-on-B over HTTP.
-
-**Coordinator side (machine A):**
+### Single remote worker
 
 ```ts
 import { httpDispatch } from '@tangle-network/agent-eval/adapters/http'
@@ -67,36 +40,22 @@ const dispatch = httpDispatch<MyScenario, MyArtifact>({
   timeoutMs: 5 * 60 * 1000,
   retries: 2,
 })
-
-await runImprovementLoop({ scenarios, baselineSurface, dispatchWithSurface: (surface, s, ctx) =>
-  dispatch(s, { ...ctx, /* pass the surface through your own protocol */ }),
-  /* ... */ })
 ```
-
-**Worker side (machine B):**
 
 ```ts
 import { runDispatchServer } from '@tangle-network/agent-eval/adapters/http'
 
 const handle = await runDispatchServer<MyScenario, MyArtifact>({
   dispatch: async (scenario, ctx) => {
-    // your agent: call OpenAI, LangChain, your sandbox, anything.
     const artifact = await runMyAgent(scenario, ctx.signal)
     return artifact
   },
   port: 8080,
-  auth: process.env.WORKER_TOKEN,  // required; `false` only for closed networks
+  auth: process.env.WORKER_TOKEN,
 })
-console.log(`worker listening on ${handle.port}`)
 ```
 
-Cancellation, retries on 5xx / 408 / 429, bounded timeouts, optional
-custom auth headers, optional `fetchImpl` override: all there.
-
-### 3. Multi-region fan-out
-
-The coordinator picks a region per cell; the same `httpDispatch` routes to
-different worker URLs based on placement.
+### Multi-region fan-out
 
 ```ts
 import { httpDispatch } from '@tangle-network/agent-eval/adapters/http'
@@ -123,30 +82,13 @@ await runCampaign({
     if (scenario.tags?.includes('ap')) return 'ap-south'
     return 'us-east'
   },
-  maxConcurrency: 8,  // 8 cells fan across regions in parallel
+  maxConcurrency: 8,
 })
 ```
 
-`cellPlacement` is a pure function the substrate calls per cell: no
-state. Use whatever signal you want (tags, hash of scenario id,
-round-robin, region-affinity from a previous run, scheduling table).
+`cellPlacement` is a pure function. Cancellation, timeouts, retries on 5xx/408/429, auth, and attempt identity cross the wire. Worker `ctx.cost.runPaidCall(...)` receipts replay into the coordinator's ledger; a worker without a real cost meter sends none.
 
-## What's preserved across the wire
-
-| Concern | How |
-|---|---|
-| **Cancellation** | The coordinator's `AbortSignal` forwards into the HTTP request; server translates `AbortError` → `499` so client doesn't retry. |
-| **Timeouts** | Per-call `timeoutMs` on the client; server can layer its own. |
-| **Retries** | Idempotent retries on 5xx / 408 / 429 with exponential backoff + jitter. Coordinator aborts never retry. |
-| **Attempt identity** | `runAttemptId` crosses the wire unchanged, so worker workspace names remain unique across failed retries. |
-| **Auth** | Bearer token on `Authorization`; pluggable via `auth: string \| () => string \| Promise<string>` for rotation/refresh. |
-| **Payload size** | Server enforces `maxBodyBytes` (default 10 MB). |
-| **Traces** | Both ends emit OTel: if both point at the same OTLP collector, you get a unified trace per cell. See `docs/adapters-observability.md`. |
-| **Cost** | Worker's `ctx.cost.runPaidCall(...)` writes durable receipts in the worker's own `CostLedger`. `runDispatchServer` returns them with the artifact; `httpDispatch` replays each one into the coordinator's `ctx.cost`, so the coordinator's `CostLedger` — its summary, its cost ceiling, `CampaignCellResult.costUsd` — sees remote spend exactly like an in-process cell's. A worker whose `contextFactory` never wires a real cost meter (the default `NOOP_COST`) sends no receipts, so a real deployment must wire one. A dispatch that fails after paying for part of its work still returns those receipts with its error, so a remote failure never drops spend on the floor. |
-
-## Running the reference example
-
-See `examples/distributed-driver/`:
+## Reference example
 
 ```sh
 # Terminal 1: worker
@@ -158,16 +100,4 @@ WORKER_TOKEN=dev-token \
 pnpm tsx examples/distributed-driver/driver.ts
 ```
 
-Two processes, one local TCP loopback, full self-improvement loop end
-to end. Scaling out is dropping `WORKER_URL` to a non-loopback hostname
-and using `cellPlacement` to fan across many of them.
-
-## Known gaps + follow-ups
-
-- **Per-cell artifact streaming**: when the worker writes intermediate artifacts through `ctx.artifacts.write`, those files remain in worker storage.
-  Multi-worker campaigns need a shared `CampaignStorage` implementation reachable from both sides.
-  This package does not include an S3 or GCS implementation.
-- **gRPC / NATS / Temporal transports**: the wire is HTTP today by
-  default because everything speaks HTTP. Other transports can ship as
-  additional adapters; the `Dispatch` interface itself is
-  transport-agnostic.
+See [`examples/distributed-driver/`](../examples/distributed-driver/) and [adapters observability](./adapters-observability.md). Shared artifact storage across workers and non-HTTP transports remain consumer-owned.
