@@ -137,10 +137,14 @@ process.stdout.write(JSON.stringify({
 }
 
 // The scheduler's entry: `agent-eval later-fix ...` as a process, through the CLI's dispatch and exit.
-const CLI = process.env.AGENT_EVAL_CLI ? [process.env.AGENT_EVAL_CLI] : ['--import', 'tsx', 'src/cli.ts']
+const CLI = process.env.AGENT_EVAL_CLI
+  ? [process.env.AGENT_EVAL_CLI]
+  : ['--import', 'tsx', 'src/cli.ts']
 
 async function run(argv: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const child = spawn(process.execPath, [...CLI, 'later-fix', ...argv], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [...CLI, 'later-fix', ...argv], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
   let stdout = ''
   let stderr = ''
   child.stdout.on('data', (chunk) => {
@@ -149,7 +153,9 @@ async function run(argv: string[]): Promise<{ code: number; stdout: string; stde
   child.stderr.on('data', (chunk) => {
     stderr += chunk
   })
-  const code = await new Promise<number>((resolve) => child.on('close', (status) => resolve(status ?? -1)))
+  const code = await new Promise<number>((resolve) =>
+    child.on('close', (status) => resolve(status ?? -1)),
+  )
   return { code, stdout, stderr }
 }
 
