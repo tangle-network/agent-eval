@@ -134,7 +134,7 @@ const GRAPHEME_SEGMENTER = new Intl.Segmenter('und', { granularity: 'grapheme' }
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
 /** Apostrophe forms NFKC keeps apart from U+0027: left and right single quotes, reversed quote, modifier letter. */
 const APOSTROPHES = /[\u2018\u2019\u201B\u02BC]/g
-const ASCII = /^[\x00-\x7F]*$/
+const ASCII = /^\p{ASCII}*$/u
 
 interface Word {
   word: string
@@ -148,13 +148,19 @@ interface Word {
  * before the text is split into words, so `don’t` matches `don't`, `ex\u00ADample` matches `example` and `mc²`
  * matches `mc2`. Working per grapheme keeps every normalized character traceable to the original span it came from.
  */
-function normalized(text: string): { text: string; from: Int32Array; to: Int32Array } | { text: string } {
+function normalized(
+  text: string,
+): { text: string; from: Int32Array; to: Int32Array } | { text: string } {
   if (ASCII.test(text)) return { text: text.toLowerCase() }
   let out = ''
   const from: number[] = []
   const to: number[] = []
   for (const { segment, index } of GRAPHEME_SEGMENTER.segment(text)) {
-    const piece = segment.replace(INVISIBLE, '').replace(APOSTROPHES, "'").normalize('NFKC').toLowerCase()
+    const piece = segment
+      .replace(INVISIBLE, '')
+      .replace(APOSTROPHES, "'")
+      .normalize('NFKC')
+      .toLowerCase()
     out += piece
     for (let i = 0; i < piece.length; i++) {
       from.push(index)
@@ -229,7 +235,9 @@ export function heldOutTextGuard(
   }
   const mode = options.mode ?? 'exact'
   if (mode !== 'exact' && mode !== 'rare') {
-    throw new ValidationError(`held-out text guard: mode must be 'exact' or 'rare', got '${String(mode)}'`)
+    throw new ValidationError(
+      `held-out text guard: mode must be 'exact' or 'rare', got '${String(mode)}'`,
+    )
   }
   if (mode === 'exact' && options.maxDocuments !== undefined) {
     throw new ValidationError("held-out text guard: maxDocuments applies only to mode 'rare'")
@@ -305,7 +313,8 @@ export function heldOutTextGuard(
           else documents.set(found.run, new Set([entry.id]))
         }
       }
-      const isCommon = (run: string) => maxDocuments !== null && documents.get(run)!.size > maxDocuments
+      const isCommon = (run: string) =>
+        maxDocuments !== null && documents.get(run)!.size > maxDocuments
       const runs = shared.filter((r) => !isCommon(r.run))
       const common: CommonWordRun[] = [...documents.keys()]
         .filter(isCommon)
