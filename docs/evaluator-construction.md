@@ -1,71 +1,23 @@
-# Evaluator construction: plan, execute, audit
+<a id="evaluator-construction-plan-execute-audit"></a>
 
-Use existing Runtime execution and Eval measurements. A product integration should not implement another error-bound formula, check counter, or per-call intent/result protocol.
+# Evaluator construction
 
 ## Plan before spending
 
-```ts
-import { planEvaluatorAudit } from '@tangle-network/agent-eval/meta-eval'
-
-const policy = {
-  confidence: 0.95,
-  maxFalseAcceptanceRate: 0.1,
-  maxFalseRejectionRate: 0.1,
-}
-const requirements = planEvaluatorAudit({ policy })
-// minimumIndependentUnits: 42 per class for this policy, even with zero errors.
-
-const capacity = planEvaluatorAudit({ policy, controls })
-if (!capacity.sufficient) {
-  // Collect enough authorized, independent evidence before constructing a checker.
-  // Each class reports its actual count and additionalIndependentUnits.
-}
-```
-
-A control has `id`, `independentUnitId`, `expected: 'accept' | 'reject'`, and `exposure: 'fresh' | 'development'`. It has no observed judgment. Repeated variants share a source identity. Any development exposure excludes that entire source unit, exactly as in admission.
-
-This is a best-case eligibility floor, not power, permission to spend, or an admission certificate. A zero error-probability limit has no finite sample solution. `auditEvaluator` and `auditProbabilityPolicy` still require actual independent evidence. Their existing report and digest contracts are unchanged.
-
-The existing `evaluatorAdmissionPolicySchema` and `evaluatorAuditObservationSchema` are exported from `/meta-eval`. Derive consumer contracts and types from these instead of copying policy fields or decision enums.
+Choose the false-acceptance and false-rejection limits that would make the checker useful. Ask `planEvaluatorAudit` how many fresh independent controls each class needs even if the checker makes no errors. Group variants by source. A source used in development cannot supply fresh audit evidence. Keep the audit allowance available to the independent evaluator. [Planning checks](../tests/meta-eval/evaluator-audit-planning.test.ts) · [Evaluator admission](./evaluation-integrity.md#audit-an-evaluators-errors)
 
 ## Retain external check calls
 
-```ts
-import { createRetainedDispatch } from '@tangle-network/agent-eval/campaign'
+Wrap the external Runtime call in [retained dispatch](./retained-dispatch.md). The product job owns one durable episode directory through retries. Store its identity before the first call. Charge an uncertain call to its original allowance until its outcome can be reconciled. Reopening an empty directory would spend that allowance again.
 
-const checks = createRetainedDispatch({
-  runDir,                      // one private, durable logical episode directory
-  scope: frozenManifest,       // authority, code/decoder revision, environment and inputs
-  limits: { development: 20, audit: 84 },
-  parse: validateRuntimeResult,
-})
-
-const result = await checks.run({
-  lane: 'audit',
-  input: { evaluatorDigest, caseId, inputDigest },
-  signal,
-  dispatch: () => executeIsolatedCheck(),
-})
-```
-
-The limits above illustrate disjoint allowances; choose them from the approved experiment budget and required roster. Development cannot consume the audit reserve. Counts include uncertain calls. They are not dollars and do not replace the existing spend ledger or provider-enforced ceilings.
-
-`result.succeeded` means an external-call result was retained, not that the task or checker passed. The value may itself record an execution failure. A settled result replays with `replayed: true`; it is parsed and its digest checked on every read. A result retained before a settlement lock conflict is reconciled by dispatch ID on retry, without repeating the external call. Concurrent callers on one handle share an in-flight call. Independent processes use the existing `CampaignStorage.append` compare-and-swap.
-
-A rejected dispatch or cancelled in-flight call returns `outcome_unknown` with its diagnostic and keeps the allowance committed. A process crash or result loss after intent also leaves `outcome_unknown`; a new caller does not repeat it or refund its allowance. A corrupt/missing settled receipt, changed scope, changed limits, or torn history is an error, not a fresh run. Keep the same directory on retry; changing the directory is a new episode, so the existing product job/authority owner must prevent that from becoming a budget reset.
-
-The filesystem adapter fsyncs through the existing storage primitive. An in-memory adapter remains in-memory and cannot establish reboot recovery. Caller-owned storage must provide the documented atomic append contract. Keep the directory and result files outside generated code's permissions; content hashes are integrity checks, not a substitute for tenant authorization or a trusted storage boundary.
-
-`runEval` still owns scheduling, judges, concurrency and campaign reports. Wrap only the external dispatch that needs uncertain-result protection. The primitive does not introduce a scheduler, database, execution backend or inferred price. Reference and generated-checker execution use the same mechanism.
-
-The caller binds every behavior-affecting dependency and decoder revision into scope, validates the complete JSON result, and captures request state before dispatch. Noncanonical or non-round-tripping result encodings are refused rather than silently coerced.
+Freeze the request before dispatch and bind every behavior-changing dependency, including the result decoder, into its scope. Validate the complete returned value. A retained execution failure is still a successfully recorded response. Keep generated code outside the journal’s write permissions. If supplying a storage adapter, verify its conditional append under competing writers and after a restart. Content hashes alone cannot establish who was allowed to write.
 
 ## Prove the persistence path
+
+The [external-effects proof](../scripts/prove-retained-dispatch.ts) exercises filesystem contention, process death after the effect and recovery with the same directory. The [integrity proof](../scripts/prove-retained-dispatch-integrity.ts) exercises journal loss and decoder changes. A product integration must separately demonstrate its actual retry identity, storage permissions, cost reconciliation and independently audited checker on fresh controls.
+
+## Prove retained dispatch
 
 ```sh
 pnpm exec tsx scripts/prove-retained-dispatch.ts
 ```
-
-This executes real child processes against filesystem storage, kills an owner after its external write, and checks contention, completed replay, unknown-outcome retention, settlement-lock recovery, independent audit allowance, scope changes, cancellation, receipt identity and corrupted evidence. The maintained test suite runs the same proof. It makes no model calls and is not a semantic evaluator-quality or customer-savings benchmark.
-
-An integration still needs its real Runtime/Sandbox execution, independent audit authorities, approved fresh evidence, complete cost reconciliation, and controlled activation proof. This API does not manufacture any of them.
