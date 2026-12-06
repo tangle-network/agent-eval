@@ -9,12 +9,11 @@
  * is unknown; a reading cap leaves the rest unknown without a call.
  */
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { runLaterFixCommand } from '../src/procedure-registry/later-fix-command'
 
 const roots: string[] = []
 afterEach(() => {
@@ -137,17 +136,26 @@ process.stdout.write(JSON.stringify({
   }
 }
 
+// The scheduler's entry: `agent-eval later-fix ...` as a process, through the CLI's dispatch and exit.
+const CLI = process.env.AGENT_EVAL_CLI
+  ? [process.env.AGENT_EVAL_CLI]
+  : ['--import', 'tsx', 'src/cli.ts']
+
 async function run(argv: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  const child = spawn(process.execPath, [...CLI, 'later-fix', ...argv], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
   let stdout = ''
   let stderr = ''
-  const code = await runLaterFixCommand(argv, {
-    stdout: (text) => {
-      stdout += text
-    },
-    stderr: (text) => {
-      stderr += text
-    },
+  child.stdout.on('data', (chunk) => {
+    stdout += chunk
   })
+  child.stderr.on('data', (chunk) => {
+    stderr += chunk
+  })
+  const code = await new Promise<number>((resolve) =>
+    child.on('close', (status) => resolve(status ?? -1)),
+  )
   return { code, stdout, stderr }
 }
 

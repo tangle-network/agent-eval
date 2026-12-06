@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import {
   asha,
   campaignSplitDigest,
+  createRunCostLedger,
   crowdedFrontierParent,
   developmentClaim,
   emitLoopProvenance,
@@ -294,6 +295,11 @@ it('selects a paired resource advance without rewarding a displaced task failure
   expect(result.winnerSurface).toBe('CHEAPEST')
   expect(result.searchClaim).toBeUndefined()
   expect(result.heldOutCells).toBeUndefined()
+  const receipts = createRunCostLedger({
+    runDir,
+    storage: fsCampaignStorage(),
+    ensureRunDir: false,
+  }).list()
   const args = {
     ...loopProvenanceArgsFromResult({
       runId: 'paired-resources',
@@ -301,13 +307,22 @@ it('selects a paired resource advance without rewarding a displaced task failure
       timestamp: '2026-12-06T00:00:00.000Z',
       baselineSurface: 'BASE',
       result,
-      costReceipts: [],
-      totalCostUsd: 0,
+      costReceipts: receipts,
+      totalCostUsd: result.cost.totalCostUsd,
       totalDurationMs: 0,
     }),
     storage: fsCampaignStorage(),
   }
-  const { record } = await emitLoopProvenance(args)
+  const { record, spans } = await emitLoopProvenance(args)
+  expect(record.cost).toMatchObject({
+    totalCostUsd: result.cost.totalCostUsd,
+    costProvenance: { kind: 'uncaptured', usd: null },
+    accountingComplete: false,
+  })
+  expect(record.backend.cost?.costProvenance).toEqual({ kind: 'uncaptured', usd: null })
+  const rootSpan = spans.find((span) => span.name === 'improvement-loop')!
+  expect(rootSpan.attributes['tangle.knownCostUsd']).toBeGreaterThan(0)
+  expect(rootSpan.attributes).not.toHaveProperty('tangle.totalCostUsd')
   expect(record.candidates.find((c) => c.promoted)?.resourceAdvance).toMatchObject({
     matchedTrials: 2,
     resources: [{ resource: 'billedUsd', incumbent: 0.04, candidate: 0.02 }],

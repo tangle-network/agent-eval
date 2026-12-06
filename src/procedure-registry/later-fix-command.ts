@@ -169,9 +169,11 @@ function commandReader(args: Args & { reader: string }) {
       stdin: JSON.stringify({ system, user }),
       timeoutMs: args.readerTimeoutMs,
     })
-    // A failed reading is unknown: the reply is dropped, never parsed for a verdict.
+    // A failed reading is unknown: the reply is dropped, never parsed for a verdict. A reader that
+    // closed stdin before the whole pair arrived judged part of it, however cleanly it exits.
     if (
       !result.spawned ||
+      !result.stdinDelivered ||
       result.killedByTimeout ||
       result.killedBySignal ||
       result.exitCode !== 0
