@@ -242,7 +242,7 @@ The canonical operations are:
 - `queryTraces`
 - `countTraces`
 - `viewTrace`
-- `viewSpans`
+- `viewSpans` optionally takes `quote: { attribute, offset?, length? }` and returns citation objects you can pass directly into finding evidence. The offsets count Unicode code points in the selected string.
 - `searchTrace`
 - `searchSpan`
 

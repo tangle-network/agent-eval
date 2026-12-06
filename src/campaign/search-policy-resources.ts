@@ -78,6 +78,28 @@ function resourceAxes(resources: readonly SearchFrontierResource[]): Objective<M
   }))
 }
 
+/** Recheck the recorded leader change from the same admitted trials the policy consumed. */
+export function pairedResourceAdvance(
+  view: SearchPolicyView,
+  resources: readonly SearchFrontierResource[],
+  previous: string,
+  next: string,
+) {
+  if (previous === next || measuredResourceAdvance(view, resources, previous) !== next) {
+    throw new Error('Search trials do not support a resource advance over the incumbent')
+  }
+  const before = view.trials!(previous)
+  const after = view.trials!(next)
+  return {
+    matchedTrials: before.length,
+    resources: resources.map((resource) => ({
+      resource,
+      incumbent: average(before, resource)!,
+      candidate: average(after, resource)!,
+    })),
+  }
+}
+
 function measureCohort(view: SearchPolicyView, resources: readonly SearchFrontierResource[]) {
   const cohort = orderedTrials(view.trials?.(view.rootNodeId) ?? [])
   const comparable =

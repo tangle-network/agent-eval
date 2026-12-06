@@ -470,7 +470,7 @@ function encodedBytes(operation: string, value: unknown): number {
   }
 }
 
-function withinByteCeiling<T>(operation: string, value: T, ceiling: number): T {
+export function withinByteCeiling<T>(operation: string, value: T, ceiling: number): T {
   const actual = encodedBytes(operation, value)
   if (actual > ceiling) {
     throw new TraceAnalysisLimitError(

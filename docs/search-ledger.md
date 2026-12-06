@@ -481,7 +481,7 @@ The ports:
   `incumbent({ patience, minImprovement })` is the hill climb: it expands the leader once every earlier child is screened.
   With `minImprovement`, a node takes the lead only when its mean beats the leader's by more than that margin, in the metric's units.
   `crowdedFrontierParent({ seed })` draws the parent from the Pareto frontier by a seeded crowded tournament.
-  With `resources` and `selectResourceAdvance: true`, it can select a candidate that ties on every paired unit, improves at least one configured resource measure, and worsens none. See [parent and candidate selection](./campaign-proposers.md#choose-the-parent).
+  With `resources` and `selectResourceAdvance: true`, it can select a candidate that ties on every paired unit, improves at least one configured resource measure, and worsens none. The loop receipt verifies the selected surface against the closed ledger and records the paired resource measurements. An independent gate decides release. See [parent and candidate selection](./campaign-proposers.md#choose-the-parent).
   `aide({ drafts, debugProbability, maxDebugDepth, stallAfter })` (defaults 5, 0.5, 3, 4) is AIDE's policy with three changes for noisy scores.
   It drafts whole alternatives from the root until `drafts` nodes were drafted.
   Then, with probability `debugProbability`, it debugs a buggy leaf whose chain holds fewer than `maxDebugDepth` debug edges; a node is buggy when at least half of its final cells outside the test split `failed`, and an `errored` cell never makes it buggy.
