@@ -1,3 +1,4 @@
 # Keep reviewed source bytes stable when a Git client enables core.autocrlf.
 *.ts text eol=lf
 *.md text eol=lf
+reports/climb/ledger.jsonl merge=union
