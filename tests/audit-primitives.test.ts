@@ -82,6 +82,22 @@ describe('judgeFamily + assertCrossFamily', () => {
     expect(judgeFamily('zhipu/glm-4-plus')).toBe('zhipu')
     expect(judgeFamily('claude-code/sonnet')).toBe('anthropic')
   })
+  it('reads the maker past a host prefix, so a hosted model keeps its maker family', () => {
+    expect(judgeFamily('bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0')).toBe('anthropic')
+    expect(judgeFamily('bedrock/us.anthropic.claude-sonnet-4-20250514-v1:0')).toBe('anthropic')
+    expect(judgeFamily('bedrock/meta.llama3-1-70b-instruct-v1:0')).toBe('meta')
+    expect(judgeFamily('bedrock/amazon.nova-pro-v1:0')).toBe('amazon')
+    expect(judgeFamily('google-vertex/claude-sonnet-4@20250514')).toBe('anthropic')
+    expect(judgeFamily('google-vertex/gemini-2.5-pro')).toBe('google')
+    expect(judgeFamily('openrouter/anthropic/claude-opus-4-5')).toBe('anthropic')
+    // A host alone names no maker.
+    expect(judgeFamily('bedrock/ai21.jamba-1-5-large-v1:0')).toBe('unknown')
+    expect(judgeFamily('constructor/x')).toBe('unknown')
+    // A Claude judge served through Bedrock does not pass as a second family beside Anthropic.
+    expect(() =>
+      assertCrossFamily(['anthropic/claude-opus-4-5', 'bedrock/anthropic.claude-sonnet-4-v1:0']),
+    ).toThrow(CrossFamilyError)
+  })
   it('counts kimi vs glm as two distinct families (no false single-family collapse)', () => {
     expect(assertCrossFamily(['kimi/k2', 'zai/glm-4.6'])).toEqual(['moonshot', 'zhipu'])
   })

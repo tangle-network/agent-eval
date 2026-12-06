@@ -30,6 +30,7 @@ export {
   type KeepGuardVerdict,
   type KeepHardFloorCheck,
   type KeepJudgeVerdict,
+  type KeepNullCopyCheck,
   type KeepPairing,
   type KeepRuleSettings,
 } from './keep'

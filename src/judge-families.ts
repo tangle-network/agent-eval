@@ -24,13 +24,12 @@ export type JudgeFamily =
   | 'zhipu'
   | 'unknown'
 
-/** Explicit `provider/...` prefix → family (models.dev / OpenRouter style). */
+/** Explicit `maker/...` prefix → family (models.dev / OpenRouter style). Names the maker, never the host. */
 const PROVIDER_PREFIX: Record<string, JudgeFamily> = {
   anthropic: 'anthropic',
   openai: 'openai',
   'azure-openai': 'openai',
   google: 'google',
-  'google-vertex': 'google',
   meta: 'meta',
   'meta-llama': 'meta',
   mistral: 'mistral',
@@ -41,7 +40,6 @@ const PROVIDER_PREFIX: Record<string, JudgeFamily> = {
   alibaba: 'qwen',
   cohere: 'cohere',
   amazon: 'amazon',
-  bedrock: 'amazon',
   moonshot: 'moonshot',
   moonshotai: 'moonshot',
   kimi: 'moonshot',
@@ -52,6 +50,39 @@ const PROVIDER_PREFIX: Record<string, JudgeFamily> = {
   'z-ai': 'zhipu',
   glm: 'zhipu',
 }
+
+/**
+ * Prefixes that name where a model is served, not who made it. Bedrock serves Anthropic, Meta and Mistral models and
+ * Vertex serves Anthropic models, so `bedrock/anthropic.claude-…` is an Anthropic model and `google-vertex/claude-…`
+ * is not a Google one. `judgeFamily` removes them and reads the maker from what follows.
+ */
+const HOST_PREFIXES = new Set([
+  'bedrock',
+  'amazon-bedrock',
+  'aws-bedrock',
+  'google-vertex',
+  'vertex',
+  'vertex_ai',
+  'vertex-ai',
+  'azure',
+  'azure_ai',
+  'azure-ai',
+  'openrouter',
+  'together',
+  'together_ai',
+  'togetherai',
+  'fireworks',
+  'fireworks_ai',
+  'groq',
+  'deepinfra',
+  'sagemaker',
+  'cloudflare',
+  'workers-ai',
+  'tangle',
+])
+
+/** Bedrock's cross-region inference prefixes (`us.anthropic.claude-…`), which come before the maker. */
+const REGION_PREFIXES = new Set(['us', 'us-gov', 'eu', 'apac', 'au', 'jp', 'ca', 'global'])
 
 /** Fallback model-name patterns when there's no recognised provider prefix. */
 const NAME_PATTERNS: Array<[RegExp, JudgeFamily]> = [
@@ -74,19 +105,33 @@ const NAME_PATTERNS: Array<[RegExp, JudgeFamily]> = [
 ]
 
 /**
- * Classify a model id into its provider family. Strips a `@snapshot` suffix
- * and prefers an explicit `provider/...` prefix; otherwise matches the model
- * name. Returns `unknown` when nothing matches (callers decide whether that's
- * acceptable — `assertCrossFamily` counts it as its own family).
+ * Classify a model id into the family of the model's maker. Strips a `@snapshot`
+ * suffix and any host prefix (`bedrock/`, `google-vertex/`, `openrouter/`, …),
+ * then prefers an explicit maker prefix (`anthropic/…`, or Bedrock's
+ * `anthropic.…` and `us.anthropic.…`); otherwise matches the model name.
+ * Returns `unknown` when nothing matches (callers decide whether that's
+ * acceptable — `assertCrossFamily` does not count it by default).
  */
 export function judgeFamily(modelId: string): JudgeFamily {
-  const id = modelId.trim().split('@')[0]!.toLowerCase()
-  const slash = id.indexOf('/')
-  if (slash > 0) {
-    const prefix = id.slice(0, slash)
-    const mapped = PROVIDER_PREFIX[prefix]
-    if (mapped) return mapped
+  let id = modelId.trim().split('@')[0]!.toLowerCase()
+  for (
+    let slash = id.indexOf('/');
+    slash > 0 && HOST_PREFIXES.has(id.slice(0, slash));
+    slash = id.indexOf('/')
+  ) {
+    id = id.slice(slash + 1)
   }
+  const maker = (prefix: string | undefined) =>
+    prefix !== undefined && Object.hasOwn(PROVIDER_PREFIX, prefix) ? PROVIDER_PREFIX[prefix] : undefined
+  const slash = id.indexOf('/')
+  const named = slash > 0 ? maker(id.slice(0, slash)) : undefined
+  if (named) return named
+  const segments = id.split('.')
+  const dotted =
+    segments.length > 1
+      ? maker(REGION_PREFIXES.has(segments[0]!) ? segments[1] : segments[0])
+      : undefined
+  if (dotted) return dotted
   for (const [pattern, family] of NAME_PATTERNS) {
     if (pattern.test(id)) return family
   }

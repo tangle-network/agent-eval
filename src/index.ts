@@ -276,6 +276,7 @@ export {
 export { checkCanaries } from './contamination-guard'
 export { deployGateLayer, viteDeployRunner, wranglerDeployRunner } from './deploy-gate-layer'
 export { HeldOutGate } from './held-out-gate'
+export { heldOutTextGuard, SHARED_RUN_WORDS } from './held-out-text-guard'
 export { assertNoHiddenLeak, blendHeldout } from './hidden-criteria-grading'
 export {
   assertRealBackend,
@@ -326,6 +327,13 @@ export {
   redTeamReport,
   scoreRedTeamOutput,
 } from './red-team'
+export {
+  createReferenceEquivalenceJudge,
+  PERSON_ANSWER_CRITERIA,
+  REFERENCE_EQUIVALENCE_INPUT_LIMITS,
+  referenceEquivalenceMeasure,
+  runReferenceEquivalenceJudge,
+} from './reference-equivalence-judge'
 export { evaluateReleaseConfidence } from './release-confidence'
 export { runSemanticConceptJudge, SEMANTIC_CONCEPT_JUDGE_VERSION } from './semantic-concept-judge'
 export { gateTreatmentApplied } from './treatment-gate'

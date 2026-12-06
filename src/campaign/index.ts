@@ -15,9 +15,12 @@ export type { ModelComparison, ModelTreatment } from '../integrity/model-compari
 // ── Judge builders (single-call bridge to a canonical JudgeConfig) ────
 export type { LlmJudgeDimension, LlmJudgeOptions } from '../llm-judge'
 export { llmJudge } from '../llm-judge'
-export type {
-  ReferenceEquivalenceJudgeOptions,
-  ReferenceEquivalenceScenario,
+export {
+  createReferenceEquivalenceJudge,
+  PERSON_ANSWER_CRITERIA,
+  type ReferenceCriterion,
+  type ReferenceEquivalenceJudgeOptions,
+  type ReferenceEquivalenceScenario,
 } from '../reference-equivalence-judge'
 export {
   type HarnessAssertion,

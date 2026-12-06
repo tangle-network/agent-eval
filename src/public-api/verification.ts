@@ -38,6 +38,14 @@ export type {
   SplitCoverage,
 } from '../held-out-gate'
 export type {
+  GuardedText,
+  HeldOutLeakReport,
+  HeldOutTextGuard,
+  HeldOutTextGuardOptions,
+  SharedWordRun,
+  TextSpan,
+} from '../held-out-text-guard'
+export type {
   BlendWeights,
   FieldDestination,
   HiddenCriteriaGrader,
@@ -140,6 +148,13 @@ export type {
   ReleaseConfidenceScorecard,
   ReleaseTraceEvidence,
 } from '../release-confidence'
+export type {
+  ReferenceCriterion,
+  ReferenceEquivalenceJudgeInput,
+  ReferenceEquivalenceJudgeOptions,
+  ReferenceEquivalenceJudgeResult,
+  ReferenceEquivalenceScenario,
+} from '../reference-equivalence-judge'
 export type {
   ConceptFinding,
   ConceptSpec,

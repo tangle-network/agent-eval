@@ -249,6 +249,7 @@ export function llmJudge<TArtifact = unknown, TScenario extends Scenario = Scena
         usage: response.usage,
         costUsd: response.costUsd,
         model: response.model,
+        servedModel: response.servedModel ?? null,
         durationMs: response.durationMs,
       }
 

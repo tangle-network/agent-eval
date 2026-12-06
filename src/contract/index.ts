@@ -77,11 +77,17 @@ export {
 } from '../analyst/chat-client'
 export type { LlmJudgeDimension, LlmJudgeOptions } from '../llm-judge'
 export { llmJudge } from '../llm-judge'
-export type {
-  ReferenceEquivalenceJudgeInput,
-  ReferenceEquivalenceJudgeOptions,
-  ReferenceEquivalenceJudgeResult,
-  ReferenceEquivalenceScenario,
+export {
+  createReferenceEquivalenceJudge,
+  PERSON_ANSWER_CRITERIA,
+  REFERENCE_EQUIVALENCE_INPUT_LIMITS,
+  type ReferenceCriterion,
+  type ReferenceEquivalenceJudgeInput,
+  type ReferenceEquivalenceJudgeOptions,
+  type ReferenceEquivalenceJudgeResult,
+  type ReferenceEquivalenceScenario,
+  referenceEquivalenceMeasure,
+  runReferenceEquivalenceJudge,
 } from '../reference-equivalence-judge'
 
 // ── Proposers ────────────────────────────────────────────────────────
