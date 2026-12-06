@@ -126,7 +126,10 @@ export function createReferenceEquivalenceJudge(
     chat: options.chat,
     model: options.model,
     costLedger: options.costLedger,
-    dimensions: criteria.map((c) => ({ key: c.id, description: `${c.question} (1 = yes, 0 = no)` })),
+    dimensions: criteria.map((c) => ({
+      key: c.id,
+      description: `${c.question} (1 = yes, 0 = no)`,
+    })),
     temperature: 0,
     maxTokens: 600,
     responseSchema: {

@@ -29,26 +29,59 @@ import {
 
 const TOPICS = [
   ['index funds', 'Put most of it in a cheap index fund and stop checking the price every week.'],
-  ['cold plunges', 'Cold plunges wake me up, but the recovery claims are oversold for normal people.'],
-  ['remote work', 'Remote work suits deep work; new hires still need a few days a week in a room together.'],
-  ['learning Rust', 'Learn Rust after you can already ship something in a language with a garbage collector.'],
-  ['morning runs', 'Run in the morning only if you sleep enough, otherwise you are just borrowing energy.'],
+  [
+    'cold plunges',
+    'Cold plunges wake me up, but the recovery claims are oversold for normal people.',
+  ],
+  [
+    'remote work',
+    'Remote work suits deep work; new hires still need a few days a week in a room together.',
+  ],
+  [
+    'learning Rust',
+    'Learn Rust after you can already ship something in a language with a garbage collector.',
+  ],
+  [
+    'morning runs',
+    'Run in the morning only if you sleep enough, otherwise you are just borrowing energy.',
+  ],
   ['cutting sugar', 'Cutting added sugar did more for my energy than any supplement I tried.'],
   ['buying a house', 'Rent until you know the city you want to stay in for at least seven years.'],
-  ['standing desks', 'A standing desk helps if you alternate; standing all day just moves the pain to your feet.'],
-  ['meditation apps', 'The apps are fine for starting, but ten quiet minutes without a phone works better.'],
-  ['learning piano', 'Adults learn piano fine if they practise daily for twenty minutes instead of weekly for two hours.'],
+  [
+    'standing desks',
+    'A standing desk helps if you alternate; standing all day just moves the pain to your feet.',
+  ],
+  [
+    'meditation apps',
+    'The apps are fine for starting, but ten quiet minutes without a phone works better.',
+  ],
+  [
+    'learning piano',
+    'Adults learn piano fine if they practise daily for twenty minutes instead of weekly for two hours.',
+  ],
   ['electric cars', 'Buy electric if you can charge at home; public charging alone gets old fast.'],
   ['intermittent fasting', 'Fasting worked for me mostly because it stopped late-night snacking.'],
   ['reading fiction', 'Novels taught me more about people than most management books did.'],
-  ['public speaking', 'Rehearse the first two minutes out loud ten times and the rest takes care of itself.'],
+  [
+    'public speaking',
+    'Rehearse the first two minutes out loud ten times and the rest takes care of itself.',
+  ],
   ['sourdough', 'Sourdough is a hobby about patience; the bread is a side effect.'],
   ['vinyl records', 'Records sound different rather than better, and I like owning the sleeve.'],
   ['solo travel', 'Travel alone once in your twenties, because you learn what you actually enjoy.'],
-  ['journaling', 'Write three lines each night about what went wrong; that habit beats long diaries.'],
+  [
+    'journaling',
+    'Write three lines each night about what went wrong; that habit beats long diaries.',
+  ],
   ['strength training', 'Lift twice a week with good form before worrying about any program.'],
-  ['podcasts', 'Long interviews beat short news podcasts because guests relax after the first hour.'],
-  ['open offices', 'Open offices kill focus, so protect mornings with headphones and a closed calendar.'],
+  [
+    'podcasts',
+    'Long interviews beat short news podcasts because guests relax after the first hour.',
+  ],
+  [
+    'open offices',
+    'Open offices kill focus, so protect mornings with headphones and a closed calendar.',
+  ],
   ['minimalism', 'Owning less made moving easy, but I stopped before it became a competition.'],
   ['night shifts', 'Night shifts wrecked my sleep for years, so guard your days off fiercely.'],
   ['board games', 'Cooperative board games are the easiest way to get a family to talk at dinner.'],
@@ -199,7 +232,13 @@ const row = (fields: Omit<Fields, 'path' | 'ruler' | 'harness'>): MeasurementRow
   } as Fields)
 
 const PLANTS = ITEMS.flatMap((item, i) => [
-  { item: `${item}-same`, i, answer: sameAnswerElsewhere(i), expected: 'accept' as const, unit: item },
+  {
+    item: `${item}-same`,
+    i,
+    answer: sameAnswerElsewhere(i),
+    expected: 'accept' as const,
+    unit: item,
+  },
   { item: `${item}-swapped`, i, answer: swapped(i), expected: 'reject' as const, unit: item },
 ])
 /** Every plant graded by `model` through the judge, as rows of the `plants` candidate on the calibration split. */
@@ -367,7 +406,10 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
         text: 'GUEST: Put most of it in a CHEAP index-fund... and stop checking the price, honestly!',
       },
       { id: 'kb-2', text: 'Она сказала: «не стал покупать квартиру в ипотеку» — и ушла.' },
-      { id: 'kb-3', text: '昨日、彼は「毎朝走るのは体にいいけど、無理をしないことが一番大切です」と話した。' },
+      {
+        id: 'kb-3',
+        text: '昨日、彼は「毎朝走るのは体にいいけど、無理をしないことが一番大切です」と話した。',
+      },
       // The same advice in other words is not a copy.
       { id: 'kb-4', text: 'Buy a broad, low-fee market fund and leave it alone for years.' },
       // The question a held-out answer replies to is exempt: the corpus may ask it.
@@ -430,7 +472,9 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
     /** The leak check's value per item: 0 when what the candidate carries shares a run with the item's real answer. */
     const absent = (knowledge: string[]) => {
       const leaked = new Set(
-        knowledge.flatMap((text, k) => guard.scan({ id: `chunk-${k}`, text })).flatMap((r) => r.heldOut.map((s) => s.id)),
+        knowledge
+          .flatMap((text, k) => guard.scan({ id: `chunk-${k}`, text }))
+          .flatMap((r) => r.heldOut.map((s) => s.id)),
       )
       return (item: string) => (leaked.has(item) ? 0 : 1)
     }
@@ -511,7 +555,12 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
       held: true,
     })
     expect(kept.hardFloors).toEqual([
-      expect.objectContaining({ metric: 'held_out_text_absent', breached: [], items: 24, held: true }),
+      expect.objectContaining({
+        metric: 'held_out_text_absent',
+        breached: [],
+        items: 24,
+        held: true,
+      }),
     ])
 
     // A better score does not outvote one held-out answer in the knowledge base.
@@ -530,9 +579,7 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
     ])
 
     // A copy not run on every item proves nothing, and refuses.
-    const partial = [
-      ...ledger.filter((r) => r.candidate !== 'agent-v1-copy' || r.item !== 'q24'),
-    ]
+    const partial = [...ledger.filter((r) => r.candidate !== 'agent-v1-copy' || r.item !== 'q24')]
     const unmeasured = decideKeep(registry, partial, settings)
     expect(unmeasured.nullCopy).toMatchObject({ measured: false, kept: false, held: false })
     expect(unmeasured.reasons).toEqual([

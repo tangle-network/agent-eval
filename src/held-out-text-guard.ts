@@ -104,7 +104,11 @@ function wordsOf(text: string): Word[] {
 }
 
 /** Each run of `size` consecutive words of `text`, with its span. */
-function* runsOf(id: string, text: string, size: number): Generator<{ run: string; span: TextSpan }> {
+function* runsOf(
+  id: string,
+  text: string,
+  size: number,
+): Generator<{ run: string; span: TextSpan }> {
   const words = wordsOf(text)
   for (let i = 0; i + size <= words.length; i++) {
     yield {
@@ -146,7 +150,8 @@ export function heldOutTextGuard(
   }
   const exempt = new Set<string>()
   for (const text of options.exempt ?? []) {
-    if (typeof text !== 'string') throw new ValidationError('held-out text guard: an exempt text is not a string')
+    if (typeof text !== 'string')
+      throw new ValidationError('held-out text guard: an exempt text is not a string')
     for (const { run } of runsOf('', text, words)) exempt.add(run)
   }
   const bank = new Map<string, TextSpan[]>()
@@ -176,7 +181,8 @@ export function heldOutTextGuard(
     const found: SharedWordRun[] = []
     for (const { run, span } of runsOf(entry.id, entry.text, words)) {
       const heldOutSpans = bank.get(run)
-      if (heldOutSpans) found.push({ run, corpus: span, heldOut: heldOutSpans.map((s) => ({ ...s })) })
+      if (heldOutSpans)
+        found.push({ run, corpus: span, heldOut: heldOutSpans.map((s) => ({ ...s })) })
     }
     return found
   }

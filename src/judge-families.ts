@@ -122,7 +122,9 @@ export function judgeFamily(modelId: string): JudgeFamily {
     id = id.slice(slash + 1)
   }
   const maker = (prefix: string | undefined) =>
-    prefix !== undefined && Object.hasOwn(PROVIDER_PREFIX, prefix) ? PROVIDER_PREFIX[prefix] : undefined
+    prefix !== undefined && Object.hasOwn(PROVIDER_PREFIX, prefix)
+      ? PROVIDER_PREFIX[prefix]
+      : undefined
   const slash = id.indexOf('/')
   const named = slash > 0 ? maker(id.slice(0, slash)) : undefined
   if (named) return named

@@ -142,19 +142,19 @@ export type {
 export type { BootstrapOptions, BootstrapResult, Verdict } from '../promotion-gate'
 export type { RedTeamCase, RedTeamCategory, RedTeamFinding, RedTeamReport } from '../red-team'
 export type {
-  ReleaseConfidenceInput,
-  ReleaseConfidenceIssue,
-  ReleaseConfidenceMetrics,
-  ReleaseConfidenceScorecard,
-  ReleaseTraceEvidence,
-} from '../release-confidence'
-export type {
   ReferenceCriterion,
   ReferenceEquivalenceJudgeInput,
   ReferenceEquivalenceJudgeOptions,
   ReferenceEquivalenceJudgeResult,
   ReferenceEquivalenceScenario,
 } from '../reference-equivalence-judge'
+export type {
+  ReleaseConfidenceInput,
+  ReleaseConfidenceIssue,
+  ReleaseConfidenceMetrics,
+  ReleaseConfidenceScorecard,
+  ReleaseTraceEvidence,
+} from '../release-confidence'
 export type {
   ConceptFinding,
   ConceptSpec,
