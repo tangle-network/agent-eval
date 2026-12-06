@@ -3,9 +3,11 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
+  contentHash,
   createChatClient,
   heldOutTextGuard,
   JudgeError,
+  llmJudge,
   PERSON_ANSWER_CRITERIA,
   PERSON_ANSWER_PLANT_KINDS,
   RARE_RUN_DOCUMENTS,
@@ -274,6 +276,7 @@ const requests: Array<{
   schema: unknown
   system: string
   maxTokens: number | undefined
+  thinking: string | undefined
   user: Record<string, string>
 }> = []
 let server: Server
@@ -285,6 +288,7 @@ beforeAll(async () => {
     const request = JSON.parse(body) as {
       model: string
       max_tokens?: number
+      thinking?: { type: string }
       messages: Array<{ role: string; content: string }>
       response_format?: {
         json_schema?: { schema?: { properties: { dimensions: { required: string[] } } } }
@@ -297,6 +301,7 @@ beforeAll(async () => {
       schema,
       system: request.messages.find((m) => m.role === 'system')?.content ?? '',
       maxTokens: request.max_tokens,
+      thinking: request.thinking?.type,
       user,
     })
     const asked = schema?.properties.dimensions.required ?? []
@@ -576,6 +581,45 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
     expect(() => referenceEquivalenceMeasure({ metric: 'm', criteria: [], pass: 1 })).toThrow(
       ValidationError,
     )
+  })
+
+  it('keeps the version of an llmJudge that sets no reasoning mode, and versions and sends one that does', async () => {
+    const chat = chatClient()
+    const dimensions = [{ key: 'relevant', description: 'Does the answer address the question?' }]
+    const scenario = { id: 's1', kind: 'answer' }
+    const plain = llmJudge('relevance', 'Judge the answer.', { chat, model: 'judge-a', dimensions })
+    scripted.push(JSON.stringify({ dimensions: { relevant: 0.5 }, notes: 'partly' }))
+    await plain.score({ artifact: 'an answer', scenario, signal: new AbortController().signal })
+    const sent = requests.at(-1)!
+    expect(sent.thinking).toBeUndefined()
+    // The settings a judge's version covered before `thinking` existed. A patch that adds a setting must leave this
+    // digest alone for a judge that does not use it, or every cached cell and calibration naming it goes stale.
+    expect(plain.judgeVersion).toBe(
+      contentHash({
+        kind: 'llmJudge',
+        prompt: sent.system,
+        model: 'judge-a',
+        transport: chat.transport,
+        maximumAttempts: chat.maximumAttempts ?? null,
+        temperature: 0.1,
+        maxTokens: 800,
+        weights: null,
+        scale: 'unit',
+        scoring: { method: 'sampled' },
+        jsonSchema: null,
+        renderUser: null,
+      }),
+    )
+    const reasoning = llmJudge('relevance', 'Judge the answer.', {
+      chat,
+      model: 'judge-a',
+      dimensions,
+      thinking: 'enabled',
+    })
+    expect(reasoning.judgeVersion).not.toBe(plain.judgeVersion)
+    scripted.push(JSON.stringify({ dimensions: { relevant: 1 }, notes: 'yes' }))
+    await reasoning.score({ artifact: 'an answer', scenario, signal: new AbortController().signal })
+    expect(requests.at(-1)!.thinking).toBe('enabled')
   })
 
   it('reports every run of five words a corpus shares with a held-out answer, in any script, with where it sits', async () => {

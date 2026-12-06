@@ -181,7 +181,9 @@ export function llmJudge<TArtifact = unknown, TScenario extends Scenario = Scena
       maximumAttempts: opts.chat.maximumAttempts ?? null,
       temperature: opts.temperature ?? 0.1,
       maxTokens: opts.maxTokens ?? 800,
-      thinking: opts.thinking ?? null,
+      // Hashed only when set: a judge that sets no reasoning mode keeps the version it had before the option existed,
+      // so its cached cells and calibrations still name it.
+      ...(opts.thinking === undefined ? {} : { thinking: opts.thinking }),
       weights: opts.weights ?? null,
       scale,
       scoring,

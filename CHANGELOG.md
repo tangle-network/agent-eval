@@ -4,6 +4,18 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## Unreleased
+
+### Closing the reference-judge review findings
+
+- The reference judge asks for the integer 0 or 1 per criterion in its prompt as well as its response schema (`llmJudge`'s new `scale: 'binary'`), and any other value throws `JudgeParseError`. `ReferenceEquivalenceJudgeOptions` takes `maxTokens` (default `REFERENCE_EQUIVALENCE_MAX_TOKENS`, 4096, room for a reasoning model's hidden tokens) and `thinking`. `PERSON_ANSWER_PLANT_KINDS` lists the calibration plants: a paraphrase to accept, and a reversed stance, a dropped caveat, an invented claim and another question's answer to reject. See docs/stages-and-paths.md.
+- `llmJudge` takes `scale: 'binary'` and `thinking`, the provider's reasoning mode. A judge that sets no `thinking` keeps the `judgeVersion` it had in 3.0.5, so its cached cells and calibrations still name it.
+- `heldOutTextGuard()` normalizes before it splits: invisible format characters are dropped and apostrophe forms folded, then NFKC and lowercase, so smart quotes, soft hyphens and `mc²` against `mc2` do not hide a copy. `mode: 'rare'` counts a run as a leak only when at most `maxDocuments` (default `RARE_RUN_DOCUMENTS.default`, 3) corpus documents carry it and reports the rest as `common`, so idioms across a person's corpus do not read as leaks. The report's `complete` is `clean` with no unguarded held-out text; a build check reads it. See docs/evaluation-integrity.md.
+- `decideKeep`'s null copy also refuses when it measured no noise: its target rows share a run with the champion's, or, on a target that is not binary, every trial repeats the champion's value (`KeepNullCopyCheck.sharedRuns`, `identical`).
+- A `hardFloors` entry takes `inherit: false`, which refuses every item a candidate trial breached, a breach the champion shares included. Leak checks use it: a gain on an item whose held-out answer the champion's knowledge already carries may be recall.
+- `judgeFamily()` reads `cloudflare/@cf/meta/…` and `@cf/meta/…` as `meta`: a `@snapshot` is read only after the model name's last slash.
+- The reports gain required members a caller reads: `HeldOutLeakReport` `mode`, `maxDocuments`, `common` and `complete`; `HeldOutTextGuard` `mode` and `maxDocuments`; `KeepHardFloorCheck.inherit`; `KeepNullCopyCheck` `sharedRuns` and `identical`. Code that builds one of these records itself must add them.
+
 ## [3.0.5] — 2026-12-06
 
 - style(later-fix): biome format
@@ -28,20 +40,14 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ### Judging against a reference, guarding held-out text and the null copy
 
-- `runReferenceEquivalenceJudge()` and `createReferenceEquivalenceJudge()` are implemented again, now criterion by criterion: the caller passes yes/no `criteria` (`PERSON_ANSWER_CRITERIA` for a person's answers), and the result gives each verdict, the share that hold as `score`, `equivalent`, `version` and the `servedModel`. The prompt and the response schema both ask for the integer 0 or 1 per criterion, and an unreadable answer or any other value throws `JudgeParseError`. `ReferenceEquivalenceJudgeOptions` now requires `criteria`, takes `maxTokens` (default `REFERENCE_EQUIVALENCE_MAX_TOKENS`, 4096, room for a reasoning model's hidden tokens) and `thinking`, and the input takes an optional `context`. `referenceEquivalenceMeasure()` declares the matching stages measure (`needsReference: true`, `pass` 1). `PERSON_ANSWER_PLANT_KINDS` lists the calibration plants: a paraphrase to accept, and a reversed stance, a dropped caveat, an invented claim and another question's answer to reject. See docs/stages-and-paths.md.
-- `llmJudge` takes `scale: 'binary'`, which prompts for and accepts only the integer 0 or 1 per dimension, and `thinking`, the provider's reasoning mode.
-- `heldOutTextGuard()` reports every run of `SHARED_RUN_WORDS.default` (5) Unicode words a corpus, streamed or in memory, shares with held-out texts, with spans on both sides and the held-out texts too short to guard. It normalizes before it splits: invisible format characters are dropped and apostrophe forms folded, then NFKC and lowercase, so smart quotes, soft hyphens and `mc²` against `mc2` do not hide a copy. `mode: 'rare'` counts a run as a leak only when at most `maxDocuments` (default `RARE_RUN_DOCUMENTS.default`, 3) corpus documents carry it and reports the rest as `common`, so idioms across a person's corpus do not read as leaks. The report's `complete` is `clean` with no unguarded held-out text; a build check reads it. Use it before a build and as a keep-rule hard floor. See docs/evaluation-integrity.md.
-- `decideKeep` takes `nullCopy`: the champion's byte-identical copy, decided by the same rule on the target. A copy the rule would keep refuses the candidate, and so does one that measured no noise: not measured on every target item, sharing a run with the champion, or, on a target that is not binary, repeating every champion trial value (`sharedRuns`, `identical`). `KeepDecision.nullCopy` reports it.
-- A `hardFloors` entry takes `inherit: false`, which refuses every item a candidate trial breached, a breach the champion shares included. Leak checks use it: a gain on an item whose held-out answer the champion's knowledge already carries may be recall.
+- `runReferenceEquivalenceJudge()` and `createReferenceEquivalenceJudge()` are implemented again, now criterion by criterion: the caller passes yes/no `criteria` (`PERSON_ANSWER_CRITERIA` for a person's answers), and the result gives each verdict, the share that hold as `score`, `equivalent`, `version` and the `servedModel`. An unreadable answer throws `JudgeParseError`. `ReferenceEquivalenceJudgeOptions` now requires `criteria`, and the input takes an optional `context`. `referenceEquivalenceMeasure()` declares the matching stages measure (`needsReference: true`, `pass` 1). See docs/stages-and-paths.md.
+- `heldOutTextGuard()` reports every run of `SHARED_RUN_WORDS.default` (5) Unicode words a corpus, streamed or in memory, shares with held-out texts, with spans on both sides and the held-out texts too short to guard. Use it before a build and as a keep-rule hard floor. See docs/evaluation-integrity.md.
+- `decideKeep` takes `nullCopy`: the champion's byte-identical copy, decided by the same rule on the target. A copy the rule would keep, or one not measured on every target item, refuses the candidate. `KeepDecision.nullCopy` reports it.
 - `llmJudge` records the provider-echoed `servedModel` on `JudgeScore.llmCall`.
-
-### Migrating the reference judge
-
-- `ReferenceEquivalenceJudgeOptions` requires `criteria`, a list of `{ id, question }`. Pass `PERSON_ANSWER_CRITERIA` to judge a person's answers, or your own list. Each verdict is the integer 0 or 1, and `score` is the share of criteria that hold.
 
 ### Migrating judge-family checks
 
-- `judgeFamily()` reads the maker past a host prefix: `bedrock/anthropic.claude-…` is `anthropic` (was `amazon`), `google-vertex/claude-…` is `anthropic` (was `google`), `openrouter/anthropic/…` is `anthropic`, `cloudflare/@cf/meta/…` and `@cf/meta/…` are `meta`, and a hosted model whose maker it cannot read is `unknown`. A `@snapshot` is read only after the model name's last slash. A panel that passed `assertCrossFamily` only because a hosted Claude counted as Amazon or Google now fails it; add a judge of another maker.
+- `judgeFamily()` reads the maker past a host prefix: `bedrock/anthropic.claude-…` is `anthropic` (was `amazon`), `google-vertex/claude-…` is `anthropic` (was `google`), `openrouter/anthropic/…` is `anthropic`, and a hosted model whose maker it cannot read is `unknown`. A panel that passed `assertCrossFamily` only because a hosted Claude counted as Amazon or Google now fails it; add a judge of another maker.
 
 ## [3.0.4] — 2026-12-04
 
