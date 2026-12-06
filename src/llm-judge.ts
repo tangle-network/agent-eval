@@ -283,7 +283,9 @@ export function llmJudge<TArtifact = unknown, TScenario extends Scenario = Scena
         }
         if (scale === 'binary' && raw !== 0 && raw !== 1) {
           throw new JudgeParseError(name, response.content, {
-            cause: new Error(`dimension '${key}' must be the integer 0 or 1 (got ${JSON.stringify(raw)})`),
+            cause: new Error(
+              `dimension '${key}' must be the integer 0 or 1 (got ${JSON.stringify(raw)})`,
+            ),
             llmCall,
           })
         }
