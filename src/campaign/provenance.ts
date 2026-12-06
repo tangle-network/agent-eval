@@ -27,13 +27,18 @@
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import type { CostReceipt } from '../cost-ledger'
+import { summarizeCostLedger } from '../cost-ledger/summary'
 import { defineEvaluationClaim, type EvaluationClaim } from '../experiment/claim'
 import type { HostedClient } from '../hosted/client'
 import type { TraceSpanEvent } from '../hosted/types'
 import { summarizeAgentReceiptIntegrity } from '../integrity/backend-integrity'
 import { canonicalString, compareCodeUnits, hashCanonical } from '../ledger-core/canonical'
 import { assertCampaignSplitIdentity } from './coverage'
-import type { ComparisonCost } from './optimization-cost'
+import {
+  assertComparisonCost,
+  type ComparisonCost,
+  costFromLedgerSummary,
+} from './optimization-cost'
 import type { OptimizationMethodProvenance } from './optimization-method'
 import type { RunImprovementLoopResult } from './presets/run-improvement-loop'
 import {
@@ -101,7 +106,9 @@ export interface LoopProvenanceBackend {
   models: string[]
   totalInputTokens: number
   totalOutputTokens: number
+  /** Known worker subtotal. The accounting receipt distinguishes missing bills from a zero charge. */
   totalCostUsd: number
+  cost?: ComparisonCost
 }
 
 export interface LoopProvenanceEvidence {
@@ -183,7 +190,9 @@ export interface LoopProvenanceRecord {
   heldOutLift?: number
   /** Backend provenance: stub-vs-real verdict + worker call count + models. */
   backend: LoopProvenanceBackend
+  /** Known run subtotal. Historical records can omit the accounting receipt. */
   totalCostUsd: number
+  cost?: ComparisonCost
   totalDurationMs: number
 }
 
@@ -229,6 +238,7 @@ export interface BuildLoopProvenanceArgs<TArtifact, TScenario extends Scenario> 
   neutralizedOnHoldout?: CampaignResult<TArtifact, TScenario>
   /** Settled run-wide receipts — agent calls are the source for backend provenance. */
   costReceipts: ReadonlyArray<CostReceipt>
+  cost?: ComparisonCost
   totalCostUsd: number
   totalDurationMs: number
   optimizationMethod?: LoopProvenanceOptimizationMethod
@@ -288,6 +298,7 @@ export function loopProvenanceArgsFromResult<TArtifact, TScenario extends Scenar
         }
       : {}),
     costReceipts: input.costReceipts,
+    cost: costFromLedgerSummary(result.cost),
     totalCostUsd: input.totalCostUsd,
     totalDurationMs: input.totalDurationMs,
   }
@@ -502,6 +513,17 @@ function buildLoopProvenanceRecord<TArtifact, TScenario extends Scenario>(
       ? ''
       : renderSurfaceDiff(args.winnerSurface, args.baselineSurface)
 
+  if (args.cost) {
+    assertComparisonCost(args.cost, 'loop provenance')
+    if (args.cost.totalCostUsd !== args.totalCostUsd) {
+      throw new Error('Loop accounting receipt does not match its known cost subtotal')
+    }
+  }
+  const workerReceipts = args.costReceipts.filter((receipt) => receipt.channel === 'agent')
+  const workerCost = costFromLedgerSummary(
+    summarizeCostLedger(workerReceipts, new Set(), new Set()),
+  )
+
   const recordWithoutDigest: Omit<LoopProvenanceRecord, 'recordDigest'> = {
     schema: 'tangle.loop-provenance',
     runId: args.runId,
@@ -568,7 +590,9 @@ function buildLoopProvenanceRecord<TArtifact, TScenario extends Scenario>(
       totalInputTokens: integrity.totalInputTokens,
       totalOutputTokens: integrity.totalOutputTokens,
       totalCostUsd: integrity.totalCostUsd,
+      cost: workerCost,
     },
+    ...(args.cost && { cost: structuredClone(args.cost) }),
     totalCostUsd: args.totalCostUsd,
     totalDurationMs: args.totalDurationMs,
   }
@@ -810,7 +834,10 @@ function loopProvenanceSpans(
     'tangle.gateDecision': record.gate.decision,
     'tangle.backendVerdict': record.backend.verdict,
     'tangle.workerCallCount': record.backend.workerCallCount,
-    'tangle.totalCostUsd': record.totalCostUsd,
+    ...(record.cost && { 'tangle.costProvenance': record.cost.costProvenance.kind }),
+    ...(record.cost?.costProvenance.kind === 'uncaptured'
+      ? { 'tangle.knownCostUsd': record.totalCostUsd }
+      : { 'tangle.totalCostUsd': record.totalCostUsd }),
   }
   if (record.heldOutLift !== undefined) rootAttributes['tangle.heldOutLift'] = record.heldOutLift
   if (record.holdout) rootAttributes['tangle.holdout'] = record.holdout
