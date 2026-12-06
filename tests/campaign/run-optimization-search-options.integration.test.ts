@@ -250,14 +250,21 @@ it('selects a paired resource advance without rewarding a displaced task failure
         throw new Error('held-out gate was opened')
       },
     },
+    maxGenerations: 2,
     populationSize: 3,
     proposer: {
       kind: 'choose-resource-advance',
-      propose: async () => ['UNPRICED', 'SHIFTS_FAILURE', 'CHEAPER'],
+      propose: async ({ generation }) =>
+        generation === 0 ? ['UNPRICED', 'SHIFTS_FAILURE', 'CHEAPER'] : ['CHEAPEST'],
     },
     dispatchWithSurface: async (surface, _scenario, context) => {
       const model = 'recorded-execution'
-      const billing: Record<string, number> = { BASE: 0.04, CHEAPER: 0.02, SHIFTS_FAILURE: 0.01 }
+      const billing: Record<string, number> = {
+        BASE: 0.04,
+        CHEAPER: 0.02,
+        CHEAPEST: 0.015,
+        SHIFTS_FAILURE: 0.01,
+      }
       const charge = billing[String(surface)]
       const receipt = await context.cost.runPaidCall({
         actor: 'worker',
@@ -284,7 +291,7 @@ it('selects a paired resource advance without rewarding a displaced task failure
     ],
     policy: crowdedFrontierParent(resourcePolicy),
   })
-  expect(result.winnerSurface).toBe('CHEAPER')
+  expect(result.winnerSurface).toBe('CHEAPEST')
   expect(result.searchClaim).toBeUndefined()
   expect(result.heldOutCells).toBeUndefined()
   const args = {
@@ -305,6 +312,12 @@ it('selects a paired resource advance without rewarding a displaced task failure
     matchedTrials: 2,
     resources: [{ resource: 'billedUsd', incumbent: 0.04, candidate: 0.02 }],
     ledgerDigest: result.searchHistory.ledger.sha256,
+  })
+  const promotions = record.candidates.filter((candidate) => candidate.promoted)
+  expect(promotions).toHaveLength(2)
+  expect(promotions[1]?.resourceAdvance).toMatchObject({
+    resources: [{ resource: 'billedUsd', incumbent: 0.04, candidate: 0.015 }],
+    previousLeaderContentHash: promotions[0]!.contentHash,
   })
   expect(record.gate.decision).toBe('hold')
   expect(record.heldOutLift).toBeUndefined()

@@ -42,10 +42,8 @@ import {
   pairedCampaignComposites,
 } from './score-utils'
 import { type SearchHistoryReceipt, verifySearchHistoryArtifact } from './search-history-receipt'
-import { searchExpansionIndex } from './search-kernel-contract'
-import { screenedExpansionView } from './search-kernel-policy-view'
-import { crowdedFrontierParent, type SearchPolicy } from './search-policy'
-import { pairedResourceAdvance } from './search-policy-resources'
+import type { SearchPolicy } from './search-policy'
+import { type SearchResourceAdvance, verifiedResourceAdvance } from './search-resource-receipt'
 import type { SearchStateView } from './search-state'
 import type { CampaignStorage } from './storage'
 import {
@@ -91,11 +89,7 @@ export interface LoopProvenanceCandidate {
   /** Whether this candidate was promoted out of its generation. */
   promoted: boolean
   /** Search leader change on measured resources at tied quality. Independent assessment stays in the gate. */
-  resourceAdvance?: ReturnType<typeof pairedResourceAdvance> & {
-    policy: string
-    ledgerDigest: string
-    incumbentContentHash: string
-  }
+  resourceAdvance?: SearchResourceAdvance
 }
 
 export interface LoopProvenanceBackend {
@@ -296,45 +290,6 @@ export function loopProvenanceArgsFromResult<TArtifact, TScenario extends Scenar
     costReceipts: input.costReceipts,
     totalCostUsd: input.totalCostUsd,
     totalDurationMs: input.totalDurationMs,
-  }
-}
-
-function verifiedResourceAdvance(
-  state: SearchStateView,
-  history: SearchHistoryReceipt,
-  options: NonNullable<SearchPolicy['resourceAdvancePolicy']>,
-  content: { root: string; winner: string; incumbent: string; candidate: string },
-): NonNullable<LoopProvenanceCandidate['resourceAdvance']> {
-  const policy = crowdedFrontierParent({ ...options, selectResourceAdvance: true })
-  const before = state.nodeIdForDigest(content.incumbent)
-  const after = state.nodeIdForDigest(content.candidate)
-  const firstEdge = after && state.node(after)?.edgeIds[0]
-  const operation = firstEdge && state.edge(firstEdge)?.proposer?.operationId
-  const expansion = operation ? searchExpansionIndex(operation) : null
-  if (
-    !history.complete ||
-    state.header?.policy.expansion !== policy.name ||
-    state.header.splits.selection.tasks.length ||
-    !before ||
-    !after ||
-    expansion === null ||
-    state.rootNodeId !== state.nodeIdForDigest(content.root) ||
-    history.summary.selectedNodeId !== state.nodeIdForDigest(content.winner)
-  ) {
-    throw new Error('Loop resource advance does not match its closed training search')
-  }
-  const observed = screenedExpansionView(state, expansion)
-  if (
-    policy.leader(screenedExpansionView(state, expansion - 1)) !== before ||
-    policy.leader(observed) !== after
-  ) {
-    throw new Error('Loop resource advance contradicts the recorded search policy')
-  }
-  return {
-    ...pairedResourceAdvance(observed, options.resources, before, after),
-    policy: policy.name,
-    ledgerDigest: history.ledger.sha256,
-    incumbentContentHash: content.incumbent,
   }
 }
 
