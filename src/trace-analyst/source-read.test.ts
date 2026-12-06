@@ -64,6 +64,10 @@ describe('bounded original span source field reads', () => {
     const descriptor = buildTraceAnalysisToolDescriptors({
       store: new OtlpFileTraceStore({ path }),
     }).find((entry) => entry.name === 'viewSpans')!
+    expect(descriptor.parameters).toMatchObject({
+      required: ['trace_id', 'span_ids'],
+      properties: { quote: { required: ['attribute'] } },
+    })
     const request = { trace_id: input.trace_id, span_ids: ['s001', 's002', 'absent'] }
     const view = await descriptor.handler(request)
     expect(view).toHaveProperty('spans')

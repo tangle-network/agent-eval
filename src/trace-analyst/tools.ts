@@ -19,8 +19,8 @@ const spanRead = traceStoreInputSchemas.viewSpans.omit({ per_attribute_byte_cap:
   quote: z
     .object({
       attribute: z.string().min(1),
-      offset: z.number().int().nonnegative().default(0),
-      length: z.number().int().min(8).max(2000).default(160),
+      offset: z.number().int().nonnegative().optional(),
+      length: z.number().int().min(8).max(2000).optional(),
     })
     .strict()
     .optional(),
@@ -126,12 +126,16 @@ export function buildTraceAnalysisToolDescriptors(
       description:
         `Read 1..${TRACE_ANALYSIS_LIMITS.viewSpans} specific spans. Every requested id is ` +
         'accounted for in spans, missing_span_ids, or omitted_span_ids; retry omitted ids. ' +
-        'Set quote to {attribute, offset?, length?} to get ready-to-submit citations copied from that string attribute. Offsets and lengths count Unicode code points.',
+        'Without quote, inspect result.spans[].attributes for exact keys such as input.value or output.value. ' +
+        'viewSpans(trace_id, span_ids, {attribute: key}) returns result.citations, an array of {uri, excerpt} ' +
+        'copied directly from that attribute. Pass these objects unchanged to finding evidence. ' +
+        'Optional quote.offset and quote.length count Unicode code points.',
       parameters: toTraceJsonSchema(spanRead),
       handler: async (args, context) => {
         const { quote, ...input } = parseTraceInput('viewSpans', spanRead, args)
         const view = await store.viewSpans(input, context)
         if (!quote) return view
+        const { offset = 0, length = 160 } = quote
         const citations = []
         const unquoted_span_ids = []
         for (const span of view.spans) {
@@ -144,7 +148,7 @@ export function buildTraceAnalysisToolDescriptors(
               ? field.replace(/\n\[trace-analyst truncated: original \d+ bytes\]$/, '')
               : ''
           const excerpt = Array.from(text)
-            .slice(quote.offset, quote.offset + quote.length)
+            .slice(offset, offset + length)
             .join('')
           const uri = `trace://${encodeURIComponent(span.trace_id)}/span/${encodeURIComponent(span.span_id)}`
           if (excerpt.trim().length < 8 || excerpt.length > 2000 || uri.length > 2000) {
