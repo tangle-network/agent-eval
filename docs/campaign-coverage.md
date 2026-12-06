@@ -1,6 +1,6 @@
 # Campaign coverage
 
-Import `campaignCoverage` and `CampaignCoverage` from `@tangle-network/agent-eval/campaign`. This is the same implementation used by campaign evidence and optimization; product adapters must not copy a weaker coverage loop.
+Import `campaignCoverage` from `@tangle-network/agent-eval/campaign`. Product adapters must not copy a weaker coverage loop.
 
 ```ts
 import { campaignCoverage } from '@tangle-network/agent-eval/campaign'
@@ -11,10 +11,10 @@ if (!coverage.complete) {
 }
 ```
 
-The intended scenarios and replicate count establish the denominator. The result identifies missing, duplicate, unexpected and incorrectly identified cells; absent artifacts; execution failures; failed or incomplete judge panels; and nonfinite scores. With `requireJudgeScore: true`, every intended cell needs a successful finite judgment.
+The intended scenarios and replicate count are the denominator. The result names missing, duplicate, unexpected and misidentified cells, absent artifacts, execution failures, incomplete judge panels and nonfinite scores. With `requireJudgeScore: true`, every intended cell needs a successful finite judgment.
 
-Coverage is not quality, provenance, cost completeness, or permission to promote. A failed task with a captured artifact and a valid zero score may be fully measured. A missing measurement is not a zero. Product adapters remain responsible for their named judge, required score dimensions, paired seeds, authenticated outcomes, and complete observed costs.
+Coverage is not quality, provenance, cost completeness or permission to promote. A failed task with a captured artifact and a valid zero score may be fully measured. A missing measurement is not a zero. Adapters still own their named judge, required dimensions, paired seeds, authenticated outcomes and complete observed costs.
 
-When comparing arms from one campaign, preserve the original physical execution cell identity separately and project each arm to the intended task/replicate identities before checking coverage. Do not change the underlying retained campaign.
+When comparing arms from one campaign, keep the original physical cell identity and project each arm to the intended task/replicate identities before checking coverage.
 
-Verification uses the existing `src/campaign/coverage.test.ts`, repository typecheck/build, and packed-package checks. This export adds no evaluator, execution dependency, scheduler, or new statistics. Consumers need the published release containing this export; a source branch is not a registry release.
+Verification: [`src/campaign/coverage.test.ts`](../src/campaign/coverage.test.ts).

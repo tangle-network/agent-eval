@@ -2,8 +2,7 @@
 
 `runImprovementLoop()` evaluates candidates from a `SurfaceProposer`, selects one on training data, and compares it with the baseline on separate holdout cases.
 
-Use it when your application or runtime owns candidate generation.
-Use [`compareOptimizationMethods()`](./campaign-proposers.md) when GEPA, SkillOpt, or another external system owns the complete search procedure.
+Use it when your application or runtime owns candidate generation. Use [`compareOptimizationMethods()`](./campaign-proposers.md) when GEPA, SkillOpt, or another external system owns the complete search procedure.
 
 ## Inputs
 
@@ -71,5 +70,4 @@ if (result.gateResult.decision === 'ship') {
 - `result.cost` includes calls recorded through the shared cost ledger.
 - `result.promotedDiff` identifies the exact selected change.
 
-Calibrate the judge on known strong and weak artifacts before using its decision in production.
-The runnable offline example is [`examples/trajectory-optimization`](../examples/trajectory-optimization/).
+Calibrate the judge on known strong and weak artifacts before using its decision in production. Runnable offline example: [`examples/trajectory-optimization`](../examples/trajectory-optimization/).
