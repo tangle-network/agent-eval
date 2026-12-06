@@ -4,6 +4,17 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [3.0.6] — 2026-12-06
+
+- Bind resource measurements to the policy quality leader across generations
+- Retain measured resource ties in loop provenance
+- Advertise optional citation windows to DSPy before a span read
+- Let recursive trace analysts select exact span excerpts for findings
+- fix(lint): format held-out guard and binary judge parse, drop the control-character regex
+- docs(changelog): name the reference judge's required criteria as the break
+- fix(stages): a binary copy that repeats the champion still measured noise
+- fix(eval): close the reference-judge review findings
+
 ## [3.0.5] — 2026-12-06
 
 - style(later-fix): biome format
