@@ -2,14 +2,6 @@
 
 `agent-eval` owns the contract for deciding whether an agent had enough task-world context to run. It does not own web crawling, connector storage, wiki pages, credentials, or product policy. Those live in `@tangle-network/agent-knowledge` and product repos.
 
-The core loop is:
-
-```txt
-Know -> Act -> Evaluate -> Learn -> Optimize
-```
-
-Use `KnowledgeRequirement` to declare required context, `scoreKnowledgeReadiness` to produce a `KnowledgeReadinessReport`, and `blockingKnowledgeEval` to make the report a normal control-runtime validator.
-
 ```ts
 import {
   blockingKnowledgeEval,
@@ -57,7 +49,3 @@ await runAgentControlLoop({
   },
 })
 ```
-
-Knowledge-related failures use the normal failure taxonomy: `knowledge_readiness_blocked`, `missing_user_data`, `missing_domain_data`, `missing_codebase_context`, `missing_runtime_context`, `missing_credentials`, `stale_external_data`, `bad_retrieval`, `insufficient_evidence`, `contradictory_evidence`, and `ambiguous_user_intent`.
-
-For optimization, scorers should identify responsible surfaces such as `knowledge-requirements`, `data-acquisition`, `retrieval-policy`, and `user-question-policy`.
