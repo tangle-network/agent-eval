@@ -4,12 +4,6 @@ System One is a typed decision protocol: a request carries `state` and named que
 yes/no, choice, or score rubric), and the answer is a probability for every allowed option.
 TypeSafe published it with Jev; Cloudflare Workers AI (Clef, Clef-flash) and Perplexity's
 Decisions API (pplx-decider) serve models on the same wire format. This package owns what a
-valid result means. It names no endpoint, credential or model. Tangle Router owns the provider
-routes behind `POST /v1/systemone`, with their prices, limits and served-model checks, so a
-consumer changes models by changing one id.
-
-Configure a transport once. Supply your own model, state, and questions on every
-call. Interpret the answers in ordinary code; no campaign or agent is required.
 
 ```ts
 import { systemOneEvaluator } from '@tangle-network/agent-eval/systemone'
@@ -53,17 +47,6 @@ result.value.answers.next.probabilities.inspect // number
 result.receipt // Existing CostLedger receipt, separate from native answers.
 ```
 
-The named configuration and evidence values belong to the application. TypeSafe's SDK
-builders produce the same JSON and are optional. Structured criteria, null instructions and choice or noul
-descriptions, and omitted optional fields are supported. `state` and each score
-level must be text or JSON; TypeSafe rejects null there, so the parser does too. Providers
-add their own limits: Clef requires non-null `instructions`, 1–64 questions with ids matching
-`^[A-Za-z0-9_.-]{1,100}$`, and 2–255 choice options. Static TypeScript questions preserve
-exact answer names and choice-label unions. Runtime JSON must be validated; its
-labels cannot become compile-time literals automatically.
-
-## DomainMatch
-
 `prepareSystemOneDomainMatch` builds a frozen three-question classification for products that need
 relevance, a caller-owned category, and an exact source segment. `assessSystemOneDomainMatch`
 revalidates the retained answer and returns `match`, `no_match`, or `uncertain` without another
@@ -96,28 +79,6 @@ probabilities are not calibrated domain confidence, and a result never authorize
 sending, deletion, or another effect. Re-assessing the same prepared input and retained answer is
 an offline replay, not new inference.
 
-## Rationale and evidence limits
-
-The native request and answer types in [`systemone-protocol.ts`](../src/systemone-protocol.ts)
-declare no free-form rationale, generated evidence URI, or extracted text-span field.
-Instructions asking for an explanation do not establish a supported output contract.
-Do not issue a second explanation call to fill this gap.
-
-The same request can include another named `choice` question whose criteria keys are
-caller-supplied evidence IDs, including an explicit unresolved option. DomainMatch already
-uses this pattern for source selection. The answer selects from that finite set; it does
-not establish that the selected source caused or justifies another answer. Persist the
-immutable ID-to-source mapping with the decision (as behavioral trace definitions do), or in
-retained evidence referenced by the invocation's `evidenceRefs`.
-The journal stores state/input digests, so a mapping held only in `state` cannot support
-later inspection. Grounding and calibration require independent checks.
-
-Native response extensions may survive parsing into the evaluator's returned raw value.
-That does not promise the provider generates them or that downstream records retain them.
-The declared protocol and each consumer's persistence schema determine what survives.
-
-## Providers, rounding and confidence
-
 The wire format is the same for every provider; how each reports its numbers is not. A
 provider's raw result goes through `normalizeSystemOneResult(raw, request, profile)` and then
 the strict `parseSystemOneResult`. The route owner supplies the profile.
@@ -142,37 +103,6 @@ recorded TypeSafe score answers and both recorded Clef score answers.
   function of its probabilities: TypeSafe's published formulas
   (https://docs.typesafe.ai/confidence).
 - Noul answers never change. `noul` is the probability of yes for every provider.
-
-Probabilities are not made equivalent across models. A Clef 0.8 and a Jev 0.8 are different
-statements, so a threshold belongs to one model: change `{ model, threshold }` together and audit
-the pair with `auditProbabilityPolicy` against independent outcomes.
-
-Score each question type with its proper scoring rule from `/meta-eval`, on `probabilities` and
-`noul`, never on `confidence`:
-
-| Question | Rule |
-| --- | --- |
-| `noul` | `brierScore` (binary) |
-| `choice` | `multiclassBrierScore` (sum form, range 0 to 2) |
-| `score` | `rankedProbabilityScore` (levels in order, range 0 to 1) |
-
-Top-label ECE comes from `calibrationFromPairs` on (top probability, top answer correct) pairs, with
-`range: { lo: 0, hi: 1 }` and `binning: 'equal-frequency'` for equal-mass bins.
-When items share a source (one task, one pull request), interval estimates resample whole sources:
-`clusterBootstrapMean` takes per-item values or per-item paired differences with their cluster id.
-
-## Any classifier, not only System One
-
-`createEvaluator`, `asJudge`, and `asAnalyst` are provider-independent exports from
-`@tangle-network/agent-eval/evaluation` (also re-exported from `/systemone`).
-`createEvaluator({ execute, receipt })` meters a typed asynchronous function.
-It does not require a System One response, probability output, prompt, or provider SDK.
-
-`systemOneEvaluator` adds native protocol validation and optional `acceptModel(requested,
-served)` policy. It preserves the reported model instead of guessing alias rules.
-Router independently enforces its supported model and pricing policy.
-
-## Adapt the same observation, without another model call
 
 `asJudge({ name, version, dimensions, evaluate, map, record? })` returns the existing
 `JudgeConfig`. The evaluator receives `{ artifact, scenario }` and execution context.
@@ -207,8 +137,6 @@ Optional undefined fields from SDK builders hash like the JSON they send. Invali
 JSON evidence, including Map, Date, cycles, and non-finite numbers, is rejected rather
 than silently changed before inference. Convert timestamps explicitly to strings.
 
-## Execution and accounting
-
 Use the caller's existing `costLedger`, signal, run tags, and phase. A capped ledger
 requires a genuine transport-enforced maximum charge, not a guessed cost ceiling.
 One injected call represents one paid attempt; do not hide retries at multiple layers.
@@ -238,48 +166,6 @@ undoes paid work. Persisted observations remain available even if cancellation p
 their reduction to a decision. Unknown costs are not measured zero. `record` is a
 persistence seam, not an automatic cache: callers own storage, authorization, replay
 identity, and resume policy.
-
-## Graphs, hooks, and optimization
-
-Use the same evaluator in products, a graph analyst, an awaited local pre/post-call
-function, or a rollout checkpoint. Runtime owns those execution boundaries; Eval does
-not add a scheduler or import Runtime. Observation-only Runtime hooks are not blocking
-controls, and one external sandbox prompt may include many native model requests.
-A delivery check must run before delivery; it cannot retract streamed text or tool effects.
-
-Reuse existing campaigns and optimization methods to measure questions, context
-selection, rubric levels, and routing policies. Keep final assessment independent of
-selection and retain exact input/model/policy identities. Do not treat reported model
-confidence as demonstrated calibration or a classification as proof of root cause.
-
-## Checks
-
-Run `pnpm exec vitest run tests/systemone*.test.ts tests/evaluation-authority.test.ts`,
-`pnpm typecheck`, `pnpm build`, and `pnpm verify:package`. These are contract and
-execution checks, not live-provider quality or deployment evidence. The product-integrity
-rubric lives in `examples/`, not the generic implementation, and is not a default policy.
-
-Protocol: https://docs.typesafe.ai/api
-Clef: https://developers.cloudflare.com/workers-ai/models/clef/
-SDK (optional builders): https://github.com/typesafe-ai/typesafe-sdk-js
-
-## Decision points
-
-`decisionPoint` from `/systemone` adds durable routing to the evaluator. A point
-serves many `layers`; each invocation names its current layer and consumer.
-The same layer can use many points. Questions use typed choices; policies map
-every option to `act` (with a route), `escalate`, or `record`, with probability
-and margin thresholds per question. These are recommendations; the consumer
-performs and records the actual action. An escalation in any question takes
-precedence over `act`, which takes precedence over `record`.
-
-Use this for judgment over unstructured state only when a wrong recommendation
-is cheap and reversible and uncertainty can reach an agent or a human. It never
-grants authority to delete, deploy, merge, retire, lift a stand-down, or override
-an acceptance check. Code continues to read objective facts directly. Sample or
-trigger these calls instead of evaluating every event. Existing DomainMatch
-continues to supply its domain-specific request and assessment; this primitive
-uses the same native evaluator and answer validation, not another model adapter.
 
 A policy may drive a route only with independent labeled evidence: positive
 `gold_n`, finite Cohen κ meeting `DECISION_POINT_MIN_KAPPA` (owned in
@@ -321,12 +207,6 @@ not bypass the calibration or thresholds of another question. Reliability lists 
 in `recordOnlyQuestions` and excludes them from outcome completeness and calibration curves;
 a fully labeled decision needs at least one answered routing question.
 
-`reliability()` groups the exact `definitionDigest`, including option sets and any retained
-source map. Distinct window maps therefore do not form a cross-window probability curve.
-For behavioral trace questions, use `calibrateBehavioralTraceQuestions` for semantic nominal
-agreement across maps; it binds the stable semantic question digest and reports each disagreement's
-selected event and map. A one-map result does not justify probability threshold tuning.
-
 Call `observe({ runId, invocationId, labels, at, evidenceRefs })` later to join
 independently observed option labels to a decision. This is the answer's truth,
 not whether a downstream workflow happened to succeed. Retain the original
@@ -347,5 +227,3 @@ a winner after seeing outcomes), with any number of secondary measures, and
 one implementation per code concept (to prevent divergent owners).
 
 Decision-point construction validates the complete calibration object, including nonempty structured evidence references, before any inference. Malformed configuration throws; well-formed evidence below the calibration bar still escalates. `observe()` returns a typed `invalid` result for uncloneable, noncanonical or malformed observation data without appending an outcome. A provider identity with surrounding whitespace is rejected as a failed evaluation; its durable escalation replays and remains readable by reliability reporting.
-
-The existing behavioral analyst optionally applies bounded [trace questions](behavioral-trace-questions.md) through decision points; exact repeated tool calls stay computed.
