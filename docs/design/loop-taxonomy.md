@@ -1,164 +1,45 @@
 # Evaluation And Improvement Model
 
-This document defines the package's internal terms and ownership boundaries.
-Public examples should use concrete words such as prompt, skill, case, and agent whenever possible.
+Use these distinctions to decide who owns a proposed feature. In user-facing examples, name the concrete prompt, skill, task or agent.
 
 ## The Evaluation Unit
 
-One evaluation cell contains:
-
-```text
-candidate surface
-+ scenario
-+ repetition
-+ dispatch
-+ judges
-= artifact, scores, trace, usage, cost, and status
-```
-
-The dispatch runs the system under test.
-A judge converts one artifact into dimension scores and a composite score.
-A campaign repeats this process across cases and candidates.
+One execution on one case produces an artifact to judge. Repeating it can reveal execution variability. A claim about unseen tasks needs independently sampled tasks or families. [Statistics decisions](./statistics-decisions.md)
 
 ## The Value Being Changed
 
-`MutableSurface` is the API type for the value under optimization.
-It can be:
-
-- a prompt string,
-- a serialized configuration,
-- a code surface owned by a runtime,
-- a named component map for multi-part GEPA optimization.
-
-A campaign measures surfaces but does not decide how a product stores or activates them.
+Choose the smallest candidate that represents the proposed change. Measure the complete product configuration when its components interact. The host supplies immutable state and decides when to activate it.
 
 ## Two Candidate Paths
 
 ### Complete Optimization Method
 
-`OptimizationMethod` owns search, candidate history, selection, and stopping.
-It receives train and selection cases and returns one selected surface.
-
-Use this path for:
-
-- `gepaOptimizationMethod()`, which calls official GEPA engines and composition functions,
-- `skillOptOptimizationMethod()`, which calls Microsoft's official `ReflACTTrainer`,
-- another optimizer that already owns its search behavior.
-
-Complete methods run through `compareOptimizationMethods()`.
-The comparison function scores selected surfaces on final cases after all optimization finishes.
+A method that chooses its own proposals, selects among them and decides when to stop should retain that search state. Compare its selected candidate against alternatives on the same final cases. [Complete-method example](../../examples/compare-optimization-methods/)
 
 ### Caller-Owned Candidate Generator
 
-`SurfaceProposer` suggests candidates inside Agent Eval's `runImprovementLoop()`.
-It receives the current surface, prior campaign history, findings, generation number, requested population size, and cancellation signal.
-
-Use this path when:
-
-- product rules generate candidates,
-- agent-runtime delegates candidate creation to a worker,
-- a human-authored list defines possible edits.
-
-Do not reproduce an upstream optimizer behind this interface.
-Use its complete method adapter so the upstream package retains control of its own search state.
+Use a proposer when product rules, a worker or a human supplies the edits and Eval should own selection. Putting a complete optimizer behind this interface divides responsibility for selection and cost. [Candidate generators](../campaign-proposers.md#write-a-custom-candidate-generator)
 
 ## Three Data Partitions
 
-| Partition | May author candidates | May select candidates | May rank final methods |
-|---|---:|---:|---:|
-| Train | yes | yes | no |
-| Selection | yes | yes | no |
-| Final test | no | no | yes |
-
-An `OptimizationMethodInput` has no final-test field.
-This structural omission prevents an optimizer from receiving final cases through the normal API.
-Official methods receive serialized train and selection cases, so both partitions are optimizer-visible.
-
-Change authors must still avoid indirect leaks through files, environment variables, cached artifacts, or custom scenario descriptions.
+Train and selection results may guide a search. A selection case inspected during a revision has become development evidence. Keep the final cases with an independent owner, including files, caches, environment and scenario descriptions visible to the proposer. [Evidence exposure](../evaluation-integrity.md)
 
 ## Main APIs
 
-| API | Responsibility |
-|---|---|
-| `runCampaign()` | Execute and score a fixed set of candidate cells. |
-| `runImprovementLoop()` | Search with a caller-owned `SurfaceProposer` and apply a release rule. |
-| `compareOptimizationMethods()` | Run complete methods and compare selected surfaces on shared final cases. |
-| `gepaOptimizationMethod()` | Adapt official GEPA recipes to Agent Eval execution and scoring. |
-| `skillOptOptimizationMethod()` | Adapt official SkillOpt training to Agent Eval execution and scoring. |
+Choose the entry point from the [workflow guide](../eval-surface-map.md) or the [optimizer guide](../campaign-proposers.md).
 
 ## Runtime Ownership
 
-Agent Eval owns measurement:
-
-- scenarios,
-- dispatch contracts,
-- judges,
-- run records,
-- cost receipts,
-- statistics,
-- method comparison.
-
-Agent Runtime owns execution policy:
-
-- agent sessions,
-- worker creation,
-- steering,
-- code edits,
-- process placement,
-- activation in a running product.
-
-Agent Knowledge owns knowledge state:
-
-- sources,
-- retrieval,
-- memory adapters,
-- knowledge writes,
-- freshness and provenance.
-
-Runtime and knowledge packages can expose their values as candidate surfaces and use Agent Eval to measure them.
-Agent Eval must not import either consumer package.
+Give measurement to Eval, execution and activation to the host, and memory updates to the knowledge owner. A useful boundary test is whether the component can work from stored evidence once the agent has stopped. [Design rationale](../design.md)
 
 ## Resume And Parallel Work
 
-Campaign storage keeps cell-level results and cost receipts.
-Official optimizer adapters add their own compatible-run identity and process lock.
-
-A compatible official run includes:
-
-- upstream package revision,
-- optimizer recipe or trainer settings,
-- starting surface,
-- train and selection descriptions,
-- evaluation ID for execution and scoring behavior,
-- seed,
-- work limits.
-
-SkillOpt and a direct GEPA engine can restore official state.
-Composed GEPA recipes restart and report `resumed: false`.
-Method-level concurrency and candidate-level concurrency are separate controls.
-Each method receives its own run directory and optimization spend account.
+Recover a run only when its evidence, execution and scoring identities still match. A surviving checkpoint alone cannot establish that the optimizer restored its state. Allocate separate directories to concurrent methods.
 
 ## Cost Accounting
 
-Agent and judge calls must report receipts through `DispatchContext.cost`.
-Unknown spend remains unknown.
-
-Standard GEPA and SkillOpt model calls pass through Agent Eval's local proxy.
-The proxy enforces limits and records provider usage at caller-supplied rates.
-Other GEPA engines can report their own spend, but that amount remains incomplete because Agent Eval did not observe those model calls.
-Missing usage remains unknown instead of being treated as zero.
+Separate measured spend from known subtotals with gaps. An unobserved provider call may have cost money even if the ledger has no receipt for it. [Cost and resume rules](../campaign-proposers.md)
 
 ## Promotion
 
-Optimization returns a candidate.
-Product activation remains a separate caller decision.
-
-The caller should require:
-
-- a calibrated score,
-- improvement on cases not used to author candidates,
-- acceptable regressions by dimension,
-- complete enough cost data for the decision,
-- an inspectable exact change.
-
-The package records the decision inputs but does not deploy a prompt, skill, model, code change, memory, or knowledge base.
+Treat development selection as the choice of candidate for a final comparison. Inspect the final gate's individual contributions before deciding whether to release it. [Release decisions](../concepts.md#the-five-release-decisions)
