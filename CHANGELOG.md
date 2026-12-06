@@ -15,6 +15,10 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 - A `hardFloors` entry takes `inherit: false`, which refuses every item a candidate trial breached, a breach the champion shares included. Leak checks use it: a gain on an item whose held-out answer the champion's knowledge already carries may be recall.
 - `llmJudge` records the provider-echoed `servedModel` on `JudgeScore.llmCall`.
 
+### Migrating the reference judge
+
+- `ReferenceEquivalenceJudgeOptions` requires `criteria`, a list of `{ id, question }`. Pass `PERSON_ANSWER_CRITERIA` to judge a person's answers, or your own list. Each verdict is the integer 0 or 1, and `score` is the share of criteria that hold.
+
 ### Migrating judge-family checks
 
 - `judgeFamily()` reads the maker past a host prefix: `bedrock/anthropic.claude-…` is `anthropic` (was `amazon`), `google-vertex/claude-…` is `anthropic` (was `google`), `openrouter/anthropic/…` is `anthropic`, `cloudflare/@cf/meta/…` and `@cf/meta/…` are `meta`, and a hosted model whose maker it cannot read is `unknown`. A `@snapshot` is read only after the model name's last slash. A panel that passed `assertCrossFamily` only because a hosted Claude counted as Amazon or Google now fails it; add a judge of another maker.
