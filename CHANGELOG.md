@@ -4,7 +4,27 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
-## Unreleased
+## [3.0.5] — 2026-12-06
+
+- style(later-fix): biome format
+- chore(climb): register later-fix-questions-1 before assignment
+- fix: a read-rejected blame pair leaves an open window unknown; later-fix entry reads a caller's reader
+- test: later-fix entry keeps open windows and failed readings unknown (red)
+- Format the reference judge and held-out guard, and pin the analyst benchmark digest
+- Judge answers against a reference by criteria, guard held-out text, and require a null copy in the keep rule
+- Give the adaptive search check a matrix that resolves a skill axis.
+- Check the repair, search, and final-evidence claims the guides still state.
+- Trim restated README prose without dropping commands
+- Drop System One replay prose the example already carries.
+- Drop example README prose the programs already carry.
+- Run A0 inventory replay under Vitest in tests/
+- Bind fixture execution to its preview and enforce the documented package boundary
+- Exercise manifest binding and the Sandbox package boundary in their consumers
+- Correct claim locations and consolidate repeated source propositions
+- Check inventory claims against their pinned source passages
+- Preserve the checked consumer output in the quickstart
+- Ship the executable programs linked by both quickstarts
+- Exercise the standalone program linked by the external quickstart
 
 ### Judging against a reference, guarding held-out text and the null copy
 
