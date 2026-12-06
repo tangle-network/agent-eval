@@ -18,13 +18,3 @@ Failed-attempt raw observations keep their order and the operation's original
 identity. This does not claim provider-side deduplication or final-response
 aggregation of every paid failed attempt; retain the execution evidence and
 account at the existing caller-owned boundary.
-
-There is one retry owner and no new public framework, dependency, credential
-source, scheduler or product-specific transport. Product fetch guards protecting
-older installed versions must remain until a release containing this change is
-published and the compatible consumer set is installed and verified.
-
-Proof: `tests/llm-physical-attempts.test.ts` runs the public client against a real
-loopback HTTP server. Existing client, transient-status and raw-capture checks
-remain in place. These are transport and allowance checks, not live-provider
-cost or outcome-quality benchmarks.
