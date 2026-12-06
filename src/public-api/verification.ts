@@ -38,7 +38,9 @@ export type {
   SplitCoverage,
 } from '../held-out-gate'
 export type {
+  CommonWordRun,
   GuardedText,
+  HeldOutGuardMode,
   HeldOutLeakReport,
   HeldOutTextGuard,
   HeldOutTextGuardOptions,
@@ -147,6 +149,7 @@ export type {
   ReferenceEquivalenceJudgeOptions,
   ReferenceEquivalenceJudgeResult,
   ReferenceEquivalenceScenario,
+  ReferencePlantKind,
 } from '../reference-equivalence-judge'
 export type {
   ReleaseConfidenceInput,

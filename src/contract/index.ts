@@ -80,12 +80,15 @@ export { llmJudge } from '../llm-judge'
 export {
   createReferenceEquivalenceJudge,
   PERSON_ANSWER_CRITERIA,
+  PERSON_ANSWER_PLANT_KINDS,
   REFERENCE_EQUIVALENCE_INPUT_LIMITS,
+  REFERENCE_EQUIVALENCE_MAX_TOKENS,
   type ReferenceCriterion,
   type ReferenceEquivalenceJudgeInput,
   type ReferenceEquivalenceJudgeOptions,
   type ReferenceEquivalenceJudgeResult,
   type ReferenceEquivalenceScenario,
+  type ReferencePlantKind,
   referenceEquivalenceMeasure,
   runReferenceEquivalenceJudge,
 } from '../reference-equivalence-judge'

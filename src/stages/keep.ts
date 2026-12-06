@@ -94,14 +94,19 @@ export interface KeepRuleSettings {
    * held the floor (or the champion was not measured) and a candidate trial breached it, and an item the champion
    * breached too where the candidate breached on a larger share of its trials. Each names a measure on the path, with
    * its declared floor or one given here, and must be measured on each split read, on every item the champion was.
-   * Leak and safety checks belong here: a mean cannot outvote them.
+   * Leak and safety checks belong here: a mean cannot outvote them. `inherit: false` refuses every item a candidate
+   * trial breached, whatever the champion did: a leak the champion carries too still refuses, since a gain on that item
+   * may be recall of the held-out answer. Use it for leak checks.
    */
-  hardFloors?: Array<{ stage: string; metric: string; floor?: number }>
+  hardFloors?: Array<{ stage: string; metric: string; floor?: number; inherit?: boolean }>
   /**
    * The candidate id of a byte-identical copy of the champion, run as its own candidate on the same items under the
    * same ruler and harness. The same rule decides the copy against the champion on the target, with the same panel,
    * pairing and settings. A copy the rule would keep refuses the candidate: only noise could keep it, so the measure
-   * cannot tell this change from noise. A copy not measured on every target item the champion was refuses too.
+   * cannot tell this change from noise. A copy that did not measure noise refuses too: one not measured on every
+   * target item the champion was, one whose target rows share a run with the champion's, and, on a target that is not
+   * binary, one whose every target trial repeats the champion's value under every counted grader. Run the copy as its
+   * own run and judge it without response or verdict caches.
    */
   nullCopy?: string
 }
@@ -211,7 +216,12 @@ export interface KeepHardFloorCheck {
   direction: MeasureDirection
   judge: string | null
   floor: number
-  /** Items where every champion trial held the floor (or the champion was not measured) and a candidate trial breached it. */
+  /** False when the floor refuses every breach, the champion's included. */
+  inherit: boolean
+  /**
+   * Items where a candidate trial breached the floor and every champion trial held it (or the champion was not
+   * measured); with `inherit` false, every item where a candidate trial breached it.
+   */
   breached: string[]
   /** Items the champion breached too, where the candidate breached on a larger share of its trials: refused. */
   worse: string[]
@@ -227,8 +237,18 @@ export interface KeepHardFloorCheck {
 /** The null comparison: the champion's byte-identical copy decided by the same rule on the target. */
 export interface KeepNullCopyCheck {
   candidate: string
-  /** The copy was paired with the champion on every target item, under every counted grader. */
+  /**
+   * The copy measured noise: it was paired with the champion on every target item under every counted grader, it
+   * shares no run with the champion there, and, on a target that is not binary, it is not `identical`.
+   */
   measured: boolean
+  /** Runs the copy's target rows share with the champion's: those rows are the champion's measurements again. */
+  sharedRuns: string[]
+  /**
+   * Every target item has the same trial values for the copy as for the champion, under every counted grader. On a
+   * graded target that is a cache's signature and refuses; a consistent system repeats a binary value without one.
+   */
+  identical: boolean
   /** The rule would keep the copy on the target: k of N judges, or the code check, saw a gain. */
   kept: boolean
   wins: number
@@ -400,7 +420,10 @@ export function decideKeep(
     if (floor === undefined || !Number.isFinite(floor)) {
       throw new ValidationError(`${where} gives no finite floor and the measure declares none`)
     }
-    return { entry, floor }
+    if (hard.inherit !== undefined && typeof hard.inherit !== 'boolean') {
+      throw new ValidationError(`${where}: inherit is true or false`)
+    }
+    return { entry, floor, inherit: hard.inherit ?? true }
   })
 
   const name = `${target.stage}.${target.measure.metric}`
@@ -752,7 +775,7 @@ export function decideKeep(
   // and breaching more often than the champion did refuses where it did not.
   const hardFloorChecks: KeepHardFloorCheck[] = []
   const readSplits = guardRule === null ? [split] : [split, guardRule.split]
-  for (const { entry, floor } of hardFloors) {
+  for (const { entry, floor, inherit } of hardFloors) {
     const { stage, measure } = entry
     const holds = (value: number) =>
       measure.direction === 'higher' ? value >= floor : value <= floor
@@ -783,6 +806,7 @@ export function decideKeep(
           direction: measure.direction,
           judge: null,
           floor,
+          inherit,
           breached: [],
           worse: [],
           inherited: [],
@@ -812,8 +836,8 @@ export function decideKeep(
           if (values.length < minTrials) short.push(item)
           if (values.every(holds)) continue
           const before = champion.get(item)
-          // Where the champion breached too, the candidate is refused only for breaching more often.
-          if (before === undefined || before.every(holds)) breached.push(item)
+          // Where the champion breached too, an inheriting floor refuses the candidate only for breaching more often.
+          if (!inherit || before === undefined || before.every(holds)) breached.push(item)
           else if (breachRate(values) > breachRate(before)) worse.push(item)
           else inherited.push(item)
         }
@@ -834,7 +858,9 @@ export function decideKeep(
         }
         if (breached.length > 0) {
           reasons.push(
-            `${named}: the candidate breached ${floor} on ${breached.length} items where every champion trial held it (${listed(breached)})`,
+            inherit
+              ? `${named}: the candidate breached ${floor} on ${breached.length} items where every champion trial held it (${listed(breached)})`
+              : `${named}: the candidate breached ${floor} on ${breached.length} items, and this floor refuses every breach, the champion's included (${listed(breached)})`,
           )
         }
         if (worse.length > 0) {
@@ -849,6 +875,7 @@ export function decideKeep(
           direction: measure.direction,
           judge,
           floor,
+          inherit,
           breached,
           worse,
           inherited,
@@ -982,7 +1009,7 @@ export function decideKeep(
       harness,
     })
     const countedCopy = copied.judges.filter((verdict) => verdict.counted)
-    const measured =
+    const paired =
       countedCopy.length === (judgeCount ?? 1) &&
       countedCopy.every(
         (verdict) =>
@@ -991,8 +1018,67 @@ export function decideKeep(
           verdict.championMissing.length === 0 &&
           verdict.shortItems.length === 0,
       )
+    // A copy that repeats the champion's measurements, by sharing its runs or by reproducing every graded trial value,
+    // as a response or verdict cache would, measured no noise: its holding says nothing. A consistent system repeats a
+    // binary value on every item without any cache, so there the repeat is reported and only shared runs refuse.
+    const targetRowsOf = (candidate: string, judge: string | null) =>
+      scoped.filter(
+        (row) =>
+          row.stage === target.stage &&
+          row.metric === target.measure.metric &&
+          row.candidate === candidate &&
+          row.judge === judge,
+      )
+    const championRuns = new Set(
+      scoped
+        .filter(
+          (row) =>
+            row.stage === target.stage &&
+            row.metric === target.measure.metric &&
+            row.candidate === settings.champion,
+        )
+        .map((row) => row.run),
+    )
+    const sharedRuns = [
+      ...new Set(
+        scoped
+          .filter(
+            (row) =>
+              row.stage === target.stage &&
+              row.metric === target.measure.metric &&
+              row.candidate === copy &&
+              championRuns.has(row.run),
+          )
+          .map((row) => row.run),
+      ),
+    ].sort(compareCodeUnits)
+    const identical =
+      countedCopy.length > 0 &&
+      countedCopy.every((verdict) => {
+        const before = trialsByItem(targetRowsOf(settings.champion, verdict.judge))
+        const after = trialsByItem(targetRowsOf(copy, verdict.judge))
+        const same = (a: readonly number[], b: readonly number[]) => {
+          const x = [...a].sort((p, q) => p - q)
+          const y = [...b].sort((p, q) => p - q)
+          return x.length === y.length && x.every((value, i) => value === y[i])
+        }
+        return (
+          after.size > 0 &&
+          [...after].every(([item, values]) => before.has(item) && same(before.get(item)!, values))
+        )
+      })
+    const cachedLike = identical && !target.measure.binary
+    const measured = paired && sharedRuns.length === 0 && !cachedLike
     const kept = measured && copied.wins >= (quorum ?? 1)
-    if (!measured) {
+    if (sharedRuns.length > 0) {
+      reasons.push(
+        `null copy '${copy}': its ${name} rows share ${sharedRuns.length} runs with the champion's (${listed(sharedRuns)}), so they repeat the champion's measurements; run the copy as its own run`,
+      )
+    } else if (paired && cachedLike) {
+      reasons.push(
+        `null copy '${copy}': every ${name} trial repeats the champion's value under every counted grader, so it measured no noise; re-run the copy and judge it without response or verdict caches`,
+      )
+    } else if (!paired) {
       const why = copied.reasons.filter((reason) => reason.startsWith(name))
       reasons.push(
         `null copy '${copy}': not paired with the champion on every ${name} item under every counted grader` +
@@ -1008,6 +1094,8 @@ export function decideKeep(
     nullCopy = {
       candidate: copy,
       measured,
+      sharedRuns,
+      identical,
       kept,
       wins: copied.wins,
       judges: copied.judges,

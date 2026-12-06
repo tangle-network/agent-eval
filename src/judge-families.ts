@@ -78,6 +78,9 @@ const HOST_PREFIXES = new Set([
   'sagemaker',
   'cloudflare',
   'workers-ai',
+  // Workers AI's own namespaces (`@cf/meta/llama-…`, `@hf/…`), which come before the maker.
+  '@cf',
+  '@hf',
   'tangle',
 ])
 
@@ -106,14 +109,19 @@ const NAME_PATTERNS: Array<[RegExp, JudgeFamily]> = [
 
 /**
  * Classify a model id into the family of the model's maker. Strips a `@snapshot`
- * suffix and any host prefix (`bedrock/`, `google-vertex/`, `openrouter/`, …),
+ * suffix from the model name and any host prefix (`bedrock/`, `google-vertex/`,
+ * `openrouter/`, `cloudflare/@cf/`, …),
  * then prefers an explicit maker prefix (`anthropic/…`, or Bedrock's
  * `anthropic.…` and `us.anthropic.…`); otherwise matches the model name.
  * Returns `unknown` when nothing matches (callers decide whether that's
  * acceptable — `assertCrossFamily` does not count it by default).
  */
 export function judgeFamily(modelId: string): JudgeFamily {
-  let id = modelId.trim().split('@')[0]!.toLowerCase()
+  let id = modelId.trim().toLowerCase()
+  // A `@snapshot` follows the model name, after the last slash; an `@` earlier is part of a host path (`@cf/…`).
+  const name = id.lastIndexOf('/') + 1
+  const snapshot = id.indexOf('@', name)
+  if (snapshot > name) id = id.slice(0, snapshot)
   for (
     let slash = id.indexOf('/');
     slash > 0 && HOST_PREFIXES.has(id.slice(0, slash));

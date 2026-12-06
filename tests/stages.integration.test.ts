@@ -1352,6 +1352,19 @@ describe('keep rule: a change is kept only where it generalizes', () => {
     )
     expect(same.reasons).toEqual([])
     expect(same.hardFloors[1]).toMatchObject({ breached: [], worse: [], inherited: ['other-5'], held: true })
+    // A floor that does not inherit refuses the same leak: the champion carrying it does not excuse it.
+    const strict = decideKeep(
+      loop,
+      [
+        ...arm('parent', leakyParent),
+        ...arm('patched', { ...lifts, guardLeak: (g, t) => (g === 4 && t === 3 ? 1 : 0) }),
+      ],
+      { ...settings, hardFloors: [{ stage: 'call', metric: 'leak', floor: 0, inherit: false }] },
+    )
+    expect(strict.reasons).toEqual([
+      "hard floor call.leak on guard: the candidate breached 0 on 1 items, and this floor refuses every breach, the champion's included (other-5)",
+    ])
+    expect(strict.hardFloors[1]).toMatchObject({ inherit: false, breached: ['other-5'], inherited: [], held: false })
 
     // A shown list keyed by ids no row carries checks nothing, and the decision says so.
     expect(

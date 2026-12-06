@@ -90,6 +90,12 @@ describe('judgeFamily + assertCrossFamily', () => {
     expect(judgeFamily('google-vertex/claude-sonnet-4@20250514')).toBe('anthropic')
     expect(judgeFamily('google-vertex/gemini-2.5-pro')).toBe('google')
     expect(judgeFamily('openrouter/anthropic/claude-opus-4-5')).toBe('anthropic')
+    // Workers AI ids carry an `@` in the host path, which is not a snapshot.
+    expect(judgeFamily('cloudflare/@cf/meta/llama-3.1-8b-instruct')).toBe('meta')
+    expect(judgeFamily('@cf/meta/llama-3.1-8b-instruct')).toBe('meta')
+    expect(judgeFamily('workers-ai/@cf/mistral/mistral-7b-instruct-v0.1')).toBe('mistral')
+    expect(judgeFamily('@hf/google/gemma-7b-it')).toBe('google')
+    expect(judgeFamily('cloudflare/@cf/openai/gpt-oss-120b@2026-01-01')).toBe('openai')
     // A host alone names no maker.
     expect(judgeFamily('bedrock/ai21.jamba-1-5-large-v1:0')).toBe('unknown')
     expect(judgeFamily('constructor/x')).toBe('unknown')

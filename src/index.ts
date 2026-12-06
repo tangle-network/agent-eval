@@ -276,7 +276,7 @@ export {
 export { checkCanaries } from './contamination-guard'
 export { deployGateLayer, viteDeployRunner, wranglerDeployRunner } from './deploy-gate-layer'
 export { HeldOutGate } from './held-out-gate'
-export { heldOutTextGuard, SHARED_RUN_WORDS } from './held-out-text-guard'
+export { heldOutTextGuard, RARE_RUN_DOCUMENTS, SHARED_RUN_WORDS } from './held-out-text-guard'
 export { assertNoHiddenLeak, blendHeldout } from './hidden-criteria-grading'
 export {
   assertRealBackend,
@@ -330,7 +330,9 @@ export {
 export {
   createReferenceEquivalenceJudge,
   PERSON_ANSWER_CRITERIA,
+  PERSON_ANSWER_PLANT_KINDS,
   REFERENCE_EQUIVALENCE_INPUT_LIMITS,
+  REFERENCE_EQUIVALENCE_MAX_TOKENS,
   referenceEquivalenceMeasure,
   runReferenceEquivalenceJudge,
 } from './reference-equivalence-judge'

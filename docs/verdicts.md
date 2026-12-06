@@ -64,6 +64,7 @@ A tied dimension score supplies no ordering between candidates.
 | `{ method: 'expectation', whenUnavailable }` | A probability-weighted grade from returned token alternatives | `scale: 'ten'` and provider log probabilities |
 
 With `scale: 'ten'`, the model emits grades from 0 to 10; `llmJudge()` divides them by 10 before returning dimensions and composite.
+With `scale: 'binary'`, each dimension is a yes/no question: the prompt asks for the integer 1 or 0, and any other value throws `JudgeParseError`.
 Expectation scoring finds each grade's token, keeps valid integer alternatives, and renormalizes their returned probabilities before averaging.
 Its distribution is limited to those returned alternatives.
 Additional precision alone does not establish better calibration or ranking accuracy.
