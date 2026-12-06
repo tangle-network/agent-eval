@@ -60,6 +60,33 @@ function tool(reader?: SpanSourceReader) {
 }
 
 describe('bounded original span source field reads', () => {
+  it('copies selected source text into citations and accounts for each requested span', async () => {
+    const descriptor = buildTraceAnalysisToolDescriptors({
+      store: new OtlpFileTraceStore({ path }),
+    }).find((entry) => entry.name === 'viewSpans')!
+    expect(descriptor.parameters).toMatchObject({
+      required: ['trace_id', 'span_ids'],
+      properties: { quote: { required: ['attribute'] } },
+    })
+    const request = { trace_id: input.trace_id, span_ids: ['s001', 's002', 'absent'] }
+    const view = await descriptor.handler(request)
+    expect(view).toHaveProperty('spans')
+    const quoted = await descriptor.handler({
+      ...request,
+      quote: { attribute: 'agent.workflow.name', offset: 1, length: 8 },
+    })
+    expect(quoted).toMatchObject({
+      citations: [{ uri: 'trace://t000000000001/span/s001', excerpt: 'avarage-' }],
+      unquoted_span_ids: ['s002'],
+      missing_span_ids: ['absent'],
+    })
+    const empty = await descriptor.handler({
+      ...request,
+      quote: { attribute: 'agent.workflow.name', offset: 100 },
+    })
+    expect(empty).toMatchObject({ citations: [], unquoted_span_ids: ['s001', 's002'] })
+  })
+
   it('reads original tails through the canonical handler, with exact hashes and continuation', async () => {
     const reader = vi.fn(async (request: ReadSpanSourceInput) => available(request))
     const handler = tool(reader).handler

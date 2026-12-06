@@ -52,7 +52,7 @@ export const RAW_FINDING_SCHEMA_PROMPT = `Each finding MUST be a strict JSON obj
   - severity: "critical" | "high" | "medium" | "low" | "info"
   - claim: one-sentence statement (max 2000 chars)
   - subject?: one exact subject form listed by this kind; omit rather than guess
-  - evidence: REQUIRED non-empty array of {"uri": string, "excerpt"?: string}. Use trace://<URL-encoded-trace-id>/span/<URL-encoded-span-id> for trace evidence or finding://<finding-id> for supplied prior findings. URL encoding means percent encoding, never base64. Include a short exact quote in excerpt when available. If nothing is citable, do not emit the finding.
+  - evidence: REQUIRED non-empty array of {"uri": string, "excerpt"?: string}. Use trace://<URL-encoded-trace-id>/span/<URL-encoded-span-id> for trace evidence or finding://<finding-id> for supplied prior findings. URL encoding means percent encoding, never base64. When viewSpans is available, pass citation objects it returns with quote directly into evidence. That tool copies exact source text. If nothing is citable, do not emit the finding.
   - confidence: number 0..1 (0.9+ exact evidence; 0.6-0.8 inferred pattern; <0.5 speculative)
   - rationale?: one or two reasoning sentences
   - recommended_action?: concrete imperative change; omit for descriptive findings
