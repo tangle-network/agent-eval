@@ -492,7 +492,7 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
   let first: ReferenceEquivalenceJudgeResult
 
   it('judges each criterion on a binary contract, records the served build, and is admitted only when it rejects same-question plants', async () => {
-    const strict = await Promise.all(['judge-a', 'judge-b'].map(gradePlants))
+    const strict = await Promise.all(['judge-a', 'judge-b'].map((model) => gradePlants(model)))
     first = strict[0]!.results[0]!
     expect(PLANTS[0]).toMatchObject({ kind: 'paraphrase', expected: 'accept' })
     expect(first).toMatchObject({
@@ -1018,7 +1018,9 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
 // The live calibration: the same plants through real judges of different makers. It runs only when
 // AGENT_EVAL_LIVE_JUDGES names the models (comma-separated) and AGENT_EVAL_LIVE_KEY_FILE the file holding the
 // provider key; AGENT_EVAL_LIVE_BASE_URL defaults to the Tangle Router. It prints one LIVE-CALIBRATION line with each
-// judge's served models, accept rate per plant kind, error-rate bounds, verdict and cost.
+// judge's served models, accept rate per plant kind, error-rate bounds, verdict and cost (null unless every call was
+// priced). Which judges the calibration admits is the measurement it reports, not an assertion: one miss in the 24
+// questions' plants already leaves the false-acceptance bound above the 0.2 limit.
 const LIVE_JUDGES = (process.env.AGENT_EVAL_LIVE_JUDGES ?? '')
   .split(',')
   .map((model) => model.trim())
@@ -1036,7 +1038,7 @@ function statusOf(error: unknown): number | null {
   return /\b402\b/.test(String(error)) ? 402 : null
 }
 describe.runIf(LIVE)('reference judge, live: real judges of different makers', () => {
-  it('admits each judge only when it accepts paraphrases and rejects same-question plants', async () => {
+  it('calibrates each judge on every plant and admits a judge that accepts paraphrases and rejects same-question plants', async () => {
     expect(new Set(LIVE_JUDGES.map(judgeFamily)).size).toBe(LIVE_JUDGES.length)
     expect(LIVE_JUDGES.map(judgeFamily)).not.toContain('unknown')
     const chat = createChatClient({
@@ -1108,12 +1110,15 @@ describe.runIf(LIVE)('reference judge, live: real judges of different makers', (
           reasons: audit.reasons,
         }
       })
+      // An unpriced call carries no cost, so a sum over it would report a measured zero.
+      const priced = graded.flatMap(({ result }) => (result.costUsd === null ? [] : [result.costUsd]))
       const judged = {
         model,
         family: judgeFamily(model),
         served,
         version,
-        costUsd: graded.reduce((sum, { result }) => sum + (result.costUsd ?? 0), 0),
+        costUsd: priced.length === graded.length ? priced.reduce((sum, cost) => sum + cost, 0) : null,
+        pricedCalls: priced.length,
         byKind,
         failures,
         audits,
@@ -1123,10 +1128,12 @@ describe.runIf(LIVE)('reference judge, live: real judges of different makers', (
     }
     expect(spent, `the key was spent: ${spent}`).toBeNull()
     for (const judged of report) {
+      // Every plant answered: a judge whose reasoning exhausts its output budget fails here rather than as unknowns.
+      expect(judged.failures, `${judged.model} failed plants`).toEqual([])
       expect(judged.audits.length, `${judged.model} answered no plant`).toBeGreaterThan(0)
-      for (const audit of judged.audits) {
-        expect(audit.verdict, `${judged.model} as ${audit.build}`).toBe('admit')
-      }
     }
+    // A prompt that no real judge passes is broken, whatever each maker's own verdict.
+    const admitted = report.flatMap((judged) => judged.audits).filter((audit) => audit.verdict === 'admit')
+    expect(admitted.length, 'no real judge was admitted').toBeGreaterThan(0)
   }, 3_600_000)
 })
