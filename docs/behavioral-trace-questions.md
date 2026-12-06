@@ -1,11 +1,6 @@
-# Bounded behavioral trace questions
+# Behavioral trace questions
 
-`behavioralAnalyst` on `@tangle-network/agent-eval/analyst` retains its call-free arithmetic
-pass. Its optional `traceQuestions` field adds explicitly selected event, turn and agent
-windows. Callers supply a model, evaluator, its explicit `ExactExecutionComponentIdentity`, the existing findings ledger and a named,
-versioned window extraction policy. The option refuses excess windows or bytes; it never
-silently samples or truncates input. The default limits and fixed questions live in
-`src/analyst/behavioral-trace-validation.ts` and `behavioral-trace-questions.ts`.
+behavioralAnalyst optional traceQuestions; caller supplies model/evaluator ExactExecutionComponentIdentity/findings ledger/versioned window policy; refuses excess windows/bytes never silent sample/truncate; defaults in behavioral-trace-validation.ts and behavioral-trace-questions.ts.
 
 Each window includes a nonempty bounded `events` list of `{ id, content, evidenceRefs }`.
 IDs are unique within the window; `unresolved` is reserved. `content` is the sanitized event
@@ -25,45 +20,11 @@ Selection policy settings belong in `windowPolicy.config`, so changing extractio
 calibration identity. Never include labels, rewards, expected outputs or test answers in
 `state`; independent gold travels only to the calibration reader.
 
-The fixed battery has nine observations per window, including negative, unsure and
-unavailable answers. Eight semantic questions and eight ancillary supporting-event choices share one native
-SystemOne request via `decisionPoint`, following DomainMatch's finite source-choice pattern.
-Each support choice has the supplied event IDs plus an explicit `unresolved` option. It is
-an independent classification of relevant evidence, not a generated rationale, causal grounding,
-or a guarantee that another answer is justified. Unresolved support does not relabel a semantic
-Yes/No or change its existing alarm eligibility. Ancillary policies are explicitly record-only;
-they have no independent routing authority or calibration certificate.
+Ordered sourceMap digest in persisted decision definition; replay reconstructs support metadata; changing IDs/content/refs/order conflicts; versioned request invalidates old calibration.
 
-The exact ordered `sourceMap` (window and trace IDs, event IDs, sanitized-content digests and
-references) and its digest live in the persisted decision definition's support-question
-instructions of `evidence.unverified-completion`; other support questions reference that
-map owner and digest rather than copying the map. Replay reconstructs that map from the durable record and returns it in each
-observation's `metadata.behavioral_trace_question.support`, including selected IDs, unresolved,
-unavailable and probabilities. Source event content remains in the supplied state, so retain
-the referenced artifacts to inspect the selected source. State/input digests alone are not
-source retention. Changing IDs, content, references or map order under the same invocation
-conflicts before dispatch. The versioned request contract invalidates old calibration certificates.
+Exact tool repetition from names/canonical args on distinct attempt IDs with eventIds; computed support/absence rules; duplicate capture deduped; conflicting payloads refused; no fabricated model identity/probabilities/receipt.
 
-Exact tool repetition is computed from tool names and canonical arguments
-on distinct physical attempt IDs. Each attempt also requires an explicit `eventId` in the
-window. Computed positive support returns the matching attempts' source event IDs; a computed
-absence or incomplete capture has unresolved support rather than an invented event. Duplicate capture rows are deduplicated; conflicting
-payloads for one attempt are refused. An incomplete tool capture can establish observed
-repetition, but cannot establish its absence. Repetition alone makes no claim about waste.
-The computed observation has no fabricated model identity, probabilities or paid receipt.
-
-Decision intents, native records and question observations share the supplied findings
-journal. A repeated analysis with the same run, explicit durable `analysisId`, configuration and windows
-replays without another inference. Changing those inputs under the same invocation is a
-conflict; use a new `analysisId` for an intentional new analysis. Observation times come from the
-source window, so replays do not conflict merely because the wall clock advanced.
-A concurrent reader of an unresolved intent cannot finalize observations. Registry logging correlation IDs may change across restarts without spending again.
-Cancellation and deadlines suppress delivery while retaining paid work and durable records.
-The existing analyst adapter supplies one shared budget and forwards every provider receipt;
-missing usage remains unknown. A replay reports zero new physical calls, not a free model
-receipt for a previous call.
-
-## Independent calibration and alarms
+Findings journal replay with analysisId; conflicts on changed inputs; observation times from source window; concurrent unresolved cannot finalize; shared budget; replay reports zero new physical calls.
 
 `calibrateBehavioralTraceQuestions` joins independent `{questionId, windowId, label, source}`
 gold rows to the emitted findings. It returns all nine per-question rows with exact n,
@@ -110,13 +71,3 @@ and policy with a null served model. Store their validation evidence in observat
 `method.calibration` remains exclusive to judged findings. A label file is evidence only
 for its declared scope: AgentRx root-cause categories are not labels for every question,
 turn or agent, and an absent failure category is not a negative label.
-
-Install returned certificates explicitly in `traceQuestions.calibrations` by layer and
-question. Uncalibrated, mismatched, uncertain or failed judgments cannot alarm. A qualifying
-positive recommends only `coordinator-alarm` for reversible investigation. This surface
-has no pass/fail acceptance authority and performs no coordinator action itself.
-Integration fixture labels test wiring only; they are never scientific calibration.
-
-Before enabling real alarms, retain independent human/compatible AgentRx labels and the
-per-question report. Diagnostic development anchors are not a sealed holdout or prevalence
-estimate. Keep unseen calibration evidence for judging a changed rubric or extraction policy.

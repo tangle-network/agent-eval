@@ -4,14 +4,6 @@ Repeated runs measure execution variation on the cases you supplied.
 A claim about new cases also needs independent observations from its target population.
 Repeating one incident 100 times supplies one incident, even when every execution has a distinct identifier.
 
-## Declare the independent unit
-
-Observations that share a parent run or task are one unit.
-Several decision points taken from one historical run are one observation of that run, however many cells they fill.
-Pass `independentUnitByScenarioId` to `defaultProductionGate`, `heldOutGate`, `heldoutSignificance`, or `dimensionRegressions` when scenarios share a source.
-The map assigns each scenario to the incident, document, task family, or other unit sampled independently.
-Choose this assignment before examining scores.
-
 ```ts
 import { defaultProductionGate } from '@tangle-network/agent-eval/campaign'
 
@@ -45,25 +37,6 @@ The last numeric suffix identifies a repetition, so colons within scenario ident
 The implementation averages matched cells within each unit, then gives every unit equal weight.
 It refuses asymmetric cells, asymmetric selected judges, duplicate cells, non-finite scores, and missing unit assignments.
 
-Reports distinguish the following counts:
-
-| Field | Meaning |
-|---|---|
-| `n` | Paired observation units used for inference |
-| `pairedCellN` | Matched execution cells before grouping |
-| `observationUnit` | `registered` when a supplied map defines units; `cell` on an ungrouped fixed-roster path |
-| `unitIds` | The units represented in a held-out significance result |
-
-`heldOutGate` adds `pairedCellN`, `observationUnit` and `unitIds` to its detail only when a map is supplied.
-Its reason then names both counts, as in `n=2 independent units from 12 paired cells`.
-
-Without a map, fixed-roster significance uses execution cells as observations.
-Its uncertainty concerns independently sampled execution outcomes conditional on that roster.
-It does not establish generalization to new incidents or task families.
-Identifiers and aggregation do not establish independence; the sampling design must justify it.
-
-## Read the interval that decided
-
 `heldoutSignificance().decision` contains the test, interval, observation minimum, and promotion decision.
 Pass/fail scores use the shared paired risk-difference rule.
 Continuous scores use the shared paired bootstrap or its small-sample test.
@@ -81,8 +54,6 @@ The default gate reports `not_evaluated` when a required dimension lacks enough 
 An observed regression can still hold the gate while evidence remains incomplete.
 Passing the regression guard does not certify every safety property of the candidate.
 
-## Sequential decisions require a conditional-mean assumption
-
 `sequentialPairedGate` consumes one observation per scenario by default in `decide()`.
 Its `independentUnitByScenarioId` option groups related scenarios before testing and copies the mapping at construction.
 `maxN` counts these independent units.
@@ -98,8 +69,6 @@ Direct `observe(delta)` callers must perform the required aggregation themselves
 They must also justify the sampling assumption.
 `sequentialDecide` stops candidate exploration heuristically; candidate selection and reused incumbent scores prevent a general type-I error guarantee.
 The selected candidate still requires fresh held-out evidence.
-
-## Adaptation comparisons pair whole scenarios
 
 `runAdaptationCurve` and `compareAdaptationCurves` are exported from `@tangle-network/agent-eval/rl`.
 Scenarios require explicit, unique `scenarioId` values.
@@ -118,18 +87,3 @@ Binary area outcomes use the shared score-interval rule and can support a decisi
 The deciding interval must remain nondegenerate.
 `inconclusive` does not establish equivalence.
 `firstPassK` describes the first observed crossing and carries no reliability guarantee.
-
-## Perturbation sensitivity is a diagnostic
-
-`runContaminationProbe` reports observed score differences and one global Wilcoxon paired test.
-Use `alpha` for that test's significance threshold.
-Per-item differences carry no p-values or q-values because the probe defines no calibrated item-level sampling null.
-
-The report retains every observed pair and lists `excludedScenarioIds` when a score floor excludes evidence.
-Summaries describe the included population.
-Fewer than four included pairs produce `pairedTest: null` while preserving measured means and medians.
-Zero included pairs produce null summaries.
-
-A significant drop can reflect changed task difficulty, broken perturbations, or contamination.
-`contaminationSuspected` therefore requests investigation; it does not identify the cause.
-The global test also relies on independent pairs and the Wilcoxon assumptions for paired differences.

@@ -5,9 +5,6 @@ Every verdict here lands in the shared `DefaultVerdict` spine with a `replicatio
 
 The primitive is one question: replay steps `1..k-1` of a recording inside the image it ran in, execute step `k`, and does the recorded failure come back?
 That question needs a recording, an image, and a way to run a command.
-It does not need a running agent loop, so it is substrate, not runtime.
-
-## The one thing you must supply
 
 The package never depends on a sandbox client, a container runtime, or a model provider.
 Every entry point takes the execution boundary as an argument.
@@ -49,21 +46,6 @@ Each arm replays the prefix in its own session, so a reused session would prove 
 Entry points that resolve images themselves take a `ReplayExecBackendFactory` instead: `(image) => ReplayExecBackend`.
 Those are `runReplayBatch`, `replayVerifyFinding`, and `verifyFindings`.
 
-## Verdict shape
-
-`replayVerify` runs up to two arms and writes `replay-verdict.json` plus `report.md` into `out`.
-
-| Field | Meaning |
-|---|---|
-| `armA.failureSignatureMatch` | A recorded error substring exists, the returncode matched, and the substring appeared. It is false when the recording has no signature. |
-| `armB.failureVanished` | The corrected command exited 0, the error substring was gone, and arm B's prefix stayed within tolerance. |
-| `prefixDivergences` | Prefix steps that did not confirm the recording, each with its `kind`. |
-| `prefixDivergencePct` | Divergent steps over executed steps. This is the number an admission pre-pass gates on. |
-| `prefixWithinTolerance` | `prefixDivergencePct` is at most `PREFIX_DIVERGENCE_TOLERANCE_PCT` (10). |
-| `signatureBasis` | `returncode+output-substring`, or `returncode-only` when the recording carries no error line. |
-
-## Prefix fidelity
-
 A verdict is only as good as the state the prefix rebuilt.
 Agreement therefore requires positive evidence: a prefix step counts as confirmed only when the recording carries a returncode AND the replayed exit equals it.
 
@@ -88,21 +70,6 @@ The finding wire rejects a target with exit 0 or no recorded exit before it call
 Prefix divergence is reported, never hidden.
 A high divergence rate is a finding about replay fidelity, not a harness error.
 
-## Layers
-
-| Module | Role |
-|---|---|
-| `steps` | The recorded grammar: turns to steps, the four observation shapes, the final outcome. |
-| `exec` | The execution boundary and mini-SWE `/bin/sh` command wrapping. |
-| `verify` | One case: prefix replay, arm A, optional arm B, `ReplayVerdict`. |
-| `corpus` | Labeled corpora to replayable cases, with a reason for every exclusion. |
-| `image-preparer` | Derive a replay-ready image from a recorded one. |
-| `fix` / `fix-loop` | Generate and iterate arm-B corrections through an injected chat caller. |
-| `batch` | Every replayable case to replayability and fix-flip rates. |
-| `wire` / `findings` | One analyst finding to an executed, receipted proof. |
-
-## The recorded grammar
-
 `steps` decodes turns into steps, and it is the only place that grammar is read.
 
 A turn is not a step.
@@ -120,21 +87,3 @@ A run that ended on the submit sentinel has no observation for that turn, becaus
 An elided field is unrecoverable.
 The marker is a counter, not a key: the same marker carries different text in different rows, and the dump ships no dictionary.
 A row whose commands cannot be reconstructed exactly as recorded is rejected, because a replay that guesses is worse than a smaller corpus.
-
-## Honest limits
-
-Only trajectories that record their image are replayable.
-A task whose environment needs external compose peers cannot be replayed this way.
-
-The prefix comes from `runCounterfactual`, which draws it by span timing (`trajectoryTimingBoundary`): the target's ancestors and every step that ended before step `k` started.
-A recorded shell trajectory is sequential, so that is steps `1..k-1`.
-`SandboxCounterfactualRunner` refuses a target that another step was still running beside, before it opens a sandbox, because replaying finished commands one at a time cannot rebuild a half-run one.
-
-A pure submit decision is never a replay target.
-A submit command that also changes state stays in the trajectory; without a recorded exit, it is excluded as `no-recorded-returncode-at-k`.
-The same exclusion prevents shell replay of SWE-agent ACI editor commands whose recordings carry no shell returncode.
-
-`dockerImagePreparer` shells out to `docker`.
-Pass `preparer: null` on a corpus source when the images are already replay-ready.
-
-Verified batch verdicts become RL rows through `src/rl/verified-findings-dataset.ts`; see [verified-labels-flywheel](./verified-labels-flywheel.md).
