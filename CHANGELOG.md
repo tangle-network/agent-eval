@@ -4,6 +4,20 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [3.0.7] — 2026-12-08
+
+- fix(reference-judge): same_position names an omitted condition; plant kinds say what a caveat is (#1589)
+- Lean remaining non-README guide-conversion targets
+- Lean seven more guides toward owned contracts
+- Lean finding-layers, world, charter, and verdicts
+- Lean plants, organization, control-runtime, and prime-analyst
+- Lean four more guides to owned contracts
+- Lean four more guides down to owned contracts
+- Lean four larger guides down to owned contracts
+- Lean ten more guides that restated owned checks
+- Cut 24 design guides to judgment and runnable commands
+- chore(deps): bump filelock from 4.2.4 to 4.3.0 in /clients/python
+
 ## [3.0.6] — 2026-12-06
 
 - Preserve billing provenance when reporting a loop cost
