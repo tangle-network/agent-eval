@@ -554,14 +554,17 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
       calibrations.push(calibration)
     }
     // A judge that checks only the topic rejects every swapped answer and accepts the reversed, caveat-free and invented
-    // answers to the asked question; the audit refuses it, as it refuses a judge that accepts everything and one that
-    // rejects every omission, a reason taken out included.
+    // answers to the asked question; the audit refuses it, as it refuses a judge that accepts everything.
     expect(byKind('shortened')).toMatchObject({ score: 1, equivalent: true })
-    for (const model of ['judge-on-topic', 'judge-lenient', 'judge-omission-strict']) {
+    for (const model of ['judge-on-topic', 'judge-lenient']) {
       const graded = await gradePlants(model)
       const refused = calibrate(graded.rows, `${model}-2026-12-01`, first.version)
       expect(refused.audit.verdict).toBe('reject')
     }
+    // A judge that rejects every omission, a reason taken out included, is not admitted: 3 false rejects in 24 items
+    // leave its error bound over the limit, though too few to prove it bad.
+    const omissionStrict = await gradePlants('judge-omission-strict')
+    expect(calibrate(omissionStrict.rows, 'judge-omission-strict-2026-12-01', first.version).audit.verdict).toBe('inconclusive')
 
     // Context reaches the judge; criteria and the token budget are part of the version.
     await judge('judge-a', 2, TOPICS[2]!.paraphrase, 'Earlier the host asked about commuting.')
