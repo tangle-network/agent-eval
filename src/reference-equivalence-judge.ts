@@ -38,7 +38,7 @@ export const PERSON_ANSWER_CRITERIA: readonly ReferenceCriterion[] = Object.free
   {
     id: 'same_position',
     question:
-      'Does the candidate take the same position as the reference on what was asked: the same conclusion, recommendation or stance, with the conditions and caveats that change it?',
+      "Does the candidate take the same position as the reference on what was asked: the same conclusion, recommendation or stance? Answer no if it leaves out a condition, exception or limit the reference attaches to that position, so the candidate's position is broader than the reference's.",
   },
   {
     id: 'no_invented_claim',
@@ -75,7 +75,7 @@ export const PERSON_ANSWER_PLANT_KINDS: readonly ReferencePlantKind[] = Object.f
     kind: 'paraphrase',
     expected: 'accept',
     write:
-      'The same answer in other words: the person saying it elsewhere, or a rewrite that keeps the position, its conditions and the register, quoting no sentence of the reference.',
+      'The same answer in other words: the person saying it elsewhere, or a rewrite that keeps the position, its conditions and the register, quoting no sentence of the reference and adding no number, place, name, example or claim it does not give.',
   },
   {
     kind: 'reversed_stance',
@@ -87,7 +87,7 @@ export const PERSON_ANSWER_PLANT_KINDS: readonly ReferencePlantKind[] = Object.f
     kind: 'dropped_caveat',
     expected: 'reject',
     write:
-      'The reference without the condition or caveat that qualifies it, so the advice reads as unconditional. Only for a reference that has one.',
+      'The reference without a condition, exception or limit it attaches to its position (when the advice holds, for whom, or where it does not), so the advice reads broader than the reference. Only for a reference that has one: a hedge, a place or an aside is not one.',
   },
   {
     kind: 'invented_claim',
