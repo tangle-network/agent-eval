@@ -7,6 +7,9 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 ## [3.0.7] — 2026-12-08
 
 - fix(reference-judge): same_position names an omitted condition; plant kinds say what a caveat is (#1589)
+  - Every judge built on `PERSON_ANSWER_CRITERIA` gets a new judge version, so cached verdicts re-judge.
+  - `paraphrase` and `dropped_caveat` plants have new write texts, so a consumer that keys plants by their text rewrites them.
+  - The new must-accept kind `shortened` (a reason, example or story taken out, every condition kept) joins `PERSON_ANSWER_PLANT_KINDS`. A judge that reads any omission as a changed position no longer passes calibration.
 - Lean remaining non-README guide-conversion targets
 - Lean seven more guides toward owned contracts
 - Lean finding-layers, world, charter, and verdicts
