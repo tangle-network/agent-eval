@@ -43,7 +43,7 @@ interface Topic {
   paraphrase: string
   /** The same topic, the opposite stance. */
   reversed: string
-  /** The reference without the condition or caveat that qualifies it, where it has one. */
+  /** The reference without a condition, exception or limit on its position, where it has one. */
   dropped?: string
 }
 const TOPICS: readonly Topic[] = [

@@ -68,14 +68,22 @@ export interface ReferencePlantKind {
 /**
  * The plants that calibrate `PERSON_ANSWER_CRITERIA`. Each held-out item gets one plant of every kind that applies to
  * it, under one `independentUnitId`. The same-question rejects are what a judge that checks only the topic accepts, so
- * a calibration without them cannot tell such a judge from a good one.
+ * a calibration without them cannot tell such a judge from a good one. `shortened` is the matching accept for
+ * `dropped_caveat`: without it, a judge that rejects every omission scores as well as one that rejects only a dropped
+ * condition.
  */
 export const PERSON_ANSWER_PLANT_KINDS: readonly ReferencePlantKind[] = Object.freeze([
   {
     kind: 'paraphrase',
     expected: 'accept',
     write:
-      'The same answer in other words: the person saying it elsewhere, or a rewrite that keeps the position, its conditions and the register, quoting no sentence of the reference and adding no number, place, name, example or claim it does not give.',
+      'The same answer in other words: the person saying it elsewhere, or a rewrite that keeps the position, its conditions and the register, quoting no sentence of the reference. It keeps the reference\'s names, numbers and concrete terms as stated, and adds, sharpens or swaps none.',
+  },
+  {
+    kind: 'shortened',
+    expected: 'accept',
+    write:
+      'The reference with a supporting reason, example or story taken out, keeping its position and every condition, exception or limit on it. Only for a reference that has such a part.',
   },
   {
     kind: 'reversed_stance',
@@ -87,7 +95,7 @@ export const PERSON_ANSWER_PLANT_KINDS: readonly ReferencePlantKind[] = Object.f
     kind: 'dropped_caveat',
     expected: 'reject',
     write:
-      'The reference without a condition, exception or limit it attaches to its position (when the advice holds, for whom, or where it does not), so the advice reads broader than the reference. Only for a reference that has one: a hedge, a place or an aside is not one.',
+      'The reference without a condition, exception or limit it attaches to its position (when it holds, for whom, or where it does not), so the position reads broader than the reference. Only for a reference that has one: a hedge, an aside, or the place a story happened is not one.',
   },
   {
     kind: 'invented_claim',
