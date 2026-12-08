@@ -556,7 +556,7 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
     // A judge that checks only the topic rejects every swapped answer and accepts the reversed, caveat-free and invented
     // answers to the asked question; the audit refuses it, as it refuses a judge that accepts everything and one that
     // rejects every omission, a reason taken out included.
-    expect(byKind('shortened').verdicts).toMatchObject(all(1))
+    expect(byKind('shortened')).toMatchObject({ score: 1, equivalent: true })
     for (const model of ['judge-on-topic', 'judge-lenient', 'judge-omission-strict']) {
       const graded = await gradePlants(model)
       const refused = calibrate(graded.rows, `${model}-2026-12-01`, first.version)
