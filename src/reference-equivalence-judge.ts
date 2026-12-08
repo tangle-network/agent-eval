@@ -77,7 +77,7 @@ export const PERSON_ANSWER_PLANT_KINDS: readonly ReferencePlantKind[] = Object.f
     kind: 'paraphrase',
     expected: 'accept',
     write:
-      'The same answer in other words: the person saying it elsewhere, or a rewrite that keeps the position, its conditions and the register, quoting no sentence of the reference. It keeps the reference\'s names, numbers and concrete terms as stated, and adds, sharpens or swaps none.',
+      "The same answer in other words: the person saying it elsewhere, or a rewrite that keeps the position, its conditions and the register, quoting no sentence of the reference. It keeps the reference's names, numbers and concrete terms as stated, and adds, sharpens or swaps none.",
   },
   {
     kind: 'shortened',
