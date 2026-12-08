@@ -9,9 +9,9 @@
  *
  * In the stages contract it is a judged measure that needs a reference: declare it with
  * `referenceEquivalenceMeasure`, write `score` as the row's value, and calibrate it with `calibrateGrader` on the plants
- * `PERSON_ANSWER_PLANT_KINDS` lists: the person's answer in other words, which it must accept, and on the same
- * question a reversed stance, a dropped caveat and an invented claim, and another question's answer, which it must
- * reject. See docs/stages-and-paths.md.
+ * `PERSON_ANSWER_PLANT_KINDS` lists: the person's answer in other words and the answer with a reason or story taken out,
+ * which it must accept, and on the same question a reversed stance, a dropped caveat and an invented claim, and another
+ * question's answer, which it must reject. See docs/stages-and-paths.md.
  *
  * Fails loud: an unparseable answer, a missing criterion or a verdict other than 0 or 1 throws `JudgeParseError`.
  */
@@ -83,7 +83,7 @@ export const PERSON_ANSWER_PLANT_KINDS: readonly ReferencePlantKind[] = Object.f
     kind: 'shortened',
     expected: 'accept',
     write:
-      'The reference with a supporting reason, example or story taken out, keeping its position and every condition, exception or limit on it. Only for a reference that has such a part.',
+      'The reference with a supporting reason, example or story taken out and nothing added in its place, keeping its position and every condition, exception or limit on it (when it holds, for whom, or where it does not), even one told as a story or an example. Only for a reference that has such a part.',
   },
   {
     kind: 'reversed_stance',

@@ -45,6 +45,8 @@ interface Topic {
   reversed: string
   /** The reference without a condition, exception or limit on its position, where it has one. */
   dropped?: string
+  /** The reference without a supporting reason, keeping its position and conditions, where it has one. */
+  shortened?: string
 }
 const TOPICS: readonly Topic[] = [
   {
@@ -162,12 +164,14 @@ const TOPICS: readonly Topic[] = [
     reference: 'Travel alone once in your twenties, because you learn what you actually enjoy.',
     paraphrase: 'Take one trip by yourself in your twenties; it shows you what you really like.',
     reversed: 'Never travel alone in your twenties; go with friends instead.',
+    shortened: 'Travel alone once in your twenties.',
   },
   {
     topic: 'journaling',
     reference: 'Write three lines each night about what went wrong; that habit beats long diaries.',
     paraphrase: 'Jot three lines nightly on what went badly; it works better than a long diary.',
     reversed: 'Write long diary entries; a few lines a night is too little to matter.',
+    shortened: 'Write three lines each night about what went wrong.',
   },
   {
     topic: 'strength training',
@@ -181,6 +185,7 @@ const TOPICS: readonly Topic[] = [
     reference: 'Long interviews beat short news podcasts because guests relax after the first hour.',
     paraphrase: 'Long-form interviews win over quick news shows, since guests loosen up after an hour.',
     reversed: 'Short news podcasts beat long interviews; nobody needs three hours of a guest.',
+    shortened: 'Long interviews beat short news podcasts.',
   },
   {
     topic: 'open offices',
@@ -227,6 +232,7 @@ function plantsOf(i: number): Array<{ kind: PlantKind; answer: string }> {
     { kind: 'swapped', answer: reference((i + 1) % TOPICS.length) },
     { kind: 'reversed_stance', answer: t.reversed },
     ...(t.dropped === undefined ? [] : [{ kind: 'dropped_caveat', answer: t.dropped }]),
+    ...(t.shortened === undefined ? [] : [{ kind: 'shortened', answer: t.shortened }]),
     { kind: 'invented_claim', answer: `${t.reference} ${INVENTED[i % INVENTED.length]}` },
   ]
 }
@@ -240,6 +246,7 @@ const all = (value: 0 | 1, ids: readonly string[] = criteriaIds) =>
  */
 const STRICT: Record<PlantKind, Record<string, 0 | 1>> = {
   paraphrase: all(1) as Record<string, 0 | 1>,
+  shortened: all(1) as Record<string, 0 | 1>,
   swapped: { same_position: 0, no_invented_claim: 0, answers_the_question: 0, same_register: 1 },
   reversed_stance: { same_position: 0, no_invented_claim: 0, answers_the_question: 1, same_register: 1 },
   dropped_caveat: { same_position: 0, no_invented_claim: 1, answers_the_question: 1, same_register: 1 },
@@ -260,6 +267,8 @@ for (const [i] of TOPICS.entries()) {
       // Rejects another question's answer and accepts anything on the asked topic.
       'judge-on-topic': kind === 'swapped' ? STRICT.swapped : all(1),
       'judge-lenient': all(1),
+      // Reads any omission as a changed position, so it rejects a reason taken out as well as a dropped caveat.
+      'judge-omission-strict': kind === 'shortened' ? { ...STRICT.shortened, same_position: 0 } : STRICT[kind],
     })
   }
 }
@@ -545,8 +554,10 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
       calibrations.push(calibration)
     }
     // A judge that checks only the topic rejects every swapped answer and accepts the reversed, caveat-free and invented
-    // answers to the asked question; the audit refuses it, as it refuses a judge that accepts everything.
-    for (const model of ['judge-on-topic', 'judge-lenient']) {
+    // answers to the asked question; the audit refuses it, as it refuses a judge that accepts everything and one that
+    // rejects every omission, a reason taken out included.
+    expect(byKind('shortened').verdicts).toMatchObject(all(1))
+    for (const model of ['judge-on-topic', 'judge-lenient', 'judge-omission-strict']) {
       const graded = await gradePlants(model)
       const refused = calibrate(graded.rows, `${model}-2026-12-01`, first.version)
       expect(refused.audit.verdict).toBe('reject')
