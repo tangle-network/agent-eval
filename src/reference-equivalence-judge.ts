@@ -9,9 +9,9 @@
  *
  * In the stages contract it is a judged measure that needs a reference: declare it with
  * `referenceEquivalenceMeasure`, write `score` as the row's value, and calibrate it with `calibrateGrader` on the plants
- * `PERSON_ANSWER_PLANT_KINDS` lists: the person's answer in other words, which it must accept, and on the same
- * question a reversed stance, a dropped caveat and an invented claim, and another question's answer, which it must
- * reject. See docs/stages-and-paths.md.
+ * `PERSON_ANSWER_PLANT_KINDS` lists: the person's answer in other words and the answer with a reason or story taken out,
+ * which it must accept, and on the same question a reversed stance, a dropped caveat and an invented claim, and another
+ * question's answer, which it must reject. See docs/stages-and-paths.md.
  *
  * Fails loud: an unparseable answer, a missing criterion or a verdict other than 0 or 1 throws `JudgeParseError`.
  */
@@ -38,7 +38,7 @@ export const PERSON_ANSWER_CRITERIA: readonly ReferenceCriterion[] = Object.free
   {
     id: 'same_position',
     question:
-      'Does the candidate take the same position as the reference on what was asked: the same conclusion, recommendation or stance, with the conditions and caveats that change it?',
+      "Does the candidate take the same position as the reference on what was asked: the same conclusion, recommendation or stance? Answer no if it leaves out a condition, exception or limit the reference attaches to that position, so the candidate's position is broader than the reference's.",
   },
   {
     id: 'no_invented_claim',
@@ -68,14 +68,22 @@ export interface ReferencePlantKind {
 /**
  * The plants that calibrate `PERSON_ANSWER_CRITERIA`. Each held-out item gets one plant of every kind that applies to
  * it, under one `independentUnitId`. The same-question rejects are what a judge that checks only the topic accepts, so
- * a calibration without them cannot tell such a judge from a good one.
+ * a calibration without them cannot tell such a judge from a good one. `shortened` is the matching accept for
+ * `dropped_caveat`: without it, a judge that rejects every omission scores as well as one that rejects only a dropped
+ * condition.
  */
 export const PERSON_ANSWER_PLANT_KINDS: readonly ReferencePlantKind[] = Object.freeze([
   {
     kind: 'paraphrase',
     expected: 'accept',
     write:
-      'The same answer in other words: the person saying it elsewhere, or a rewrite that keeps the position, its conditions and the register, quoting no sentence of the reference.',
+      "The same answer in other words: the person saying it elsewhere, or a rewrite that keeps the position, its conditions and the register, quoting no sentence of the reference. It keeps the reference's names, numbers and concrete terms as stated, and adds, sharpens or swaps none.",
+  },
+  {
+    kind: 'shortened',
+    expected: 'accept',
+    write:
+      'The reference with a supporting reason, example or story taken out and nothing added in its place, keeping its position and every condition, exception or limit on it (when it holds, for whom, or where it does not), even one told as a story or an example. Only for a reference that has such a part.',
   },
   {
     kind: 'reversed_stance',
@@ -87,7 +95,7 @@ export const PERSON_ANSWER_PLANT_KINDS: readonly ReferencePlantKind[] = Object.f
     kind: 'dropped_caveat',
     expected: 'reject',
     write:
-      'The reference without the condition or caveat that qualifies it, so the advice reads as unconditional. Only for a reference that has one.',
+      'The reference without a condition, exception or limit it attaches to its position (when it holds, for whom, or where it does not), so the position reads broader than the reference. Only for a reference that has one: a hedge, an aside, or the place a story happened is not one.',
   },
   {
     kind: 'invented_claim',
