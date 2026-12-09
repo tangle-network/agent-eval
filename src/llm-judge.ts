@@ -23,8 +23,9 @@
  * folded into a silent zero.
  */
 
+import type { ReasoningEffort } from '@tangle-network/agent-interface'
 import { z } from 'zod'
-import type { ChatClient } from './analyst/chat-client'
+import { assertChatAppliesReasoningEffort, type ChatClient } from './analyst/chat-client'
 import type { JudgeConfig, JudgeDimension, JudgeScore, Scenario } from './campaign/types'
 import { CostLedger, type CostLedgerHandle } from './cost-ledger'
 import { JudgeParseError } from './judges'
@@ -64,6 +65,12 @@ export interface LlmJudgeOptions<TArtifact, TScenario extends Scenario = Scenari
   maxTokens?: number
   /** The provider's reasoning mode for each scoring call; omitted, the transport's default applies. */
   thinking?: LlmThinkingMode
+  /**
+   * Reasoning effort for each scoring call; omitted, the provider's default applies. Part of
+   * `judgeVersion`, so a calibration names the effort it ran at. The `chat` client must apply
+   * it (`appliesReasoningEffort`); a model that rejects or ignores it fails the score.
+   */
+  reasoningEffort?: ReasoningEffort
   /** Composite weights forwarded to `weightedComposite`: a partial map selects
    *  AND weights exactly the named dimensions. Omit for a uniform mean. */
   weights?: Record<string, number>
@@ -135,6 +142,8 @@ export function llmJudge<TArtifact = unknown, TScenario extends Scenario = Scena
     )
   }
 
+  assertChatAppliesReasoningEffort(opts.chat, opts.reasoningEffort, `llmJudge '${name}'`)
+
   const dimensions = normalizeDimensions(opts.dimensions, name)
   const scale = opts.scale ?? 'unit'
   const divisor = scale === 'ten' ? 10 : 1
@@ -184,6 +193,8 @@ export function llmJudge<TArtifact = unknown, TScenario extends Scenario = Scena
       // Hashed only when set: a judge that sets no reasoning mode keeps the version it had before the option existed,
       // so its cached cells and calibrations still name it.
       ...(opts.thinking === undefined ? {} : { thinking: opts.thinking }),
+      // Same rule as `thinking`: a judge that names no effort keeps its earlier version.
+      ...(opts.reasoningEffort === undefined ? {} : { reasoningEffort: opts.reasoningEffort }),
       weights: opts.weights ?? null,
       scale,
       scoring,
@@ -233,6 +244,7 @@ export function llmJudge<TArtifact = unknown, TScenario extends Scenario = Scena
         temperature: opts.temperature ?? 0.1,
         maxTokens: opts.maxTokens ?? 800,
         ...(opts.thinking === undefined ? {} : { thinking: opts.thinking }),
+        ...(opts.reasoningEffort === undefined ? {} : { reasoningEffort: opts.reasoningEffort }),
       }
       const paid = await (costLedger ?? directCostLedger).runPaidCall({
         channel: 'judge',

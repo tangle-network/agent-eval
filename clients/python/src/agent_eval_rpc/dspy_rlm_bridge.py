@@ -218,8 +218,9 @@ def _analyze(input_value: dict[str, Any]) -> dict[str, Any]:
             cache=False,
             num_retries=0,
             max_tokens=model_proxy["maxOutputTokens"],
-            # RLM requests a short plan. None keeps the plan in the text signature
-            # and leaves the provider's reasoning policy to the execution AgentProfile.
+            # RLM requests a short plan. None keeps the plan in the text signature. The
+            # model proxy refuses a child-sent effort; the execution owner's `call` sets
+            # LlmCallRequest.reasoningEffort from its AgentProfile.
             reasoning_effort=None,
         )
         tools = _build_dspy_tools(dspy, input_value["toolSpecs"])

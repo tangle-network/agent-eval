@@ -1,3 +1,4 @@
+import type { ReasoningEffort } from '@tangle-network/agent-interface'
 import type {
   LlmCallRequest,
   LlmClientOptions,
@@ -6,6 +7,7 @@ import type {
   LlmTokenLogprob,
   LlmToolCall,
 } from './contract'
+import { LlmReasoningEffortError } from './errors'
 
 export function providerTokenCount(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
@@ -69,6 +71,9 @@ export function buildBody(
   if (thinking !== undefined) {
     body.thinking = { type: thinking }
   }
+  if (req.reasoningEffort !== undefined) {
+    body.reasoning_effort = wireReasoningEffort(req.model, req.reasoningEffort, thinking)
+  }
 
   if (req.jsonSchema && !forceJsonObject) {
     body.response_format = {
@@ -80,6 +85,36 @@ export function buildBody(
   }
 
   return body
+}
+
+/**
+ * The `reasoning_effort` value for a canonical effort. `ultracode` is the top of the portable
+ * ladder and goes out as `max`, the name OpenAI and Anthropic give their top rung; every other
+ * rung is the provider's own word. A `thinking` mode that says the opposite is refused rather
+ * than letting the provider pick one of the two.
+ */
+function wireReasoningEffort(
+  model: string,
+  effort: ReasoningEffort,
+  thinking: LlmThinkingMode | undefined,
+): string {
+  if (
+    (effort === 'none' && thinking === 'enabled') ||
+    (effort !== 'none' && thinking === 'disabled')
+  ) {
+    throw new LlmReasoningEffortError(
+      `reasoning effort '${effort}' contradicts thinking '${thinking}' (model=${model})`,
+      'contradicts-thinking',
+      effort,
+      model,
+    )
+  }
+  return effort === 'ultracode' ? 'max' : effort
+}
+
+/** A provider 400 that names the effort control: the model does not take this rung. */
+export function isReasoningEffortRejection(status: number, body: string): boolean {
+  return status === 400 && /reasoning[_.\s-]?effort|\beffort\b/i.test(body)
 }
 
 function usesMaxCompletionTokens(model: string): boolean {

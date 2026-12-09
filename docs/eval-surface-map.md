@@ -4,7 +4,7 @@ Start with the [workflow guide](../README.md#choose-a-workflow). The choice turn
 
 ## The run primitives
 
-Use `runCampaign` for a judged scenario grid and `runEval` for a single surface. Choose a profile matrix when profiles are a comparison axis. Keep the same scenarios and per-repetition randomness across paired variants. A race can save calls during selection; reserve separate evidence for confirming its winner. [Campaign example](../examples/plan-before-you-spend/) · [Profile matrix and racing](../examples/profile-matrix-report/)
+Use `runCampaign` for a judged scenario grid and `runEval` for a single surface. Choose a profile matrix when profiles are a comparison axis; `expandProfileAxes` crosses harness, model and, with `efforts`, reasoning effort, and `profileAxisFactors` hands those levels to the matrix analysis. Keep the same scenarios and per-repetition randomness across paired variants. A race can save calls during selection; reserve separate evidence for confirming its winner. [Campaign example](../examples/plan-before-you-spend/) · [Profile matrix and racing](../examples/profile-matrix-report/)
 
 For development search, choose an [optimization method or proposer](./campaign-proposers.md). For a release decision, use the [improvement loop](./trajectory-optimization.md). To compare search methods, equalize their actual resources and measure the surfaces each selected on the same final cases. [Method comparison](../examples/compare-optimization-methods/)
 
