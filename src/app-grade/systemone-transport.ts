@@ -158,7 +158,7 @@ export function chatSystemOneTransport(options: {
       costUsd = reply.costUsd !== null && costUsd !== null ? costUsd + reply.costUsd : null
       toolCalls.push(...reply.toolCalls)
       try {
-        const found = answersOf(parseJudgeJson(reply.content), Object.keys(request.questions))
+        const found = answersOf(parseJudgeJson(reply), Object.keys(request.questions))
         const answers = Object.fromEntries(
           Object.entries(request.questions).map(([name, question]) => [
             name,

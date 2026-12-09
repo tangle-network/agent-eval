@@ -1,6 +1,6 @@
 import type { CostReceiptInput, CustomTokenPricing, MaximumCharge } from '../cost-ledger'
 import type { LlmCallRequest, LlmCallResult, LlmChargeBounds } from './contract'
-import { LlmReasoningEffortError, LlmResponseError } from './errors'
+import { LlmReasoningEffortError, LlmResponseError, LlmTruncatedError } from './errors'
 import { resolveMaximumAttempts } from './resilience'
 import { buildBody } from './wire'
 
@@ -84,7 +84,7 @@ export function providerReportedCost(raw: Record<string, unknown>): number | und
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
 }
 
-/** Structured-response failures retain their completed provider receipt. */
+/** Structured-response and truncated-answer failures retain their completed provider receipt. */
 export function costReceiptFromLlmError(
   error: Error,
   customTokenPricing?: CustomTokenPricing,
@@ -94,6 +94,8 @@ export function costReceiptFromLlmError(
       ? error.result
       : error instanceof LlmReasoningEffortError
         ? error.result
-        : undefined
+        : error instanceof LlmTruncatedError
+          ? error.result
+          : undefined
   return result === undefined ? undefined : costReceiptFromLlm(result, customTokenPricing)
 }

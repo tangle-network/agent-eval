@@ -1,5 +1,5 @@
 import type { LlmCallResult, LlmClientOptions } from './contract'
-import { LlmResponseError } from './errors'
+import { assertNotTruncated, LlmResponseError } from './errors'
 
 // ─── Public API ─────────────────────────────────────────────────────────
 
@@ -84,12 +84,8 @@ export function parseJsonResult<T>(
   result: LlmCallResult,
   jsonPayloadMode: NonNullable<LlmClientOptions['jsonPayloadMode']>,
 ): T {
+  assertNotTruncated(result, 'callLlmJson')
   try {
-    if (result.finishReason === 'length') {
-      throw new Error(
-        `LLM returned truncated JSON content (model=${result.model}, finishReason=length)`,
-      )
-    }
     return parseJsonSafely<T>(result.content, result.model, jsonPayloadMode)
   } catch (error) {
     if (error instanceof LlmResponseError) throw error

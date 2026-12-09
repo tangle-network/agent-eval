@@ -68,7 +68,13 @@ export type {
   LlmUsage,
 } from './llm-client/contract'
 export type { LlmReasoningEffortRefusal } from './llm-client/errors'
-export { LlmCallError, LlmReasoningEffortError, LlmResponseError } from './llm-client/errors'
+export {
+  assertNotTruncated,
+  LlmCallError,
+  LlmReasoningEffortError,
+  LlmResponseError,
+  LlmTruncatedError,
+} from './llm-client/errors'
 export { extractJsonPayload, stripFencedJson } from './llm-client/json'
 export { callLlm } from './llm-client/request'
 export { backoffMs, isTransientLlmError } from './llm-client/resilience'

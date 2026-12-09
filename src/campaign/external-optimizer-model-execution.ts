@@ -145,6 +145,9 @@ export async function forwardModelProxyRequest(args: {
       succeeded: true,
       responseStatus: 200,
       execution,
+      ...(typeof canonicalResponse.finishReason === 'string'
+        ? { finishReason: canonicalResponse.finishReason }
+        : {}),
       ...(outputCapOverrun ? { outputCapOverrun } : {}),
       ...(reasoningCapOverrun ? { reasoningCapOverrun } : {}),
     })

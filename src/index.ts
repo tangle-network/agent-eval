@@ -272,6 +272,7 @@ export { evaluateActionPolicy } from './action-policy'
 export { ATTESTATION_ALGORITHM, attest, verifyAttestation } from './attestation'
 export { runCanaries } from './canary'
 export {
+  CORRECTNESS_CHECKER_MAX_TOKENS,
   completionVerdict,
   createLlmCorrectnessChecker,
   verifyCompletion,
@@ -356,6 +357,7 @@ export {
   LlmCallError,
   LlmReasoningEffortError,
   LlmResponseError,
+  LlmTruncatedError,
   maximumChargeForLlmRequest,
   stripFencedJson,
 } from './llm-client'

@@ -12,6 +12,7 @@ import { startExternalOptimizerModelProxy } from '../campaign/external-optimizer
 import { runWithCleanup } from '../campaign/external-optimizer-resources'
 import { runExternalOptimizerProcess } from '../campaign/external-optimizer-subprocess'
 import type { CustomTokenPricing } from '../cost-ledger'
+import { LlmTruncatedError } from '../llm-client/errors'
 import { isRecord } from '../llm-client/json'
 import { resolveModelPricing } from '../metrics'
 import { REPORT_JSON_SCHEMA } from './chat-trace-engine'
@@ -286,6 +287,17 @@ export function createDspyRlmTraceEngine(options: DspyRlmTraceEngineOptions): Tr
             )
           }
           modelProxy.assertExecutionComplete()
+          // The program read every answer it was sent; one cut off at the output cap makes
+          // the investigation's findings unmeasured, whatever the bridge salvaged from it.
+          const truncated = modelExecutions.filter(
+            (observation) => observation.succeeded && observation.finishReason === 'length',
+          ).length
+          if (truncated > 0) {
+            throw new LlmTruncatedError(
+              `DSPy RLM: ${truncated} of ${modelExecutions.length} model answers ended on the output cap (finishReason=length); the analysis is unmeasured`,
+              options.model,
+            )
+          }
           return {
             ...parsed,
             toolCalls: callback.calls(),

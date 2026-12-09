@@ -122,7 +122,7 @@ export function targetPicker(input: { judge: AppGradeJudge; costLedger: CostLedg
             : undefined
         stats.toolCalls.push(...reply.toolCalls)
         try {
-          const parsed = parseJudgeJson(reply.content) as { index?: unknown; reason?: unknown }
+          const parsed = parseJudgeJson(reply) as { index?: unknown; reason?: unknown }
           return {
             index: typeof parsed.index === 'number' ? parsed.index : null,
             reason: String(parsed.reason ?? ''),
