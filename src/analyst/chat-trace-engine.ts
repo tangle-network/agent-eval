@@ -377,9 +377,7 @@ async function callModel(
     ...(turn.json === 'json-schema' ? { jsonSchema: REPORT_JSON_SCHEMA } : {}),
     ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
     ...(options.thinking === undefined ? {} : { thinking: options.thinking }),
-    ...(options.reasoningEffort === undefined
-      ? {}
-      : { reasoningEffort: options.reasoningEffort }),
+    ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
     ...(options.requestTimeoutMs === undefined ? {} : { timeoutMs: options.requestTimeoutMs }),
   }
   const paid = await paidChat({
