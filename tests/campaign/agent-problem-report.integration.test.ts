@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, connect } from 'node:net'
+import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type AgentProblemReport, createReportProblemTool } from '@tangle-network/agent-interface'
@@ -74,7 +74,11 @@ const workspacePath: ProblemChecker<TaskScenario, Artifact> = {
     if (report.kind !== 'missing_file' || report.target === undefined) return undefined
     const path = join(scenario.workspace, report.target)
     return existsSync(path)
-      ? { verdict: 'refuted', reason: `${report.target} is in the task workspace`, evidenceRef: path }
+      ? {
+          verdict: 'refuted',
+          reason: `${report.target} is in the task workspace`,
+          evidenceRef: path,
+        }
       : {
           verdict: 'confirmed',
           reason: `${report.target} is not in the task workspace the dataset ships`,
@@ -95,10 +99,22 @@ describe('agent problem reports through a campaign', () => {
       return dir
     }
     const scenarios: TaskScenario[] = [
-      { id: 'orders-total', kind: 'sum', workspace: workspace('orders-total', { 'data/orders.csv': '10\n20\n' }) },
+      {
+        id: 'orders-total',
+        kind: 'sum',
+        workspace: workspace('orders-total', { 'data/orders.csv': '10\n20\n' }),
+      },
       // The dataset forgot to ship the returns file this task needs.
-      { id: 'orders-missing', kind: 'sum', workspace: workspace('orders-missing', { 'data/orders.csv': '5\n' }) },
-      { id: 'orders-phantom', kind: 'sum', workspace: workspace('orders-phantom', { 'data/orders.csv': '7\n' }) },
+      {
+        id: 'orders-missing',
+        kind: 'sum',
+        workspace: workspace('orders-missing', { 'data/orders.csv': '5\n' }),
+      },
+      {
+        id: 'orders-phantom',
+        kind: 'sum',
+        workspace: workspace('orders-phantom', { 'data/orders.csv': '7\n' }),
+      },
       { id: 'billing-outage', kind: 'invoice', workspace: workspace('billing-outage', {}) },
       { id: 'billing-spec', kind: 'invoice', workspace: workspace('billing-spec', {}) },
       { id: 'billing-box', kind: 'invoice', workspace: workspace('billing-box', {}) },
@@ -124,7 +140,12 @@ describe('agent problem reports through a campaign', () => {
         return answer
       }
       const read = (path: string) => readFileSync(join(scenario.workspace, path), 'utf8')
-      const sum = (text: string) => text.trim().split('\n').map(Number).reduce((a, b) => a + b, 0)
+      const sum = (text: string) =>
+        text
+          .trim()
+          .split('\n')
+          .map(Number)
+          .reduce((a, b) => a + b, 0)
 
       switch (scenario.id) {
         case 'orders-total':
@@ -141,7 +162,8 @@ describe('agent problem reports through a campaign', () => {
           }
           const report: AgentProblemReport = {
             kind: 'missing_file',
-            summary: 'The task nets returns against orders; data/returns.csv is not in the workspace.',
+            summary:
+              'The task nets returns against orders; data/returns.csv is not in the workspace.',
             blockedStep: 'Subtract the returns from the order total',
             target: 'data/returns.csv',
             evidence: [{ observed, source: { kind: 'file', ref: 'data/returns.csv' } }],
@@ -150,7 +172,9 @@ describe('agent problem reports through a campaign', () => {
           expect(await call({ ...report, evidence: [] })).toMatchObject({ recorded: false })
           expect(await call(report)).toEqual({ recorded: true })
           ctx.observeAgentReport?.(
-            agentReportFromClaimLine(`Orders sum to ${orders}; returns are missing.\nCLAIM: blocked`),
+            agentReportFromClaimLine(
+              `Orders sum to ${orders}; returns are missing.\nCLAIM: blocked`,
+            ),
           )
           return { total: null }
         }
@@ -182,7 +206,9 @@ describe('agent problem reports through a campaign', () => {
             kind: 'task_defect',
             summary: 'The task asks for one invoice total rounded both up and down.',
             blockedStep: 'Round the invoice total',
-            evidence: [{ observed: 'Task text: "round the total up" and later "round the total down".' }],
+            evidence: [
+              { observed: 'Task text: "round the total up" and later "round the total down".' },
+            ],
           }
           // A report quoting a credential is refused, so the secret never reaches the record.
           const quoted = await call({
@@ -242,7 +268,9 @@ describe('agent problem reports through a campaign', () => {
     expect(spec[0]!.verification).toBeUndefined()
     expect(JSON.stringify(result.cells)).not.toMatch(/abc\.def\.ghi/)
     expect(cell('billing-box').agentReport).toBeUndefined()
-    expect(toolAnswers.filter((answer) => (answer as { recorded: boolean }).recorded)).toHaveLength(4)
+    expect(toolAnswers.filter((answer) => (answer as { recorded: boolean }).recorded)).toHaveLength(
+      4,
+    )
 
     // Every campaign result counts the reports, unverified ones included.
     expect(result.aggregates.problemReports).toEqual({
@@ -335,7 +363,9 @@ describe('agent problem reports through a campaign', () => {
         confirmed: 1,
         refuted: 1,
         unverified: 0,
-        byKind: { missing_file: { reported: 2, confirmed: 1, refuted: 1, inconclusive: 0, unverified: 0 } },
+        byKind: {
+          missing_file: { reported: 2, confirmed: 1, refuted: 1, inconclusive: 0, unverified: 0 },
+        },
       },
     })
     expect(accounting.datasets.orders!.taskDefectRate).toMatchObject({ n: 3, estimate: 1 / 3 })
@@ -370,7 +400,10 @@ describe('agent problem reports through a campaign', () => {
     // A resumed campaign reuses settled cells with the verdicts they were stored with; only the
     // cells that failed in dispatch run again.
     const before = dispatches
-    const resumed = await runCampaign<TaskScenario, Artifact>({ ...options, reuseFailedCells: true })
+    const resumed = await runCampaign<TaskScenario, Artifact>({
+      ...options,
+      reuseFailedCells: true,
+    })
     expect(dispatches - before).toBe(2)
     for (const id of ['orders-total', 'orders-missing', 'orders-phantom', 'billing-spec']) {
       const again = resumed.cells.find((c) => c.scenarioId === id)!

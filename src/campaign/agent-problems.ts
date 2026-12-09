@@ -22,7 +22,11 @@ import {
   taskClusteredShare,
 } from '../agent-report'
 import { ValidationError } from '../errors'
-import { classifyFailureReason, type FailureClass, type FailureReasonRule } from '../failure-taxonomy'
+import {
+  classifyFailureReason,
+  type FailureClass,
+  type FailureReasonRule,
+} from '../failure-taxonomy'
 import type { CampaignCellResult, CampaignProblemReportCounts, Scenario } from './types'
 
 export interface ProblemCheckInput<TScenario extends Scenario, TArtifact> {
@@ -161,7 +165,10 @@ export function failureReasonProblemChecker<
       if (!dispatchFailed(cell)) return undefined
       const classified = classifyFailureReason(cell.error, options.rules)
       if (classified.blame !== 'machine') return undefined
-      if (report.kind === 'bad_credential' && !CREDENTIAL_FAILURE_CLASSES.has(classified.failureClass)) {
+      if (
+        report.kind === 'bad_credential' &&
+        !CREDENTIAL_FAILURE_CLASSES.has(classified.failureClass)
+      ) {
         return undefined
       }
       return {
@@ -193,7 +200,14 @@ export function campaignProblemReportCounts(
 }
 
 function emptyCounts(): CampaignProblemReportCounts {
-  return { cellsReporting: 0, reported: 0, confirmed: 0, refuted: 0, inconclusive: 0, unverified: 0 }
+  return {
+    cellsReporting: 0,
+    reported: 0,
+    confirmed: 0,
+    refuted: 0,
+    inconclusive: 0,
+    unverified: 0,
+  }
 }
 
 function addCellReports(

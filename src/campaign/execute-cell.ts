@@ -281,7 +281,9 @@ function openAttempt<TScenario extends Scenario, TArtifact>(
       if (agentReports.settled) {
         return {
           recorded: false,
-          issues: [`input: cell '${args.slot.cellId}' has settled; its dispatch ended before this report`],
+          issues: [
+            `input: cell '${args.slot.cellId}' has settled; its dispatch ended before this report`,
+          ],
         }
       }
       const parsed = parseAgentProblemReport(input)

@@ -713,7 +713,10 @@ function validateAgentReport(report: unknown): void {
   if (evidenceRef !== undefined) expectString(evidenceRef, 'agentReport.evidenceRef')
   if (problems === undefined) return
   if (!Array.isArray(problems)) {
-    throw new RunRecordValidationError('agentReport.problems must be an array', 'agentReport.problems')
+    throw new RunRecordValidationError(
+      'agentReport.problems must be an array',
+      'agentReport.problems',
+    )
   }
   for (const [index, problem] of problems.entries()) {
     validateReportedProblem(problem, `agentReport.problems.${index}`)
@@ -738,7 +741,10 @@ function validateReportedProblem(value: unknown, field: string): void {
   }
   if (verification === undefined) return
   if (verification === null || typeof verification !== 'object' || Array.isArray(verification)) {
-    throw new RunRecordValidationError(`${field}.verification must be an object`, `${field}.verification`)
+    throw new RunRecordValidationError(
+      `${field}.verification must be an object`,
+      `${field}.verification`,
+    )
   }
   const check = verification as Record<string, unknown>
   if (typeof check.verdict !== 'string' || !PROBLEM_VERDICTS.has(check.verdict)) {
