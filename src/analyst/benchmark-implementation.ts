@@ -28,6 +28,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
   'clients/python/src/agent_eval_rpc/optimizer_bridge_common.py',
   'src/abort-signal.ts',
   'src/agent-profile-cell.ts',
+  'src/agent-report.ts',
   'src/analyst/benchmark-agentrx-calibration.ts',
   'src/analyst/benchmark-command-artifact.ts',
   'src/analyst/benchmark-command-persistence.ts',
@@ -188,7 +189,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
 ])
 
 export const ANALYST_BENCHMARK_IMPLEMENTATION_SHA256 =
-  '5a1d6c6b73069d6f5e513872e10bf0e44a99a92525113383e2a7adbcca0030fe'
+  'b9c2d6312784eb542fb0f4661bcd5b4658af59f4c8c28c501820819ecf4dcfcf'
 
 export function analystBenchmarkImplementationDigest() {
   return ANALYST_BENCHMARK_IMPLEMENTATION_SHA256
