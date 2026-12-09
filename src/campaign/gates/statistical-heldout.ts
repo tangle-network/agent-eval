@@ -9,6 +9,7 @@
  * pass through absent evidence. Thresholds use the judge's native score scale.
  */
 
+import type { CostProvenance } from '../../cost-ledger'
 import {
   decidePairedPromotion,
   type PairedDecisionMethod,
@@ -171,6 +172,56 @@ export function pairHoldout(
     cellIds.push(cellId)
   }
   return { before, after, cellIds }
+}
+
+/** Paired per-cell costs, with the cells whose cost no receipt established. */
+export interface PairedCellCosts extends PairedHoldout {
+  /** In-scope cells with an `uncaptured` cost on either arm. Their cost is unknown, not zero,
+   *  so they are not in `before`/`after`. */
+  unmeasuredCellIds: string[]
+}
+
+/**
+ * Pair the candidate's and the baseline's agent cost per cell by full cellId, as the cells'
+ * receipts recorded it (`before` is the baseline). The two arms must hold the same in-scope
+ * cells, as `pairHoldout` requires of scores. A cell with an `uncaptured` cost on either side
+ * is listed in `unmeasuredCellIds` instead of being paired.
+ */
+export function pairCellCosts(
+  candidate: ReadonlyMap<string, CostProvenance>,
+  baseline: ReadonlyMap<string, CostProvenance>,
+  scenarioIds: Set<string>,
+): PairedCellCosts {
+  const inScope = (cellId: string) => scenarioIds.has(scenarioIdFromCellId(cellId))
+  const candCells = [...candidate.keys()].filter(inScope).sort()
+  const baseCells = [...baseline.keys()].filter(inScope).sort()
+  if (candCells.length !== baseCells.length || candCells.some((c, i) => c !== baseCells[i])) {
+    throw new Error(
+      `pairCellCosts: candidate/baseline cost cells do not align — ` +
+        `candidate=[${candCells.join(',')}] baseline=[${baseCells.join(',')}]`,
+    )
+  }
+  const before: number[] = []
+  const after: number[] = []
+  const cellIds: string[] = []
+  const unmeasuredCellIds: string[] = []
+  for (const cellId of candCells) {
+    const b = baseline.get(cellId)!
+    const a = candidate.get(cellId)!
+    if (b.usd === null || a.usd === null) {
+      unmeasuredCellIds.push(cellId)
+      continue
+    }
+    if (!(Number.isFinite(b.usd) && b.usd >= 0 && Number.isFinite(a.usd) && a.usd >= 0)) {
+      throw new Error(
+        `pairCellCosts: cell '${cellId}' has a cost that is not a non-negative number`,
+      )
+    }
+    before.push(b.usd)
+    after.push(a.usd)
+    cellIds.push(cellId)
+  }
+  return { before, after, cellIds, unmeasuredCellIds }
 }
 
 function meanSelectedScores(values: number[]): number {

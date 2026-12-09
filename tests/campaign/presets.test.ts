@@ -469,6 +469,7 @@ describe('defaultProductionGate', () => {
       'heldout-significance': 'pass',
       'dimension-regression': 'not_evaluated',
       budget: 'not_evaluated',
+      'cost-per-task': 'not_evaluated',
       'red-team': 'not_evaluated',
       'reward-hacking': 'not_evaluated',
       canary: 'not_evaluated',

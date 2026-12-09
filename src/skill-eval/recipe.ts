@@ -14,6 +14,7 @@
  * | Which answer is better? | the caller's judge, shown two answers with no arm label, in an order drawn from the seed |
  * | Is that preference reliable? | `decidePairedPromotion` on the paired preference, `wilson` for the win rate |
  * | Did the work change? | `comparePairedArms` over tool calls, tool errors, wall time and cost |
+ * | Can the unit go? (`removal`) | `decideStructureRemoval` on paired pass outcomes and one process measure |
  *
  * Execution comes in through `run` and `judge` only. A callback that throws is
  * a failed run or a failed judgment, counted apart and never scored as a tie.
@@ -28,7 +29,13 @@ import {
   type PairedArmsComparison,
   pairArms,
 } from '../paired-arms'
-import { decidePairedPromotion, type PairedPromotionDecision } from '../paired-promotion-decision'
+import {
+  decidePairedPromotion,
+  decideStructureRemoval,
+  type PairedPromotionDecision,
+  type StructureRemovalDecision,
+  type StructureRemovalUnit,
+} from '../paired-promotion-decision'
 import { type ProportionInterval, wilson } from '../statistics'
 import { makeRng } from '../statistics/internal'
 
@@ -105,6 +112,16 @@ export interface SkillEvalOptions<TCase extends { id: string }> {
   confidence?: number
   /** Runs and judgments in flight at once. Default 4. */
   concurrency?: number
+  /**
+   * Ask whether the unit can go, not whether it helps. `with` then runs whatever the headroom
+   * says (a suite `without` already passes is exactly where a removal is tested), and the
+   * decision is `decideStructureRemoval` with `with` as the full arm and `without` as the
+   * removed one: paired pass outcomes are the score, `cost` (default `costUsd`) the resource.
+   * Cut when `without` keeps the pass rate within `margin` (a share of cases) and reliably
+   * costs less; keep when it reliably loses passes, reliably costs more, or blind judges
+   * reliably prefer `with`.
+   */
+  removal?: { margin: number; cost?: SkillEvalMetric }
 }
 
 export interface SkillEvalHeadroom {
@@ -176,6 +193,9 @@ export interface SkillEvalReport {
   reason: string
   /** The decision rule, as applied with this eval's settings. */
   rule: string[]
+  /** Under `removal`: the joint pass-rate and cost decision on `without` against `with`.
+   *  null otherwise, and when `with` did not run. */
+  removal: StructureRemovalDecision | null
   failures: SkillEvalFailure[]
 }
 
@@ -200,6 +220,7 @@ interface Settings {
   floor: number | null
   /** undefined: no control arm. null: the arm runs and `run` applies its own control. */
   controlText: string | null | undefined
+  removal: { margin: number; cost: SkillEvalMetric } | undefined
 }
 
 function invalidOptions(message: string): never {
@@ -254,7 +275,18 @@ function settingsOf<TCase extends { id: string }>(options: SkillEvalOptions<TCas
       )
     }
   }
-  return { seed, confidence, smallestBenefit, concurrency, ceiling, floor, controlText }
+  let removal: Settings['removal']
+  if (options.removal !== undefined) {
+    const { margin, cost = 'costUsd' } = options.removal
+    if (!(Number.isFinite(margin) && margin >= 0 && margin < 1)) {
+      invalidOptions(`removal.margin must be in [0, 1), got ${margin}`)
+    }
+    if (!SKILL_EVAL_METRICS.includes(cost)) {
+      invalidOptions(`removal.cost must be one of ${SKILL_EVAL_METRICS.join(', ')}, got ${cost}`)
+    }
+    removal = { margin, cost }
+  }
+  return { seed, confidence, smallestBenefit, concurrency, ceiling, floor, controlText, removal }
 }
 
 type RunOutcome = { succeeded: true; value: SkillEvalRun } | { succeeded: false; error: string }
@@ -434,6 +466,19 @@ const percent = (share: number): string => `${Math.round(share * 1000) / 10}%`
 
 function ruleOf(settings: Settings, control: boolean): string[] {
   const level = percent(settings.confidence)
+  if (settings.removal !== undefined) {
+    const { margin, cost } = settings.removal
+    return [
+      'Removal: `with` runs whatever the headroom, since a suite `without` already passes is where a removal shows.',
+      `Cut when blind judges reliably prefer \`without\`${control ? ' or the control' : ''} over \`with\`.`,
+      'Keep when blind judges reliably prefer `with` over `without`.',
+      `Otherwise decide on the paired pass outcomes and ${cost}: cut when \`without\` keeps the pass rate within ` +
+        `${percent(margin)} of \`with\` and ${cost} is reliably lower, every case that passed or failed under \`with\` ` +
+        'having a pass or fail under `without`; keep when `without` reliably passes fewer cases, or keeps the pass ' +
+        `rate and ${cost} is reliably higher; otherwise inconclusive. A ${cost} no run reported is unknown, not zero.`,
+      `Reliably: the ${level} paired interval, with the case counts the paired test needs.`,
+    ]
+  }
   const floor = settings.floor === null ? '' : `, or at most ${percent(settings.floor)},`
   return [
     `A suite that passes 100% is not evidence. When \`without\` passes at least ${percent(settings.ceiling)}${floor} of the cases ` +
@@ -508,8 +553,8 @@ function decide(
       decision: 'inconclusive',
       reason:
         `Answers are not preferred (net ${interval}; ${tally}), but ${baseline.reliablyLower.join(', ')} ` +
-        `${baseline.reliablyLower.length === 1 ? 'is' : 'are'} reliably lower under \`with\`: the unit may earn its place on cost, ` +
-        `which this rule does not decide.`,
+        `${baseline.reliablyLower.length === 1 ? 'is' : 'are'} reliably lower under \`with\`: the unit may earn its place on cost. ` +
+        'Run with `removal: { margin }` to decide on pass rate and cost together.',
     }
   }
   return {
@@ -565,6 +610,7 @@ export async function runSkillEval<TCase extends { id: string }>(
     headroom: SkillEvalHeadroom,
     comparisons: SkillEvalComparison[],
     verdict: Pick<SkillEvalReport, 'decision' | 'reason'>,
+    removal: StructureRemovalDecision | null = null,
   ): SkillEvalReport => ({
     unit: options.unit.name,
     cases: cases.length,
@@ -576,12 +622,13 @@ export async function runSkillEval<TCase extends { id: string }>(
     comparisons,
     ...verdict,
     rule: ruleOf(settings, control),
+    removal,
     failures,
   })
 
   const without = await runArm('without', null)
   const headroom = headroomOf(without, ids, settings)
-  if (headroom.verdict !== 'separable') {
+  if (headroom.verdict !== 'separable' && settings.removal === undefined) {
     const known = headroom.passed + headroom.failed
     const reason =
       headroom.verdict === 'unknown'
@@ -658,10 +705,77 @@ export async function runSkillEval<TCase extends { id: string }>(
     }
   })
 
-  return report(
-    ['without', 'with', ...(control ? (['control'] as const) : [])],
-    headroom,
-    comparisons,
-    decide(comparisons, settings),
+  const arms: SkillEvalArm[] = ['without', 'with', ...(control ? (['control'] as const) : [])]
+  if (settings.removal !== undefined) {
+    const removal = removalOf(treated, without, settings.removal, settings)
+    return report(arms, headroom, comparisons, decideRemoval(comparisons, removal), removal)
+  }
+  return report(arms, headroom, comparisons, decide(comparisons, settings))
+}
+
+/**
+ * The joint decision on taking the unit away: `with` is the full arm, `without` the removed
+ * one, the paired pass outcomes the score and the named process measure the cost. A case
+ * with a pass or fail on one arm only counts against the arm without one.
+ */
+function removalOf(
+  treated: readonly RunOutcome[],
+  without: readonly RunOutcome[],
+  removal: NonNullable<Settings['removal']>,
+  settings: Settings,
+): StructureRemovalDecision {
+  const units: StructureRemovalUnit[] = []
+  const unscored = { full: 0, removed: 0 }
+  treated.forEach((mine, index) => {
+    const theirs = without[index] as RunOutcome
+    const full = mine.succeeded ? mine.value.pass : null
+    const removed = theirs.succeeded ? theirs.value.pass : null
+    if (full === null || removed === null) {
+      if (full !== null) unscored.removed += 1
+      if (removed !== null) unscored.full += 1
+      return
+    }
+    units.push({
+      id: String(index),
+      fullScore: full ? 1 : 0,
+      removedScore: removed ? 1 : 0,
+      fullCost: mine.succeeded ? mine.value.trace[removal.cost] : null,
+      removedCost: theirs.succeeded ? theirs.value.trace[removal.cost] : null,
+    })
+  })
+  return decideStructureRemoval(
+    { units, unscored },
+    {
+      margin: removal.margin,
+      confidence: settings.confidence,
+      seed: settings.seed,
+      binaryScale: 1,
+    },
   )
+}
+
+function decideRemoval(
+  comparisons: readonly SkillEvalComparison[],
+  removal: StructureRemovalDecision,
+): Pick<SkillEvalReport, 'decision' | 'reason'> {
+  const worse = comparisons.find((comparison) => comparison.preference.otherReliablyPreferred)
+  if (worse !== undefined) {
+    const { wins, losses, ties } = worse.preference
+    return {
+      decision: 'cut',
+      reason: `Blind judges reliably prefer \`${worse.against}\` over \`with\`: ${losses} to ${wins}, ${ties} ties.`,
+    }
+  }
+  const { preference } = comparisons[0] as SkillEvalComparison
+  if (preference.withReliablyPreferred) {
+    return {
+      decision: 'keep',
+      reason:
+        `Blind judges reliably prefer \`with\` over \`without\` (${preference.wins} to ${preference.losses}, ` +
+        `${preference.ties} ties): removing it loses what the pass check does not see.`,
+    }
+  }
+  const decision =
+    removal.verdict === 'remove' ? 'cut' : removal.verdict === 'keep' ? 'keep' : 'inconclusive'
+  return { decision, reason: removal.reason }
 }

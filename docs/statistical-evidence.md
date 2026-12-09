@@ -87,3 +87,11 @@ Binary area outcomes use the shared score-interval rule and can support a decisi
 The deciding interval must remain nondegenerate.
 `inconclusive` does not establish equivalence.
 `firstPassK` describes the first observed crossing and carries no reliability guarantee.
+
+## Cost per task
+
+A promotion objective with `source: { kind: 'cost' }` reads each cell's agent cost in dollars from its receipt (`GateContext.cellCosts`), not from a judge.
+It must minimize and must declare `floorTolerance`, the largest increase per task the caller accepts.
+Cost is decided as a continuous paired measure on the same units as the score.
+A cell whose cost no receipt established makes the axis `unmeasured`, reported as `not_evaluated`, and the candidate is not promoted (`paretoPolicy` asks for more work; the default gate holds): an unknown cost is not zero.
+`defaultProductionGate` reports the paired cost per task as its `cost-per-task` check; it decides only when `costPerTask` is configured.

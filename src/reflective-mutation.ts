@@ -86,13 +86,20 @@ export interface ReflectionContext {
   mutationPrimitives?: string[]
 }
 
+/**
+ * Deletion first: removing or shortening a rule is proposed before any addition, and no
+ * primitive raises emphasis ("should" to "must", capitals, "never"), which adds words without
+ * adding information. Whether a removal held is measured, not assumed: decide it with
+ * `runHarnessAblation` or a cost objective in the promotion gate.
+ */
 export const DEFAULT_MUTATION_PRIMITIVES: string[] = [
-  'Strengthen an imperative ("should" → "must")',
-  'Add a concrete example pulled from a missed-golden phrase',
-  'Remove a redundant rule that did not improve recall',
-  'Add a counterfactual ("if X is missing, the score is capped at Y")',
-  'Reorder sections so the highest-impact rule is first',
+  'Delete a rule, step or example the failing trials do not show a need for',
+  'Shorten a section to the sentences that carry its instruction',
+  'Merge rules that say the same thing into one',
   'Replace abstract language with a domain-specific noun the trial misses',
+  'Reorder sections so the highest-impact rule is first',
+  'Add a concrete example pulled from a missed-golden phrase',
+  'Add a counterfactual ("if X is missing, the score is capped at Y")',
 ]
 
 /**

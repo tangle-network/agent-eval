@@ -477,10 +477,21 @@ export interface GateContext<TArtifact, TScenario extends Scenario> {
   neutralizedArtifacts?: Map<string, TArtifact>
   scenarios: TScenario[]
   cost: { candidate: number; baseline: number }
+  /** Each arm's cost per cell, keyed by cellId, as the cells' receipts recorded it. A cost
+   *  objective and the cost-per-task check read it; absent when the caller built the
+   *  context without cells. */
+  cellCosts?: CellCostReceipts
   /** Shared run spend account and receipt attribution phase. */
   costLedger?: CostLedgerHandle
   costPhase?: string
   signal: AbortSignal
+}
+
+/** Each arm's agent cost per cell, keyed by cellId. An `uncaptured` cell has no known
+ *  cost, which a cost reading keeps apart from a measured zero. */
+export interface CellCostReceipts {
+  candidate: ReadonlyMap<string, CostProvenance>
+  baseline: ReadonlyMap<string, CostProvenance>
 }
 
 export interface GateResult {

@@ -9,6 +9,7 @@ import type {
   DefaultProductionGateCheck,
   DefaultProductionGateOptions,
 } from './default-production-gate'
+import { buildPairedObjectiveEvidence } from './promotion-policy'
 import {
   dimensionRegressions,
   heldoutSignificance,
@@ -329,6 +330,98 @@ export function checkBudget<TArtifact, TScenario extends Scenario>(
     } else if (!budgetPass) {
       reasons.push(`spend ${cost.totalCostUsd.toFixed(2)} > budget ${budgetUsd}`)
     }
+  }
+}
+
+/**
+ * The candidate's agent cost per task against the baseline's, paired by held-out cell from the
+ * cells' receipts and decided as a `cost` promotion objective whose floor is `maxIncreaseUsd`.
+ */
+export function checkCostPerTask<TArtifact, TScenario extends Scenario>(
+  g: GateFindings,
+  cfg: GateConfig,
+  ctx: GateContext<TArtifact, TScenario>,
+): void {
+  const { reasons, contributing, requiredUnavailable, unavailable } = g
+  const {
+    options,
+    explicitlyRequired,
+    confidence,
+    resamples,
+    seed,
+    minProductiveRuns,
+    scenarioIds,
+    independentUnitByScenarioId,
+  } = cfg
+  const configured = options.costPerTask !== undefined
+  const required = configured || explicitlyRequired.has('cost-per-task')
+  const maxIncreaseUsd = options.costPerTask?.maxIncreaseUsd ?? 0
+  if (!Number.isFinite(maxIncreaseUsd) || maxIncreaseUsd < 0) {
+    unavailable('cost-per-task', true, 'costPerTask.maxIncreaseUsd must be finite and non-negative')
+    return
+  }
+  if (!ctx.cellCosts) {
+    unavailable('cost-per-task', required, 'the gate context carries no per-cell cost receipts')
+    return
+  }
+  const evidence = buildPairedObjectiveEvidence(
+    {
+      judgeScores: ctx.judgeScores,
+      baselineJudgeScores: ctx.baselineJudgeScores ?? ctx.judgeScores,
+      scenarioIds,
+      cellCosts: ctx.cellCosts,
+    },
+    [
+      {
+        name: 'cost-per-task',
+        source: { kind: 'cost' },
+        direction: 'minimize',
+        floorTolerance: maxIncreaseUsd,
+      },
+    ],
+    {
+      confidence,
+      resamples,
+      seed,
+      minProductiveRuns,
+      ...(independentUnitByScenarioId ? { independentUnitByScenarioId } : {}),
+    },
+  )
+  const axis = evidence.axes[0]!
+  // The axis is oriented baseline minus candidate; the reading reports candidate minus baseline.
+  const reading = {
+    n: axis.n,
+    verdict: axis.verdict,
+    candidateMinusBaselineUsd: { low: -axis.ci.high, high: -axis.ci.low },
+    meanCandidateMinusBaselineUsd: -axis.bootstrap.mean,
+    maxIncreaseUsd,
+    decisionMethod: axis.decisionMethod,
+    unmeasuredCellIds: axis.unmeasuredCellIds ?? [],
+  }
+  if (!configured && !required) {
+    unavailable('cost-per-task', false, 'costPerTask is not configured', { reading })
+    return
+  }
+  const interval = `[${reading.candidateMinusBaselineUsd.low.toFixed(4)}, ${reading.candidateMinusBaselineUsd.high.toFixed(4)}]`
+  if (axis.verdict === 'regressed') {
+    contributing.push({ name: 'cost-per-task', status: 'fail', detail: reading })
+    reasons.push(
+      `cost per task: the candidate can cost more than ${maxIncreaseUsd} USD per task over the baseline (candidate minus baseline ${interval}, n=${axis.n})`,
+    )
+  } else if (
+    axis.verdict === 'unmeasured' ||
+    axis.verdict === 'few_runs' ||
+    axis.verdict === 'indeterminate'
+  ) {
+    contributing.push({ name: 'cost-per-task', status: 'not_evaluated', detail: reading })
+    requiredUnavailable.add('cost-per-task')
+    reasons.push(
+      axis.verdict === 'unmeasured'
+        ? `cost per task: ${reading.unmeasuredCellIds.length} held-out cell(s) have no recorded cost; an unknown cost is not zero`
+        : `cost per task: ${axis.n} paired observation units cannot decide (minimum ${axis.minimumRequired}, interval ${interval})`,
+    )
+  } else {
+    contributing.push({ name: 'cost-per-task', status: 'pass', detail: reading })
   }
 }
 
