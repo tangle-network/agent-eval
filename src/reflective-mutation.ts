@@ -17,7 +17,6 @@
  *   - Quote concrete mutation primitives so the model has a vocabulary
  */
 
-
 /** Bound on rendered/carried `emitted` evidence. ONE constant shared by the
  *  producer (campaignBreakdown's per-scenario excerpt) and this renderer — if
  *  the two drifted, the tighter side would silently re-clip carried evidence. */

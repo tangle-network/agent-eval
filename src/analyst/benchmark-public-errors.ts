@@ -25,7 +25,8 @@ export function publicBenchmarkError(
     return {
       class: 'LlmTruncatedError',
       code: error.code,
-      message: 'Provider response ended on the output cap (finishReason=length); the case is unmeasured.',
+      message:
+        'Provider response ended on the output cap (finishReason=length); the case is unmeasured.',
     }
   }
   if (error instanceof LlmResponseError) {
