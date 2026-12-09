@@ -1,13 +1,20 @@
 import type { CostReceiptInput, CustomTokenPricing, MaximumCharge } from '../cost-ledger'
 import type { LlmCallRequest, LlmCallResult, LlmChargeBounds } from './contract'
-import { LlmResponseError, LlmTruncatedError } from './errors'
+import { LlmReasoningEffortError, LlmResponseError, LlmTruncatedError } from './errors'
 import { resolveMaximumAttempts } from './resilience'
 import { buildBody } from './wire'
 
 export function maximumChargeForLlmRequest(
   request: Pick<
     LlmCallRequest,
-    'model' | 'messages' | 'jsonSchema' | 'tools' | 'toolChoice' | 'maxTokens' | 'thinking'
+    | 'model'
+    | 'messages'
+    | 'jsonSchema'
+    | 'tools'
+    | 'toolChoice'
+    | 'maxTokens'
+    | 'thinking'
+    | 'reasoningEffort'
   >,
   options: LlmChargeBounds = {},
 ): MaximumCharge | undefined {
@@ -85,8 +92,10 @@ export function costReceiptFromLlmError(
   const result =
     error instanceof LlmResponseError
       ? error.result
-      : error instanceof LlmTruncatedError
+      : error instanceof LlmReasoningEffortError
         ? error.result
-        : undefined
+        : error instanceof LlmTruncatedError
+          ? error.result
+          : undefined
   return result === undefined ? undefined : costReceiptFromLlm(result, customTokenPricing)
 }

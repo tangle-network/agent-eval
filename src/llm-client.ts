@@ -67,9 +67,11 @@ export type {
   LlmToolDefinition,
   LlmUsage,
 } from './llm-client/contract'
+export type { LlmReasoningEffortRefusal } from './llm-client/errors'
 export {
   assertNotTruncated,
   LlmCallError,
+  LlmReasoningEffortError,
   LlmResponseError,
   LlmTruncatedError,
 } from './llm-client/errors'

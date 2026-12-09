@@ -60,6 +60,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
   'src/analyst/benchmark-verification-artifacts.ts',
   'src/analyst/benchmark-verification-outcome.ts',
   'src/analyst/benchmark.ts',
+  'src/analyst/chat-client.ts',
   'src/analyst/chat-trace-engine.ts',
   'src/analyst/definition.ts',
   'src/analyst/dspy-rlm-engine.ts',
@@ -188,7 +189,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
 ])
 
 export const ANALYST_BENCHMARK_IMPLEMENTATION_SHA256 =
-  '55429789eaf748ba4f0313e954d121ad3607974bd23f285b811261a36026200f'
+  '38039da01cc0c2874243248a0006e62628b8c7f7a6cef8cf7fa895610acfd97d'
 
 export function analystBenchmarkImplementationDigest() {
   return ANALYST_BENCHMARK_IMPLEMENTATION_SHA256

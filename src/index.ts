@@ -26,6 +26,9 @@ export {
   expandProfileAxes,
   HARNESS_NATIVE_MODEL,
   harnessAxisOf,
+  type ProfileAxis,
+  type ProfileAxisSpec,
+  profileAxisFactors,
 } from './agent-profile'
 export {
   AGENT_PROFILE_KINDS,
@@ -352,6 +355,7 @@ export {
   costReceiptFromLlmError,
   isTransientLlmError,
   LlmCallError,
+  LlmReasoningEffortError,
   LlmResponseError,
   LlmTruncatedError,
   maximumChargeForLlmRequest,

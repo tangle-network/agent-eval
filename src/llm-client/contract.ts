@@ -1,3 +1,4 @@
+import type { ReasoningEffort } from '@tangle-network/agent-interface'
 import type { CustomTokenPricing } from '../cost-ledger'
 import type { AssertServedModelOptions } from '../integrity/served-model'
 import type { ProviderRedactor, RawProviderSink } from '../trace/raw-provider-sink'
@@ -69,6 +70,14 @@ export interface LlmCallRequest {
   logprobs?: { topLogprobs: number }
   /** OpenAI-compatible reasoning mode. Omitted when the provider default should apply. */
   thinking?: LlmThinkingMode
+  /**
+   * Reasoning effort, sent as `reasoning_effort` (`ultracode` as `max`, the provider's top rung).
+   * Omitted when the provider default should apply. Which rungs a model accepts is the
+   * provider's answer, not a table here: a rejection, a value contradicting `thinking`, and a
+   * `none` answered with reasoning tokens each throw `LlmReasoningEffortError`, so an effort a
+   * model cannot honor is never recorded as one it ran at.
+   */
+  reasoningEffort?: ReasoningEffort
   /** Per-call timeout, default 300s. */
   timeoutMs?: number
 }
