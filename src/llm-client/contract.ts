@@ -145,10 +145,10 @@ export interface LlmCallResult {
   /**
    * `finish_reason` echoed from the first choice (`stop`, `length`,
    * `content_filter`, `tool_calls`, ...). `null` when the provider omits it.
-   * Exposed so a free-form `callLlm` caller CAN detect a truncated answer
-   * (`length`) instead of treating a cut-off completion as complete. Note:
-   * `callLlm` does not itself reject on it — acting on this signal is the
-   * caller's responsibility (in-repo free-form drivers do not yet enforce it).
+   * `callLlm` returns a `length` answer as it came, for a caller that wants the
+   * prefix (an optimizer proxy relays it to its child). Every in-repo judge,
+   * verifier and analyst reads it through `assertNotTruncated`, so a cut-off
+   * answer is `LlmTruncatedError`, an unmeasured slot, never a verdict.
    */
   finishReason?: string | null
   /**

@@ -14,7 +14,7 @@ import { type ChatClient, DEFAULT_JUDGE_MODEL } from '../analyst/chat-client'
 import { paidJsonChat } from '../chat-json-call'
 import { CostLedger, type CostLedgerHandle, type CustomTokenPricing } from '../cost-ledger'
 import type { FeedbackTrajectoryStore } from '../feedback-trajectory'
-import type { LlmCallRequest } from '../llm-client'
+import { type LlmCallRequest, LlmTruncatedError } from '../llm-client'
 import { packageVersion } from '../package-version'
 import type { TraceEvent as InternalTraceEvent } from '../trace/schema'
 import type { TraceStore } from '../trace/store'
@@ -248,7 +248,13 @@ export async function handleJudge(
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.pricing ? { pricing: options.pricing } : {}),
   })
-  if (!paid.succeeded) throw paid.error
+  if (!paid.succeeded) {
+    if (paid.error instanceof LlmTruncatedError) {
+      // A cut-off answer is no score: the caller records the slot unmeasured.
+      throw new WireError('judge_truncated', paid.error.message, 500, { model: paid.error.model })
+    }
+    throw paid.error
+  }
   const { value, response } = paid
 
   const output = validateJudgeOutput(value, rubric)

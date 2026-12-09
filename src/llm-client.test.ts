@@ -1214,7 +1214,7 @@ describe('llm-client — callLlmJson + schema degrade', () => {
         { model: 'm', messages: [{ role: 'user', content: 'x' }] },
         { baseUrl: TEST_BASE_URL, fetch },
       ),
-    ).rejects.toThrow(/truncated JSON content.*finishReason=length/)
+    ).rejects.toThrow(/output cap \(finishReason=length/)
   })
 
   it('strips fenced JSON before parsing (regression)', async () => {

@@ -20,6 +20,10 @@ Certification is conditional for several producers:
   Non-replayable findings remain in `counts` and are excluded from the score's denominator.
   A score of 1 can therefore coexist with `valid: false` when some findings were not replayable.
 
+A model answer that ended on its output cap (`finishReason` `length`) is never read: every judge, verifier and analyst in this package fails it with `LlmTruncatedError` (the wire judge answers `judge_truncated`), keeping the billed receipt.
+The slot is unmeasured, like any other judge failure, and stays apart from a measured zero.
+`createLlmCorrectnessChecker` caps each call at `CORRECTNESS_CHECKER_MAX_TOKENS` (4096) by default, room for a reasoning model's thinking and the verdict; a cut-off answer leaves that requirement unmeasured without a retry at the same cap.
+
 A tied dimension score supplies no ordering between candidates.
 `llmJudge({ scoring })` controls how the dimension score is read:
 

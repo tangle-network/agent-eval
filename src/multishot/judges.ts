@@ -69,6 +69,19 @@ export async function runJudge<TInput>(
     llmCall = call.llmCall
     cost = call.cost
     raw = (response.message.content ?? '').trim()
+    if (response.finish_reason === 'length') {
+      // A cut-off answer is excluded like a failed call; its spend is kept.
+      return {
+        score: {
+          dimensions: {},
+          composite: 0,
+          failed: true,
+          notes: `judge ${judge.name} answer ended on the output cap (finish_reason=length)`,
+          llmCall,
+        },
+        cost,
+      }
+    }
   } catch (err) {
     // failed:true lets consumers reading `.composite` keep working while
     // aggregators exclude this score from means instead of averaging a zero.

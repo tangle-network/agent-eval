@@ -17,7 +17,8 @@
  * sum-normalized weighting `ensembleJudge` uses), so a lift is attributable to
  * the dimension scores, not to a bespoke reducer.
  *
- * Fail-loud throughout: an unparseable model response throws `JudgeParseError`;
+ * Fail-loud throughout: an answer that ended on the output cap throws
+ * `LlmTruncatedError`; an unparseable model response throws `JudgeParseError`;
  * a response missing a declared dimension throws; an out-of-range score throws.
  * A thrown judge is recorded by the campaign engine as a failed cell, never
  * folded into a silent zero.
@@ -29,6 +30,7 @@ import type { JudgeConfig, JudgeDimension, JudgeScore, Scenario } from './campai
 import { CostLedger, type CostLedgerHandle } from './cost-ledger'
 import { JudgeParseError } from './judges'
 import {
+  assertNotTruncated,
   costReceiptFromLlm,
   costReceiptFromLlmError,
   type LlmCallMetadata,
@@ -502,6 +504,7 @@ function parseResponse(
 ): RawJudgeResponse {
   const { content } = response
   const fail = (cause: unknown) => new JudgeParseError(name, content, { cause, llmCall })
+  assertNotTruncated(response, `llmJudge '${name}'`)
   if (response.finishReason != null && response.finishReason !== 'stop') {
     throw fail(
       new Error(`response did not complete normally (finishReason=${response.finishReason})`),

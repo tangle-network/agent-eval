@@ -41,6 +41,7 @@ import {
   type LlmThinkingMode,
   type LlmToolCall,
   type LlmToolDefinition,
+  LlmTruncatedError,
 } from '../llm-client'
 import type { TraceAnalysisToolDescriptor } from '../trace-analyst/tools'
 import type { ChatClient } from './chat-client'
@@ -383,6 +384,15 @@ async function callModel(
   if (!paid.succeeded) {
     // The transport already spent its own attempts. A failure here ends the
     // investigation: continuing would report an answer the model never gave.
+    // A cut-off answer keeps its type, so the run reads as unmeasured.
+    if (paid.error instanceof LlmTruncatedError) {
+      throw new LlmTruncatedError(
+        `chat trace engine ${turn.purpose} answer for '${request.analystId}': ${paid.error.message}`,
+        paid.error.model,
+        paid.error.result,
+        { cause: paid.error },
+      )
+    }
     throw new Error(
       `chat trace engine ${turn.purpose} call failed for '${request.analystId}': ${paid.error.message}`,
       { cause: paid.error },
