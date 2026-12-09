@@ -606,10 +606,7 @@ export function decideStructureRemoval(
     ? `${fmt(cost.delta.estimate)} [${fmt(cost.delta.low)}, ${fmt(cost.delta.high)}]`
     : 'unmeasured'
   const readings = `score Δ ${scoreInterval}, cost Δ ${costInterval} (removed minus full, n=${score.n})`
-  const decided = (
-    verdict: StructureRemovalVerdict,
-    reason: string,
-  ): StructureRemovalDecision => ({
+  const decided = (verdict: StructureRemovalVerdict, reason: string): StructureRemovalDecision => ({
     verdict,
     reason: `${reason}: ${readings}.`,
     margin,
