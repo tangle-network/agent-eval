@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto'
-import type { AgentProfile } from '@tangle-network/agent-interface'
-import { type HarnessType, harnessSupportsModel } from '@tangle-network/agent-interface'
+import type { AgentProfile, ReasoningEffort } from '@tangle-network/agent-interface'
+import {
+  type HarnessType,
+  harnessHonorsEffort,
+  harnessReasoningEfforts,
+  harnessSupportsModel,
+} from '@tangle-network/agent-interface'
 import { ValidationError } from './errors'
 import { canonicalString } from './ledger-core/canonical'
 
@@ -22,13 +27,21 @@ export const CODING_HARNESSES: readonly HarnessType[] = [
 
 export interface ProfileAxisSpec {
   /** The domain profile to sweep. Its prompt/tools/skills are held fixed; only the
-   *  harness and model vary. `model.default` is the fallback model. */
+   *  harness, model and (when `efforts` is given) reasoning effort vary. `model.default`
+   *  is the fallback model. */
   base: AgentProfile
   /** Harnesses to cross. Default: {@link CODING_HARNESSES}. */
   harnesses?: readonly HarnessType[]
   /** Models to cross. Default: `[base.model.default]` — one model, i.e. today's
    *  single-model behaviour, so omitting this never changes an existing run. */
   models?: readonly string[]
+  /**
+   * Reasoning efforts to cross. Each cell sets `model.reasoningEffort`. Omitted, the base
+   * profile's own effort (or none) runs in every cell, as before the axis existed. A harness
+   * that drops the effort control, or cannot express a requested rung, is refused rather than
+   * run: its cells would measure one setting under several effort labels.
+   */
+  efforts?: readonly ReasoningEffort[]
   /** Force every (harness, model) pair verbatim, even ones the harness can't run —
    *  for deliberately testing failure modes. Default (false): SNAP instead — a
    *  vendor-locked harness runs only the swept models in its family, or its native
@@ -72,27 +85,45 @@ export function expandProfileAxes(spec: ProfileAxisSpec): AgentProfile[] {
       'expandProfileAxes: no models to sweep — base profile has no model.default and none were supplied',
     )
   }
+  const efforts = spec.efforts
+  if (efforts !== undefined) {
+    if (efforts.length === 0) throw new ValidationError('expandProfileAxes: efforts is empty')
+    if (!spec.keepIncompatible) assertHarnessesExpressEfforts(harnesses, efforts)
+  }
   const out: AgentProfile[] = []
   const seen = new Set<string>()
   for (const harness of harnesses) {
-    // Keep each requested harness on supported models, or its native default when none fit.
-    // `keepIncompatible` forces every (harness, model) pair verbatim (failure-mode runs).
-    const supported = spec.keepIncompatible
-      ? models
-      : models.filter((model) => harnessSupportsModel(harness, model))
-    const effective = supported.length > 0 ? supported : [HARNESS_NATIVE_MODEL]
-    for (const model of effective) {
-      const profile: AgentProfile = {
-        ...spec.base,
-        harness,
-        name: `${spec.base.name ?? 'agent'}/${harness}/${model}`,
-        model: { ...spec.base.model, default: model },
-        metadata: { ...(spec.base.metadata ?? {}), harness, harnessModel: model },
+    for (const effort of efforts ?? [undefined]) {
+      // Keep each requested harness on supported models, or its native default when none fit.
+      // `keepIncompatible` forces every (harness, model) pair verbatim (failure-mode runs).
+      const supported = spec.keepIncompatible
+        ? models
+        : models.filter((model) =>
+            harnessSupportsModel(harness, model, effort ? { reasoningEffort: effort } : {}),
+          )
+      const effective = supported.length > 0 ? supported : [HARNESS_NATIVE_MODEL]
+      for (const model of effective) {
+        const profile: AgentProfile = {
+          ...spec.base,
+          harness,
+          name: `${spec.base.name ?? 'agent'}/${harness}/${model}${effort ? `@${effort}` : ''}`,
+          model: {
+            ...spec.base.model,
+            default: model,
+            ...(effort ? { reasoningEffort: effort } : {}),
+          },
+          metadata: {
+            ...(spec.base.metadata ?? {}),
+            harness,
+            harnessModel: model,
+            ...(effort ? { reasoningEffort: effort } : {}),
+          },
+        }
+        const id = agentProfileId(profile)
+        if (seen.has(id)) continue
+        seen.add(id)
+        out.push(profile)
       }
-      const id = agentProfileId(profile)
-      if (seen.has(id)) continue
-      seen.add(id)
-      out.push(profile)
     }
   }
   if (out.length === 0) {
@@ -105,23 +136,81 @@ export function expandProfileAxes(spec: ProfileAxisSpec): AgentProfile[] {
   return out
 }
 
+/** Refuse an effort sweep over a harness that would not run every requested rung as asked. */
+function assertHarnessesExpressEfforts(
+  harnesses: readonly HarnessType[],
+  efforts: readonly ReasoningEffort[],
+): void {
+  const refusals: string[] = []
+  for (const harness of harnesses) {
+    if (!harnessHonorsEffort(harness)) {
+      refusals.push(`${harness} drops the reasoning-effort control`)
+      continue
+    }
+    const expressible = harnessReasoningEfforts(harness)
+    const missing = efforts.filter((effort) => !expressible.includes(effort))
+    if (missing.length > 0) {
+      refusals.push(
+        `${harness} cannot express ${missing.join(', ')} (it runs ${expressible.join(', ')})`,
+      )
+    }
+  }
+  if (refusals.length > 0) {
+    throw new ValidationError(
+      `expandProfileAxes: ${refusals.join('; ')}. Narrow harnesses or efforts, or set keepIncompatible.`,
+    )
+  }
+}
+
+/** The axes {@link expandProfileAxes} stamped on a profile. */
+export interface ProfileAxis {
+  harness: HarnessType
+  model: string
+  /** Present when the profile came from an `efforts` sweep. */
+  reasoningEffort?: ReasoningEffort
+}
+
 /**
- * Read the (harness, model) a matrix cell ran under, off a profile or a result row's
- * profile — the join-back for a `byHarness` pivot. Returns undefined when the profile
+ * Read the (harness, model, effort) a matrix cell ran under, off a profile or a result
+ * row's profile — the join-back for a `byHarness` pivot. Returns undefined when the profile
  * wasn't produced by {@link expandProfileAxes}. Callers group `result.byProfile` by
  * this instead of recomputing an id (recomputing the wrong key is what broke the pivot
  * in the hand-rolled copies).
  */
-export function harnessAxisOf(
-  profile: Pick<AgentProfile, 'metadata'>,
-): { harness: HarnessType; model: string } | undefined {
+export function harnessAxisOf(profile: Pick<AgentProfile, 'metadata'>): ProfileAxis | undefined {
   const m = profile.metadata as Record<string, unknown> | undefined
   const harness = m?.harness
   const model = m?.harnessModel
+  const effort = m?.reasoningEffort
   if (typeof harness === 'string' && typeof model === 'string') {
-    return { harness: harness as HarnessType, model }
+    return {
+      harness: harness as HarnessType,
+      model,
+      ...(typeof effort === 'string' ? { reasoningEffort: effort as ReasoningEffort } : {}),
+    }
   }
   return undefined
+}
+
+/**
+ * Factor levels per profile id for `profileMatrixAnalysis({ factors })`: harness, model and,
+ * for an effort sweep, effort, read from the axes {@link expandProfileAxes} stamped. A profile
+ * the sweep did not produce is left out, so its levels are the caller's to name.
+ */
+export function profileAxisFactors(
+  profiles: readonly AgentProfile[],
+): Record<string, Record<string, string>> {
+  const factors: Record<string, Record<string, string>> = {}
+  for (const profile of profiles) {
+    const axis = harnessAxisOf(profile)
+    if (!axis) continue
+    factors[agentProfileId(profile)] = {
+      harness: axis.harness,
+      model: axis.model,
+      ...(axis.reasoningEffort ? { effort: axis.reasoningEffort } : {}),
+    }
+  }
+  return factors
 }
 
 /**

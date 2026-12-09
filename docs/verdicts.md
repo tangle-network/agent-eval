@@ -43,4 +43,9 @@ A split `10`, missing grade token, or unavailable log probabilities invokes `whe
 An expectation request that falls back reports `'sampled'`.
 When `scoring` is omitted, sampled scoring is the default and this metadata field is absent.
 `JudgeScore.distribution` is present only for expectation scoring and contains the normalized probabilities over returned integer alternatives.
+
+`llmJudge({ reasoningEffort })` runs every scoring call at one effort and puts that effort in `judgeVersion`, so a calibration names the effort it ran at.
+A judge that sets no effort keeps the version it had before the option existed.
+The `ChatClient` must apply the effort (`appliesReasoningEffort`; the `openai-compatible` transport does).
+Which rungs a model accepts is the provider's answer: a rejected rung, an effort contradicting `thinking`, and `none` answered with reasoning tokens each throw `LlmReasoningEffortError`, and the campaign records a judge failure rather than a score at the provider's default.
 `ensembleJudge()` consumes the resulting composite through its usual interface.

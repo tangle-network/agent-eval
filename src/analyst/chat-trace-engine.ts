@@ -30,6 +30,7 @@
  *      a row this engine accepts is a row that engine could report.
  */
 
+import type { ReasoningEffort } from '@tangle-network/agent-interface'
 import { z } from 'zod'
 import { paidChat } from '../chat-json-call'
 import type { CustomTokenPricing } from '../cost-ledger'
@@ -43,7 +44,7 @@ import {
   type LlmToolDefinition,
 } from '../llm-client'
 import type { TraceAnalysisToolDescriptor } from '../trace-analyst/tools'
-import type { ChatClient } from './chat-client'
+import { assertChatAppliesReasoningEffort, type ChatClient } from './chat-client'
 import {
   DEFAULT_TRACE_ANALYST_OUTPUT_TOKENS,
   type TraceAnalysisActivity,
@@ -77,6 +78,11 @@ export interface ChatTraceEngineOptions {
   temperature?: number
   /** Provider reasoning mode. Omitted when the provider default should apply. */
   thinking?: LlmThinkingMode
+  /**
+   * Reasoning effort for every turn; omitted, the provider's default applies. Recorded in
+   * `executionConfig` when set. The `chat` client must apply it (`appliesReasoningEffort`).
+   */
+  reasoningEffort?: ReasoningEffort
   /** Per-call deadline handed to the transport. */
   requestTimeoutMs?: number
   /**
@@ -140,6 +146,7 @@ export function createChatTraceEngine(options: ChatTraceEngineOptions): TraceAna
   ) {
     throw new TypeError('chat trace engine requestTimeoutMs must be a positive safe integer')
   }
+  assertChatAppliesReasoningEffort(options.chat, options.reasoningEffort, 'chat trace engine')
   const reportFormat = options.reportFormat ?? 'json-object'
   if (reportFormat !== 'json-object' && reportFormat !== 'json-schema') {
     throw new TypeError(`chat trace engine reportFormat must be json-object or json-schema`)
@@ -160,6 +167,9 @@ export function createChatTraceEngine(options: ChatTraceEngineOptions): TraceAna
       max_output_tokens: maxOutputTokens,
       temperature: options.temperature ?? null,
       thinking: options.thinking ?? null,
+      ...(options.reasoningEffort === undefined
+        ? {}
+        : { reasoning_effort: options.reasoningEffort }),
       request_timeout_ms: options.requestTimeoutMs ?? null,
       report_format: reportFormat,
       report_schema_name: REPORT_JSON_SCHEMA.name,
@@ -367,6 +377,7 @@ async function callModel(
     ...(turn.json === 'json-schema' ? { jsonSchema: REPORT_JSON_SCHEMA } : {}),
     ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
     ...(options.thinking === undefined ? {} : { thinking: options.thinking }),
+    ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
     ...(options.requestTimeoutMs === undefined ? {} : { timeoutMs: options.requestTimeoutMs }),
   }
   const paid = await paidChat({
