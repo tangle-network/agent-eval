@@ -16,7 +16,9 @@
  * can build dashboards / CI gates / regression diffs against a stable schema.
  */
 
+import type { ReportProblemResult } from '@tangle-network/agent-interface'
 import type { AgentProfileHarness } from '../agent-profile-cell'
+import type { AgentReport } from '../agent-report'
 import type { ProposalFinding } from '../analyst/types'
 import type {
   CostBreakdown,
@@ -87,6 +89,20 @@ export interface DispatchContext {
   observeHarness?: (receipt: ObservedHarnessReceipt) => void
   /** Link this attempt's trace to the root of a retained nested execution. */
   observeExecutionRun?: (runId: string) => void
+  /**
+   * Record one call of agent-interface's `report_problem` tool and return the answer the tool
+   * gives the model: `{ recorded: true }`, or the issues to fix. A harness binds it as the
+   * tool's recorder, or passes each call's input here. Reports reach the cell's `agentReport`
+   * as unverified claims; the campaign's `problemCheckers` read them against the cell.
+   * Absent on contexts a caller builds by hand.
+   */
+  reportProblem?: (input: unknown) => ReportProblemResult
+  /**
+   * Record the agent's own status report, e.g. `agentReportFromClaimLine(finalText)`. The last
+   * call wins; problems from `reportProblem` are kept beside it. Absent on contexts a caller
+   * builds by hand.
+   */
+  observeAgentReport?: (report: AgentReport) => void
 }
 
 /** The harness a runtime reports it ran: `{harness, harnessVersion}`, as agent-interface's
@@ -713,6 +729,12 @@ export interface CampaignCellResult<TArtifact> {
    *  Missing when the first attempt produced this result. Each earlier
    *  attempt keeps its own artifacts, trace, result, and failure receipt. */
   retryAttempts?: number
+  /**
+   * What the agent reported about its own run: its status, and the problems it reported through
+   * `ctx.reportProblem`, each with the verdict of the campaign's `problemCheckers` when one
+   * decided. Absent when the attempt reported neither.
+   */
+  agentReport?: AgentReport
   /** Stage that produced `error`. Missing on successful cells. */
   errorStage?: 'dispatch' | 'judge'
   /** Judge that threw when `errorStage` is `judge`. */
@@ -822,6 +844,22 @@ export interface CampaignAggregates {
   cellsJudgeFailed?: number
   /** Failures whose stage could not be classified. */
   cellsUnclassifiedFailed?: number
+  /**
+   * Problems the agents reported, by the verdict their check reached. Present only when a cell
+   * carries a reported problem. `unverified` reports were read by no checker and remain claims;
+   * `campaignProblemAccounting` charges failures against confirmed ones only.
+   */
+  problemReports?: CampaignProblemReportCounts
+}
+
+export interface CampaignProblemReportCounts {
+  /** Cells whose agent reported at least one problem. */
+  cellsReporting: number
+  reported: number
+  confirmed: number
+  refuted: number
+  inconclusive: number
+  unverified: number
 }
 
 export interface CampaignResult<TArtifact = unknown, TScenario extends Scenario = Scenario> {

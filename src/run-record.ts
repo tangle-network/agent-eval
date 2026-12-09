@@ -24,9 +24,10 @@
  * dependency.
  */
 
+import { parseAgentProblemReport } from '@tangle-network/agent-interface'
 import type { AgentProfileCell, AgentProfileHarness } from './agent-profile-cell'
 import { validateAgentProfileCell } from './agent-profile-cell'
-import type { AgentReport } from './agent-report'
+import { type AgentReport, problemKindDefect } from './agent-report'
 import type { CostProvenance } from './cost-ledger'
 import { ValidationError } from './errors'
 // Value import of a leaf module that itself imports only this file's TYPES —
@@ -701,7 +702,7 @@ function validateAgentReport(report: unknown): void {
   if (report === null || typeof report !== 'object') {
     throw new RunRecordValidationError('agentReport must be an object', 'agentReport')
   }
-  const { status, source, evidenceRef } = report as Record<string, unknown>
+  const { status, source, evidenceRef, problems } = report as Record<string, unknown>
   if (status !== null && !(typeof status === 'string' && AGENT_REPORT_STATUSES.has(status))) {
     throw new RunRecordValidationError(
       'agentReport.status must be complete, partial, blocked, none or null',
@@ -710,6 +711,71 @@ function validateAgentReport(report: unknown): void {
   }
   expectString(source, 'agentReport.source')
   if (evidenceRef !== undefined) expectString(evidenceRef, 'agentReport.evidenceRef')
+  if (problems === undefined) return
+  if (!Array.isArray(problems)) {
+    throw new RunRecordValidationError('agentReport.problems must be an array', 'agentReport.problems')
+  }
+  for (const [index, problem] of problems.entries()) {
+    validateReportedProblem(problem, `agentReport.problems.${index}`)
+  }
+}
+
+const PROBLEM_VERDICTS = new Set(['confirmed', 'refuted', 'inconclusive'])
+const PROBLEM_DEFECTS = new Set(['task', 'environment'])
+
+/** The claim is read by its owner, agent-interface; the check is this package's shape. */
+function validateReportedProblem(value: unknown, field: string): void {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new RunRecordValidationError(`${field} must be an object`, field)
+  }
+  const { report, verification } = value as Record<string, unknown>
+  const parsed = parseAgentProblemReport(report)
+  if (!parsed.success) {
+    throw new RunRecordValidationError(
+      `${field}.report is not an agent problem report: ${parsed.issues.join('; ')}`,
+      `${field}.report`,
+    )
+  }
+  if (verification === undefined) return
+  if (verification === null || typeof verification !== 'object' || Array.isArray(verification)) {
+    throw new RunRecordValidationError(`${field}.verification must be an object`, `${field}.verification`)
+  }
+  const check = verification as Record<string, unknown>
+  if (typeof check.verdict !== 'string' || !PROBLEM_VERDICTS.has(check.verdict)) {
+    throw new RunRecordValidationError(
+      `${field}.verification.verdict must be confirmed, refuted or inconclusive`,
+      `${field}.verification.verdict`,
+    )
+  }
+  expectString(check.verifier, `${field}.verification.verifier`)
+  expectString(check.reason, `${field}.verification.reason`)
+  if (check.evidenceRef !== undefined) {
+    expectString(check.evidenceRef, `${field}.verification.evidenceRef`)
+  }
+  if (check.defect !== undefined) {
+    if (typeof check.defect !== 'string' || !PROBLEM_DEFECTS.has(check.defect)) {
+      throw new RunRecordValidationError(
+        `${field}.verification.defect must be task or environment`,
+        `${field}.verification.defect`,
+      )
+    }
+    if (check.verdict !== 'confirmed') {
+      throw new RunRecordValidationError(
+        `${field}.verification.defect charges a confirmed problem only`,
+        `${field}.verification.defect`,
+      )
+    }
+  }
+  if (
+    check.verdict === 'confirmed' &&
+    check.defect === undefined &&
+    problemKindDefect(parsed.report.kind) === null
+  ) {
+    throw new RunRecordValidationError(
+      `${field}.verification confirms a '${parsed.report.kind}' problem without naming its defect`,
+      `${field}.verification.defect`,
+    )
+  }
 }
 
 function validateTraceRef(value: unknown): void {
