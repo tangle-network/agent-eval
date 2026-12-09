@@ -165,6 +165,7 @@ export function campaignCellToRunRecord<TArtifact>(
       : {}),
     ...(options.search ? { search: options.search } : {}),
     ...(traceRef ? { traceRef } : {}),
+    ...(cell.agentReport ? { agentReport: structuredClone(cell.agentReport) } : {}),
   })
 }
 

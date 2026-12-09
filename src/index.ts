@@ -190,6 +190,8 @@ export { partitionHeldOut } from './partition-held-out'
 export {
   agentReportFromClaimLine,
   agentReportFromContinuation,
+  confirmedProblemDefect,
+  problemKindDefect,
   selfReportOutcomeTable,
 } from './agent-report'
 export { budgetBreachView } from './pipelines/budget-breach'

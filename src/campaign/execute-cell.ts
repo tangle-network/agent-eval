@@ -6,8 +6,10 @@
  */
 
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { type AgentProblemReport, parseAgentProblemReport } from '@tangle-network/agent-interface'
 import { toW3CTraceId } from '@tangle-network/agent-trace-contract'
 import type { AgentProfileHarness } from '../agent-profile-cell'
+import type { AgentReport } from '../agent-report'
 import {
   CostAccountingIncompleteError,
   type CostLedgerHandle,
@@ -18,6 +20,7 @@ import {
   BackendIntegrityError,
   summarizeAgentReceiptIntegrity,
 } from '../integrity/backend-integrity'
+import { checkReportedProblems } from './agent-problems'
 import {
   cachedCellReceiptProblem,
   cacheIssueRequiresExplicitRerun,
@@ -241,6 +244,11 @@ function openAttempt<TScenario extends Scenario, TArtifact>(
   // The harness builds this attempt's runtime reported; the cell keeps the distinct ones.
   const observedHarnesses: AgentProfileHarness[] = []
   let observedExecutionRunId: string | undefined
+  // What the agent reported about its own run, kept as it reported it until the cell settles.
+  const agentReports: { status?: AgentReport; problems: AgentProblemReport[]; settled: boolean } = {
+    problems: [],
+    settled: false,
+  }
   const ctx: DispatchContext = {
     cellId: args.slot.cellId,
     runAttemptId: args.runAttemptId,
@@ -269,9 +277,28 @@ function openAttempt<TScenario extends Scenario, TArtifact>(
       }
       observedExecutionRunId = runId
     },
+    reportProblem(input) {
+      if (agentReports.settled) {
+        return {
+          recorded: false,
+          issues: [`input: cell '${args.slot.cellId}' has settled; its dispatch ended before this report`],
+        }
+      }
+      const parsed = parseAgentProblemReport(input)
+      if (!parsed.success) return { recorded: false, issues: parsed.issues }
+      agentReports.problems.push(parsed.report)
+      return { recorded: true }
+    },
+    observeAgentReport(report) {
+      if (typeof report?.source !== 'string' || !report.source.trim()) {
+        throw new ValidationError('observeAgentReport: the report names no source')
+      }
+      agentReports.status = report
+    },
   }
   return {
     observedHarnesses,
+    agentReports,
     get observedExecutionRunId() {
       return observedExecutionRunId
     },
@@ -514,7 +541,7 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
 
   const startMs = Date.now()
   const run = openAttempt(args, cellDir, attemptCostTags)
-  const { attempt, attemptDir, attemptPrefix, artifactsByPath, trace } = run
+  const { attempt, attemptDir, attemptPrefix, artifactsByPath, trace, agentReports } = run
   const dispatchStartMs = Date.now()
   const dispatch = await dispatchCell(args, run)
   const dispatchMs = Date.now() - dispatchStartMs
@@ -567,7 +594,9 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
       ? { ...capturedTrace, execRunId: run.observedExecutionRunId }
       : capturedTrace
 
-  const cell = withCurrentAgentEvidence<TArtifact>(
+  agentReports.settled = true
+  const agentReport = attemptAgentReport(agentReports.status, agentReports.problems)
+  const settled = withCurrentAgentEvidence<TArtifact>(
     {
       manifestHash: args.manifestHash,
       attempt,
@@ -589,6 +618,7 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
       traceRef,
       ...judgeServedEvidence(args.costLedger.list({ channel: 'judge', tags: attemptCostTags })),
       ...(args.attempt > 1 ? { retryAttempts: args.attempt - 1 } : {}),
+      ...(agentReport ? { agentReport } : {}),
       ...(failure ? { errorStage: failure.stage } : {}),
       ...(failure?.judge ? { errorJudge: failure.judge } : {}),
       error: errorMessage,
@@ -596,6 +626,11 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
     args.costLedger,
     costTags,
   )
+  // Reported problems are read against the settled cell before anything persists it, so the
+  // failure receipt, the result and the cache all carry the same verdicts.
+  const cell = args.opts.problemCheckers?.length
+    ? await checkReportedProblems(settled, args.slot.scenario, args.opts.problemCheckers)
+    : settled
 
   let retry = failure
     ? recordCellFailure(args, run, failure, cell, costTags, fatalCellError)
@@ -619,6 +654,25 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
 
   if (fatalCellError !== undefined) throw fatalCellError
   return { cell, artifactsByPath, ...(failure ? { failure } : {}), ...(retry ? { retry } : {}) }
+}
+
+/**
+ * The attempt's agent report: the status it observed, with every problem it reported after any
+ * the status report already carried. Problems alone read as status `null` from `report_problem`.
+ */
+function attemptAgentReport(
+  status: AgentReport | undefined,
+  problems: readonly AgentProblemReport[],
+): AgentReport | undefined {
+  const all = [...(status?.problems ?? []), ...problems.map((report) => ({ report }))]
+  if (status === undefined && all.length === 0) return undefined
+  const base: AgentReport = status ?? { status: null, source: 'report_problem' }
+  return {
+    status: base.status,
+    source: base.source,
+    ...(base.evidenceRef === undefined ? {} : { evidenceRef: base.evidenceRef }),
+    ...(all.length > 0 ? { problems: all } : {}),
+  }
 }
 
 /** The distinct harness builds an attempt reported, and the single one when they agree. */

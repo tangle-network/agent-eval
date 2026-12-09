@@ -12,6 +12,7 @@
 import { mapConcurrent } from '../concurrency'
 import type { CostLedgerHandle, CostLedgerSummary } from '../cost-ledger'
 import { compareCodeUnits } from '../ledger-core/canonical'
+import type { ProblemChecker } from './agent-problems'
 import { computeManifestHash, dispatchRefFor } from './campaign-manifest'
 import { computeAggregates } from './cell-aggregates'
 import { assertScheduleCachesReusable, readCachedCell } from './cell-cache'
@@ -119,6 +120,15 @@ export interface RunCampaignOptions<TScenario extends Scenario, TArtifact> {
   cellRetry?: CampaignCellRetryPolicy<TArtifact>
   /** Once per final persisted cell, including cache hits, in completion order. */
   onCellSettled?: (cell: CampaignCellResult<TArtifact>, scenario: TScenario) => void | Promise<void>
+  /**
+   * Checkers that read each problem an agent reported through `ctx.reportProblem` against its
+   * settled cell, in order; the first that answers decides, and a problem none answers stays
+   * unverified. They run once, when a dispatched cell settles and before it persists; a cached
+   * cell keeps the verdicts it was stored with (`checkReportedProblems` reads a recorded cell).
+   * `failureReasonProblemChecker()` reads the cell's dispatch failure; a host adds checkers that
+   * read the task's workspace or run its reference check.
+   */
+  problemCheckers?: ReadonlyArray<ProblemChecker<TScenario, TArtifact>>
   /**
    * Per-cell dispatch deadline in ms. A `dispatch` that neither resolves nor
    * rejects within this window is a hang (a stalled model request, an
