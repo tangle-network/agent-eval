@@ -377,6 +377,15 @@ export {
 } from './presets/race-profile-matrix'
 export { type RunEvalOptions, runEval } from './presets/run-eval'
 export {
+  type HarnessAblationReading,
+  type HarnessAblationResult,
+  type HarnessAblationVariant,
+  type HarnessComponent,
+  type HarnessComponentAblation,
+  type RunHarnessAblationOptions,
+  runHarnessAblation,
+} from './presets/run-harness-ablation'
+export {
   type RunImprovementLoopOptions,
   type RunImprovementLoopResult,
   runImprovementLoop,

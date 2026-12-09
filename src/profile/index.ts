@@ -1,9 +1,11 @@
 /**
  * Structured prompt profile — the system prompt as named, addressable sections
  * instead of one opaque blob. The self-improvement loop targets ONE evolvable
- * `domain` section at a time (via `applyDomainPatch`); the role, environment,
- * tool conventions, and skill roster stay fixed so a candidate diff is
+ * `domain` section at a time (via `applyDomainPatch`), so a candidate diff is
  * attributable to a single section rather than a whole-prompt rewrite.
+ * `removeProfileSection` and `removeProfileZone` take structure away instead,
+ * one named piece at a time, so an ablation (`runHarnessAblation`) can measure
+ * what each section or zone earns.
  *
  * `renderProfile` emits the prompt in a fixed five-zone order — role,
  * Environment, Tool conventions, Skills, Domain guidance — mirroring the layout
@@ -48,15 +50,29 @@ export interface ProfileSkill {
   scriptsDir?: string
 }
 
-/** The structured system prompt. The first four fields are fixed scaffolding;
- *  `domain` is the evolvable surface the loop optimizes. */
+/** The structured system prompt. The first four fields are scaffolding the loop
+ *  does not patch; `domain` is the evolvable surface the loop optimizes. */
 export interface PromptProfile {
   role: string
   environment: string
   toolConventions: string
   skills: ProfileSkill[]
   domain: AgentProfileSection[]
+  /** Zones taken out with `removeProfileZone`: `renderProfile` prints neither their
+   *  heading nor their body. */
+  omittedZones?: PromptProfileZone[]
 }
+
+/** The five rendered zones of a `PromptProfile`, in render order. */
+export const PROMPT_PROFILE_ZONES = [
+  'role',
+  'environment',
+  'toolConventions',
+  'skills',
+  'domain',
+] as const
+
+export type PromptProfileZone = (typeof PROMPT_PROFILE_ZONES)[number]
 
 function renderSkill(skill: ProfileSkill): string {
   const lines = [`### ${skill.name}`, skill.description]
@@ -75,6 +91,7 @@ function renderSkill(skill: ProfileSkill): string {
  * `### <name>` + description + triggers), `## Domain guidance` (each section as
  * `### <title>` + body). The order is load-bearing — the loop diffs rendered
  * text, and reordering would make every candidate look like a full rewrite.
+ * A zone in `omittedZones` is left out whole, heading included.
  */
 export function renderProfile(p: PromptProfile): string {
   const zones: string[] = [
@@ -90,7 +107,8 @@ export function renderProfile(p: PromptProfile): string {
         : '_No domain guidance yet._'
     }`,
   ]
-  return zones.join('\n\n')
+  const omitted = new Set(p.omittedZones ?? [])
+  return zones.filter((_, index) => !omitted.has(PROMPT_PROFILE_ZONES[index]!)).join('\n\n')
 }
 
 /** The string `MutableSurface` the self-improvement loop scores — a profile
@@ -204,6 +222,48 @@ export function applyDomainPatch(
   const next = [...p.domain]
   next[idx] = { ...target, body: newBody }
   return { ...p, domain: next }
+}
+
+/**
+ * Remove ONE domain section by id, leaving every other section byte-identical.
+ * Throws on an unknown section id and on a section marked `evolvable: false`:
+ * fixed scaffolding is not the loop's to remove.
+ */
+export function removeProfileSection(p: PromptProfile, sectionId: string): PromptProfile {
+  const target = p.domain.find((s) => s.id === sectionId)
+  if (target === undefined) {
+    throw new Error(
+      `removeProfileSection: no domain section "${sectionId}" (have: ${
+        p.domain.map((s) => s.id).join(', ') || '<none>'
+      })`,
+    )
+  }
+  if (!target.evolvable) {
+    throw new Error(`removeProfileSection: domain section "${sectionId}" is not evolvable`)
+  }
+  return { ...p, domain: p.domain.filter((s) => s.id !== sectionId) }
+}
+
+/**
+ * Remove ONE whole zone (role, environment, tool conventions, skills or domain
+ * guidance) from the rendered prompt, heading included. The zone's content stays
+ * on the profile, so the removal is visible and reversible. Throws on an
+ * unknown zone and on a zone already removed: a removal must remove something.
+ */
+export function removeProfileZone(p: PromptProfile, zone: PromptProfileZone): PromptProfile {
+  if (!PROMPT_PROFILE_ZONES.includes(zone)) {
+    throw new Error(
+      `removeProfileZone: unknown zone "${zone}" (zones: ${PROMPT_PROFILE_ZONES.join(', ')})`,
+    )
+  }
+  const omitted = p.omittedZones ?? []
+  if (omitted.includes(zone)) {
+    throw new Error(`removeProfileZone: zone "${zone}" is already removed`)
+  }
+  return {
+    ...p,
+    omittedZones: PROMPT_PROFILE_ZONES.filter((z) => z === zone || omitted.includes(z)),
+  }
 }
 
 /**

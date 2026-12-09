@@ -317,7 +317,7 @@ export {
 } from './meta-eval/judge-gate'
 export { gradeSemanticStatus, MultiLayerVerifier } from './multi-layer-verifier'
 export { evaluateOracles, jsonShape } from './oracle'
-export { decidePairedPromotion } from './paired-promotion-decision'
+export { decidePairedPromotion, decideStructureRemoval } from './paired-promotion-decision'
 export { pairedPromotionPower, requiredPairsForPairedPromotion } from './paired-promotion-power'
 export { extractProducedState } from './produced-state'
 export { bootstrapCi } from './promotion-gate'
