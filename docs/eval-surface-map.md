@@ -40,6 +40,8 @@ Bind the report to its provenance before signing it. The host owns the signing k
 
 Read the attempt receipt before choosing a retry policy. A transport interruption, a judge failure and a measured bad answer can require different treatment. Retain the original attempt, seed and total spend. Keep missing results separate from observed zeros when interpreting coverage. [Campaign planner and runner](../src/campaign/)
 
+A chat call that receives HTTP 503 with the provider error code `reasoning_budget_exhausted` raises `LlmReasoningBudgetError` immediately at temperature zero (the default). Sampled requests can retry within their configured attempt budget. [Chat client](../src/llm-client.ts)
+
 ## Grade produced state through a judge
 
 Use the host's correctness checker on the state emitted by the actual execution. For a task that promises a saved deliverable, a title, a reported success or evidence of a tool call cannot establish the deliverable’s contents. [Produced state](./produced-state.md) · [Product adapters](./product-eval-adoption.md#product-patterns)

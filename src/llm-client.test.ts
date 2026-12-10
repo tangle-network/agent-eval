@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { assertJsonValue } from './campaign/external-optimizer-contracts'
 import { CostLedger } from './cost-ledger'
 import { ModelSubstitutionError } from './integrity/served-model'
+import { withJudgeRetry } from './judge-retry'
 import {
   callLlm,
   callLlmJson,
@@ -11,6 +12,7 @@ import {
   isTransientLlmError,
   LlmCallError,
   LlmClient,
+  LlmReasoningBudgetError,
   LlmResponseError,
   maximumChargeForLlmRequest,
   stripFencedJson,
@@ -788,6 +790,60 @@ describe('llm-client — retry semantics', () => {
       { baseUrl: TEST_BASE_URL, fetch, maximumAttempts: 3 },
     )
     expect(r.content).toBe('ok')
+  })
+
+  const budgetBody = JSON.stringify({ error: { code: 'reasoning_budget_exhausted' } })
+
+  it.each([0, undefined])('stops both retry owners at temperature %s', async (temperature) => {
+    const fetch = vi.fn(async () => mkErrResponse(503, budgetBody, { 'retry-after': '0' }))
+    const result = await withJudgeRetry(
+      () => callLlm({ model: 'm', messages: [], temperature }, { baseUrl: TEST_BASE_URL, fetch }),
+      { maxAttempts: 2, backoffMs: () => 0 },
+    )
+    expect(result.error).toBeInstanceOf(LlmReasoningBudgetError)
+    expect(result.error).toMatchObject({ status: 503, temperature: 0, body: budgetBody })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('allows the outer judge to retry a sampled budget refusal', async () => {
+    const fetch = mockFetch([
+      async () => mkErrResponse(503, budgetBody),
+      async () => mkOkResponse({ choices: [{ message: { content: 'ok' } }], usage: {} }),
+    ])
+    const result = await withJudgeRetry(
+      () =>
+        callLlm(
+          { model: 'm', messages: [], temperature: 0.7 },
+          { baseUrl: TEST_BASE_URL, fetch, maximumAttempts: 1 },
+        ),
+      { maxAttempts: 2, backoffMs: () => 0 },
+    )
+    expect(result.value?.content).toBe('ok')
+    expect(result.attempts).toBe(2)
+  })
+
+  it.each([
+    JSON.stringify({
+      error: { code: 'upstream_outage', message: 'Previously reasoning_budget_exhausted' },
+    }),
+    'Gateway failed after reasoning_budget_exhausted',
+  ])('retries an ordinary 503 whose explanation mentions the refusal', async (body) => {
+    const fetch = mockFetch([
+      async () => mkErrResponse(503, body, { 'retry-after': '0' }),
+      async () => mkOkResponse({ choices: [{ message: { content: 'ok' } }], usage: {} }),
+    ])
+    const result = await callLlm({ model: 'm', messages: [] }, { baseUrl: TEST_BASE_URL, fetch })
+    expect(result.content).toBe('ok')
+  })
+
+  it('uses the effective temperature after the provider required temperature one', async () => {
+    const fetch = mockFetch([
+      async () => mkErrResponse(400, 'invalid temperature: only 1 is allowed for this model'),
+      async () => mkErrResponse(503, budgetBody, { 'retry-after': '0' }),
+      async () => mkOkResponse({ choices: [{ message: { content: 'ok' } }], usage: {} }),
+    ])
+    const result = await callLlm({ model: 'm', messages: [] }, { baseUrl: TEST_BASE_URL, fetch })
+    expect(result.content).toBe('ok')
   })
 
   it('fails fast on 400 without retry', async () => {
