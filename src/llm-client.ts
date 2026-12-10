@@ -71,6 +71,7 @@ export type { LlmReasoningEffortRefusal } from './llm-client/errors'
 export {
   assertNotTruncated,
   LlmCallError,
+  LlmReasoningBudgetError,
   LlmReasoningEffortError,
   LlmResponseError,
   LlmTruncatedError,

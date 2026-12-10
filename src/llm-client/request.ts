@@ -11,7 +11,7 @@ import {
 } from '../trace/raw-provider-sink'
 import { providerReportedCost } from './accounting'
 import type { LlmCallRequest, LlmCallResult, LlmClientOptions } from './contract'
-import { LlmCallError, LlmReasoningEffortError } from './errors'
+import { LlmCallError, LlmReasoningBudgetError, LlmReasoningEffortError } from './errors'
 import {
   backoffMs,
   DEFAULT_TIMEOUT_MS,
@@ -19,7 +19,6 @@ import {
   isTransientLlmError,
   pacingStateFor,
   parseRetryAfter,
-  RETRYABLE_STATUS,
   resolveMaximumAttempts,
   resolveMinIntervalMs,
   sleep,
@@ -27,6 +26,8 @@ import {
 import {
   buildBody,
   buildHeaders,
+  DEFAULT_TEMPERATURE,
+  isReasoningBudgetExhausted,
   isReasoningEffortRejection,
   isSchemaRejection,
   isTemperatureOneRejection,
@@ -192,12 +193,13 @@ async function handleHttpFailure(
     errorMessage: `HTTP ${res.status}`,
   })
   if (opts.rawSink) state.errorRecorded = true
-  const err = new LlmCallError(
-    `LLM call failed with HTTP ${res.status}`,
-    res.status,
-    body,
-    req.model,
-  )
+  const err = isReasoningBudgetExhausted(res.status, body)
+    ? new LlmReasoningBudgetError(
+        req.model,
+        body,
+        run.effectiveRequest.temperature ?? DEFAULT_TEMPERATURE,
+      )
+    : new LlmCallError(`LLM call failed with HTTP ${res.status}`, res.status, body, req.model)
   const effort = run.effectiveRequest.reasoningEffort
   // Before either fallback: a schema fallback reads any 400 saying "not supported", and would
   // resend the same rejected effort under a different response format.
@@ -233,7 +235,7 @@ async function handleHttpFailure(
     run.effectiveRequest = { ...run.effectiveRequest, jsonMode: true, jsonSchema: undefined }
     return { kind: 'retry' }
   }
-  if (RETRYABLE_STATUS.has(res.status) && canRetry) {
+  if (canRetry && isTransientLlmError(err)) {
     run.lastErr = err
     const wait = parseRetryAfter(res.headers) ?? backoffMs(attempt)
     // A wait the deadline cannot cover ends the call with this answer. Sleeping to the

@@ -9,6 +9,17 @@ import type {
 } from './contract'
 import { LlmReasoningEffortError } from './errors'
 
+export const DEFAULT_TEMPERATURE = 0
+
+export function isReasoningBudgetExhausted(status: number, body: string): boolean {
+  if (status !== 503) return false
+  try {
+    return JSON.parse(body)?.error?.code === 'reasoning_budget_exhausted'
+  } catch {
+    return false
+  }
+}
+
 export function providerTokenCount(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
 }
@@ -55,7 +66,7 @@ export function buildBody(
   const body: Record<string, unknown> = {
     model: req.model,
     messages: req.messages.map(encodeWireMessage),
-    temperature: req.temperature ?? 0,
+    temperature: req.temperature ?? DEFAULT_TEMPERATURE,
   }
   if (req.maxTokens != null) {
     if (usesMaxCompletionTokens(req.model)) body.max_completion_tokens = req.maxTokens

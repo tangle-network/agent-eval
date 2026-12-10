@@ -12,6 +12,17 @@ export class LlmCallError extends AgentEvalError {
   }
 }
 
+/** The provider consumed its reasoning budget before emitting an answer. */
+export class LlmReasoningBudgetError extends LlmCallError {
+  constructor(
+    model: string,
+    body: string,
+    public readonly temperature: number,
+  ) {
+    super(`Reasoning budget exhausted for ${model} at temperature ${temperature}`, 503, body, model)
+  }
+}
+
 /** A provider response completed and incurred measurable usage, but its content
  *  could not satisfy the caller's response contract. The response envelope is
  *  retained so accounting can commit the receipt before the error propagates. */

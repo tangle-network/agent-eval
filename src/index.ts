@@ -355,6 +355,7 @@ export {
   costReceiptFromLlmError,
   isTransientLlmError,
   LlmCallError,
+  LlmReasoningBudgetError,
   LlmReasoningEffortError,
   LlmResponseError,
   LlmTruncatedError,
