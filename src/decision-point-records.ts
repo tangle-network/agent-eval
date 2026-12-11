@@ -81,7 +81,9 @@ const decisionRecordSchema = z
     servedModel: identity.nullable(),
     action: z.enum(['act', 'escalate', 'record']),
     answers: z.record(identity, decisionAnswerSchema),
-    error: z.enum(['evaluation-failed', 'cancelled']).nullable(),
+    error: z
+      .enum(['evaluation-failed', 'rate-limited', 'timeout', 'unparseable', 'cancelled'])
+      .nullable(),
     receipt: z.unknown().optional(),
   })
   .strict()
