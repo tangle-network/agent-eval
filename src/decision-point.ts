@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import type { FindingCalibration, FindingLayer, FindingScope } from './analyst/finding-scope'
 import type { FindingsLedger, FindingsLedgerOutcome } from './analyst/findings-ledger'
 import { type AnalystFinding, type EvidenceRef, makeFinding } from './analyst/types'
-import { SystemOneTransportError } from './app-grade/systemone-transport'
 import {
   type DecisionRecord,
   type DecisionRoute,
@@ -129,10 +128,10 @@ function decisionErrorKind(
       error instanceof SystemOneResponseError ||
       error instanceof SyntaxError ||
       error instanceof LlmResponseError ||
-      error instanceof JudgeParseError ||
-      // The chat transport sets a cause on dispatch failure and omits it on exhausted answers.
-      (error instanceof SystemOneTransportError && !Object.hasOwn(error, 'cause'))
-    ) kind = 'unparseable'
+      error instanceof JudgeParseError
+    ) {
+      kind = 'unparseable'
+    }
     error = cause
   }
   return kind
