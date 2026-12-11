@@ -9,6 +9,8 @@ import {
   type ExternalTextCandidate,
   isExternalTextCandidate,
 } from './external-optimizer-contracts'
+import type { CampaignCellMeasurement } from './search-campaign-cell'
+import { searchArtifactRefsSchema } from './search-ledger'
 import { type CampaignStorage, fsCampaignStorage } from './storage'
 
 export interface ExternalOptimizerObservationSummary {
@@ -424,6 +426,7 @@ function assertMeasurement(value: unknown, line: number): void {
           (isPlainRecord(cell.traceRef) &&
             (typeof cell.traceRef.traceId === 'string' ||
               typeof cell.traceRef.unknown === 'string'))) &&
+        (cell.artifacts === undefined || searchArtifactRefsSchema.safeParse(cell.artifacts).success) &&
         (cell.attempt === null ||
           (isPlainRecord(cell.attempt) &&
             typeof cell.attempt.runAttemptId === 'string' &&
@@ -436,23 +439,24 @@ function assertMeasurement(value: unknown, line: number): void {
   }
   assertAllowedKeys(value as Record<string, unknown>, ['cells', 'source'], line)
   for (const cell of cells as Record<string, unknown>[]) {
-    assertAllowedKeys(cell, [...MEASUREMENT_CELL_KEYS], line)
+    assertAllowedKeys(cell, MEASUREMENT_CELL_KEYS, line)
   }
 }
 
-const MEASUREMENT_CELL_KEYS = [
-  'accounting',
-  'attempt',
-  'cached',
-  'cellId',
-  'durationMs',
-  'outcome',
-  'rep',
-  'resolvedModel',
-  'resolvedModels',
-  'scenarioId',
-  'traceRef',
-] as const
+const MEASUREMENT_CELL_KEYS = Object.keys({
+  accounting: true,
+  artifacts: true,
+  attempt: true,
+  cached: true,
+  cellId: true,
+  durationMs: true,
+  outcome: true,
+  rep: true,
+  resolvedModel: true,
+  resolvedModels: true,
+  scenarioId: true,
+  traceRef: true,
+} satisfies Record<keyof CampaignCellMeasurement, true>)
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
