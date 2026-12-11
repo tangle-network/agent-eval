@@ -426,7 +426,8 @@ function assertMeasurement(value: unknown, line: number): void {
           (isPlainRecord(cell.traceRef) &&
             (typeof cell.traceRef.traceId === 'string' ||
               typeof cell.traceRef.unknown === 'string'))) &&
-        (cell.artifacts === undefined || searchArtifactRefsSchema.safeParse(cell.artifacts).success) &&
+        (cell.artifacts === undefined ||
+          searchArtifactRefsSchema.safeParse(cell.artifacts).success) &&
         (cell.attempt === null ||
           (isPlainRecord(cell.attempt) &&
             typeof cell.attempt.runAttemptId === 'string' &&
