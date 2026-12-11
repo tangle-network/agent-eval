@@ -48,25 +48,29 @@ describe('external optimizer observation artifacts', () => {
       response: { score: 0.75 },
       measurement: {
         source: 'measured',
-        cells: [{
-          cellId: 'case-a:0',
-          scenarioId: 'case-a',
-          rep: 0,
-          attempt: null,
-          cached: false,
-          durationMs: 231,
-          outcome: { status: 'passed', score: 0.75, metrics: {} },
-          accounting: {
-            tokens: { status: 'unknown', reason: 'not recorded' },
-            cost: { status: 'unknown', knownLowerBoundUsd: 0, reason: 'not metered' },
+        cells: [
+          {
+            cellId: 'case-a:0',
+            scenarioId: 'case-a',
+            rep: 0,
+            attempt: null,
+            cached: false,
+            durationMs: 231,
+            outcome: { status: 'passed', score: 0.75, metrics: {} },
+            accounting: {
+              tokens: { status: 'unknown', reason: 'not recorded' },
+              cost: { status: 'unknown', knownLowerBoundUsd: 0, reason: 'not metered' },
+            },
+            artifacts: [
+              {
+                role: 'verification',
+                uri: 'evidence/check.tap',
+                sha256: `sha256:${'a'.repeat(64)}`,
+                byteLength: 38,
+              },
+            ],
           },
-          artifacts: [{
-            role: 'verification',
-            uri: 'evidence/check.tap',
-            sha256: `sha256:${'a'.repeat(64)}`,
-            byteLength: 38,
-          }],
-        }],
+        ],
       },
     })
     log.observe({
