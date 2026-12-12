@@ -162,16 +162,16 @@ test('adopts a direct interface while a released parent retains its own exact pi
   const pin = `packages: []\noverrides:\n  '${parent}@1.0.3>${child}': 5.10.23\n`
   const pnpm = (...args) => execFileSync('pnpm', args, { cwd: root, stdio: 'pipe' })
   try {
-    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'two-interfaces', private: true, packageManager, dependencies: { [parent]: '1.0.3', [child]: '5.10.45' } }))
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'two-interfaces', private: true, packageManager, dependencies: { [parent]: '1.0.3', [child]: '5.10.41' } }))
     writeFileSync(workspace, pin)
     pnpm('install', '--no-frozen-lockfile')
-    const adopt = () => plan(root, [`${child}@5.10.47`])
+    const adopt = () => plan(root, [`${child}@5.10.42`])
     const result = await adopt()
     writePlan(root, result)
     install(root, result)
     pnpm('install', '--frozen-lockfile')
     expect(readFileSync(workspace, 'utf8')).toBe(pin)
-    expect(resolvedVersions(root, new Map(result.expected))).toContainEqual(expect.objectContaining({ name: child, installed: '5.10.47', locked: '5.10.47', verified: true }))
+    expect(resolvedVersions(root, new Map(result.expected))).toContainEqual(expect.objectContaining({ name: child, installed: '5.10.42', locked: '5.10.42', verified: true }))
     const manifest = realpathSync(join(root, 'node_modules', parent, 'package.json'))
     expect(installedVersion(root, relative(root, manifest), child)).toBe('5.10.23')
     for (const policy of [pin.replace('@1.0.3>', '@^1.0.3>'), pin.replace('5.10.23', '^5.10.23')]) {
