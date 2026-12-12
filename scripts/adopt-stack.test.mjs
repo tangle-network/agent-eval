@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 import { mergeWhenApproved, plan, prepareBranch, satisfies, install, writePlan } from './adopt-stack.mjs'
@@ -154,6 +154,33 @@ test('published App UI peers stage unchanged admitted siblings before the first 
 }, 240_000)
 
 process.env.GIT_ALLOW_TEST_IDENTITY = '1' // This worker owns only disposable Git fixtures.
+test('adopts a direct interface while a released parent retains its own exact pin', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'adopt-parent-'))
+  const parent = '@tangle-network/agent-core', child = '@tangle-network/agent-interface'
+  const packageManager = JSON.parse(readFileSync(join(here, '..', 'package.json'))).packageManager
+  const workspace = join(root, 'pnpm-workspace.yaml')
+  const pin = `packages: []\noverrides:\n  '${parent}@1.0.3>${child}': 5.10.23\n`
+  const pnpm = (...args) => execFileSync('pnpm', args, { cwd: root, stdio: 'pipe' })
+  try {
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'two-interfaces', private: true, packageManager, dependencies: { [parent]: '1.0.3', [child]: '5.10.41' } }))
+    writeFileSync(workspace, pin)
+    pnpm('install', '--no-frozen-lockfile')
+    const adopt = () => plan(root, [`${child}@5.10.42`])
+    const result = await adopt()
+    writePlan(root, result)
+    install(root, result)
+    pnpm('install', '--frozen-lockfile')
+    expect(readFileSync(workspace, 'utf8')).toBe(pin)
+    expect(resolvedVersions(root, new Map(result.expected))).toContainEqual(expect.objectContaining({ name: child, installed: '5.10.42', locked: '5.10.42', verified: true }))
+    const manifest = realpathSync(join(root, 'node_modules', parent, 'package.json'))
+    expect(installedVersion(root, relative(root, manifest), child)).toBe('5.10.23')
+    for (const policy of [pin.replace('@1.0.3>', '@^1.0.3>'), pin.replace('5.10.23', '^5.10.23')]) {
+      writeFileSync(workspace, policy)
+      await expect(adopt()).rejects.toThrow(/override selector/)
+    }
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 describe('adopt-stack effective workspace delivery', () => {
   test.each(['package.json', 'pnpm-workspace.yaml'])('reconciles %s overrides and rejects installed drift', async (overrideFile) => {
     const brand = '@tangle-network/brand'

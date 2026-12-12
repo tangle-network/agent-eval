@@ -4,6 +4,8 @@ Use [`scripts/adopt-stack.mjs`](../scripts/adopt-stack.mjs) when a producer adop
 
 The selected member's importer supplies locked versions and peer context. Unknown selected versions or an unreadable owning lock refuse. Planning still reads the root manifest, catalog, install constraints and release cohort. Review `result.edits` before applying a plan. Conflicting root `$` override references refuse until reconciled.
 
+An exact override such as `external-parent@1.0.3>@tangle-network/agent-interface: 5.10.23` stays in place when the direct Interface pin moves. This applies only to a parent outside the adoption targets and selected importers. Parent ranges, child ranges and selectors involving a selected parent still require explicit reconciliation. Check both resolutions after the frozen install.
+
 Pass the plan to `writePlan` and `install`. Only selected member pins become install targets. Verify with `resolvedVersions` from [`scripts/adopt-stack-workspace.mjs`](../scripts/adopt-stack-workspace.mjs) using the same selector, then run the consumer's acceptance gate.
 
 The CLI and `adopt-stack.yml` both accept `--consumer` / `consumer`. A blank value omits the selector. Both paths install from the real root and apply the same selector to planning and installed-version checks.
