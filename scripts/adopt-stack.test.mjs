@@ -174,8 +174,10 @@ test('adopts a direct interface while a released parent retains its own exact pi
     expect(resolvedVersions(root, new Map(result.expected))).toContainEqual(expect.objectContaining({ name: child, installed: '5.10.47', locked: '5.10.47', verified: true }))
     const manifest = realpathSync(join(root, 'node_modules', parent, 'package.json'))
     expect(installedVersion(root, relative(root, manifest), child)).toBe('5.10.23')
-    writeFileSync(workspace, pin.replace('@1.0.3>', '@^1.0.3>'))
-    await expect(adopt()).rejects.toThrow(/override selector/)
+    for (const policy of [pin.replace('@1.0.3>', '@^1.0.3>'), pin.replace('5.10.23', '^5.10.23')]) {
+      writeFileSync(workspace, policy)
+      await expect(adopt()).rejects.toThrow(/override selector/)
+    }
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 

@@ -106,7 +106,7 @@ export function lockedVersion(locks, file, section, name) {
 
 const packageOf = (key) => /^(@tangle-network\/[\w.-]+)$/.exec(key)?.[1]
 
-/** Rewrite existing pins only. Qualified/nested override selectors refuse safely. */
+/** Rewrite direct pins only. A separately pinned parent can keep its own resolution. */
 export function constraints(members, workspaceText, targets, edit, acceptsReference) {
   const edits = []
   const change = (file, section, name, spec, path) => {
@@ -129,6 +129,11 @@ export function constraints(members, workspaceText, targets, edit, acceptsRefere
     }
     const name = packageOf(key)
     if (!name) {
+      // An exact override for one external release is independent of the importer.
+      // Changing it would also upgrade that parent's private dependency.
+      const [, parent, child] = /^((?:@[\w.-]+\/)?[\w.-]+)@\d+\.\d+\.\d+>(@tangle-network\/[\w.-]+)$/.exec(key) ?? []
+      if (parent && typeof value === 'string' && exact.test(value) && targets.has(child)
+        && !targets.has(parent) && !members.some(({ pkg }) => pkg.name === parent)) return null
       if ([...targets.keys()].some((n) => key.includes(n))) throw new Error(`${file} ${section} override selector ${key} needs explicit reconciliation; no green plan is possible`)
       return null
     }
