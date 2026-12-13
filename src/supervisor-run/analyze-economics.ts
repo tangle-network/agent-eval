@@ -2,6 +2,7 @@ import { roundDecimal as round } from '../math/round-decimal'
 import { summarizeNumberSeries } from '../statistics'
 import type { Analysis } from './analyze-context'
 import type { SpendFacts, TotalUsd, WorkerTokens } from './analyze-spend'
+import { memberSpend } from './member-spend'
 import { parseJsonl, workerSourceKey } from './source-facts'
 import {
   type DecisionMetrics,
@@ -19,10 +20,9 @@ const NO_CACHE_BREAKDOWN =
   'Runtime recorded cacheBreakdownKnown:false — the provider reported a total without splitting cache reads from writes'
 
 /** One row per worker log, plus the capture gaps of the root and every worker. */
-export function buildPerWorker(a: Analysis, f: SpendFacts, t: TotalUsd): PerWorkerRow[] {
+export function buildPerWorker(a: Analysis): PerWorkerRow[] {
   const { src, gaps, tree, rootId, spawnsForSource, spawnForSource, closeById } = a
-  const { workerUsdById, workerUsdByLabel } = f
-  const { usdLimit } = t
+  const { members } = memberSpend(tree, src)
   const noteCaptureGaps = (
     owner: string,
     captures: SupervisorRunSources['rootWorkspaceCaptures'],
@@ -51,6 +51,9 @@ export function buildPerWorker(a: Analysis, f: SpendFacts, t: TotalUsd): PerWork
     const matchingSpawns = spawnsForSource(w)
     const spawn = spawnForSource(w)
     const close = spawn === null ? null : (closeById.get(spawn.id) ?? null)
+    const usage = spawn === null ? null : members.get(spawn.id)?.own
+    const memberIds = new Set(matchingSpawns.map((candidate) => candidate.id))
+    const prices = Array.from(memberIds, (id) => members.get(id)?.own.usd ?? null)
     const passed = close?.valid ?? f?.passed ?? null
     const matchingRoles = new Set(matchingSpawns.map((candidate) => candidate.role))
     const matchingRuntimes = new Set(matchingSpawns.map((candidate) => candidate.runtime))
@@ -74,18 +77,12 @@ export function buildPerWorker(a: Analysis, f: SpendFacts, t: TotalUsd): PerWork
       failure: close?.reason ?? null,
       infra: close?.infra ?? null,
       wallMs: f?.started != null && f.finishedAt != null ? f.finishedAt - f.started : journalWallMs,
-      tokensIn:
-        w.tokensIn ??
-        (close?.hasSpend === true && close.spend.tokensKnown ? close.spend.tokens.input : null),
-      tokensOut:
-        w.tokensOut ??
-        (close?.hasSpend === true && close.spend.tokensKnown ? close.spend.tokens.output : null),
+      tokensIn: w.tokensIn ?? usage?.tokens_in ?? null,
+      tokensOut: w.tokensOut ?? usage?.tokens_out ?? null,
       usd:
-        usdLimit !== null
-          ? null
-          : w.workerId === undefined
-            ? (workerUsdByLabel.get(w.label) ?? null)
-            : (workerUsdById.get(w.workerId) ?? null),
+        prices.length > 0 && prices.every((price): price is number => price !== null)
+          ? prices.reduce((total, price) => total + price, 0)
+          : null,
       patchBytes: w.patchBytes ?? f?.finishedPatchBytes ?? null,
       passed,
       score: close?.score ?? f?.score ?? null,

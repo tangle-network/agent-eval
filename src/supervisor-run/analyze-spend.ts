@@ -27,24 +27,6 @@ export function collectSpendFacts(a: Analysis) {
   const journalWorkerUsd = rootChildSpends
     .filter((close) => close.spend.usdKnown)
     .reduce((a, c) => a + c.spend.usd, 0)
-  const usdUnknownIds = new Set(
-    workerCloses.filter((close) => close.hasSpend && !close.spend.usdKnown).map((c) => c.id),
-  )
-  const workerUsdById = new Map<string, number>()
-  for (const c of workerCloses) {
-    if (usdUnknownIds.has(c.id)) continue
-    workerUsdById.set(c.id, (workerUsdById.get(c.id) ?? 0) + c.spend.usd)
-  }
-  const labelById = new Map(workerSpawns.map((spawn) => [spawn.id, spawn.label]))
-  const usdUnknownLabels = new Set(
-    [...usdUnknownIds].map((id) => labelById.get(id)).filter((l): l is string => l !== undefined),
-  )
-  const workerUsdByLabel = new Map<string, number>()
-  for (const close of workerCloses) {
-    const label = labelById.get(close.id)
-    if (label === undefined || usdUnknownLabels.has(label)) continue
-    workerUsdByLabel.set(label, (workerUsdByLabel.get(label) ?? 0) + close.spend.usd)
-  }
   const brainUsdUnknownNodes =
     tree.brain.usdUnknownCount > 0 && rootId !== null ? ([rootId] as const) : []
   const brainTokensUnknownNodes =
@@ -98,8 +80,6 @@ export function collectSpendFacts(a: Analysis) {
     journalWorkerIn,
     journalWorkerOut,
     journalWorkerUsd,
-    workerUsdById,
-    workerUsdByLabel,
     usdKnownRecords,
     usdUnknownRecords,
     usdUnknownNodes,

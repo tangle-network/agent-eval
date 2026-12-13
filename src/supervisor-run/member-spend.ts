@@ -1,0 +1,95 @@
+import { type CloseRow, foldSpend, type MeteredRow, type SupervisorTreeFacts } from './source-facts'
+import type { SupervisorRunSources, WorkerLogSource } from './types'
+
+function measuredUsage(
+  sum: ReturnType<typeof foldSpend>,
+  priced: boolean,
+  counted = true,
+  worker?: WorkerLogSource,
+) {
+  return {
+    tokens_in: worker?.tokensIn ?? (counted && sum.inputKnown ? sum.tokensIn : null),
+    tokens_out: worker?.tokensOut ?? (counted && sum.outputKnown ? sum.tokensOut : null),
+    cache_read: worker?.cacheRead ?? (counted && sum.cacheReadKnown ? sum.cacheRead : null),
+    cache_write: worker?.cacheWrite ?? (counted && sum.cacheWriteKnown ? sum.cacheWrite : null),
+    usd: priced && sum.usdKnownCount > 0 && sum.usdUnknownCount === 0 ? sum.usd : null,
+  }
+}
+
+interface MemberSpend {
+  own: ReturnType<typeof measuredUsage>
+  subtree: ReturnType<typeof measuredUsage> | null
+  driver: boolean
+  close?: CloseRow
+  source?: WorkerLogSource
+}
+
+/** A node's invocation receipts and, separately, the accounting receipts for its subtree. */
+export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSources) {
+  const limits = sources.limits.perInvocation ?? sources.limits
+  const priced = limits.spendUsd === null
+  const root = measuredUsage(tree.brain, priced, limits.managerTokens === null)
+  const metersById = new Map<string, MeteredRow[]>()
+  for (const row of tree.meteredRows) {
+    const rows = metersById.get(row.id)
+    if (rows) rows.push(row)
+    else metersById.set(row.id, [row])
+  }
+  const parents = new Set(tree.workerSpawns.map((s) => s.parent))
+  const closes = new Map<string, CloseRow>()
+  const repeatedCloses = new Set<string>()
+  for (const close of tree.workerCloses) {
+    if (closes.has(close.id)) repeatedCloses.add(close.id)
+    closes.set(close.id, close)
+  }
+  const logsById = new Map((sources.workers ?? []).map((w) => [w.workerId, w]))
+  const logsByLabel = new Map(
+    (sources.workers ?? []).filter((w) => w.workerId === undefined).map((w) => [w.label, w]),
+  )
+  const seenLabels = new Set<string>()
+  const repeatedLabels = new Set<string>()
+  for (const { label } of tree.workerSpawns) {
+    if (seenLabels.has(label)) repeatedLabels.add(label)
+    seenLabels.add(label)
+  }
+  const members = new Map<string, MemberSpend>()
+  for (const spawn of tree.workerSpawns) {
+    const close = closes.get(spawn.id)
+    const settled = close?.hasSpend && !repeatedCloses.has(spawn.id) ? [close] : []
+    const source = logsById.get(spawn.id) ?? logsByLabel.get(spawn.label)
+    // A label-only log for repeated spawns cannot attribute its tokens to one invocation.
+    const worker =
+      source?.workerId === undefined && repeatedLabels.has(spawn.label) ? undefined : source
+    const meters = metersById.get(spawn.id) ?? []
+    const driver =
+      spawn.ownedTreeRoot !== undefined ||
+      parents.has(spawn.id) ||
+      spawn.role === 'supervisor' ||
+      meters.length > 0
+    if (!driver) {
+      const own = measuredUsage(foldSpend(settled), priced, true, worker)
+      members.set(spawn.id, { own, subtree: own, driver, close, source })
+      continue
+    }
+
+    // A nested driver meters each turn in its own tree. Its parent re-homes
+    // inference under the same id and settles the work delegated below it.
+    const parentTree = tree.spawnTrees.get(spawn.id)
+    const ownedTree = spawn.ownedTreeRoot ?? spawn.id
+    const scoped =
+      parentTree != null && parentTree !== ownedTree && meters.every((row) => row.tree !== null)
+    const own = scoped ? meters.filter((r) => r.tree === ownedTree) : []
+    const rehomed = scoped ? meters.filter((r) => r.tree === parentTree) : []
+    members.set(spawn.id, {
+      own: measuredUsage(foldSpend(own), priced, true, worker),
+      subtree:
+        settled.length > 0 && rehomed.length > 0
+          ? measuredUsage(foldSpend([...settled, ...rehomed]), priced)
+          : null,
+      close,
+      source,
+      driver,
+    })
+  }
+  return { root, members }
+}
