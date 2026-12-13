@@ -591,6 +591,8 @@ export interface MeteredRow {
   tree: string | null
   spend: SpendLike
   at: number | null
+  /** This tree, node, meter sequence and timestamp already occurred in the journal. */
+  repeated?: true
 }
 
 /** What the journal rows add up to: spawn and close rows, the root, and the rows set aside. */
@@ -615,6 +617,7 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
   const dialectsSeen = new Set<JournalRowDialect>()
   const resourceRecords: ResourceSpendRecord[] = []
   const meteredRows: MeteredRow[] = []
+  const metersSeen = new Set<string>()
   const spawnTrees = new Map<string, string | null>()
   for (const [sourceRow, row] of events.entries()) {
     const expanded = expandJournalEventGroup(row)
@@ -667,7 +670,16 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
       } else if (kind === 'metered') {
         // Deferred: rows are attributed after the loop, once the root is known, so a metered
         // event that precedes the root spawn is never misattributed.
-        meteredRows.push({ id, tree, spend: readSpend(ev.spend), at: ms(ev.at) })
+        const at = ms(ev.at)
+        const meter: MeteredRow = { id, tree, spend: readSpend(ev.spend), at }
+        // A scoped meter sequence can restart after resume. Never collapse equal
+        // amounts, separate trees or a later turn with a reused sequence.
+        if (tree !== null && Number.isSafeInteger(ev.seq) && at !== null) {
+          const key = JSON.stringify([tree, id, ev.seq, at])
+          if (metersSeen.has(key)) meter.repeated = true
+          metersSeen.add(key)
+        }
+        meteredRows.push(meter)
       } else {
         // `TREE_EVENT_KINDS` and these branches are one contract: adding a kind to the set
         // without a branch here would silently drop its rows, which is the defect this
@@ -691,7 +703,9 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
 }
 
 /** Fold disjoint receipts, keeping completeness per channel alongside the observed sum. */
-export function foldSpend(rows: readonly { spend: SpendLike }[]): SupervisorTreeFacts['brain'] {
+export function foldSpend(
+  rows: readonly { spend: SpendLike; repeated?: true }[],
+): SupervisorTreeFacts['brain'] {
   let tokensIn = 0
   let tokensOut = 0
   let cacheRead = 0
@@ -705,7 +719,8 @@ export function foldSpend(rows: readonly { spend: SpendLike }[]): SupervisorTree
   let outputKnown = rows.length > 0
   let cacheReadKnown = rows.length > 0
   let cacheWriteKnown = rows.length > 0
-  for (const { spend } of rows) {
+  for (const row of rows) {
+    const spend = row.repeated ? readSpend(null) : row.spend
     const { tokens } = spend
     if (tokens.inputKnown) tokensIn += tokens.input
     if (tokens.outputKnown) tokensOut += tokens.output

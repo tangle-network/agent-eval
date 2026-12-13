@@ -13,7 +13,7 @@ export function collectSpendFacts(a: Analysis) {
   // DID report. So each channel sums only the reporting records and names the rest.
   const childMeterGap =
     ambiguous.size > 0
-      ? `${ambiguous.size} child invocation(s) have repeated spawn or close records`
+      ? `${ambiguous.size} invocation(s) have repeated journal records`
       : missingChildMeters.size > 0
         ? `${missingChildMeters.size} child driver(s) lack a meter in the parent tree`
         : null

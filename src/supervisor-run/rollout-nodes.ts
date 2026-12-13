@@ -273,7 +273,7 @@ function rootRolloutNode(ctx: RolloutContext): RolloutLine | null {
         verify_pass: typeof result?.verify_pass === 'boolean' ? result.verify_pass : null,
         started_at: tree.startedAt,
         completed_at: tree.completedAt,
-        workers_spawned: tree.workerSpawns.length,
+        workers_spawned: ctx.spend.spawns.size,
         brain_metered_events: tree.brain.meteredCount,
         runtime: rootSpawn?.runtime ?? null,
         profile_digest: rootSpawn?.profileDigest ?? null,
@@ -473,7 +473,14 @@ export function supervisorRunRolloutLinesFromFacts(
   const nodes: RolloutLine[] = []
   const root = rootRolloutNode(ctx)
   if (root) nodes.push(root)
-  for (const spawn of tree.workerSpawns) {
+  for (const nodeId of ctx.spend.ambiguous) {
+    gaps.push({
+      code: 'source-row-malformed',
+      message: `repeated journal records make the cost of ${JSON.stringify(nodeId)} ambiguous`,
+      nodeId,
+    })
+  }
+  for (const spawn of ctx.spend.spawns.values()) {
     const node = workerRolloutNode(ctx, spawn)
     if (node) nodes.push(node)
   }

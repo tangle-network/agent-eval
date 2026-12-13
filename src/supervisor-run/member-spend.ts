@@ -1,4 +1,10 @@
-import { type CloseRow, foldSpend, type MeteredRow, type SupervisorTreeFacts } from './source-facts'
+import {
+  type CloseRow,
+  foldSpend,
+  type MeteredRow,
+  type SpawnRow,
+  type SupervisorTreeFacts,
+} from './source-facts'
 import type { SupervisorRunSources, WorkerLogSource } from './types'
 
 function measuredUsage(
@@ -30,14 +36,15 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
   const priced = limits.spendUsd === null
   const root = measuredUsage(tree.brain, priced, limits.managerTokens === null)
   const metersById = new Map<string, MeteredRow[]>()
+  const ambiguous = new Set<string>()
   for (const row of tree.meteredRows) {
+    if (row.repeated) ambiguous.add(row.id)
     const rows = metersById.get(row.id)
     if (rows) rows.push(row)
     else metersById.set(row.id, [row])
   }
   const parents = new Set(tree.workerSpawns.map((s) => s.parent))
   const closes = new Map<string, CloseRow>()
-  const ambiguous = new Set<string>()
   for (const close of tree.workerCloses) {
     if (closes.has(close.id)) ambiguous.add(close.id)
     closes.set(close.id, close)
@@ -48,7 +55,11 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
   )
   const seenLabels = new Set<string>()
   const repeatedLabels = new Set<string>()
-  for (const { label } of tree.workerSpawns) {
+  const spawns = new Map<string, SpawnRow>()
+  for (const spawn of tree.workerSpawns) {
+    const { id, label } = spawn
+    if (spawns.has(id)) ambiguous.add(id)
+    else spawns.set(id, spawn)
     if (seenLabels.has(label)) repeatedLabels.add(label)
     seenLabels.add(label)
   }
@@ -56,14 +67,8 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
   const rootChildCloses: CloseRow[] = []
   const childMeters: MeteredRow[] = []
   const missingChildMeters = new Set<string>()
-  for (const spawn of tree.workerSpawns) {
-    if (members.has(spawn.id)) {
-      ambiguous.add(spawn.id)
-      continue
-    }
-    const close = ambiguous.has(spawn.id) ? undefined : closes.get(spawn.id)
-    if (close && spawn.parent === tree.rootId) rootChildCloses.push(close)
-    const settled = close?.hasSpend ? [close] : []
+  for (const spawn of spawns.values()) {
+    const close = closes.get(spawn.id)
     const source = logsById.get(spawn.id) ?? logsByLabel.get(spawn.label)
     // A label-only log for repeated spawns cannot attribute its tokens to one invocation.
     const worker =
@@ -74,6 +79,13 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
       parents.has(spawn.id) ||
       spawn.role === 'supervisor' ||
       meters.length > 0
+    if (ambiguous.has(spawn.id)) {
+      const own = measuredUsage(foldSpend([]), false)
+      members.set(spawn.id, { own, subtree: null, driver, source })
+      continue
+    }
+    if (close && spawn.parent === tree.rootId) rootChildCloses.push(close)
+    const settled = close?.hasSpend ? [close] : []
     if (!driver) {
       const own = measuredUsage(foldSpend(settled), priced, true, worker)
       members.set(spawn.id, { own, subtree: own, driver, close, source })
@@ -107,5 +119,5 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
       driver,
     })
   }
-  return { root, members, rootChildCloses, childMeters, missingChildMeters, ambiguous }
+  return { root, members, spawns, rootChildCloses, childMeters, missingChildMeters, ambiguous }
 }

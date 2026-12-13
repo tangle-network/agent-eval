@@ -71,6 +71,7 @@ export function buildPerWorker(a: Analysis): PerWorkerRow[] {
     const close = spawn === null ? null : (closeById.get(spawn.id) ?? null)
     const usage = spawn === null ? null : members.get(spawn.id)?.own
     const memberIds = new Set(matchingSpawns.map((candidate) => candidate.id))
+    const ambiguous = matchingSpawns.some((candidate) => a.spend.ambiguous.has(candidate.id))
     const prices = Array.from(memberIds, (id) => members.get(id)?.own.usd ?? null)
     const passed = close?.valid ?? f?.passed ?? null
     const matchingRoles = new Set(matchingSpawns.map((candidate) => candidate.role))
@@ -95,8 +96,8 @@ export function buildPerWorker(a: Analysis): PerWorkerRow[] {
       failure: close?.reason ?? null,
       infra: close?.infra ?? null,
       wallMs: f?.started != null && f.finishedAt != null ? f.finishedAt - f.started : journalWallMs,
-      tokensIn: w.tokensIn ?? usage?.tokens_in ?? null,
-      tokensOut: w.tokensOut ?? usage?.tokens_out ?? null,
+      tokensIn: ambiguous ? null : (w.tokensIn ?? usage?.tokens_in ?? null),
+      tokensOut: ambiguous ? null : (w.tokensOut ?? usage?.tokens_out ?? null),
       usd:
         prices.length > 0 && prices.every((price): price is number => price !== null)
           ? prices.reduce((total, price) => total + price, 0)

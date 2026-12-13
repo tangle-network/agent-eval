@@ -429,14 +429,22 @@ describe('organization features read the run record', () => {
       expect(isUnavailable(economics.workers.cacheRead)).toBe(true)
       expect(isUnavailable(economics.totalUsd)).toBe(true)
       expect(economics.spend.journalDerived.unknownNodes).toEqual([lead])
-      // Replay the lead spawn or the solo worker's close after the reader sets limits.
-      for (const duplicate of [journal[4], journal.at(-1)]) {
-        const replay = analyzeSupervisorRunSources({
-          ...sources,
-          journal: `${sources.journal}${duplicate}\n`,
-        }).economics
+      // Replay the lead's spawn, owned meter, transfer or close after reading source limits.
+      const debits = journal.filter((line) => {
+        const { event } = JSON.parse(line)
+        return event?.id === lead && ['spawned', 'metered', 'settled'].includes(event.kind)
+      })
+      expect(debits).toHaveLength(5)
+      for (const duplicate of debits) {
+        const copy = { ...sources, journal: `${sources.journal}${duplicate}\n` }
+        const replay = analyzeSupervisorRunSources(copy).economics
         expect(isUnavailable(replay.workers.tokensIn)).toBe(true)
         expect(isUnavailable(replay.spend.journalDerived.usd)).toBe(true)
+        const { nodes, gaps } = supervisorRunRolloutLines(copy)
+        const leads = nodes.filter((node) => node.rollout_id === lead)
+        expect(leads).toHaveLength(1)
+        expect(leads[0]?.cost.tokens_in).toBeNull()
+        expect(gaps.some((gap) => gap.code === 'source-row-malformed')).toBe(true)
       }
       if (isUnavailable(workers)) throw new Error(workers.unavailable)
       expect(workers.find((worker) => worker.workerId === lead)).toMatchObject({
