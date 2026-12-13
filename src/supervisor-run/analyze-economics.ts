@@ -2,7 +2,6 @@ import { roundDecimal as round } from '../math/round-decimal'
 import { summarizeNumberSeries } from '../statistics'
 import type { Analysis } from './analyze-context'
 import type { SpendFacts, TotalUsd, WorkerTokens } from './analyze-spend'
-import { memberSpend } from './member-spend'
 import { parseJsonl, workerSourceKey } from './source-facts'
 import {
   type DecisionMetrics,
@@ -14,15 +13,34 @@ import {
   unavailable,
 } from './types'
 
-const NO_CACHE_COUNTERS = 'the journal carries no cache-token counters for this role'
+const NO_CACHE_COUNTERS = 'at least one input receipt lacks this cache counter'
 
 const NO_CACHE_BREAKDOWN =
   'Runtime recorded cacheBreakdownKnown:false — the provider reported a total without splitting cache reads from writes'
 
+function cacheTokens(
+  journal: SpendFacts['workerSpend'],
+  field: 'cacheRead' | 'cacheWrite',
+  limit: string | null,
+  sessions?: WorkerTokens['sq'],
+) {
+  if (limit !== null) return unavailable(limit)
+  if (!journal.cacheBreakdownKnown) return unavailable(NO_CACHE_BREAKDOWN)
+  const measured = field === 'cacheRead' ? journal.cacheReadKnown : journal.cacheWriteKnown
+  const joined = sessions?.[field]
+  if (
+    (!measured && (journal.tokensIn > 0 || journal.tokensUnknownCount > 0)) ||
+    (joined === undefined && (!measured || (sessions?.input ?? 0) > 0))
+  ) {
+    return unavailable(NO_CACHE_COUNTERS)
+  }
+  return journal[field] + (joined ?? 0)
+}
+
 /** One row per worker log, plus the capture gaps of the root and every worker. */
 export function buildPerWorker(a: Analysis): PerWorkerRow[] {
   const { src, gaps, tree, rootId, spawnsForSource, spawnForSource, closeById } = a
-  const { members } = memberSpend(tree, src)
+  const { members } = a.spend
   const noteCaptureGaps = (
     owner: string,
     captures: SupervisorRunSources['rootWorkspaceCaptures'],
@@ -98,6 +116,7 @@ function buildBrainSpend(a: Analysis, f: SpendFacts, t: TotalUsd): EconomicsMetr
   const { brainTokensUnreported, brainUsdUnreported } = f
   const { usdLimit } = t
   const managerTokenLimit = src.limits.managerTokens
+  const cacheLimit = managerTokenLimit ?? (!haveJournal ? journalMissing : brainTokensUnreported)
   return {
     tokensIn:
       managerTokenLimit !== null
@@ -123,30 +142,8 @@ function buildBrainSpend(a: Analysis, f: SpendFacts, t: TotalUsd): EconomicsMetr
           : brainUsdUnreported !== null
             ? unavailable(brainUsdUnreported)
             : round(tree.brain.usd, 6),
-    cacheRead:
-      managerTokenLimit !== null
-        ? unavailable(managerTokenLimit)
-        : !haveJournal
-          ? unavailable(journalMissing)
-          : brainTokensUnreported !== null
-            ? unavailable(brainTokensUnreported)
-            : !tree.brain.hasCache
-              ? unavailable(NO_CACHE_COUNTERS)
-              : tree.brain.cacheBreakdownKnown
-                ? tree.brain.cacheRead
-                : unavailable(NO_CACHE_BREAKDOWN),
-    cacheWrite:
-      managerTokenLimit !== null
-        ? unavailable(managerTokenLimit)
-        : !haveJournal
-          ? unavailable(journalMissing)
-          : brainTokensUnreported !== null
-            ? unavailable(brainTokensUnreported)
-            : !tree.brain.hasCache
-              ? unavailable(NO_CACHE_COUNTERS)
-              : tree.brain.cacheBreakdownKnown
-                ? tree.brain.cacheWrite
-                : unavailable(NO_CACHE_BREAKDOWN),
+    cacheRead: cacheTokens(tree.brain, 'cacheRead', cacheLimit),
+    cacheWrite: cacheTokens(tree.brain, 'cacheWrite', cacheLimit),
     source:
       managerTokenLimit ??
       (haveJournal
@@ -170,21 +167,12 @@ function buildWorkerSpend(
   const { rootChildSpends, workerUsdUnknownNodes, journalWorkerUsd, workerUsdUnreported } = f
   const { usdLimit } = t
   const { sq, workerTokenLimit, workerIn, workerOut } = w
+  const source = a.spend.childMeters.length ? 'journal spend with meters' : 'journal settled spend'
   return {
     tokensIn: workerIn,
     tokensOut: workerOut,
-    cacheRead:
-      workerTokenLimit !== null
-        ? unavailable(workerTokenLimit)
-        : sq?.cacheRead !== undefined
-          ? sq.cacheRead
-          : unavailable(NO_CACHE_COUNTERS),
-    cacheWrite:
-      workerTokenLimit !== null
-        ? unavailable(workerTokenLimit)
-        : sq?.cacheWrite !== undefined
-          ? sq.cacheWrite
-          : unavailable(NO_CACHE_COUNTERS),
+    cacheRead: cacheTokens(f.workerSpend, 'cacheRead', workerTokenLimit, sq),
+    cacheWrite: cacheTokens(f.workerSpend, 'cacheWrite', workerTokenLimit, sq),
     usd:
       usdLimit !== null
         ? unavailable(usdLimit)
@@ -197,8 +185,8 @@ function buildWorkerSpend(
       workerTokenLimit !== null
         ? workerTokenLimit
         : sq !== null
-          ? `journal settled spend + ${sq.store} sessions (n=${sq.sessions})`
-          : `journal settled spend only — ${src.harnessMissingReason ?? 'harness session store unavailable'}`
+          ? `${source} + ${sq.store} sessions (n=${sq.sessions})`
+          : `${source} only — ${src.harnessMissingReason ?? 'harness session store unavailable'}`
     }${
       workerUsdUnknownNodes.length > 0 && workerUsdUnknownNodes.length < rootChildSpends.length
         ? ` — ${workerUsdUnknownNodes.length} unpriced`

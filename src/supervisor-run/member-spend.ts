@@ -16,7 +16,7 @@ function measuredUsage(
   }
 }
 
-interface MemberSpend {
+export interface MemberSpend {
   own: ReturnType<typeof measuredUsage>
   subtree: ReturnType<typeof measuredUsage> | null
   driver: boolean
@@ -53,6 +53,8 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
     seenLabels.add(label)
   }
   const members = new Map<string, MemberSpend>()
+  const childMeters: MeteredRow[] = []
+  const missingChildMeters = new Set<string>()
   for (const spawn of tree.workerSpawns) {
     const close = closes.get(spawn.id)
     const settled = close?.hasSpend && !repeatedCloses.has(spawn.id) ? [close] : []
@@ -80,6 +82,14 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
       parentTree != null && parentTree !== ownedTree && meters.every((row) => row.tree !== null)
     const own = scoped ? meters.filter((r) => r.tree === ownedTree) : []
     const rehomed = scoped ? meters.filter((r) => r.tree === parentTree) : []
+    // The top-level account includes only transfers into its tree. Summing
+    // each driver's own meter as well would count nested calls twice.
+    if (spawn.parent === tree.rootId) {
+      childMeters.push(...rehomed)
+      if (!rehomed.length && (spawn.ownedTreeRoot !== undefined || meters.length > 0)) {
+        missingChildMeters.add(spawn.id)
+      }
+    }
     members.set(spawn.id, {
       own: measuredUsage(foldSpend(own), priced, true, worker),
       subtree:
@@ -91,5 +101,5 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
       driver,
     })
   }
-  return { root, members }
+  return { root, members, childMeters, missingChildMeters }
 }

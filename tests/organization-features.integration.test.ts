@@ -407,6 +407,7 @@ describe('organization features read the run record', () => {
         row(owned, { kind: 'spawned', id: `${lead}:s0`, label: 'member', parent: lead }),
         row(owned, { kind: 'execution-input', id: lead, taskRef }),
         row(owned, { kind: 'metered', id: lead, spend: inference }),
+        row(owned, { kind: 'metered', id: lead, accountingOnly: true, spend: tokens(0, 0) }),
         row(owned, { kind: 'execution-result', id: lead, outRef }),
         row(owned, { kind: 'settled', id: `${lead}:s0`, status: 'done', spent: tokens(100, 10) }),
         row(root, {
@@ -421,7 +422,13 @@ describe('organization features read the run record', () => {
       ]
       await writeFile(join(dir, 'spawn-journal.jsonl'), `${journal.join('\n')}\n`)
       const sources = await readRuntimeSupervisorRun(dir)
-      const workers = analyzeSupervisorRunSources(sources).economics.perWorker
+      const { economics } = analyzeSupervisorRunSources(sources)
+      const workers = economics.perWorker
+      expect(economics.workers).toMatchObject({ tokensIn: 4_265_903, tokensOut: 36_561 })
+      // Both leaves have measured prompt tokens but no cache receipts.
+      expect(isUnavailable(economics.workers.cacheRead)).toBe(true)
+      expect(isUnavailable(economics.totalUsd)).toBe(true)
+      expect(economics.spend.journalDerived.unknownNodes).toEqual([lead])
       if (isUnavailable(workers)) throw new Error(workers.unavailable)
       expect(workers.find((worker) => worker.workerId === lead)).toMatchObject({
         tokensIn: 4_265_753,
@@ -540,6 +547,12 @@ describe('organization features read the run record', () => {
       usdKnown: false,
     })
     expect(costs([...rows, incomplete]).d).toMatchObject(absent)
+    const partial = meter('d', { tokens: { input: 0, output: 0, tokensKnown: false }, usd: 0 })
+    expect(costs([...rows, partial]).d).toMatchObject({
+      tokens_in: null,
+      tokens_out: null,
+      cache_read: null,
+    })
   })
 
   it('reads a supervision tree written as rollout rows', async () => {

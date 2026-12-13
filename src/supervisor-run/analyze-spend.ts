@@ -1,6 +1,6 @@
 import { roundDecimal as round } from '../math/round-decimal'
 import type { Analysis } from './analyze-context'
-import { asRecord } from './source-facts'
+import { asRecord, foldSpend } from './source-facts'
 import { type Measured, type SpendMeasurements, unavailable } from './types'
 
 /** Spend records of the root and its children, split into reporting and unreporting. */
@@ -14,27 +14,26 @@ export function collectSpendFacts(a: Analysis) {
   // HAPPENED but no provider receipt covered its price or its tokens. Folding such a record
   // in prices unreported work at zero; dropping the whole channel discards every record that
   // DID report. So each channel sums only the reporting records and names the rest.
-  const rootChildSpends = rootChildCloses.filter((close) => close.hasSpend)
+  const { childMeters, missingChildMeters } = a.spend
+  const childMeterGap =
+    missingChildMeters.size > 0
+      ? `${missingChildMeters.size} child driver(s) lack a meter in the parent tree`
+      : null
+  const rootChildSpends = [...rootChildCloses.filter((close) => close.hasSpend), ...childMeters]
+  const workerSpend = foldSpend(rootChildSpends)
   const workerUsdUnknownNodes = rootChildSpends
     .filter((close) => !close.spend.usdKnown)
     .map((close) => close.id)
   const workerTokensUnknownNodes = rootChildSpends
     .filter((close) => !close.spend.tokensKnown)
     .map((close) => close.id)
-  const workerTokenSpends = rootChildSpends.filter((close) => close.spend.tokensKnown)
-  const journalWorkerIn = workerTokenSpends.reduce((a, c) => a + c.spend.tokens.input, 0)
-  const journalWorkerOut = workerTokenSpends.reduce((a, c) => a + c.spend.tokens.output, 0)
-  const journalWorkerUsd = rootChildSpends
-    .filter((close) => close.spend.usdKnown)
-    .reduce((a, c) => a + c.spend.usd, 0)
   const brainUsdUnknownNodes =
     tree.brain.usdUnknownCount > 0 && rootId !== null ? ([rootId] as const) : []
   const brainTokensUnknownNodes =
     tree.brain.tokensUnknownCount > 0 && rootId !== null ? ([rootId] as const) : []
-  const usdKnownRecords =
-    tree.brain.usdKnownCount + rootChildSpends.filter((close) => close.spend.usdKnown).length
-  const usdUnknownRecords = tree.brain.usdUnknownCount + workerUsdUnknownNodes.length
-  const usdUnknownNodes = [...brainUsdUnknownNodes, ...workerUsdUnknownNodes]
+  const usdKnownRecords = tree.brain.usdKnownCount + workerSpend.usdKnownCount
+  const usdUnknownRecords = tree.brain.usdUnknownCount + workerSpend.usdUnknownCount
+  const usdUnknownNodes = [...new Set([...brainUsdUnknownNodes, ...workerUsdUnknownNodes])]
   // The named nodes are what makes the gap actionable, but a fleet run can have hundreds,
   // and this string lands in a report line. Name the first few and count the rest.
   const NAMED_NODE_LIMIT = 5
@@ -77,9 +76,9 @@ export function collectSpendFacts(a: Analysis) {
     rootChildSpends,
     workerUsdUnknownNodes,
     workerTokensUnknownNodes,
-    journalWorkerIn,
-    journalWorkerOut,
-    journalWorkerUsd,
+    workerSpend,
+    childMeterGap,
+    journalWorkerUsd: workerSpend.usd,
     usdKnownRecords,
     usdUnknownRecords,
     usdUnknownNodes,
@@ -98,17 +97,12 @@ export function collectSpendFacts(a: Analysis) {
 /** Worker token totals: journal spend plus harness session counts, or the reason they are absent. */
 export function measureWorkerTokens(a: Analysis, f: SpendFacts) {
   const { src, gap, haveJournal } = a
-  const {
-    rootChildSpends,
-    workerTokensUnknownNodes,
-    journalWorkerIn,
-    journalWorkerOut,
-    unreportedTokens,
-  } = f
+  const { rootChildSpends, workerTokensUnknownNodes, workerSpend, unreportedTokens } = f
+  const { tokensIn: journalWorkerIn, tokensOut: journalWorkerOut } = workerSpend
   const sq = src.harnessWorkerTokens
   const harnessGapReason =
     src.harnessMissingReason ?? 'harness session store unavailable and journal settled spend is 0'
-  const workerTokenLimit = src.limits.workerTokens
+  const workerTokenLimit = src.limits.workerTokens ?? f.childMeterGap
   const workerTokensUnreported =
     workerTokensUnknownNodes.length === 0
       ? null
@@ -155,7 +149,7 @@ export function measureTotalUsd(a: Analysis, f: SpendFacts) {
   const closeUsd = stateUsd ?? resultCloseUsd
   // A store that logs tokens but never a price yields usd 0 from every sum. That
   // 0 is the store's silence, not a free run, so the limit outranks the sum.
-  const usdLimit = src.limits.spendUsd
+  const usdLimit = src.limits.spendUsd ?? f.childMeterGap
   // The close record carries its own completeness flag: `spentTotal.usdKnown: false` means
   // Runtime priced part of the run from a catalog, so the number is a floor, not a total.
   const closeUsdUnreported =

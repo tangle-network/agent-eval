@@ -112,7 +112,9 @@ function readSpend(v: unknown): SpendLike {
   const cacheRead = recordedAmount(tok.cacheRead ?? tok.cache_read)
   const cacheWrite = recordedAmount(tok.cacheWrite ?? tok.cache_write)
   const usd = recordedAmount(rec.usd)
-  const counted = rec.tokensKnown === undefined || rec.tokensKnown === true
+  const counted =
+    (rec.tokensKnown === undefined || rec.tokensKnown === true) &&
+    (tok.tokensKnown === undefined || tok.tokensKnown === true)
   const breakdownKnown = tok.cacheBreakdownKnown === undefined || tok.cacheBreakdownKnown === true
   return {
     tokens: {
@@ -693,8 +695,12 @@ export function foldSpend(rows: readonly { spend: SpendLike }[]) {
     if (tokens.cacheWriteKnown) cacheWrite += tokens.cacheWrite
     inputKnown &&= tokens.inputKnown
     outputKnown &&= tokens.outputKnown
-    cacheReadKnown &&= tokens.cacheReadKnown
-    cacheWriteKnown &&= tokens.cacheWriteKnown
+    // A zero-input bookkeeping debit has no prompt to classify. It cannot erase
+    // another turn's cache receipt, or establish a cache counter on its own.
+    const noPrompt =
+      spend.tokensKnown && tokens.input === 0 && !tokens.hasCache && tokens.breakdownKnown
+    cacheReadKnown &&= tokens.cacheReadKnown || noPrompt
+    cacheWriteKnown &&= tokens.cacheWriteKnown || noPrompt
     hasCache ||= tokens.hasCache
     cacheBreakdownKnown &&= tokens.breakdownKnown
     if (spend.tokensKnown) tokensKnownCount++
@@ -711,8 +717,8 @@ export function foldSpend(rows: readonly { spend: SpendLike }[]) {
     usd,
     inputKnown,
     outputKnown,
-    cacheReadKnown,
-    cacheWriteKnown,
+    cacheReadKnown: hasCache && cacheReadKnown,
+    cacheWriteKnown: hasCache && cacheWriteKnown,
     hasCache,
     cacheBreakdownKnown,
     tokensKnownCount,
