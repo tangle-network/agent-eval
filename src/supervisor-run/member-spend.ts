@@ -37,9 +37,9 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
   }
   const parents = new Set(tree.workerSpawns.map((s) => s.parent))
   const closes = new Map<string, CloseRow>()
-  const repeatedCloses = new Set<string>()
+  const ambiguous = new Set<string>()
   for (const close of tree.workerCloses) {
-    if (closes.has(close.id)) repeatedCloses.add(close.id)
+    if (closes.has(close.id)) ambiguous.add(close.id)
     closes.set(close.id, close)
   }
   const logsById = new Map((sources.workers ?? []).map((w) => [w.workerId, w]))
@@ -53,11 +53,17 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
     seenLabels.add(label)
   }
   const members = new Map<string, MemberSpend>()
+  const rootChildCloses: CloseRow[] = []
   const childMeters: MeteredRow[] = []
   const missingChildMeters = new Set<string>()
   for (const spawn of tree.workerSpawns) {
-    const close = closes.get(spawn.id)
-    const settled = close?.hasSpend && !repeatedCloses.has(spawn.id) ? [close] : []
+    if (members.has(spawn.id)) {
+      ambiguous.add(spawn.id)
+      continue
+    }
+    const close = ambiguous.has(spawn.id) ? undefined : closes.get(spawn.id)
+    if (close && spawn.parent === tree.rootId) rootChildCloses.push(close)
+    const settled = close?.hasSpend ? [close] : []
     const source = logsById.get(spawn.id) ?? logsByLabel.get(spawn.label)
     // A label-only log for repeated spawns cannot attribute its tokens to one invocation.
     const worker =
@@ -101,5 +107,5 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
       driver,
     })
   }
-  return { root, members, childMeters, missingChildMeters }
+  return { root, members, rootChildCloses, childMeters, missingChildMeters, ambiguous }
 }

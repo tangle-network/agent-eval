@@ -429,6 +429,15 @@ describe('organization features read the run record', () => {
       expect(isUnavailable(economics.workers.cacheRead)).toBe(true)
       expect(isUnavailable(economics.totalUsd)).toBe(true)
       expect(economics.spend.journalDerived.unknownNodes).toEqual([lead])
+      // Replay the lead spawn or the solo worker's close after the reader sets limits.
+      for (const duplicate of [journal[4], journal.at(-1)]) {
+        const replay = analyzeSupervisorRunSources({
+          ...sources,
+          journal: `${sources.journal}${duplicate}\n`,
+        }).economics
+        expect(isUnavailable(replay.workers.tokensIn)).toBe(true)
+        expect(isUnavailable(replay.spend.journalDerived.usd)).toBe(true)
+      }
       if (isUnavailable(workers)) throw new Error(workers.unavailable)
       expect(workers.find((worker) => worker.workerId === lead)).toMatchObject({
         tokensIn: 4_265_753,

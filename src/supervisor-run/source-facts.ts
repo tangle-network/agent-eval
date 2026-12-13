@@ -39,10 +39,10 @@ interface Tokens {
   output: number
   cacheRead: number
   cacheWrite: number
-  inputKnown: boolean
-  outputKnown: boolean
-  cacheReadKnown: boolean
-  cacheWriteKnown: boolean
+  inputKnown?: boolean
+  outputKnown?: boolean
+  cacheReadKnown?: boolean
+  cacheWriteKnown?: boolean
   /** False when the event carried no cache counters at all — not "zero cached". */
   hasCache: boolean
   /**
@@ -291,7 +291,25 @@ export interface SupervisorTreeFacts {
   readonly workerSpawns: readonly SpawnRow[]
   readonly workerCloses: readonly CloseRow[]
   /** Sums of reporting root meters, with the coverage of each channel. */
-  readonly brain: ReturnType<typeof foldSpend>
+  readonly brain: {
+    /** Reported subtotals. The per-counter flags mark which totals cover every meter. */
+    tokensIn: number
+    tokensOut: number
+    cacheRead: number
+    cacheWrite: number
+    inputKnown?: boolean
+    outputKnown?: boolean
+    cacheReadKnown?: boolean
+    cacheWriteKnown?: boolean
+    hasCache: boolean
+    cacheBreakdownKnown: boolean
+    tokensKnownCount: number
+    tokensUnknownCount: number
+    usd: number
+    usdKnownCount: number
+    usdUnknownCount: number
+    meteredCount: number
+  }
   readonly workerLogs: ReadonlyMap<string, WorkerLogFacts>
   /** Every worker source row, including duplicate identities that a map cannot retain. */
   readonly workerLogRows: readonly WorkerLogFacts[]
@@ -673,7 +691,7 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
 }
 
 /** Fold disjoint receipts, keeping completeness per channel alongside the observed sum. */
-export function foldSpend(rows: readonly { spend: SpendLike }[]) {
+export function foldSpend(rows: readonly { spend: SpendLike }[]): SupervisorTreeFacts['brain'] {
   let tokensIn = 0
   let tokensOut = 0
   let cacheRead = 0
@@ -693,14 +711,14 @@ export function foldSpend(rows: readonly { spend: SpendLike }[]) {
     if (tokens.outputKnown) tokensOut += tokens.output
     if (tokens.cacheReadKnown) cacheRead += tokens.cacheRead
     if (tokens.cacheWriteKnown) cacheWrite += tokens.cacheWrite
-    inputKnown &&= tokens.inputKnown
-    outputKnown &&= tokens.outputKnown
+    inputKnown &&= tokens.inputKnown === true
+    outputKnown &&= tokens.outputKnown === true
     // A zero-input bookkeeping debit has no prompt to classify. It cannot erase
     // another turn's cache receipt, or establish a cache counter on its own.
     const noPrompt =
       spend.tokensKnown && tokens.input === 0 && !tokens.hasCache && tokens.breakdownKnown
-    cacheReadKnown &&= tokens.cacheReadKnown || noPrompt
-    cacheWriteKnown &&= tokens.cacheWriteKnown || noPrompt
+    cacheReadKnown &&= tokens.cacheReadKnown === true || noPrompt
+    cacheWriteKnown &&= tokens.cacheWriteKnown === true || noPrompt
     hasCache ||= tokens.hasCache
     cacheBreakdownKnown &&= tokens.breakdownKnown
     if (spend.tokensKnown) tokensKnownCount++

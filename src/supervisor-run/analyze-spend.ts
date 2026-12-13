@@ -5,20 +5,18 @@ import { type Measured, type SpendMeasurements, unavailable } from './types'
 
 /** Spend records of the root and its children, split into reporting and unreporting. */
 export function collectSpendFacts(a: Analysis) {
-  const { tree, rootId, workerSpawns, workerCloses } = a
-  const rootChildIds = new Set(
-    workerSpawns.filter((spawn) => spawn.parent === rootId).map((spawn) => spawn.id),
-  )
-  const rootChildCloses = workerCloses.filter((close) => rootChildIds.has(close.id))
+  const { tree, rootId } = a
+  const { rootChildCloses, childMeters, missingChildMeters, ambiguous } = a.spend
   // Runtime marks a spend record `usdKnown: false` / `tokensKnown: false` when the work
   // HAPPENED but no provider receipt covered its price or its tokens. Folding such a record
   // in prices unreported work at zero; dropping the whole channel discards every record that
   // DID report. So each channel sums only the reporting records and names the rest.
-  const { childMeters, missingChildMeters } = a.spend
   const childMeterGap =
-    missingChildMeters.size > 0
-      ? `${missingChildMeters.size} child driver(s) lack a meter in the parent tree`
-      : null
+    ambiguous.size > 0
+      ? `${ambiguous.size} child invocation(s) have repeated spawn or close records`
+      : missingChildMeters.size > 0
+        ? `${missingChildMeters.size} child driver(s) lack a meter in the parent tree`
+        : null
   const rootChildSpends = [...rootChildCloses.filter((close) => close.hasSpend), ...childMeters]
   const workerSpend = foldSpend(rootChildSpends)
   const workerUsdUnknownNodes = rootChildSpends
