@@ -4,6 +4,13 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [3.0.9] — 2026-12-13
+
+- Join decision option forecasts to observed outcomes
+- Exercise adoption using published interfaces outside pnpm’s release-age window
+- Keep exact transitive pins when upgrading direct dependencies
+- Replay a direct upgrade alongside a released parent’s exact override
+
 ## [3.0.8] — 2026-12-11
 
 - fix(eval): read judge artifacts in external optimizer measurements
