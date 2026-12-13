@@ -4,7 +4,12 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
-## Unreleased
+## [3.0.10] — 2026-12-13
+
+- fix(accounting): charge each retained invocation at most once
+- fix(accounting): reject duplicate charges and preserve source compatibility
+- fix(accounting): preserve cache counts and include driver meters in worker totals
+- Account for model usage from nested graph drivers
 
 - Fix Runtime rollout usage for nested drivers. Each invocation reports its own measured tokens and cache counters, and estimated prices stay unknown.
 
