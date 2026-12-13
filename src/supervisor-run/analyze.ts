@@ -61,7 +61,7 @@ export function analyzeSupervisorRunSources(
   const tokens = measureWorkerTokens(a, spendFacts)
   const totals = measureTotalUsd(a, spendFacts)
   const spend = buildSpend(a, spendFacts, totals)
-  const perWorker = buildPerWorker(a, spendFacts, totals)
+  const perWorker = buildPerWorker(a)
   const economics = buildEconomics(a, spendFacts, totals, tokens, { decision, spend, perWorker })
   const outcome = buildOutcome(a, totals)
   return {

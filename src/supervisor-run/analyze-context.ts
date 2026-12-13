@@ -1,3 +1,4 @@
+import { memberSpend } from './member-spend'
 import { parseJsonRecord, parseSupervisorTree, type SpawnRow } from './source-facts'
 import { readTerminalRecord } from './terminal-record'
 import { type SupervisorRunSources, type Unavailable, unavailable } from './types'
@@ -57,6 +58,7 @@ export function createAnalysis(src: SupervisorRunSources) {
     journalMissing,
     haveJournal,
     tree,
+    spend: memberSpend(tree, src),
     state,
     result,
     judge,

@@ -9,7 +9,7 @@
  * code.
  */
 
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -41,6 +41,7 @@ import { harnessSessionRefs, harnessSessionRolloutLines, type RolloutLine } from
 import { wilson } from '../src/statistics'
 import { makeRng } from '../src/statistics/internal'
 import {
+  analyzeSupervisorRunSources,
   checkOrganizationInvariants,
   isUnavailable,
   type OrganizationInvariant,
@@ -58,6 +59,7 @@ import {
   parseOrganizationInvariants,
   readOrganizationAttribution,
   readRuntimeSupervisorRun,
+  runtimeRunRolloutLines,
   supervisorRunRolloutLines,
 } from '../src/supervisor-run'
 import { runSupervisorRunCommand } from '../src/supervisor-run/report-command'
@@ -362,14 +364,26 @@ describe('organization features read the run record', () => {
   })
 
   it('reads a team lead that drives its own tree: its own turns apart from the work under it', async () => {
-    // No committed run record has a member below the root that drives a tree, so this one is
-    // written the way Runtime journals one: the lead meters its own turns in its own tree,
-    // settles with its member's work in the root's tree, and the root's tree also holds the
-    // lead's re-homed inference under the lead's id.
+    // The nested meter and cache counts are from the retained "Nested worker usage"
+    // observation. A distinct leaf spend makes charging descendants to the lead visible.
     const dir = await mkdtemp(join(tmpdir(), 'organization-lead-'))
     try {
       const root = 'deep-run'
       const lead = `${root}:s0`
+      const owned = 'inner-tree'
+      const inference = {
+        tokens: { input: 4_265_753, output: 36_546, cacheRead: 4_184_448, cacheWrite: 0 },
+        usd: 1.75,
+        usdKnown: false,
+      }
+      await mkdir(join(dir, 'blobs'))
+      const blob = async (value: string) => {
+        const ref = hashCanonical(value)
+        await writeFile(join(dir, 'blobs', `${ref.replace(':', '-')}.json`), JSON.stringify(value))
+        return ref
+      }
+      const taskRef = await blob('Review the draft')
+      const outRef = await blob('Draft reviewed')
       let seq = 0
       const row = (tree: string, fields: Record<string, unknown>) =>
         JSON.stringify({
@@ -385,26 +399,65 @@ describe('organization features read the run record', () => {
       const tokens = (input: number, output: number) => ({ tokens: { input, output }, usd: 0 })
       const journal = [
         JSON.stringify({ kind: 'begin', root, at: '2026-11-01T00:00:00.000Z' }),
-        JSON.stringify({ kind: 'begin', root: lead, at: '2026-11-01T00:00:00.000Z' }),
+        JSON.stringify({ kind: 'begin', root: owned, at: '2026-11-01T00:00:00.000Z' }),
         row(root, { kind: 'spawned', id: root, label: 'root' }),
         row(root, { kind: 'metered', id: root, spend: tokens(1000, 100) }),
-        row(root, { kind: 'spawned', id: lead, label: 'lead', parent: root }),
+        row(root, { kind: 'spawned', id: lead, label: 'lead', parent: root, ownedTreeRoot: owned }),
         row(root, { kind: 'spawned', id: `${root}:s1`, label: 'solo', parent: root }),
-        row(lead, { kind: 'spawned', id: `${lead}:s0`, label: 'member', parent: lead }),
-        row(lead, { kind: 'metered', id: lead, spend: tokens(200, 20) }),
-        row(lead, { kind: 'settled', id: `${lead}:s0`, status: 'done', spent: tokens(100, 10) }),
-        row(root, { kind: 'settled', id: lead, status: 'done', spent: tokens(100, 10) }),
-        row(root, { kind: 'metered', id: lead, spend: tokens(200, 20) }),
+        row(owned, { kind: 'spawned', id: `${lead}:s0`, label: 'member', parent: lead }),
+        row(owned, { kind: 'execution-input', id: lead, taskRef }),
+        row(owned, { kind: 'metered', id: lead, spend: inference }),
+        row(owned, { kind: 'metered', id: lead, accountingOnly: true, spend: tokens(0, 0) }),
+        row(owned, { kind: 'execution-result', id: lead, outRef }),
+        row(owned, { kind: 'settled', id: `${lead}:s0`, status: 'done', spent: tokens(100, 10) }),
+        row(root, {
+          kind: 'settled',
+          id: lead,
+          status: 'done',
+          spent: tokens(100, 10),
+          verdict: { valid: true, score: 0.8 },
+        }),
+        row(root, { kind: 'metered', id: lead, spend: inference }),
         row(root, { kind: 'settled', id: `${root}:s1`, status: 'done', spent: tokens(50, 5) }),
       ]
       await writeFile(join(dir, 'spawn-journal.jsonl'), `${journal.join('\n')}\n`)
       const sources = await readRuntimeSupervisorRun(dir)
+      const { economics } = analyzeSupervisorRunSources(sources)
+      const workers = economics.perWorker
+      expect(economics.workers).toMatchObject({ tokensIn: 4_265_903, tokensOut: 36_561 })
+      // Both leaves have measured prompt tokens but no cache receipts.
+      expect(isUnavailable(economics.workers.cacheRead)).toBe(true)
+      expect(isUnavailable(economics.totalUsd)).toBe(true)
+      expect(economics.spend.journalDerived.unknownNodes).toEqual([lead])
+      // Replay the lead's spawn, owned meter, transfer or close after reading source limits.
+      const debits = journal.filter((line) => {
+        const { event } = JSON.parse(line)
+        return event?.id === lead && ['spawned', 'metered', 'settled'].includes(event.kind)
+      })
+      expect(debits).toHaveLength(5)
+      for (const duplicate of debits) {
+        const copy = { ...sources, journal: `${sources.journal}${duplicate}\n` }
+        const replay = analyzeSupervisorRunSources(copy).economics
+        expect(isUnavailable(replay.workers.tokensIn)).toBe(true)
+        expect(isUnavailable(replay.spend.journalDerived.usd)).toBe(true)
+        const { nodes, gaps } = supervisorRunRolloutLines(copy)
+        const leads = nodes.filter((node) => node.rollout_id === lead)
+        expect(leads).toHaveLength(1)
+        expect(leads[0]?.cost.tokens_in).toBeNull()
+        expect(gaps.some((gap) => gap.code === 'source-row-malformed')).toBe(true)
+      }
+      if (isUnavailable(workers)) throw new Error(workers.unavailable)
+      expect(workers.find((worker) => worker.workerId === lead)).toMatchObject({
+        tokensIn: 4_265_753,
+        tokensOut: 36_546,
+        usd: null,
+      })
       const record = ok(organizationRecordFromSources(sources))
       const member = (id: string) => record.members.find((m) => m.id === id)!
       expect(member(lead)).toMatchObject({
         role: 'supervisor',
-        tokens: { input: 200, output: 20 },
-        subtreeTokens: { input: 300, output: 30 },
+        tokens: { input: 4_265_753, output: 36_546 },
+        subtreeTokens: { input: 4_265_853, output: 36_556 },
       })
       expect(member(`${lead}:s0`)).toMatchObject({
         role: 'worker',
@@ -415,27 +468,108 @@ describe('organization features read the run record', () => {
         depth: 2,
         teams: 1,
         'tokens.reporting-share': 1,
-        'tokens.total': 1100 + 220 + 110 + 55,
+        'tokens.total': 4_303_564,
       })
-      expect(direct.values['tokens.root-share']).toBeCloseTo(1100 / 1485, 12)
+      expect(direct.values['tokens.root-share']).toBeCloseTo(1100 / 4_303_564, 12)
       expect(direct.tokensByRole).toEqual({
-        supervisor: { input: 1200, output: 120, members: 2 },
+        supervisor: { input: 4_266_753, output: 36_646, members: 2 },
         worker: { input: 150, output: 15, members: 2 },
       })
 
-      // Written as rollout rows, the lead's cost block no longer says what it holds: the
-      // total is unknown, never a second number for the same run.
-      const rows = supervisorRunRolloutLines(sources)
-      expect(rows.nodes).toHaveLength(4)
-      const viaRows = organizationFeatures(
-        ok(organizationRecordFromRollouts(rows.rootId!, rows.nodes)),
-      )
-      expect(viaRows.values['tokens.reporting-share']).toBe(0.75)
-      expect(isUnavailable(viaRows.values['tokens.total'])).toBe(true)
-      expect(isUnavailable(viaRows.tokensByRole)).toBe(true)
+      const { lines } = await runtimeRunRolloutLines(dir)
+      expect(lines.find((line) => line.rollout_id === lead)?.messages).toMatchObject([
+        { role: 'user', content: 'Review the draft' },
+        { role: 'assistant', content: 'Draft reviewed' },
+      ])
+      for (const rows of [lines, supervisorRunRolloutLines(sources).nodes]) {
+        expect(rows).toHaveLength(4)
+        expect(rows.find((line) => line.rollout_id === lead)).toMatchObject({
+          parent_rollout_id: root,
+          cost: {
+            tokens_in: 4_265_753,
+            tokens_out: 36_546,
+            cache_read: 4_184_448,
+            cache_write: 0,
+            usd: null,
+          },
+          outcome: { reward: 0.8 },
+        })
+        const viaRows = organizationFeatures(ok(organizationRecordFromRollouts(root, rows)))
+        expect(viaRows.values['tokens.total']).toBe(direct.values['tokens.total'])
+        expect(viaRows.tokensByRole).toEqual(direct.tokensByRole)
+      }
+      const legacy = lines.map((line) => {
+        const { token_scope: _scope, ...cost } = line.cost
+        return { ...line, cost }
+      })
+      const unscoped = ok(organizationRecordFromRollouts(root, legacy))
+      expect(isUnavailable(unscoped.members.find((m) => m.id === lead)!.tokens)).toBe(true)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+
+  it('reports only complete invocation counters across multiple meters and flat journals', async () => {
+    const sources = await readRuntimeSupervisorRun(TEAM_OF_ONE)
+    const row = (root: string, event: Record<string, unknown>) => ({ kind: 'event', root, event })
+    const meter = (root: string, spend: Record<string, unknown>) =>
+      row(root, { kind: 'metered', id: 'd', spend })
+    const own = [
+      meter('d', { tokens: { input: 3, output: 2, cacheRead: 2 }, usd: 0.1 }),
+      meter('d', { tokens: { input: 7, output: 0, cacheRead: 0 }, usd: 0.2 }),
+    ]
+    const accounting = [
+      row('r', { kind: 'spawned', id: 'r', label: 'root', role: 'supervisor' }),
+      row('r', { kind: 'spawned', id: 'd', label: 'driver', role: 'supervisor', parent: 'r' }),
+      row('d', { kind: 'spawned', id: 'w', label: 'worker', role: 'worker', parent: 'd' }),
+      meter('r', { tokens: { input: 10, output: 2 }, usd: 0.3 }),
+      row('d', { kind: 'settled', id: 'w', spent: { tokens: { input: 0 }, usd: 0 } }),
+      row('r', { kind: 'settled', id: 'd', spent: { tokens: { input: 0, output: 0 }, usd: 0 } }),
+    ]
+    const rows = [...accounting, ...own]
+    function costs(journal: unknown[]) {
+      const run = supervisorRunRolloutLines({
+        ...sources,
+        journal: journal.map((row) => JSON.stringify(row)).join('\n'),
+      })
+      return Object.fromEntries(run.nodes.map((node) => [node.rollout_id, node.cost]))
+    }
+    const absent = {
+      tokens_in: null,
+      tokens_out: null,
+      cache_read: null,
+      cache_write: null,
+      usd: null,
+    }
+    const scoped = costs(rows)
+    expect(scoped.r).toMatchObject(absent)
+    expect(scoped.d).toMatchObject({
+      tokens_in: 10,
+      tokens_out: 2,
+      cache_read: 2,
+      cache_write: null,
+    })
+    expect(scoped.d!.usd).toBeCloseTo(0.3)
+    expect(scoped.w).toMatchObject({ tokens_in: 0, tokens_out: null, cache_read: null, usd: 0 })
+
+    const flat = costs(rows.map(({ event }) => event))
+    expect(flat.d).toMatchObject(absent)
+    expect(flat.w).toEqual(scoped.w)
+    expect(costs(accounting).d).toMatchObject(absent)
+
+    const incomplete = meter('d', {
+      tokens: { input: 0, output: 0, cacheRead: 0 },
+      tokensKnown: false,
+      usd: 0.1,
+      usdKnown: false,
+    })
+    expect(costs([...rows, incomplete]).d).toMatchObject(absent)
+    const partial = meter('d', { tokens: { input: 0, output: 0, tokensKnown: false }, usd: 0 })
+    expect(costs([...rows, partial]).d).toMatchObject({
+      tokens_in: null,
+      tokens_out: null,
+      cache_read: null,
+    })
   })
 
   it('reads a supervision tree written as rollout rows', async () => {

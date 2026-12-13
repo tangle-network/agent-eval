@@ -30,8 +30,10 @@ import {
   type RolloutLine,
   type RolloutSplit,
 } from '../rollout/schema'
+import { memberSpend } from './member-spend'
 import {
   asRecord,
+  measuredUsd,
   parseJsonRecord,
   parseSupervisorTree,
   type SpawnRow,
@@ -43,7 +45,6 @@ import {
   type SupervisorRunSources,
   type SupervisorRunTree,
   type SupervisorRunTreeGap,
-  type WorkerLogSource,
 } from './types'
 
 export interface SupervisorRolloutOptions {
@@ -82,12 +83,6 @@ const EMPTY_COST = {
   cache_write: null,
   wall_s: null,
 } as const
-
-function hasWorkerId(
-  worker: WorkerLogSource,
-): worker is WorkerLogSource & { readonly workerId: string } {
-  return worker.workerId !== undefined
-}
 
 /**
  * Mint the supervision tree as rollout rows. Returns the rows plus the gaps
@@ -183,6 +178,7 @@ function rolloutContext(
   return {
     src,
     tree,
+    spend: memberSpend(tree, src),
     opts,
     gaps,
     state,
@@ -238,7 +234,6 @@ function rootRolloutNode(ctx: RolloutContext): RolloutLine | null {
     tree.startedAt !== null && tree.completedAt !== null && tree.completedAt >= tree.startedAt
       ? tree.completedAt - tree.startedAt
       : null
-  const rootTokensKnown = src.limits.managerTokens === null && tree.brain.tokensUnknownCount === 0
   const captures = src.rootWorkspaceCaptures
   const captureGap = noteCaptureGaps(`root ${JSON.stringify(rootId)}`, rootId, captures)
   return {
@@ -278,7 +273,7 @@ function rootRolloutNode(ctx: RolloutContext): RolloutLine | null {
         verify_pass: typeof result?.verify_pass === 'boolean' ? result.verify_pass : null,
         started_at: tree.startedAt,
         completed_at: tree.completedAt,
-        workers_spawned: tree.workerSpawns.length,
+        workers_spawned: ctx.spend.spawns.size,
         brain_metered_events: tree.brain.meteredCount,
         runtime: rootSpawn?.runtime ?? null,
         profile_digest: rootSpawn?.profileDigest ?? null,
@@ -300,20 +295,13 @@ function rootRolloutNode(ctx: RolloutContext): RolloutLine | null {
     },
     cost: {
       ...EMPTY_COST,
+      ...ctx.spend.root,
       usd:
-        src.limits.spendUsd !== null
-          ? null
-          : typeof stateResult.spentUsd === 'number'
-            ? stateResult.spentUsd
-            : tree.brain.usd,
-      // A metered row marked `tokensKnown: false` is left out of the sum, so the sum is then
-      // a subtotal: the row reports no count rather than a low one.
-      tokens_in: rootTokensKnown ? tree.brain.tokensIn : null,
-      tokens_out: rootTokensKnown ? tree.brain.tokensOut : null,
-      cache_read:
-        src.limits.managerTokens === null && tree.brain.hasCache ? tree.brain.cacheRead : null,
-      cache_write:
-        src.limits.managerTokens === null && tree.brain.hasCache ? tree.brain.cacheWrite : null,
+        tree.journalDialect === 'flat' &&
+        src.limits.spendUsd === null &&
+        tree.brain.usdUnknownCount === 0
+          ? (measuredUsd(stateResult.spentUsd, stateResult) ?? ctx.spend.root.usd)
+          : ctx.spend.root.usd,
       wall_s: wallMs === null ? null : wallMs / 1000,
     },
     artifacts: {
@@ -339,31 +327,9 @@ function rootRolloutNode(ctx: RolloutContext): RolloutLine | null {
   }
 }
 
-/** The journal closes and the reader's worker sources, joined to spawns by stable id first and by label only as a fallback. */
-function workerLookups(ctx: RolloutContext) {
-  const { src, tree } = ctx
-  const closeById = new Map(tree.closes.map((c) => [c.id, c]))
-  const sourceById = new Map(
-    (src.workers ?? []).filter(hasWorkerId).map((worker) => [worker.workerId, worker]),
-  )
-  const fallbackSourceByLabel = new Map(
-    (src.workers ?? [])
-      .filter((worker) => worker.workerId === undefined)
-      .map((worker) => [worker.label, worker]),
-  )
-  return { closeById, sourceById, fallbackSourceByLabel }
-}
-
-type WorkerLookups = ReturnType<typeof workerLookups>
-
 /** One worker row, or nothing when its spawn has no explicit role. */
-function workerRolloutNode(
-  ctx: RolloutContext,
-  lookups: WorkerLookups,
-  spawn: SpawnRow,
-): RolloutLine | null {
+function workerRolloutNode(ctx: RolloutContext, spawn: SpawnRow): RolloutLine | null {
   const { src, tree, opts, gaps, capturedAt, noteCaptureGaps, base } = ctx
-  const { closeById, sourceById, fallbackSourceByLabel } = lookups
   if (spawn.role === null) {
     gaps.push({
       code: 'node-role-unavailable',
@@ -372,8 +338,9 @@ function workerRolloutNode(
     })
     return null
   }
-  const close = closeById.get(spawn.id) ?? null
-  const workerSource = sourceById.get(spawn.id) ?? fallbackSourceByLabel.get(spawn.label) ?? null
+  const usage = ctx.spend.members.get(spawn.id)!
+  const close = usage.close ?? null
+  const workerSource = usage.source
   const facts =
     tree.workerLogs.get(workerSource?.workerId ?? workerSource?.label ?? spawn.label) ?? null
   const wallMs =
@@ -446,28 +413,10 @@ function workerRolloutNode(
             : null,
       realness_gated: false,
     },
-    // `close.spend` is only a measurement when the close event carried one;
-    // a store that never priced this worker must leave null, not 0.
     cost: {
       ...EMPTY_COST,
-      usd: src.limits.spendUsd !== null || !close?.hasSpend ? null : close.spend.usd,
-      // A spend the store marked `tokensKnown: false` holds a subtotal, not the count.
-      tokens_in:
-        workerSource?.tokensIn ??
-        (close?.hasSpend && close.spend.tokensKnown ? close.spend.tokens.input : null),
-      tokens_out:
-        workerSource?.tokensOut ??
-        (close?.hasSpend && close.spend.tokensKnown ? close.spend.tokens.output : null),
-      // Mirror the tokens_in/out journal fallback so a source whose
-      // `settled` spend carries cache counters is not reported as null cache
-      // beside real tokens. Gate on `hasCache` — a spend object without cache
-      // counters must stay null, not a fabricated 0.
-      cache_read:
-        workerSource?.cacheRead ??
-        (close?.hasSpend && close.spend.tokens.hasCache ? close.spend.tokens.cacheRead : null),
-      cache_write:
-        workerSource?.cacheWrite ??
-        (close?.hasSpend && close.spend.tokens.hasCache ? close.spend.tokens.cacheWrite : null),
+      ...usage.own,
+      ...(usage.driver ? { token_scope: 'invocation' as const } : {}),
       wall_s: wallMs === null ? null : wallMs / 1000,
     },
     // Only artifacts a reader declares: a guessed path would mint rows pointing at files that
@@ -524,9 +473,15 @@ export function supervisorRunRolloutLinesFromFacts(
   const nodes: RolloutLine[] = []
   const root = rootRolloutNode(ctx)
   if (root) nodes.push(root)
-  const lookups = workerLookups(ctx)
-  for (const spawn of tree.workerSpawns) {
-    const node = workerRolloutNode(ctx, lookups, spawn)
+  for (const nodeId of ctx.spend.ambiguous) {
+    gaps.push({
+      code: 'source-row-malformed',
+      message: `repeated journal records make the cost of ${JSON.stringify(nodeId)} ambiguous`,
+      nodeId,
+    })
+  }
+  for (const spawn of ctx.spend.spawns.values()) {
+    const node = workerRolloutNode(ctx, spawn)
     if (node) nodes.push(node)
   }
 

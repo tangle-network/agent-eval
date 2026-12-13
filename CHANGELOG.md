@@ -4,6 +4,10 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## Unreleased
+
+- Fix Runtime rollout usage for nested drivers. Each invocation reports its own measured tokens and cache counters, and estimated prices stay unknown.
+
 ## [3.0.9] — 2026-12-13
 
 - Join decision option forecasts to observed outcomes

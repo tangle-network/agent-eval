@@ -252,6 +252,8 @@ export interface RolloutOutcome {
 }
 
 export interface RolloutCostBlock {
+  /** The token counters cover this invocation's own calls. Older writers may omit the scope. */
+  token_scope?: 'invocation'
   usd: number | null
   tokens_in: number | null
   tokens_out: number | null
@@ -692,6 +694,13 @@ function validateRolloutOutcomeAndCost(value: Record<string, unknown>, errors: s
     ],
     errors,
   )
+  if (
+    isRecord(value.cost) &&
+    value.cost.token_scope !== undefined &&
+    value.cost.token_scope !== 'invocation'
+  ) {
+    errors.push('cost.token_scope: expected invocation when present')
+  }
   if (
     isRecord(value.cost) &&
     value.cost.llm_call_count !== undefined &&
