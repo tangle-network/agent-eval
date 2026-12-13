@@ -2,6 +2,8 @@
 
 Before optimizing a rubric, ask whether its scores predict an outcome users care about. Join the score recorded at decision time to the later outcome for that run. Choose the outcome’s direction and observation window before looking at the association. The [worked example](../examples/measure-validity/) follows a measure from plan to report.
 
+For a decision returned by `decisionPoint`, use `decisionMeasuredChange({ record, at, unit, questions, measures })` from `@tangle-network/agent-eval/meta-eval`. Map each question name to the option whose probability forecasts the outcome. A losing option and a record-only question both retain their recorded probabilities, including zero. Missing probabilities and failed decisions leave those question measures absent. Supply the decision time in epoch milliseconds, the independent unit, and any additional pre-decision measures under distinct names. In `measureValidityStudy`, the later observation’s `runId` joins to `record.invocationId`. [Integration example](../tests/decision-measures.integration.test.ts)
+
 ## Read the report
 
 Read the effect size, uncertainty and number of independent observations together. Constant scores cannot distinguish outcomes. Repeated runs from the same user, task or change can make an interval look too narrow. Aggregate at the independent unit or use a grouped study. Report all pairs explored and identify the target chosen in advance.
