@@ -1,6 +1,6 @@
 {
   "name": "@tangle-network/agent-eval",
-  "version": "3.0.7",
+  "version": "3.0.9",
   "description": "Evaluate and improve AI agents from runs, traces, judges, and feedback. Compare candidates, cluster failures, measure lift, and gate releases.",
   "homepage": "https://github.com/tangle-network/agent-eval#readme",
   "repository": {
@@ -266,7 +266,7 @@
     "@asteasolutions/zod-to-openapi": "^9.1.0",
     "@hono/node-server": "^2.1.5",
     "@tangle-network/agent-core": "^1.0.3",
-    "@tangle-network/agent-interface": "^5.10.26",
+    "@tangle-network/agent-interface": "^5.10.51",
     "@tangle-network/agent-trace-contract": "^2.2.2",
     "@tangle-network/harness-sessions": "^1.0.17",
     "hono": "^4.13.14",

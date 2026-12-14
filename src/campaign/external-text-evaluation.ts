@@ -453,7 +453,7 @@ function boundEvidence(
 ): ExternalTextEvaluationResponse | undefined {
   if (JSON.stringify(response).length <= maxChars) return response
   const { info } = response
-  const fit = (artifactAsText: boolean): ExternalTextEvaluationResponse | undefined => {
+  const fitResponse = (artifactAsText: boolean): ExternalTextEvaluationResponse | undefined => {
     const artifact =
       typeof info.artifact === 'string'
         ? info.artifact
@@ -487,7 +487,7 @@ function boundEvidence(
     return texts && build(texts)
   }
   const describedArtifact = info.artifact !== undefined && typeof info.artifact !== 'string'
-  return fit(false) ?? (describedArtifact ? fit(true) : undefined)
+  return fitResponse(false) ?? (describedArtifact ? fitResponse(true) : undefined)
 }
 
 /**

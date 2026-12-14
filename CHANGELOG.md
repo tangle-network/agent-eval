@@ -4,6 +4,36 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## Unreleased
+
+- Fix Runtime rollout usage for nested drivers. Each invocation reports its own measured tokens and cache counters, and estimated prices stay unknown.
+
+## [3.0.9] — 2026-12-13
+
+- Join decision option forecasts to observed outcomes
+- Exercise adoption using published interfaces outside pnpm’s release-age window
+- Keep exact transitive pins when upgrading direct dependencies
+- Replay a direct upgrade alongside a released parent’s exact override
+
+## [3.0.8] — 2026-12-11
+
+- fix(eval): read judge artifacts in external optimizer measurements
+- Update adoption metadata through the pull request resource
+- Preserve malformed response identity across the chat adapter
+- Classify transport failures in durable decision records
+- Refresh the public analyst implementation identity
+- Stop deterministic retries after a reasoning budget refusal
+- chore: repin the analyst benchmark implementation digest after the format fix
+- style: format the truncation message and drop a double blank line (biome check)
+- fix(lint): name the response-fitting helper so Biome 2.6.3 does not read it as a focused test
+- fix(paired-promotion): one-line decided signature; add the pre-registered CTB prompt ablation
+- feat(campaign): harness ablation, cost-aware promotion and deletion-first mutation
+- chore: repin the analyst benchmark implementation digest
+- style: keep the chat-trace-engine effort spread on one line
+- fix: a judge or analyst answer that ended on the output cap is unmeasured
+- chore(analyst): pin the benchmark implementation now that the chat engine imports chat-client
+- feat(effort): reasoning effort as a measured axis
+
 ## [3.0.7] — 2026-12-08
 
 - fix(reference-judge): same_position names an omitted condition; plant kinds say what a caveat is (#1589)

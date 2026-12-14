@@ -1,3 +1,4 @@
+import type { ReasoningEffort } from '@tangle-network/agent-interface'
 import type { CustomTokenPricing } from '../cost-ledger'
 import type { AssertServedModelOptions } from '../integrity/served-model'
 import type { ProviderRedactor, RawProviderSink } from '../trace/raw-provider-sink'
@@ -69,6 +70,14 @@ export interface LlmCallRequest {
   logprobs?: { topLogprobs: number }
   /** OpenAI-compatible reasoning mode. Omitted when the provider default should apply. */
   thinking?: LlmThinkingMode
+  /**
+   * Reasoning effort, sent as `reasoning_effort` (`ultracode` as `max`, the provider's top rung).
+   * Omitted when the provider default should apply. Which rungs a model accepts is the
+   * provider's answer, not a table here: a rejection, a value contradicting `thinking`, and a
+   * `none` answered with reasoning tokens each throw `LlmReasoningEffortError`, so an effort a
+   * model cannot honor is never recorded as one it ran at.
+   */
+  reasoningEffort?: ReasoningEffort
   /** Per-call timeout, default 300s. */
   timeoutMs?: number
 }
@@ -145,10 +154,10 @@ export interface LlmCallResult {
   /**
    * `finish_reason` echoed from the first choice (`stop`, `length`,
    * `content_filter`, `tool_calls`, ...). `null` when the provider omits it.
-   * Exposed so a free-form `callLlm` caller CAN detect a truncated answer
-   * (`length`) instead of treating a cut-off completion as complete. Note:
-   * `callLlm` does not itself reject on it — acting on this signal is the
-   * caller's responsibility (in-repo free-form drivers do not yet enforce it).
+   * `callLlm` returns a `length` answer as it came, for a caller that wants the
+   * prefix (an optimizer proxy relays it to its child). Every in-repo judge,
+   * verifier and analyst reads it through `assertNotTruncated`, so a cut-off
+   * answer is `LlmTruncatedError`, an unmeasured slot, never a verdict.
    */
   finishReason?: string | null
   /**

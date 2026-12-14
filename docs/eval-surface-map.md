@@ -4,7 +4,15 @@ Start with the [workflow guide](../README.md#choose-a-workflow). The choice turn
 
 ## The run primitives
 
-Use `runCampaign` for a judged scenario grid and `runEval` for a single surface. Choose a profile matrix when profiles are a comparison axis. Keep the same scenarios and per-repetition randomness across paired variants. A race can save calls during selection; reserve separate evidence for confirming its winner. [Campaign example](../examples/plan-before-you-spend/) · [Profile matrix and racing](../examples/profile-matrix-report/)
+Use `runCampaign` for a judged scenario grid and `runEval` for a single surface. Choose a profile matrix when profiles are a comparison axis; `expandProfileAxes` crosses harness, model and, with `efforts`, reasoning effort, and `profileAxisFactors` hands those levels to the matrix analysis. Keep the same scenarios and per-repetition randomness across paired variants. A race can save calls during selection; reserve separate evidence for confirming its winner. [Campaign example](../examples/plan-before-you-spend/) · [Profile matrix and racing](../examples/profile-matrix-report/)
+
+## Which structure can go
+
+`runHarnessAblation` takes one profile and the components a caller declares removable (a prompt section, a tool, a sub-agent policy, an effort level, a budget), each as a function that returns the profile without it. It runs the full profile, one leave-one-out variant per component and an all-off variant through the profile matrix, on the same scenarios, seed and repetitions. Each component gets `remove`, `keep` or `inconclusive` from `decideStructureRemoval`: the paired score must hold within a declared non-inferiority margin and the paired cost (dollars by default, or tokens or seconds) must drop. Every axis is reported as a removed-minus-full interval, verdicts share a Bonferroni-split error rate by default, and a cost no receipt established is never read as zero. The `factors` it returns feed `analyzeProfileMatrix`. [Preset](../src/campaign/presets/run-harness-ablation.ts) · [Decision](../src/paired-promotion-decision.ts)
+
+A promotion gate can price the candidate too. A `{ kind: 'cost' }` objective in `paretoSignificanceGate` reads each held-out cell's agent cost from its receipt, and `defaultProductionGate({ costPerTask: { maxIncreaseUsd } })` holds a candidate unless the paired interval rules out a larger increase per task. A held-out cell without a recorded cost keeps the candidate from promotion. [Statistical evidence](./statistical-evidence.md#cost-per-task)
+
+## Search and release
 
 For development search, choose an [optimization method or proposer](./campaign-proposers.md). For a release decision, use the [improvement loop](./trajectory-optimization.md). To compare search methods, equalize their actual resources and measure the surfaces each selected on the same final cases. [Method comparison](../examples/compare-optimization-methods/)
 
@@ -31,6 +39,8 @@ Bind the report to its provenance before signing it. The host owns the signing k
 ## Failed cells: receipts and bounded retry
 
 Read the attempt receipt before choosing a retry policy. A transport interruption, a judge failure and a measured bad answer can require different treatment. Retain the original attempt, seed and total spend. Keep missing results separate from observed zeros when interpreting coverage. [Campaign planner and runner](../src/campaign/)
+
+A chat call that receives HTTP 503 with the provider error code `reasoning_budget_exhausted` raises `LlmReasoningBudgetError` immediately at temperature zero (the default). Sampled requests can retry within their configured attempt budget. [Chat client](../src/llm-client.ts)
 
 ## Problems the agent reported: claims, checks and agent-failure counts
 

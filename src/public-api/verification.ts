@@ -123,6 +123,12 @@ export type {
   PairedMcNemarEvidence,
   PairedPromotionDecision,
   PairedPromotionDecisionOptions,
+  StructureRemovalCost,
+  StructureRemovalDecision,
+  StructureRemovalEvidence,
+  StructureRemovalOptions,
+  StructureRemovalUnit,
+  StructureRemovalVerdict,
 } from '../paired-promotion-decision'
 export type {
   PairedPromotionAlternative,

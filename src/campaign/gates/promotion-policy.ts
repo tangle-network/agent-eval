@@ -5,10 +5,14 @@
  * not demonstrate an observed regression. Missing evidence stays unresolved.
  * Confidence intervals apply to each axis, without a multiplicity adjustment.
  *
- * Use named score dimensions for measured per-unit resources. Aggregate cost
- * remains available to policies that apply a separate campaign budget.
+ * A `cost` objective reads each cell's agent cost from its receipt, so a
+ * candidate's cost per task is paired against the baseline's like any score.
+ * A cell whose cost no receipt established is unmeasured, never zero, and an
+ * unmeasured cost axis cannot pass. Aggregate cost remains available to
+ * policies that apply a separate campaign budget.
  */
 
+import type { CostProvenance } from '../../cost-ledger'
 import {
   decidePairedPromotion,
   type PairedDecisionMethod,
@@ -22,12 +26,31 @@ import {
   type PairedBootstrapResult,
   pairedBootstrap,
 } from '../../statistics'
-import type { Gate, GateContext, GateDecision, GateResult, JudgeScore, Scenario } from '../types'
-import { aggregatePairedHoldout, detectScale, pairHoldout } from './statistical-heldout'
+import type {
+  CellCostReceipts,
+  Gate,
+  GateContext,
+  GateDecision,
+  GateResult,
+  JudgeScore,
+  Scenario,
+} from '../types'
+import {
+  aggregatePairedHoldout,
+  detectScale,
+  type PairedHoldout,
+  pairCellCosts,
+  pairHoldout,
+} from './statistical-heldout'
 
 /** Where an objective's per-cell scalar comes from. `composite` reads the
- *  judge's composite; `dimension` reads a named per-dimension score. */
-export type ObjectiveSource = { kind: 'composite' } | { kind: 'dimension'; dimension: string }
+ *  judge's composite; `dimension` reads a named per-dimension score; `cost`
+ *  reads the cell's agent cost in USD from its receipt (`cellCosts`), and must
+ *  be minimized with a declared `floorTolerance`. */
+export type ObjectiveSource =
+  | { kind: 'composite' }
+  | { kind: 'dimension'; dimension: string }
+  | { kind: 'cost' }
 
 export interface PromotionObjective {
   /** Stable label used in reports + `contributingGates`. */
@@ -47,13 +70,22 @@ export interface PromotionObjective {
   /** A floor breach (regression) is declared when the good-direction CI lower
    *  bound is below −floorTolerance, or when the exact small-sample test proves
    *  a drop past it. Defaults to 0.05 times the declared binary scale, or
-   *  auto-scales off observed magnitudes (0.05 on [0,1], 5 on 0-100). */
+   *  auto-scales off observed magnitudes (0.05 on [0,1], 5 on 0-100). A `cost`
+   *  objective has no default: it declares the USD per task the candidate may
+   *  add. */
   floorTolerance?: number
 }
 
 /** Per-axis verdict from the shared paired decision rule.
- *  'regressed' includes uncertainty that prevents clearing the regression floor. */
-export type AxisVerdict = 'improved' | 'regressed' | 'flat' | 'few_runs' | 'indeterminate'
+ *  'regressed' includes uncertainty that prevents clearing the regression floor.
+ *  'unmeasured' is a cost axis with cells whose cost no receipt established. */
+export type AxisVerdict =
+  | 'improved'
+  | 'regressed'
+  | 'flat'
+  | 'few_runs'
+  | 'indeterminate'
+  | 'unmeasured'
 
 export interface AxisEvidence {
   name: string
@@ -89,6 +121,9 @@ export interface AxisEvidence {
   gainThreshold: number
   floorTolerance: number
   verdict: AxisVerdict
+  /** Cost axes only: in-scope cells with no established cost on either arm. Every cell is
+   *  listed when the evidence carried no `cellCosts`. */
+  unmeasuredCellIds?: string[]
 }
 
 export interface PairedObjectiveEvidence {
@@ -132,6 +167,8 @@ export interface PairedObjectiveScores {
   judgeScores: Map<string, Record<string, JudgeScore>>
   baselineJudgeScores: Map<string, Record<string, JudgeScore>>
   scenarioIds: Set<string>
+  /** Per-cell cost receipts of both arms, read by `cost` objectives. */
+  cellCosts?: CellCostReceipts
 }
 
 /**
@@ -140,7 +177,7 @@ export interface PairedObjectiveScores {
  * and run the same paired decision rule used by `buildEvidenceVector`.
  */
 export function buildPairedObjectiveEvidence(
-  { judgeScores, baselineJudgeScores, scenarioIds }: PairedObjectiveScores,
+  { judgeScores, baselineJudgeScores, scenarioIds, cellCosts }: PairedObjectiveScores,
   objectives: PromotionObjective[],
   opts: BuildEvidenceVectorOptions = {},
 ): PairedObjectiveEvidence {
@@ -153,14 +190,38 @@ export function buildPairedObjectiveEvidence(
 
   const axes: AxisEvidence[] = []
   for (const obj of objectives) {
-    let select: (s: JudgeScore) => number | undefined
-    if (obj.source.kind === 'composite') {
-      select = (s) => s.composite
+    let cells: PairedHoldout
+    let unmeasuredCellIds: string[] | undefined
+    if (obj.source.kind === 'cost') {
+      if (obj.direction !== 'minimize') {
+        throw new Error(`buildEvidenceVector: cost objective '${obj.name}' must be minimized`)
+      }
+      if (obj.binaryScale !== undefined) {
+        throw new Error(`buildEvidenceVector: cost objective '${obj.name}' cannot be binary`)
+      }
+      if (obj.floorTolerance === undefined) {
+        throw new Error(
+          `buildEvidenceVector: cost objective '${obj.name}' needs a floorTolerance, the USD per task the candidate may add`,
+        )
+      }
+      // Without receipts every scored cell's cost is unknown, never zero.
+      const receipts = cellCosts ?? {
+        candidate: unknownCosts(judgeScores),
+        baseline: unknownCosts(baselineJudgeScores),
+      }
+      const paired = pairCellCosts(receipts.candidate, receipts.baseline, scenarioIds)
+      cells = paired
+      unmeasuredCellIds = paired.unmeasuredCellIds
     } else {
-      const dim = obj.source.dimension
-      select = (s) => s.dimensions[dim]
+      let select: (s: JudgeScore) => number | undefined
+      if (obj.source.kind === 'composite') {
+        select = (s) => s.composite
+      } else {
+        const dim = obj.source.dimension
+        select = (s) => s.dimensions[dim]
+      }
+      cells = pairHoldout(judgeScores, baselineJudgeScores, scenarioIds, select)
     }
-    const cells = pairHoldout(judgeScores, baselineJudgeScores, scenarioIds, select)
     const bootstrapStatistic = opts.statistic ?? DECISION_PAIRED_DELTA_STATISTIC
     if (obj.binaryScale !== undefined) {
       validatePairedBinaryScores(
@@ -173,8 +234,10 @@ export function buildPairedObjectiveEvidence(
     }
     const paired = aggregatePairedHoldout(cells, opts.independentUnitByScenarioId)
     // Even when all observed unit means are endpoints, a grouped binary unit can be fractional.
-    const groupedBinary =
-      obj.binaryScale !== undefined && paired.unitIds.length < cells.cellIds.length
+    // A cost is continuous whatever values it lands on.
+    const continuous =
+      obj.source.kind === 'cost' ||
+      (obj.binaryScale !== undefined && paired.unitIds.length < cells.cellIds.length)
     // Orient to the good direction: maximize ⇒ bootstrap (candidate − baseline);
     // minimize ⇒ bootstrap (baseline − candidate) by swapping args, so a
     // positive bootstrap always reads as "candidate better on this axis".
@@ -207,8 +270,8 @@ export function buildPairedObjectiveEvidence(
       seed,
       threshold: gainThreshold,
       minPairs: opts.minProductiveRuns,
-      binaryScale: groupedBinary ? undefined : obj.binaryScale,
-      continuous: groupedBinary,
+      binaryScale: continuous ? undefined : obj.binaryScale,
+      continuous,
     })
     const regression = decidePairedPromotion(after, before, {
       confidence,
@@ -217,8 +280,8 @@ export function buildPairedObjectiveEvidence(
       seed,
       threshold: floorTolerance,
       minPairs: opts.minProductiveRuns,
-      binaryScale: groupedBinary ? undefined : obj.binaryScale,
-      continuous: groupedBinary,
+      binaryScale: continuous ? undefined : obj.binaryScale,
+      continuous,
     })
     const bootstrap =
       improvement.bootstrap ??
@@ -249,15 +312,18 @@ export function buildPairedObjectiveEvidence(
     // the regions are disjoint and order is moot, but a consumer who sets a
     // negative gainThreshold ("accept small dips") could otherwise have a real
     // floor breach classified as a gain — anti-Goodhart wins the tie.
-    const verdict: AxisVerdict = !improvement.sufficient
-      ? 'few_runs'
-      : improvement.indeterminate
-        ? 'indeterminate'
-        : floorBreached
-          ? 'regressed'
-          : improvement.promote
-            ? 'improved'
-            : 'flat'
+    const verdict: AxisVerdict =
+      unmeasuredCellIds !== undefined && unmeasuredCellIds.length > 0
+        ? 'unmeasured'
+        : !improvement.sufficient
+          ? 'few_runs'
+          : improvement.indeterminate
+            ? 'indeterminate'
+            : floorBreached
+              ? 'regressed'
+              : improvement.promote
+                ? 'improved'
+                : 'flat'
     axes.push({
       name: obj.name,
       source: obj.source,
@@ -274,11 +340,17 @@ export function buildPairedObjectiveEvidence(
       gainThreshold,
       floorTolerance,
       verdict,
+      ...(unmeasuredCellIds !== undefined ? { unmeasuredCellIds } : {}),
     })
   }
   const ns = axes.map((a) => a.n).filter((n) => n > 0)
   const minN = ns.length > 0 ? Math.min(...ns) : 0
   return { axes, minN }
+}
+
+function unknownCosts(cells: ReadonlyMap<string, unknown>): Map<string, CostProvenance> {
+  const unknown: CostProvenance = { kind: 'uncaptured', usd: null }
+  return new Map([...cells.keys()].map((cellId): [string, CostProvenance] => [cellId, unknown]))
 }
 
 /** Add the campaign's measured aggregate cost for budget-aware policies. */
@@ -292,11 +364,19 @@ export function buildEvidenceVector<TArtifact, TScenario extends Scenario>(
       judgeScores: ctx.judgeScores,
       baselineJudgeScores: ctx.baselineJudgeScores ?? ctx.judgeScores,
       scenarioIds: new Set(ctx.scenarios.map((s) => s.id)),
+      ...(ctx.cellCosts ? { cellCosts: ctx.cellCosts } : {}),
     },
     objectives,
     opts,
   )
   return { ...evidence, cost: { candidate: ctx.cost.candidate, baseline: ctx.cost.baseline } }
+}
+
+/** An axis whose evidence can establish neither a gain nor a safe floor. */
+function unresolvedAxis(axis: AxisEvidence): boolean {
+  return (
+    axis.verdict === 'few_runs' || axis.verdict === 'indeterminate' || axis.verdict === 'unmeasured'
+  )
 }
 
 /**
@@ -312,7 +392,7 @@ export function paretoPolicy(ev: PairedObjectiveEvidence): GateResult {
     status:
       ax.verdict === 'regressed'
         ? ('fail' as const)
-        : ax.verdict === 'few_runs' || ax.verdict === 'indeterminate'
+        : unresolvedAxis(ax)
           ? ('not_evaluated' as const)
           : ('pass' as const),
     detail: {
@@ -332,13 +412,12 @@ export function paretoPolicy(ev: PairedObjectiveEvidence): GateResult {
       confidence: ax.bootstrap.confidence,
       gainThreshold: ax.gainThreshold,
       floorTolerance: ax.floorTolerance,
+      ...(ax.unmeasuredCellIds !== undefined ? { unmeasuredCellIds: ax.unmeasuredCellIds } : {}),
     },
   }))
 
   const regressed = ev.axes.filter((a) => a.verdict === 'regressed')
-  const insufficient = ev.axes.filter(
-    (a) => a.verdict === 'few_runs' || a.verdict === 'indeterminate',
-  )
+  const insufficient = ev.axes.filter(unresolvedAxis)
   const improved = ev.axes.filter((a) => a.verdict === 'improved')
 
   let decision: GateDecision
@@ -356,9 +435,11 @@ export function paretoPolicy(ev: PairedObjectiveEvidence): GateResult {
     decision = 'need_more_work'
     for (const a of insufficient) {
       reasons.push(
-        a.verdict === 'few_runs'
-          ? `objective '${a.name}' has only n=${a.n} paired runs — insufficient evidence to claim significance`
-          : `objective '${a.name}' has an indeterminate deciding CI [${a.ci.low}, ${a.ci.high}] — insufficient evidence to clear its regression floor (n=${a.n})`,
+        a.verdict === 'unmeasured'
+          ? `objective '${a.name}' has no recorded cost on ${a.unmeasuredCellIds?.length ?? 0} cell(s) — an unknown cost is not zero`
+          : a.verdict === 'few_runs'
+            ? `objective '${a.name}' has only n=${a.n} paired runs — insufficient evidence to claim significance`
+            : `objective '${a.name}' has an indeterminate deciding CI [${a.ci.low}, ${a.ci.high}] — insufficient evidence to clear its regression floor (n=${a.n})`,
       )
     }
   } else if (improved.length > 0) {

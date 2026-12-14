@@ -450,3 +450,243 @@ export function decidePairedPromotion(
 function fmt(x: number): string {
   return x.toFixed(4)
 }
+
+/** What {@link decideStructureRemoval} says to do with one piece of harness structure. */
+export type StructureRemovalVerdict = 'remove' | 'keep' | 'inconclusive'
+
+/** One independent unit (a task, or every task from one source) measured with a piece of
+ *  structure and without it. */
+export interface StructureRemovalUnit {
+  id: string
+  /** Score with the structure and without it, in the caller's native units. */
+  fullScore: number
+  removedScore: number
+  /** The resource per task with the structure and without it, lower is better: dollars,
+   *  tokens or seconds. null when the unit has no reading; an unmeasured cost is never zero. */
+  fullCost: number | null
+  removedCost: number | null
+}
+
+export interface StructureRemovalEvidence {
+  /** One paired reading per independent unit. */
+  units: readonly StructureRemovalUnit[]
+  /**
+   * Observations one arm scored and the other did not, counted under the arm that produced
+   * no score. A run that fails without the structure where it succeeded with it is evidence
+   * against removal that no paired score can carry. Default zero on both sides.
+   */
+  unscored?: { full: number; removed: number }
+}
+
+export interface StructureRemovalOptions {
+  /** Largest score loss, in native units, that still counts as the score holding.
+   *  Finite and non-negative; 0 asks the removal to be at least as good. */
+  margin: number
+  /** Confidence level of every interval. Default 0.95. */
+  confidence?: number
+  resamples?: number
+  seed?: number
+  /** Caller-required independent units, on top of the estimator's own minimum. */
+  minPairs?: number
+  /** Declared pass/fail support of the score. Cannot accompany `continuous`. */
+  binaryScale?: number
+  /** Declare the score continuous, so a sample that happens to land on two values is not
+   *  decided as pass/fail. Cannot accompany `binaryScale`. */
+  continuous?: boolean
+}
+
+/** The resource side of a removal decision. Every delta is removed minus full. */
+export interface StructureRemovalCost {
+  /** Units with a reading on both sides. */
+  n: number
+  /** Units missing a reading on either side. */
+  missing: number
+  /** `measured`: every unit has both readings. `partial`: some do. `unmeasured`: none do. */
+  coverage: 'measured' | 'partial' | 'unmeasured'
+  /** Removed minus full over the units with both readings; null when no unit has them. */
+  delta: { estimate: number; low: number; high: number } | null
+  /** The paired decision that removal lowers the resource; null when no unit has both readings. */
+  saving: PairedPromotionDecision | null
+  /** Removal reliably lowers the resource. Never true unless coverage is `measured`. */
+  cheaper: boolean
+  /** Removal reliably raises the resource. Never true unless coverage is `measured`. */
+  costlier: boolean
+}
+
+export interface StructureRemovalDecision {
+  verdict: StructureRemovalVerdict
+  reason: string
+  margin: number
+  /** Independent units paired on the score. */
+  n: number
+  /** Removed minus full judged against `-margin`; `delta`, `low` and `high` are that interval
+   *  in native units and `promote` means the score holds. */
+  score: PairedPromotionDecision
+  /** The score interval clears `-margin`. */
+  scoreHolds: boolean
+  /** Full minus removed clears zero: removing the structure reliably lowers the score. */
+  scoreDrops: boolean
+  cost: StructureRemovalCost
+  unscored: { full: number; removed: number }
+}
+
+/**
+ * Decide whether a piece of harness structure (a prompt section, a tool, a sub-agent policy,
+ * an effort level, a budget) can be removed: the score must hold and the cost must drop.
+ *
+ * Both halves run through {@link decidePairedPromotion}, so pass/fail scores use Tango's score
+ * interval and a zero-width interval decides nothing.
+ *
+ * - `remove`: removed minus full clears `-margin` (the noninferiority half), the paired cost
+ *   interval lies below zero on every unit, and the removed arm lost no observation the full
+ *   arm scored.
+ * - `keep`: removing it reliably lowers the score, or the score holds and removal reliably
+ *   raises the cost (the structure pays for itself).
+ * - `inconclusive`: anything else, with the reason. Missing cost is never read as zero: a unit
+ *   without a reading on either side keeps the cost half from deciding.
+ *
+ * The margin is the loss the caller declared acceptable, so a removal whose score is reliably
+ * lower but within the margin, and reliably cheaper, is `remove`.
+ */
+export function decideStructureRemoval(
+  evidence: StructureRemovalEvidence,
+  options: StructureRemovalOptions,
+): StructureRemovalDecision {
+  const { margin } = options
+  if (!Number.isFinite(margin) || margin < 0) {
+    throw new Error(`decideStructureRemoval: margin must be finite and non-negative, got ${margin}`)
+  }
+  const ids = new Set<string>()
+  for (const unit of evidence.units) {
+    if (typeof unit.id !== 'string' || unit.id.length === 0) {
+      throw new Error('decideStructureRemoval: every unit needs a non-empty id')
+    }
+    if (ids.has(unit.id)) {
+      throw new Error(`decideStructureRemoval: unit '${unit.id}' appears twice`)
+    }
+    ids.add(unit.id)
+    if (!Number.isFinite(unit.fullScore) || !Number.isFinite(unit.removedScore)) {
+      throw new Error(`decideStructureRemoval: unit '${unit.id}' has a non-finite score`)
+    }
+    for (const cost of [unit.fullCost, unit.removedCost]) {
+      if (cost !== null && !(Number.isFinite(cost) && cost >= 0)) {
+        throw new Error(
+          `decideStructureRemoval: unit '${unit.id}' has cost ${cost}; a cost is a non-negative number or null`,
+        )
+      }
+    }
+  }
+  const unscored = { full: evidence.unscored?.full ?? 0, removed: evidence.unscored?.removed ?? 0 }
+  for (const [arm, count] of Object.entries(unscored)) {
+    if (!Number.isSafeInteger(count) || count < 0) {
+      throw new Error(`decideStructureRemoval: unscored.${arm} must be a non-negative integer`)
+    }
+  }
+
+  const shared = {
+    confidence: options.confidence,
+    resamples: options.resamples,
+    seed: options.seed,
+    minPairs: options.minPairs,
+  }
+  const scoreOptions = {
+    ...shared,
+    binaryScale: options.binaryScale,
+    continuous: options.continuous,
+  }
+  const full = evidence.units.map((unit) => unit.fullScore)
+  const removed = evidence.units.map((unit) => unit.removedScore)
+  const score = decidePairedPromotion(full, removed, { ...scoreOptions, threshold: -margin })
+  const scoreHolds = score.promote
+  const scoreDrops = decidePairedPromotion(removed, full, { ...scoreOptions, threshold: 0 }).promote
+  const cost = structureRemovalCost(evidence.units, shared)
+
+  const scoreInterval = `${fmt(score.delta)} [${fmt(score.low)}, ${fmt(score.high)}]`
+  const costInterval = cost.delta
+    ? `${fmt(cost.delta.estimate)} [${fmt(cost.delta.low)}, ${fmt(cost.delta.high)}]`
+    : 'unmeasured'
+  const readings = `score Δ ${scoreInterval}, cost Δ ${costInterval} (removed minus full, n=${score.n})`
+  const decided = (verdict: StructureRemovalVerdict, reason: string): StructureRemovalDecision => ({
+    verdict,
+    reason: `${reason}: ${readings}.`,
+    margin,
+    n: score.n,
+    score,
+    scoreHolds,
+    scoreDrops,
+    cost,
+    unscored,
+  })
+
+  if (!score.sufficient) {
+    return decided(
+      'inconclusive',
+      `${score.n} paired units are fewer than the ${score.minimumPairs} the paired test needs`,
+    )
+  }
+  if (scoreHolds && cost.cheaper && unscored.removed === 0) {
+    return decided(
+      'remove',
+      `The score holds within the margin ${margin} and removal reliably lowers the cost`,
+    )
+  }
+  if (scoreDrops) {
+    return decided('keep', 'Removing it reliably lowers the score')
+  }
+  if (scoreHolds && cost.costlier) {
+    return decided(
+      'keep',
+      'The score holds but removal reliably raises the cost: the structure pays for itself',
+    )
+  }
+  const open: string[] = []
+  if (!scoreHolds) open.push(`the score interval does not clear -${margin}`)
+  if (cost.coverage !== 'measured') {
+    open.push(
+      cost.coverage === 'unmeasured'
+        ? 'no unit has a cost reading on both sides'
+        : `${cost.missing} of ${cost.n + cost.missing} units have no cost reading on one side`,
+    )
+  } else if (!cost.cheaper && !cost.costlier) {
+    open.push('the cost interval includes zero')
+  }
+  if (unscored.removed > 0) {
+    open.push(
+      `the removed arm left ${unscored.removed} observations unscored that the full arm scored`,
+    )
+  }
+  return decided('inconclusive', open.length > 0 ? capitalize(open.join('; ')) : 'Undecided')
+}
+
+function structureRemovalCost(
+  units: readonly StructureRemovalUnit[],
+  shared: Pick<PairedPromotionDecisionOptions, 'confidence' | 'resamples' | 'seed' | 'minPairs'>,
+): StructureRemovalCost {
+  const measured = units.filter((unit) => unit.fullCost !== null && unit.removedCost !== null)
+  const missing = units.length - measured.length
+  const coverage = measured.length === 0 ? 'unmeasured' : missing === 0 ? 'measured' : 'partial'
+  if (measured.length === 0) {
+    return { n: 0, missing, coverage, delta: null, saving: null, cheaper: false, costlier: false }
+  }
+  const full = measured.map((unit) => unit.fullCost as number)
+  const removed = measured.map((unit) => unit.removedCost as number)
+  // Cost is continuous whatever values a sample lands on: two observed prices must not be
+  // decided as a pass/fail outcome.
+  const options = { ...shared, continuous: true, threshold: 0 }
+  const saving = decidePairedPromotion(removed, full, options)
+  const rise = decidePairedPromotion(full, removed, options)
+  return {
+    n: measured.length,
+    missing,
+    coverage,
+    // `saving` is full minus removed; the reading is removed minus full.
+    delta: { estimate: -saving.delta, low: -saving.high, high: -saving.low },
+    saving,
+    cheaper: coverage === 'measured' && saving.promote,
+    costlier: coverage === 'measured' && rise.promote,
+  }
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}

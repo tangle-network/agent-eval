@@ -535,27 +535,42 @@ function caseCosts(records: readonly RunRecord[]): Map<string, CaseCost> {
   }
   const costs = new Map<string, CaseCost>()
   for (const [caseId, reps] of grouped) {
+    const readings = reps.map(runResourceReadings)
     costs.set(caseId, {
-      usd: reps.every((r) => r.costUsd !== null) ? mean(reps.map((r) => r.costUsd!)) : null,
-      tokens: reps.every((r) => r.tokenUsage.tokensKnown !== false)
-        ? mean(reps.map(tokenTotal))
-        : null,
-      seconds: mean(reps.map(latencySeconds)),
+      usd: meanOfKnown(readings.map((r) => r.usd)),
+      tokens: meanOfKnown(readings.map((r) => r.tokens)),
+      seconds: mean(readings.map((r) => r.seconds)),
     })
   }
   return costs
 }
 
-/** Every prompt token (fresh, cached and cache-write) plus output; reasoning is counted inside output. */
-function tokenTotal(record: RunRecord): number {
+/** What one run spent on each cost axis. A reading the run did not capture is null, never zero. */
+export type RunResourceReadings = Record<ProfileMatrixCostAxis, number | null> & { seconds: number }
+
+/**
+ * One run's dollars, tokens and seconds, the readings every profile-matrix cost axis averages.
+ * Dollars are the agent's cost (judging is not the task's cost) and null unless the run's cost
+ * was observed or estimated. Tokens count every prompt token (fresh, cached and cache-write) plus
+ * output, reasoning inside output, and are null when the run's usage is unknown. Seconds are the
+ * dispatch time when the cell recorded it, so judging does not count as latency, else the wall clock.
+ */
+export function runResourceReadings(record: RunRecord): RunResourceReadings {
   const usage = record.tokenUsage
-  return usage.input + (usage.cached ?? 0) + (usage.cacheWrite ?? 0) + usage.output
+  const dispatchMs = record.outcome.raw.dispatch_ms
+  return {
+    usd: record.costUsd,
+    tokens:
+      usage.tokensKnown === false
+        ? null
+        : usage.input + (usage.cached ?? 0) + (usage.cacheWrite ?? 0) + usage.output,
+    seconds: (Number.isFinite(dispatchMs) ? dispatchMs! : record.wallMs) / 1000,
+  }
 }
 
-/** Dispatch time when the cell recorded it, so judging does not count as latency; else the wall clock. */
-function latencySeconds(record: RunRecord): number {
-  const dispatchMs = record.outcome.raw.dispatch_ms
-  return (Number.isFinite(dispatchMs) ? dispatchMs! : record.wallMs) / 1000
+/** Mean of the readings, or null when any reading is missing. */
+export function meanOfKnown(values: readonly (number | null)[]): number | null {
+  return values.every((value) => value !== null) ? mean(values as number[]) : null
 }
 
 function scoreOf(ctx: Context, profileId: string, caseId: string): number {

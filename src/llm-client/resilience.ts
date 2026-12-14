@@ -1,5 +1,5 @@
 import type { LlmClientOptions } from './contract'
-import { LlmCallError } from './errors'
+import { LlmCallError, LlmReasoningBudgetError } from './errors'
 
 // ─── Internals ──────────────────────────────────────────────────────────
 
@@ -93,6 +93,7 @@ export function isTransientLlmError(err: unknown): boolean {
 }
 
 function classifyTransient(err: unknown, depth: number): boolean {
+  if (err instanceof LlmReasoningBudgetError) return err.temperature !== 0
   if (err instanceof LlmCallError) return RETRYABLE_STATUS.has(err.status)
   if (!(err instanceof Error)) return false
   // Foreign transport errors can carry a numeric HTTP status without being an

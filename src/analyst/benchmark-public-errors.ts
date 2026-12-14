@@ -5,7 +5,7 @@ import {
   CostReservationExceededError,
 } from '../cost-ledger'
 import { AgentEvalError } from '../errors'
-import { LlmCallError, LlmResponseError } from '../llm-client'
+import { LlmCallError, LlmResponseError, LlmTruncatedError } from '../llm-client'
 import { redactText } from '../trace/redact'
 import type { AnalystBenchmarkError } from './benchmark'
 
@@ -19,6 +19,14 @@ export function publicBenchmarkError(
       code: error.code,
       status: error.status,
       message: `Provider request failed with HTTP ${error.status}.`,
+    }
+  }
+  if (error instanceof LlmTruncatedError) {
+    return {
+      class: 'LlmTruncatedError',
+      code: error.code,
+      message:
+        'Provider response ended on the output cap (finishReason=length); the case is unmeasured.',
     }
   }
   if (error instanceof LlmResponseError) {

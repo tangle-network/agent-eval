@@ -1,4 +1,5 @@
 import type { CustomTokenPricing } from '../cost-ledger'
+import { LlmTruncatedError } from '../llm-client'
 import { resolveModelPricing } from '../metrics'
 import type { TraceAnalysisStore, TraceAnalysisStoreContext } from '../trace-analyst/store'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
@@ -366,7 +367,7 @@ export function runInlineAnalystDefinition<TRow>(
           if (outcome.reply !== undefined) {
             metadata = { ...metadata, reply: outcome.reply.slice(0, 4_000) }
           }
-          throw primeFailureError(outcome.failure)
+          throw primeFailureError(outcome.failure, model)
         }
 
         const expanded = await binding.expandRows({
@@ -486,12 +487,14 @@ async function projectSpansChunked(
 }
 
 /** Map the protocol's terminal reason onto this benchmark's typed error classes. */
-function primeFailureError(failure: PrimeFailure): Error {
+function primeFailureError(failure: PrimeFailure, model: string): Error {
   switch (failure.kind) {
     case 'http-status':
       return new PrimeBridgeHttpError(failure.status, failure.bodySnippet)
     case 'malformed-reply':
       return new PrimeMalformedReplyError(failure.message)
+    case 'truncated':
+      return new LlmTruncatedError(failure.message, model)
     default:
       return new PrimeBridgeTransportError(failure.message)
   }

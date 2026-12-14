@@ -29,6 +29,7 @@
  * endpoint it did not name.
  */
 
+import { ConfigError } from '../errors'
 import {
   type LlmCallRequest,
   type LlmCallResult,
@@ -46,9 +47,31 @@ export interface ChatClient {
   readonly defaultModel?: string
   /** Total provider attempts this transport can make for one chat call. */
   readonly maximumAttempts?: number
+  /**
+   * True when `chat()` sends `req.reasoningEffort` to the model, or throws for a rung the model
+   * cannot run. A judge or analyst asked for an effort refuses a client that does not say so:
+   * an ignored field would run the provider default under the requested effort's name.
+   */
+  readonly appliesReasoningEffort?: boolean
 
   /** Implementations must enforce `req.maxTokens` when it is present. */
   chat(req: ChatRequest, opts?: ChatCallOpts): Promise<ChatResponse>
+}
+
+/**
+ * Refuse an effort on a client that has not said it applies one. `actor` names the judge or
+ * analyst in the message.
+ */
+export function assertChatAppliesReasoningEffort(
+  chat: ChatClient,
+  reasoningEffort: string | undefined,
+  actor: string,
+): void {
+  if (reasoningEffort === undefined || chat.appliesReasoningEffort === true) return
+  throw new ConfigError(
+    `${actor}: reasoning effort '${reasoningEffort}' needs a ChatClient that applies it; ` +
+      `the '${chat.transport}' client does not declare appliesReasoningEffort, so the effort would be dropped`,
+  )
 }
 
 /** Judge model when neither caller nor client names one: one every model-restricted Router key may call. */
@@ -92,17 +115,22 @@ interface BaseTransportOpts {
   maximumAttempts?: number
 }
 
+interface CallerChatTransportOpts extends BaseTransportOpts {
+  /** Set when `chat` applies `req.reasoningEffort` or throws for a rung it cannot run. */
+  appliesReasoningEffort?: boolean
+}
+
 /**
  * Sandbox-SDK transport. The caller supplies a canonical chat function for an
  * already-configured Sandbox handle, so agent-eval does not import the SDK.
  */
-export interface SandboxSdkTransportOpts extends BaseTransportOpts {
+export interface SandboxSdkTransportOpts extends CallerChatTransportOpts {
   transport: 'sandbox-sdk'
   chat: (req: ChatRequest, opts?: ChatCallOpts) => Promise<ChatResponse>
 }
 
 /** Caller-adapted SDK or transport returning the canonical ChatResponse shape. */
-export interface CustomTransportOpts extends BaseTransportOpts {
+export interface CustomTransportOpts extends CallerChatTransportOpts {
   transport: 'custom'
   chat: (req: ChatRequest, opts?: ChatCallOpts) => Promise<ChatResponse>
 }
@@ -157,7 +185,7 @@ export interface OpenAiCompatibleTransportOpts
  * Mock transport for tests. The handler receives the request and returns
  * whatever the test wants. No retries, no JSON-schema degrade.
  */
-export interface MockTransportOpts extends BaseTransportOpts {
+export interface MockTransportOpts extends CallerChatTransportOpts {
   transport: 'mock'
   handler: (req: ChatRequest, opts?: ChatCallOpts) => Promise<ChatResponse>
 }
@@ -173,6 +201,7 @@ export function createChatClient(opts: CreateChatClientOpts): ChatClient {
         transport: 'sandbox-sdk',
         defaultModel: opts.defaultModel,
         maximumAttempts: opts.maximumAttempts,
+        ...(opts.appliesReasoningEffort === true ? { appliesReasoningEffort: true } : {}),
         chat: async (req, callOpts) => opts.chat(resolveModel(req, opts.defaultModel), callOpts),
       }
     case 'custom':
@@ -180,6 +209,7 @@ export function createChatClient(opts: CreateChatClientOpts): ChatClient {
         transport: 'custom',
         defaultModel: opts.defaultModel,
         maximumAttempts: opts.maximumAttempts,
+        ...(opts.appliesReasoningEffort === true ? { appliesReasoningEffort: true } : {}),
         chat: async (req, callOpts) => opts.chat(resolveModel(req, opts.defaultModel), callOpts),
       }
     case 'openai-compatible':
@@ -189,6 +219,7 @@ export function createChatClient(opts: CreateChatClientOpts): ChatClient {
         transport: 'mock',
         defaultModel: opts.defaultModel,
         maximumAttempts: 1,
+        ...(opts.appliesReasoningEffort === true ? { appliesReasoningEffort: true } : {}),
         chat: async (req, callOpts) => opts.handler(resolveModel(req, opts.defaultModel), callOpts),
       }
   }
@@ -262,6 +293,8 @@ function openAiCompatibleClient(opts: OpenAiCompatibleTransportOpts): ChatClient
     transport: 'openai-compatible',
     ...(opts.defaultModel ? { defaultModel: opts.defaultModel } : {}),
     maximumAttempts: client.maximumAttempts,
+    // The wire sends `reasoning_effort` and turns a refusal into LlmReasoningEffortError.
+    appliesReasoningEffort: true,
     chat: async (req, callOpts) => {
       const resolved = resolveModel(req, opts.defaultModel)
       return client.call(resolved as LlmCallRequest, {

@@ -18,6 +18,7 @@
 import type { ChatClient, ChatResponse } from './analyst/chat-client'
 import type { CostChannel, CostLedgerHandle, CostReceipt, CustomTokenPricing } from './cost-ledger'
 import {
+  assertNotTruncated,
   costReceiptFromLlm,
   costReceiptFromLlmError,
   extractJsonPayload,
@@ -61,7 +62,11 @@ function parseJsonAnswer<T>(response: ChatResponse, actor: string): T {
   }
 }
 
-/** Reserve, execute, and settle one caller-owned chat call. */
+/**
+ * Reserve, execute, and settle one caller-owned chat call. An answer that ended on the output
+ * cap is a failure (`LlmTruncatedError`) that keeps its settled receipt: every judge and
+ * analyst reading through here records an unmeasured slot, never a verdict from a prefix.
+ */
 export async function paidChat(input: PaidChatInput): Promise<PaidChatResult> {
   const paid = await input.ledger.runPaidCall({
     channel: input.channel,
@@ -86,6 +91,11 @@ export async function paidChat(input: PaidChatInput): Promise<PaidChatResult> {
       error: paid.error,
       ...(paid.receipt ? { receipt: paid.receipt } : {}),
     }
+  }
+  try {
+    assertNotTruncated(paid.value, input.actor)
+  } catch (error) {
+    return { succeeded: false, error: error as Error, receipt: paid.receipt }
   }
   return { succeeded: true, response: paid.value, receipt: paid.receipt }
 }

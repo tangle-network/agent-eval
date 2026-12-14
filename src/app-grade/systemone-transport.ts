@@ -6,6 +6,7 @@
  * distribution, not TypeSafe's classifier output; every stored result records the served model.
  */
 import type { SystemOneQuestions, SystemOneRequest } from '../systemone'
+import { SystemOneResponseError } from '../systemone-protocol'
 import { type AppGradeJudge, askJudge, parseJudgeJson } from './judge'
 
 /** Output cap per SystemOne request, including reasoning tokens; also bounds the ledger reservation. */
@@ -158,7 +159,7 @@ export function chatSystemOneTransport(options: {
       costUsd = reply.costUsd !== null && costUsd !== null ? costUsd + reply.costUsd : null
       toolCalls.push(...reply.toolCalls)
       try {
-        const found = answersOf(parseJudgeJson(reply.content), Object.keys(request.questions))
+        const found = answersOf(parseJudgeJson(reply), Object.keys(request.questions))
         const answers = Object.fromEntries(
           Object.entries(request.questions).map(([name, question]) => [
             name,
@@ -186,6 +187,7 @@ export function chatSystemOneTransport(options: {
       servedModel,
       usage,
       costUsd,
+      { cause: new SystemOneResponseError('Chat transport exhausted malformed answers') },
     )
   }
 }

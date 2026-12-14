@@ -17,7 +17,12 @@ import {
   type CostReceiptInput,
   CostReservationExceededError,
 } from '../cost-ledger'
-import { callLlmJson, type LlmCallRequest, type LlmClientOptions } from '../llm-client'
+import {
+  callLlmJson,
+  type LlmCallRequest,
+  type LlmClientOptions,
+  LlmTruncatedError,
+} from '../llm-client'
 import { resolveModelPricing } from '../metrics'
 import type { TraceAnalysisStore } from '../trace-analyst/store'
 import type { AnalystBenchmarkOutput, AnalystBenchmarkRunner } from './benchmark'
@@ -248,6 +253,20 @@ function applyCachedResponse<TRow>(
       findings: [],
       usage: chunkedCaseUsage(arm, run),
       error: cached.error,
+      metadata: run.modelMetadata,
+    }
+  }
+  // A cached answer that ended on the output cap is read no more than a live one.
+  if (cached.metadata.finishReason === 'length') {
+    return {
+      findings: [],
+      usage: chunkedCaseUsage(arm, run),
+      error: publicBenchmarkError(
+        new LlmTruncatedError(
+          'cached answer ended on the output cap (finishReason=length)',
+          cached.metadata.providerModel,
+        ),
+      ),
       metadata: run.modelMetadata,
     }
   }

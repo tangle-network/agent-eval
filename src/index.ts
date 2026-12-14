@@ -26,6 +26,9 @@ export {
   expandProfileAxes,
   HARNESS_NATIVE_MODEL,
   harnessAxisOf,
+  type ProfileAxis,
+  type ProfileAxisSpec,
+  profileAxisFactors,
 } from './agent-profile'
 export {
   AGENT_PROFILE_KINDS,
@@ -271,6 +274,7 @@ export { evaluateActionPolicy } from './action-policy'
 export { ATTESTATION_ALGORITHM, attest, verifyAttestation } from './attestation'
 export { runCanaries } from './canary'
 export {
+  CORRECTNESS_CHECKER_MAX_TOKENS,
   completionVerdict,
   createLlmCorrectnessChecker,
   verifyCompletion,
@@ -319,7 +323,7 @@ export {
 } from './meta-eval/judge-gate'
 export { gradeSemanticStatus, MultiLayerVerifier } from './multi-layer-verifier'
 export { evaluateOracles, jsonShape } from './oracle'
-export { decidePairedPromotion } from './paired-promotion-decision'
+export { decidePairedPromotion, decideStructureRemoval } from './paired-promotion-decision'
 export { pairedPromotionPower, requiredPairsForPairedPromotion } from './paired-promotion-power'
 export { extractProducedState } from './produced-state'
 export { bootstrapCi } from './promotion-gate'
@@ -353,7 +357,10 @@ export {
   costReceiptFromLlmError,
   isTransientLlmError,
   LlmCallError,
+  LlmReasoningBudgetError,
+  LlmReasoningEffortError,
   LlmResponseError,
+  LlmTruncatedError,
   maximumChargeForLlmRequest,
   stripFencedJson,
 } from './llm-client'

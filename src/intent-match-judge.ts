@@ -213,7 +213,11 @@ export async function runIntentMatchJudge(
     if (!paid.succeeded) throw paid.error
     const { value } = paid
 
-    const score = Math.max(0, Math.min(1, Number(value?.score ?? 0)))
+    // A reply without a numeric score measured nothing: unavailable, never a zero.
+    if (typeof value?.score !== 'number' || !Number.isFinite(value.score)) {
+      throw new Error(`intent-match reply carries no numeric score: ${JSON.stringify(value)}`)
+    }
+    const score = Math.max(0, Math.min(1, value.score))
     return {
       kind: 'intent-match',
       version: INTENT_MATCH_JUDGE_VERSION,

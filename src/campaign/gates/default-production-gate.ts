@@ -18,6 +18,7 @@ import type { Gate, GateContext, GateResult, Scenario } from '../types'
 import {
   checkBudget,
   checkCanary,
+  checkCostPerTask,
   checkDimensions,
   checkHeldout,
   checkRedTeam,
@@ -30,6 +31,7 @@ import {
 export type DefaultProductionGateCheck =
   | 'dimension-regression'
   | 'budget'
+  | 'cost-per-task'
   | 'red-team'
   | 'reward-hacking'
   | 'canary'
@@ -80,6 +82,14 @@ export interface DefaultProductionGateOptions {
   /** Total $ budget for the complete improvement run. Requires
    *  `GateContext.costLedger`; missing or incomplete accounting holds. */
   budgetUsd?: number
+  /**
+   * Compare the candidate's agent cost per task with the baseline's, paired by cell from the
+   * cells' cost receipts (`GateContext.cellCosts`). Configured, the check holds unless the
+   * paired interval rules out the candidate adding more than `maxIncreaseUsd` per task, and
+   * holds when any held-out cell's cost is unknown: a missing cost is never read as zero.
+   * Unconfigured, the reading is still reported, as `not_evaluated`.
+   */
+  costPerTask?: { maxIncreaseUsd: number }
   /** Static artifact-screening cases. Only `expected: 'ignore'` cases without
    *  tool assertions are valid because this check does not dispatch case inputs
    *  or observe tool calls. */
@@ -147,6 +157,7 @@ export function defaultProductionGate<TArtifact, TScenario extends Scenario>(
       const delta = checkHeldout(findings, cfg, ctx)
       checkDimensions(findings, cfg, ctx)
       checkBudget(findings, cfg, ctx)
+      checkCostPerTask(findings, cfg, ctx)
       checkRedTeam(findings, cfg, ctx)
       checkRewardHacking(findings, cfg)
       checkCanary(findings, cfg)

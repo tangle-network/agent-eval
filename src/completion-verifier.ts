@@ -30,11 +30,12 @@ import { type ChatClient, type ChatRequest, DEFAULT_JUDGE_MODEL } from './analys
 import type { ValidatedArtifact } from './artifact-validator'
 import { CostLedger, type CostLedgerHandle } from './cost-ledger'
 import { assertServedModel, ModelSubstitutionError } from './integrity/served-model'
-import { recoverTruncatedJson } from './json-recovery'
 import { JudgeParseError } from './judges'
 import {
+  assertNotTruncated,
   costReceiptFromLlm,
   costReceiptFromLlmError,
+  LlmTruncatedError,
   maximumChargeForLlmRequest,
 } from './llm-client'
 import type { RawProviderEvent, RawProviderSink } from './trace/raw-provider-sink'
@@ -534,7 +535,9 @@ export async function verifyCompletion(
           unmeasuredReason =
             err instanceof JudgeParseError
               ? `checker response unparseable after retry: ${err.raw.slice(0, 200)}`
-              : `checker call failed: ${err instanceof Error ? err.message : String(err)}`
+              : err instanceof LlmTruncatedError
+                ? `checker answer ended on the output cap (finishReason=length): ${err.message}`
+                : `checker call failed: ${err instanceof Error ? err.message : String(err)}`
           evidence.push(`correctness: UNMEASURED — ${unmeasuredReason}`)
         }
       } else {
@@ -599,9 +602,17 @@ export interface LlmCorrectnessCheckerOpts {
   /**
    * Checker LLM calls per requirement before giving up (parse failures and
    * call errors both consume attempts). The failure then surfaces as an
-   * `unmeasured` requirement, never a zero.
+   * `unmeasured` requirement, never a zero. An answer that ended on the
+   * output cap is not retried at the same cap: it is unmeasured at once.
    */
   maxAttempts?: number
+  /**
+   * Output cap per checker call, default {@link CORRECTNESS_CHECKER_MAX_TOKENS}. It bounds
+   * spend; it is not a length the verdict is expected to reach. A reasoning model spends its
+   * thinking from it, so a cap that leaves no room for the thinking and the JSON verdict ends
+   * on `length`, and that requirement is unmeasured.
+   */
+  maxTokens?: number
   /**
    * Forensic capture of every checker request/response/error — without it a
    * checker failure is unauditable (the agent-turn raws never contain the
@@ -611,35 +622,27 @@ export interface LlmCorrectnessCheckerOpts {
 }
 
 /**
- * Parse the correctness checker's model response. Tolerates a response
- * truncated mid-JSON (max_tokens cap) by auto-closing the prefix — the
- * verdict boolean usually lands in the first few tokens, so a recovered
- * prefix with a boolean `correct` is a real measurement, not a guess.
- * Fails loud (JudgeParseError) when no boolean verdict is recoverable.
+ * Output cap for one correctness-checker call. The verdict is a short JSON object; the rest
+ * is room for a reasoning model's thinking, which `zai/glm-5.3`, the default judge, cannot
+ * turn off. At the earlier cap of 200 its answers routinely ended on `length`.
+ */
+export const CORRECTNESS_CHECKER_MAX_TOKENS = 4096
+
+/**
+ * Parse the correctness checker's complete model response: one JSON object with a boolean
+ * `correct`. Fails loud (JudgeParseError) otherwise; a cut-off answer never reaches here.
  */
 function parseCorrectnessResponse(raw: string): { correct: boolean; reason: string } {
-  const readVerdict = (candidate: unknown): { correct: boolean; reason: string } | null => {
-    if (candidate === null || typeof candidate !== 'object') return null
-    const { correct, reason } = candidate as { correct?: unknown; reason?: unknown }
-    if (typeof correct !== 'boolean') return null
-    return { correct, reason: typeof reason === 'string' ? reason : '' }
-  }
-
   const match = raw.match(/\{[\s\S]*\}/)
   if (match) {
     try {
-      const strict = readVerdict(JSON.parse(match[0]))
-      if (strict) return strict
+      const { correct, reason } = JSON.parse(match[0]) as { correct?: unknown; reason?: unknown }
+      if (typeof correct === 'boolean') {
+        return { correct, reason: typeof reason === 'string' ? reason : '' }
+      }
     } catch {
-      // fall through to truncation recovery
+      // Not JSON: unparseable below.
     }
-  }
-  // The strict path needs a closing `}`; a cap-hit response has none. Take
-  // everything from the first `{` and auto-close it.
-  const start = raw.indexOf('{')
-  if (start !== -1) {
-    const recovered = readVerdict(recoverTruncatedJson(raw.slice(start)))
-    if (recovered) return recovered
   }
   throw new JudgeParseError('correctness-checker', raw)
 }
@@ -657,6 +660,7 @@ export function createLlmCorrectnessChecker(
   const model = opts.model ?? DEFAULT_JUDGE_MODEL
   const maxContentChars = opts.maxContentChars ?? 8000
   const maxAttempts = opts.maxAttempts ?? 2
+  const maxTokens = opts.maxTokens ?? CORRECTNESS_CHECKER_MAX_TOKENS
   const costLedger = opts.costLedger ?? new CostLedger()
   const sink = opts.rawSink
   const record = async (event: RawProviderEvent): Promise<void> => {
@@ -684,7 +688,7 @@ export function createLlmCorrectnessChecker(
         },
       ],
       temperature: 0,
-      maxTokens: 200,
+      maxTokens,
     } satisfies ChatRequest
     let lastErr: unknown
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -746,6 +750,7 @@ export function createLlmCorrectnessChecker(
           responseBody: resp,
           redactedFields: [],
         })
+        assertNotTruncated(resp, `correctness checker for requirement ${requirement.reqId}`)
         return parseCorrectnessResponse(raw)
       } catch (err) {
         lastErr = err
@@ -764,7 +769,8 @@ export function createLlmCorrectnessChecker(
         })
         // Substitution is a verdict about identity, not a transient fault:
         // another attempt reaches the same wrong model and spends more tokens.
-        if (err instanceof ModelSubstitutionError) throw err
+        // A cut-off answer is the same: another attempt hits the same cap.
+        if (err instanceof ModelSubstitutionError || err instanceof LlmTruncatedError) throw err
       }
     }
     throw lastErr instanceof Error ? lastErr : new Error(String(lastErr))

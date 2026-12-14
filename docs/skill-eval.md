@@ -71,4 +71,13 @@ What it does, in order:
 
 A `run` or `judge` callback that throws is listed in `failures` and its case is left out of that comparison; it is never scored as a tie.
 
-The recipe does not prove the judge is right, that the result holds elsewhere, that the agent would load the unit unprompted, run-to-run stability, that a unit is worth its cost, that there is no effect, every non-specific effect, or several units at once. Pass outcomes decide headroom and are reported as a paired comparison; they do not enter the keep or cut rule.
+## Can the unit go? (`removal`)
+
+The default rule asks whether a unit helps. `removal: { margin, cost }` asks whether it can be taken away, which is the question for structure already shipped:
+
+- `with` runs whatever the headroom says. A suite `without` already passes is exactly where a removal shows, so it is evidence here, not a stop.
+- Blind judges still decide first: a reliable preference for `without` or the control cuts, a reliable preference for `with` keeps.
+- Otherwise `decideStructureRemoval` decides on the paired pass outcomes and one process measure (`cost`, default `costUsd`), with `with` as the full arm. Cut when `without` keeps the pass rate within `margin` (a share of cases) and the measure is reliably lower. Keep when `without` reliably passes fewer cases, or keeps the pass rate and the measure is reliably higher. A measure a run did not report is unknown, not zero, and leaves the decision inconclusive.
+- `report.removal` carries the decision with both intervals.
+
+The recipe does not prove the judge is right, that the result holds elsewhere, that the agent would load the unit unprompted, run-to-run stability, that there is no effect, every non-specific effect, or several units at once. Without `removal`, pass outcomes decide headroom and are reported as a paired comparison; they do not enter the keep or cut rule, and the rule does not decide whether a unit is worth its cost. To decide several pieces of a profile's structure at once, use `runHarnessAblation` ([surface map](./eval-surface-map.md#which-structure-can-go)).

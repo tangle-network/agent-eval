@@ -80,6 +80,8 @@ const ArtifactRefSchema = z
   .object({ role: NON_EMPTY, uri: NON_EMPTY, sha256: HASH, byteLength: NON_NEGATIVE_INT })
   .strict()
 
+export const searchArtifactRefsSchema = z.array(ArtifactRefSchema)
+
 const SourceRefSchema = z.object({ uri: NON_EMPTY, revision: IMMUTABLE_REVISION }).strict()
 
 const UnknownRefSchema = z.object({ unknown: NON_EMPTY }).strict()
@@ -128,7 +130,7 @@ const ReservationSchema = z.object({ kind: z.enum(['hard', 'estimate']), usd: US
 const EventBaseShape = {
   eventId: NON_EMPTY,
   occurredAt: ISO_TIMESTAMP,
-  artifacts: z.array(ArtifactRefSchema),
+  artifacts: searchArtifactRefsSchema,
 }
 
 const OperationKindSchema = z.enum([
@@ -270,7 +272,7 @@ const SurfaceEvidenceSchema = z
     fired: z.boolean(),
     firingCount: NON_NEGATIVE_INT,
     effect: EffectSchema,
-    evidence: z.array(ArtifactRefSchema).min(1),
+    evidence: searchArtifactRefsSchema.min(1),
   })
   .strict()
   .superRefine((evidence, ctx) => {

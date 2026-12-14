@@ -137,6 +137,8 @@ export interface WorkerLogSource {
  * `null` on a field means the source DOES carry that fact.
  */
 export interface SourceLimits {
+  /** Override aggregate coverage limits when individual invocation receipts stand on their own. */
+  readonly perInvocation?: Pick<SourceLimits, 'managerTokens' | 'spendUsd'>
   /** Reason manager input/output token totals are unavailable (null = recorded). */
   readonly managerTokens: string | null
   /** Reason worker input/output token totals are unavailable (null = recorded). */

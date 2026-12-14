@@ -250,7 +250,14 @@ function priceTokens(input: number, output: number, pricing: CustomTokenPricing)
  */
 export type PrimeFailure =
   | {
-      kind: 'transport' | 'unparseable-json' | 'no-content' | 'deadline' | 'malformed-reply'
+      kind:
+        | 'transport'
+        | 'unparseable-json'
+        | 'no-content'
+        | 'deadline'
+        | 'malformed-reply'
+        /** The reply ended on the output cap (`finish_reason` `length`): a prefix, not read. */
+        | 'truncated'
       message: string
     }
   | { kind: 'http-status'; message: string; status: number; bodySnippet: string }
@@ -332,6 +339,10 @@ export async function runPrimeExchange<TRow>(
     return { ok: false, failure: first.failure, usage: mergeTurns(turns), turns, repair }
   }
   turns.push({ turn: 'first', usage: first.usage, rawUsage: first.rawUsage })
+  // A cut-off reply gets no repair turn: the repair asks for structure, not for room.
+  if (first.finishReason === 'length') {
+    return truncatedExchange(turns, repair, first.content)
+  }
 
   let reply = first.content
   let parsed = extractPrimeJsonObject(reply)
@@ -351,6 +362,9 @@ export async function runPrimeExchange<TRow>(
       return { ok: false, failure: second.failure, usage: mergeTurns(turns), turns, repair, reply }
     }
     turns.push({ turn: 'repair', usage: second.usage, rawUsage: second.rawUsage })
+    if (second.finishReason === 'length') {
+      return truncatedExchange(turns, repair, second.content)
+    }
     reply = second.content
     parsed = extractPrimeJsonObject(reply)
     defect = primeReplyDefect(parsed, contract.rowsField)
@@ -389,8 +403,34 @@ export async function runPrimeExchange<TRow>(
   }
 }
 
+/** The exchange ends unmeasured on a reply cut off at the output cap; its billed turns stay. */
+function truncatedExchange<TRow>(
+  turns: PrimeTurnRecord[],
+  repair: PrimeRepairState,
+  reply: string,
+): PrimeExchangeOutcome<TRow> {
+  return {
+    ok: false,
+    failure: {
+      kind: 'truncated',
+      message: 'prime reply ended on the output cap (finish_reason=length)',
+    },
+    usage: mergeTurns(turns),
+    turns,
+    repair,
+    reply,
+  }
+}
+
 type PrimeTurnOutcome =
-  | { ok: true; content: string; usage: PrimeRawUsage; rawUsage: unknown }
+  | {
+      ok: true
+      content: string
+      usage: PrimeRawUsage
+      rawUsage: unknown
+      /** `choices[0].finish_reason`, or null when the bridge sent none. */
+      finishReason: string | null
+    }
   | { ok: false; failure: PrimeFailure }
 
 async function callPrimeTurn<TRow>(
@@ -471,7 +511,13 @@ async function callPrimeTurn<TRow>(
     }
   }
   const rawUsage = primeReplyUsage(response)
-  return { ok: true, content: replyContent, usage: normalizePrimeUsage(rawUsage), rawUsage }
+  return {
+    ok: true,
+    content: replyContent,
+    usage: normalizePrimeUsage(rawUsage),
+    rawUsage,
+    finishReason: primeReplyFinishReason(response),
+  }
 }
 
 /**
@@ -493,6 +539,14 @@ function primeReplyContent(response: unknown): string | null {
   if (typeof message !== 'object' || message === null) return null
   const content = (message as { content?: unknown }).content
   return typeof content === 'string' && content.length > 0 ? content : null
+}
+
+function primeReplyFinishReason(response: unknown): string | null {
+  if (typeof response !== 'object' || response === null) return null
+  const choices = (response as { choices?: unknown }).choices
+  if (!Array.isArray(choices) || choices.length === 0) return null
+  const reason = (choices[0] as { finish_reason?: unknown })?.finish_reason
+  return typeof reason === 'string' ? reason : null
 }
 
 function primeReplyUsage(response: unknown): unknown {

@@ -30,7 +30,8 @@ import {
 } from '../analyst/team-shape'
 import type { RolloutLine } from '../rollout/schema'
 import { ROLLOUT_END_KEYS, ROLLOUT_START_KEYS } from '../supervisor-run/integrity-tree'
-import { type MeteredRow, parseSupervisorTree } from '../supervisor-run/source-facts'
+import { memberSpend } from '../supervisor-run/member-spend'
+import { parseSupervisorTree } from '../supervisor-run/source-facts'
 import {
   isUnavailable,
   type Measured,
@@ -206,21 +207,12 @@ export function organizationRecordFromJournal(input: TeamShapeInput): Organizati
   }
 }
 
-const addTokens = (a: OrganizationTokens, b: OrganizationTokens): OrganizationTokens => ({
-  input: a.input + b.input,
-  output: a.output + b.output,
-})
-
-/** The tokens of metered rows; unavailable when there is none or one reports no count. */
-function meteredTokens(rows: readonly MeteredRow[], none: string): Measured<OrganizationTokens> {
-  if (rows.length === 0) return unavailable(none)
-  const unknown = rows.filter((row) => !row.spend.tokensKnown).length
-  if (unknown > 0) return unavailable(`${unknown} of ${rows.length} metered rows report no count`)
-  return rows.reduce<OrganizationTokens>(
-    (sum, row) =>
-      addTokens(sum, { input: row.spend.tokens.input, output: row.spend.tokens.output }),
-    { input: 0, output: 0 },
-  )
+function reportedTokens(
+  usage: Pick<RolloutLine['cost'], 'tokens_in' | 'tokens_out'> | null | undefined,
+): Measured<OrganizationTokens> {
+  return usage?.tokens_in == null || usage.tokens_out === null
+    ? unavailable('no complete token count was recorded')
+    : { input: usage.tokens_in, output: usage.tokens_out }
 }
 
 /**
@@ -228,14 +220,6 @@ function meteredTokens(rows: readonly MeteredRow[], none: string): Measured<Orga
  * spend, outputs and continued sessions. A role is the one the reader left on
  * the spawn row (the Runtime reader names a member that owns a journal tree a
  * supervisor and every other member a worker); this function adds none.
- *
- * Tokens follow Runtime's journal: a worker's settled spend is its own work.
- * A member that drives a tree of its own settles with the work of the members
- * under it only; its own turns are metered under its id in the tree it owns,
- * and its parent's tree carries one more metered row under its id with the
- * inference of its whole subtree. So such a member's own tokens are its
- * metered rows in its own tree, and its subtree's are its settled spend plus
- * the rows its parent's tree holds for it.
  */
 export function organizationRecordFromSources(
   sources: SupervisorRunSources,
@@ -247,74 +231,8 @@ export function organizationRecordFromSources(
   const tree = parseSupervisorTree(sources)
   const spawnById = new Map(tree.spawns.filter((s) => s.valid).map((s) => [s.id, s]))
   const closeById = new Map(tree.closes.map((c) => [c.id, c]))
-  const delegating = new Set(
-    structure.value.members.flatMap((m) => (typeof m.parent === 'string' ? [m.parent] : [])),
-  )
-  const meteredById = new Map<string, MeteredRow[]>()
-  for (const row of tree.meteredRows) {
-    meteredById.set(row.id, [...(meteredById.get(row.id) ?? []), row])
-  }
+  const spend = memberSpend(tree, sources)
   const recordsOutputs = tree.closes.some((close) => close.outRef !== null)
-  const rootTokens = (): Measured<OrganizationTokens> => {
-    if (sources.limits.managerTokens !== null) return unavailable(sources.limits.managerTokens)
-    if (tree.brain.tokensUnknownCount > 0) {
-      return unavailable(
-        `${tree.brain.tokensUnknownCount} of ${tree.brain.meteredCount} root spend rows report no token count`,
-      )
-    }
-    if (tree.brain.tokensKnownCount === 0) return unavailable('no root spend row reports tokens')
-    return { input: tree.brain.tokensIn, output: tree.brain.tokensOut }
-  }
-  const settledTokens = (id: string): Measured<OrganizationTokens> => {
-    if (sources.limits.workerTokens !== null) return unavailable(sources.limits.workerTokens)
-    const close = closeById.get(id)
-    if (close === undefined) return unavailable('the member has no settled row')
-    if (!close.hasSpend) return unavailable('the settled row carries no spend')
-    if (!close.spend.tokensKnown) return unavailable('the settled row reports no token count')
-    return { input: close.spend.tokens.input, output: close.spend.tokens.output }
-  }
-  // A member below the root that drives a tree of its own: its own turns and its subtree's.
-  const driverTokens = (
-    id: string,
-  ): { tokens: Measured<OrganizationTokens>; subtreeTokens: Measured<OrganizationTokens> } => {
-    const parentTree = tree.spawnTrees.get(id) ?? null
-    if (parentTree === null) {
-      const flat = unavailable(
-        'the journal does not say which tree each metered row of this driving member is in',
-      )
-      return { tokens: flat, subtreeTokens: flat }
-    }
-    const rows = meteredById.get(id) ?? []
-    const tokens = meteredTokens(
-      rows.filter((row) => row.tree !== parentTree),
-      'no metered row in the tree this member drives reports its own turns',
-    )
-    const rehomed = meteredTokens(
-      rows.filter((row) => row.tree === parentTree),
-      "the parent's tree holds no metered row of this member's subtree",
-    )
-    const work = settledTokens(id)
-    return {
-      tokens,
-      subtreeTokens: isUnavailable(work)
-        ? work
-        : isUnavailable(rehomed)
-          ? rehomed
-          : addTokens(work, rehomed),
-    }
-  }
-  const rootSpend = () => ({
-    tokens: rootTokens(),
-    subtreeTokens: unavailable('the root settles no subtree spend'),
-  })
-  // A member that drives a tree delegates, is named a supervisor by the reader, or meters.
-  const spendOf = (id: string, role: string | null) => {
-    if (delegating.has(id) || role === 'supervisor' || meteredById.has(id)) {
-      return driverTokens(id)
-    }
-    const settled = settledTokens(id)
-    return { tokens: settled, subtreeTokens: settled }
-  }
   const contextsOf = (id: string): Measured<readonly string[]> => {
     const contexts: string[] = []
     const seen = new Set<string>()
@@ -341,14 +259,16 @@ export function organizationRecordFromSources(
         const close = closeById.get(member.id)
         const isRoot = member.id === tree.rootId
         const role = member.role ?? spawnById.get(member.id)?.role ?? null
-        const spend = isRoot ? rootSpend() : spendOf(member.id, role)
+        const usage = spend.members.get(member.id)
         return {
           ...member,
           role,
           label: member.label ?? (spawnById.get(member.id)?.label || null),
           endedAt: member.endedAt ?? close?.at ?? null,
-          tokens: spend.tokens,
-          subtreeTokens: spend.subtreeTokens,
+          tokens: reportedTokens(isRoot ? spend.root : usage?.own),
+          subtreeTokens: isRoot
+            ? unavailable('the root settles no subtree spend')
+            : reportedTokens(usage?.subtree),
           contexts: contextsOf(member.id),
           output: !recordsOutputs
             ? unavailable('no settled row of this record names a delivered output')
@@ -414,15 +334,12 @@ export function organizationRecordFromRollouts(
         : isUnavailable(inherited)
           ? unavailable('the row copied context from a parent whose conversations are not recorded')
           : [...new Set([...mine, ...inherited])]
-    const { tokens_in: input, tokens_out: output } = line.cost
-    const reported: Measured<OrganizationTokens> =
-      input === null || output === null
-        ? unavailable('the row reports no token count')
-        : { input, output }
-    // A writer may put a delegating or supervising row's own calls, the work under it, or
-    // both in its cost block; the row does not say which.
+    const reported = reportedTokens(line.cost)
+    // Older delegating rows may include some or all of the work under the member.
     const ambiguous =
-      parent !== null && (hasChildren.has(line.rollout_id) || line.role === 'supervisor')
+      line.cost.token_scope !== 'invocation' &&
+      parent !== null &&
+      (hasChildren.has(line.rollout_id) || line.role === 'supervisor')
         ? unavailable(
             'a supervising row below the root does not say whether its tokens are its own, the work under it, or both',
           )
@@ -443,7 +360,7 @@ export function organizationRecordFromRollouts(
       subtreeTokens:
         ambiguous ??
         (hasChildren.has(line.rollout_id)
-          ? unavailable('a root row reports its own tokens only')
+          ? unavailable('the row reports its own tokens only')
           : reported),
       contexts,
       output: unavailable('rollout rows carry no reference to what a member delivered'),

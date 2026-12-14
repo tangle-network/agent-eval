@@ -65,6 +65,7 @@ export function sourceLimits(
   })
 
   return {
+    perInvocation: { managerTokens: null, spendUsd: null },
     managerTokens: rootMeterReason,
     workerTokens:
       incompleteWorkers.length === 0

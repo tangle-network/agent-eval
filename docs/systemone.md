@@ -182,6 +182,12 @@ Supply `ledger: openFindingsLedger({ path })` from `/analyst` and the existing
 plus the existing evaluation context for cancellation, spending and receipts.
 Inspect the typed `succeeded` result before reading its `value`.
 
+An evaluator failure escalates the decision. The durable record distinguishes
+`rate-limited`, `timeout`, `unparseable`, `cancelled`, and `evaluation-failed`.
+A custom HTTP evaluator can attach the numeric `status` or `statusCode` to its
+error and preserve that error as the `cause` when wrapping it. Reopening the
+ledger and repeating the invocation returns the recorded outcome.
+
 The findings ledger is the sole persistence owner. Every invocation first
 appends a 1.1.0 intent with a unique owner token. Competing callers cannot both
 infer. Completed calls record state/input/definition digests, the policy and

@@ -189,6 +189,8 @@ export type ExternalOptimizerModelExecutionObservation =
       readonly succeeded: true
       readonly responseStatus: number
       readonly execution: unknown
+      /** The response's finish reason when it reported one; `length` means a cut-off answer. */
+      readonly finishReason?: string
       /**
        * Set when the route returned more completion tokens than requested.
        * An advisory cap records this and still returns the response. An

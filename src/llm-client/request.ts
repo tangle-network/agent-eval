@@ -11,7 +11,7 @@ import {
 } from '../trace/raw-provider-sink'
 import { providerReportedCost } from './accounting'
 import type { LlmCallRequest, LlmCallResult, LlmClientOptions } from './contract'
-import { LlmCallError } from './errors'
+import { LlmCallError, LlmReasoningBudgetError, LlmReasoningEffortError } from './errors'
 import {
   backoffMs,
   DEFAULT_TIMEOUT_MS,
@@ -19,7 +19,6 @@ import {
   isTransientLlmError,
   pacingStateFor,
   parseRetryAfter,
-  RETRYABLE_STATUS,
   resolveMaximumAttempts,
   resolveMinIntervalMs,
   sleep,
@@ -27,6 +26,9 @@ import {
 import {
   buildBody,
   buildHeaders,
+  DEFAULT_TEMPERATURE,
+  isReasoningBudgetExhausted,
+  isReasoningEffortRejection,
   isSchemaRejection,
   isTemperatureOneRejection,
   parseWireLogprobs,
@@ -191,12 +193,26 @@ async function handleHttpFailure(
     errorMessage: `HTTP ${res.status}`,
   })
   if (opts.rawSink) state.errorRecorded = true
-  const err = new LlmCallError(
-    `LLM call failed with HTTP ${res.status}`,
-    res.status,
-    body,
-    req.model,
-  )
+  const err = isReasoningBudgetExhausted(res.status, body)
+    ? new LlmReasoningBudgetError(
+        req.model,
+        body,
+        run.effectiveRequest.temperature ?? DEFAULT_TEMPERATURE,
+      )
+    : new LlmCallError(`LLM call failed with HTTP ${res.status}`, res.status, body, req.model)
+  const effort = run.effectiveRequest.reasoningEffort
+  // Before either fallback: a schema fallback reads any 400 saying "not supported", and would
+  // resend the same rejected effort under a different response format.
+  if (effort !== undefined && isReasoningEffortRejection(res.status, body)) {
+    throw new LlmReasoningEffortError(
+      `provider rejected reasoning effort '${effort}' (model=${req.model}, HTTP ${res.status})`,
+      'provider-rejected',
+      effort,
+      req.model,
+      undefined,
+      { cause: err },
+    )
+  }
   const canRetry =
     attempt < maximumAttempts - 1 && !deadlineExceeded(deadlineStart, opts.deadlineMs)
   if (
@@ -219,7 +235,7 @@ async function handleHttpFailure(
     run.effectiveRequest = { ...run.effectiveRequest, jsonMode: true, jsonSchema: undefined }
     return { kind: 'retry' }
   }
-  if (RETRYABLE_STATUS.has(res.status) && canRetry) {
+  if (canRetry && isTransientLlmError(err)) {
     run.lastErr = err
     const wait = parseRetryAfter(res.headers) ?? backoffMs(attempt)
     // A wait the deadline cannot cover ends the call with this answer. Sleeping to the
@@ -331,6 +347,24 @@ function parseCompletion(
   }
 }
 
+/**
+ * `none` is the one rung a response can prove was ignored: a provider that reports reasoning
+ * tokens for it ran the model at its own default. The higher rungs have no such witness.
+ */
+function assertReasoningEffortHonored(req: LlmCallRequest, result: LlmCallResult): void {
+  const reasoningTokens = result.usage.reasoningTokens
+  if (req.reasoningEffort !== 'none' || reasoningTokens === undefined || reasoningTokens === 0) {
+    return
+  }
+  throw new LlmReasoningEffortError(
+    `reasoning effort 'none' was not honored: the provider reported ${reasoningTokens} reasoning tokens (model=${req.model})`,
+    'not-honored',
+    'none',
+    req.model,
+    result,
+  )
+}
+
 /** Node's built-in fetch (undici) drops a request whose response headers have not arrived within this long. */
 const NODE_FETCH_HEADER_LIMIT_MS = 300_000
 
@@ -433,7 +467,9 @@ async function runAttempt(run: AttemptRun, attempt: number): Promise<AttemptOutc
       responseHeaders,
       responseBody: json,
     })
-    return { kind: 'result', result: parseCompletion(run, json, started) }
+    const result = parseCompletion(run, json, started)
+    assertReasoningEffortHonored(run.effectiveRequest, result)
+    return { kind: 'result', result }
   } catch (err) {
     clearTimeout(timeoutHandle)
     run.lastErr = err

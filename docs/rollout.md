@@ -191,6 +191,18 @@ the reader does not infer a training partition from an outcome. Missing or
 structured execution inputs are retained explicitly: object inputs stay complete
 JSON instead of losing every field except `instruction` or `prompt`.
 
+A nested driver's row sums its own meters in the journal tree it owns. Its
+parent's copy of the inference and its settlement for delegated work contribute
+to subtree accounting. A leaf uses its own settled spend. Each token and cache
+counter requires a measurement on every contributing receipt. A bookkeeping
+row with zero prompt tokens preserves known cache counts without supplying
+a measurement of its own. USD requires a known price throughout.
+The run report totals direct child settlements and transfers into the root tree.
+
+A driver row with `cost.token_scope: 'invocation'` identifies its own token
+counts for organization features. Older rows without that scope can leave a
+nested supervisor's token share unknown.
+
 When the execution owner knows the root is a deterministic controller, pass
 `rootTranscript: 'not-applicable'`. The reader still records missing worker
 transcripts and checks for root execution evidence. Workspace and reward gaps

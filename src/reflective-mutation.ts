@@ -17,8 +17,6 @@
  *   - Quote concrete mutation primitives so the model has a vocabulary
  */
 
-import { autoCloseTruncatedJson } from './json-recovery'
-
 /** Bound on rendered/carried `emitted` evidence. ONE constant shared by the
  *  producer (campaignBreakdown's per-scenario excerpt) and this renderer — if
  *  the two drifted, the tighter side would silently re-clip carried evidence. */
@@ -86,13 +84,20 @@ export interface ReflectionContext {
   mutationPrimitives?: string[]
 }
 
+/**
+ * Deletion first: removing or shortening a rule is proposed before any addition, and no
+ * primitive raises emphasis ("should" to "must", capitals, "never"), which adds words without
+ * adding information. Whether a removal held is measured, not assumed: decide it with
+ * `runHarnessAblation` or a cost objective in the promotion gate.
+ */
 export const DEFAULT_MUTATION_PRIMITIVES: string[] = [
-  'Strengthen an imperative ("should" → "must")',
-  'Add a concrete example pulled from a missed-golden phrase',
-  'Remove a redundant rule that did not improve recall',
-  'Add a counterfactual ("if X is missing, the score is capped at Y")',
-  'Reorder sections so the highest-impact rule is first',
+  'Delete a rule, step or example the failing trials do not show a need for',
+  'Shorten a section to the sentences that carry its instruction',
+  'Merge rules that say the same thing into one',
   'Replace abstract language with a domain-specific noun the trial misses',
+  'Reorder sections so the highest-impact rule is first',
+  'Add a concrete example pulled from a missed-golden phrase',
+  'Add a counterfactual ("if X is missing, the score is capped at Y")',
 ]
 
 /**
@@ -201,7 +206,8 @@ export interface ReflectionProposal {
 
 /**
  * Parse the model's JSON response back into proposals. Tolerates markdown
- * fences and surrounding prose. Returns at most `maxProposals`.
+ * fences and surrounding prose; a truncated response yields none. Returns at
+ * most `maxProposals`.
  */
 export function parseReflectionResponse(raw: string, maxProposals?: number): ReflectionProposal[] {
   let text = raw.trim()
@@ -238,25 +244,9 @@ export function parseReflectionResponse(raw: string, maxProposals?: number): Ref
     }
   }
 
-  // Truncation-tolerant fallback: LLMs frequently hit a max_tokens cap
-  // mid-emission, leaving N unclosed `}` / `]` at the tail. Close them in
-  // order from the deepest unclosed structure outward, by walking the
-  // candidate slice and tracking depth, then retrying JSON.parse. This
-  // recovers any complete proposals before the cutoff and drops the rest.
-  if (parsed == null) {
-    for (const slice of candidates) {
-      const closed = autoCloseTruncatedJson(slice)
-      if (closed != null && closed !== slice) {
-        try {
-          parsed = JSON.parse(closed)
-          break
-        } catch {
-          // give up on this candidate
-        }
-      }
-    }
-  }
-
+  // A response cut at the output cap parses as nothing and yields no proposals. Closing the
+  // prefix would turn a payload the model never finished into a candidate; the caller owns
+  // the call, so it reads the finish reason and sizes the cap.
   if (parsed == null) return []
 
   // Normalize: accept `{proposals: [...]}` or a bare array.

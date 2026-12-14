@@ -67,6 +67,9 @@ export interface MultishotTransportToolCall {
 
 export interface MultishotTransportResponse {
   message: { content?: string | null; tool_calls?: MultishotTransportToolCall[] }
+  /** The provider's finish reason. `length` means the content is cut off at the output cap;
+   *  a judge reads no score from it. Omitted when the transport did not observe one. */
+  finish_reason?: string | null
   usage?: { prompt_tokens?: number; completion_tokens?: number }
   /** Actual spend for this call. When omitted, the loop meters cost from
    *  `usage` via the per-model estimator (estimateMultishotCost). */

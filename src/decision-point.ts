@@ -13,14 +13,17 @@ import {
   validDecisionIdentity,
 } from './decision-point-records'
 import type { EvaluationContext } from './evaluation'
+import { JudgeParseError } from './judges'
 import { hashCanonical, jsonDocument } from './ledger-core/canonical'
 import { deepFreezeCanonicalJson } from './ledger-core/deep-freeze'
+import { LlmResponseError } from './llm-client/errors'
 import { type SystemOneEvaluatorOptions, systemOneEvaluator } from './systemone'
 import { systemOneChoiceMargin } from './systemone-domain-match'
 import {
   parseSystemOneQuestions,
   type SystemOneAnswer,
   type SystemOneQuestion,
+  SystemOneResponseError,
   type SystemOneResult,
   type SystemOneState,
 } from './systemone-protocol'
@@ -93,6 +96,46 @@ const cancelled = (): FindingsLedgerOutcome<never> => ({
     message: 'Decision delivery cancelled; any durable observation is retained',
   },
 })
+
+function decisionErrorKind(
+  error: unknown,
+  signal?: AbortSignal,
+): NonNullable<DecisionRecord['error']> {
+  if (signal?.aborted) return signal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled'
+  // Accounting and fetch can wrap the provider error. Its HTTP status takes
+  // precedence over the wrapper's kind, including for otherwise unknown statuses.
+  let kind: NonNullable<DecisionRecord['error']> = 'evaluation-failed'
+  const seen = new Set<object>()
+  while (error !== null && typeof error === 'object' && !seen.has(error)) {
+    seen.add(error)
+    const { status, statusCode, name, code, cause } = error as {
+      status?: number
+      statusCode?: number
+      name?: string
+      code?: string
+      cause?: unknown
+    }
+    const httpStatus = status ?? statusCode
+    if (typeof httpStatus === 'number' && httpStatus >= 400 && httpStatus < 600) {
+      if (httpStatus === 429) return 'rate-limited'
+      if (httpStatus === 408 || httpStatus === 504) return 'timeout'
+      return 'evaluation-failed'
+    }
+    if (name === 'AbortError' || code === 'ABORT_ERR') kind = 'cancelled'
+    else if (name === 'TimeoutError' || code === 'ETIMEDOUT') kind = 'timeout'
+    else if (name === 'RateLimitError') kind = 'rate-limited'
+    else if (
+      error instanceof SystemOneResponseError ||
+      error instanceof SyntaxError ||
+      error instanceof LlmResponseError ||
+      error instanceof JudgeParseError
+    ) {
+      kind = 'unparseable'
+    }
+    error = cause
+  }
+  return kind
+}
 
 /** Minimum independent nominal-label agreement required before routing can drive work. */
 export const DECISION_POINT_MIN_KAPPA = 0.77
@@ -351,8 +394,8 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
           answers[name] = recommendDecisionAnswer(config, name, servedModel, answer)
         }
         context.signal?.throwIfAborted()
-      } catch {
-        error = context.signal?.aborted ? 'cancelled' : 'evaluation-failed'
+      } catch (cause) {
+        error = decisionErrorKind(cause, context.signal)
       }
       const routes = Object.values(answers).map((answer) => answer.recommendation.action)
       const action =

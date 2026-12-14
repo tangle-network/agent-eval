@@ -35,6 +35,11 @@ const server = createServer(async (req, res) => {
     console.log('held')
   })
   if (request.state.fail) { res.statusCode = 503; return res.end('unavailable') }
+  if (request.state.denied || request.state.throttled || request.state.timeout) {
+    res.statusCode = request.state.denied ? 403 : request.state.throttled ? 429 : 504
+    return res.end('rate limit reached')
+  }
+  if (request.state.malformed) { res.statusCode = 200; return res.end('{') }
   const p = request.state.tie ? .5 : request.state.nearTie ? .49996 : .9
   res.setHeader('content-type', 'application/json')
   res.end(JSON.stringify({
@@ -113,7 +118,10 @@ function point(path: string, policy = calibrated, ancillary?: DecisionQuestionPo
           body: JSON.stringify(request),
           signal: context.signal,
         })
-        if (!response.ok) throw new Error(`Provider status ${response.status}`)
+        if (!response.ok) {
+          const cause = Object.assign(new Error(await response.text()), { status: response.status })
+          throw new Error('Provider request failed', { cause })
+        }
         return response.json()
       },
       pricing: { inputUsdPerMillion: 0, outputUsdPerMillion: 0 },
@@ -148,6 +156,23 @@ afterAll(async () => {
 })
 
 describe('decisionPoint public SDK with HTTP provider and durable findings', () => {
+  it.each([
+    ['denied', 'evaluation-failed'],
+    ['throttled', 'rate-limited'],
+    ['timeout', 'timeout'],
+    ['malformed', 'unparseable'],
+  ])('persists and replays the %s provider outcome', async (failure, expected) => {
+    const path = join(directory, `provider-${failure}.jsonl`)
+    const input = invocation(failure, { [failure]: true })
+    const before = Number(await (await fetch(`${baseUrl}/calls`)).text())
+    const first = ok(await point(path).decide(input))
+    expect(first.record).toMatchObject({ action: 'escalate', error: expected })
+    const replay = ok(await point(path).decide(input))
+    expect(replay.replayed).toBe(true)
+    expect(replay.record).toEqual(first.record)
+    expect(Number(await (await fetch(`${baseUrl}/calls`)).text()) - before).toBe(1)
+  })
+
   it('reserves before inference and replays across restart without spending twice', async () => {
     const path = join(directory, 'replay.jsonl')
     const run = point(path)

@@ -762,7 +762,10 @@ async function deliver(dir, result, { consumer, gate, postPin: command, defaultB
     + (!green && !manualDraft ? `\n\n${draftMarker}\n` : ''))
   const promoteDraft = green && previous?.isDraft && !manualDraft
   let number = open?.number
-  if (number && !promoteDraft) gh(['pr', 'edit', String(number), '--title', title, '--body-file', bodyFile])
+  // Updating these two fields requires only the pull resource, including on CLI versions that still query Projects (classic).
+  const updateBody = (...fields) => gh(['api', '--method', 'PATCH', `repos/{owner}/{repo}/pulls/${number}`, '--silent', '-F', `body=@${bodyFile}`, ...fields])
+  const titleField = ['-f', `title=${title}`]
+  if (number && !promoteDraft) updateBody(...titleField)
   else if (!number) {
     gh(['pr', 'create', '--head', BRANCH, '--base', defaultBranch, '--title', title, '--body-file', bodyFile, ...(!green ? ['--draft'] : [])])
     number = JSON.parse(gh(['pr', 'list', '--head', BRANCH, '--base', defaultBranch, '--state', 'open', '--json', 'number']))[0].number
@@ -775,14 +778,14 @@ async function deliver(dir, result, { consumer, gate, postPin: command, defaultB
     // Do not leave our marker behind for the next green run to claim it.
     if (!green) {
       writeFileSync(bodyFile, body(result, gate, hash, outcome, head, synced))
-      gh(['pr', 'edit', String(number), '--title', title, '--body-file', bodyFile])
+      updateBody(...titleField)
     }
   }
   if (!manualDraft && proposal.isDraft !== !green) gh(['pr', 'ready', String(number), ...(!green ? ['--undo'] : [])])
   const current = await readPushedProposal(dir, number, head, defaultBranch)
   if (green && current.isDraft) manualDraft = true
   // Retain the failed-draft marker if readiness fails, so a later run can recover.
-  if (promoteDraft && !manualDraft) gh(['pr', 'edit', String(number), '--title', title, '--body-file', bodyFile])
+  if (promoteDraft && !manualDraft) updateBody(...titleField)
   log(`${open ? 'updated' : 'opened'} #${number}: ${title}`)
 
   const comment = (text) => gh(['pr', 'comment', String(number), '--body', text])
@@ -801,7 +804,7 @@ async function deliver(dir, result, { consumer, gate, postPin: command, defaultB
   }
   if (merged.refusal) {
     writeFileSync(bodyFile, body(result, gate, hash, 'merge-refused', head, synced))
-    gh(['pr', 'edit', String(number), '--body-file', bodyFile])
+    updateBody()
     comment(`Gate passed on ${head.slice(0, 12)}, but ${merged.why}:\n\n\`\`\`\n${merged.refusal}\n\`\`\`\n\nNo admin merge or protection bypass was attempted.`)
     throw new Error(`merging #${number} failed: ${merged.why}`)
   }

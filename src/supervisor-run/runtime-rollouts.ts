@@ -515,19 +515,11 @@ export async function runtimeRunRolloutLines(
   const verdict = options.verdict ?? null
   const src = await readRuntimeSupervisorRun(runDir)
   const facts0 = parseSupervisorTree(src)
-  const seen = new Set<string>()
-  const workerSpawns = facts0.workerSpawns.filter(
-    (spawn) => !seen.has(spawn.id) && seen.add(spawn.id),
-  )
-  const tree = supervisorRunRolloutLinesFromFacts(
-    src,
-    { ...facts0, workerSpawns },
-    {
-      suite: options.suite ?? `runtime/${basename(runDir)}`,
-      runId: basename(runDir),
-      ...(options.capturedAt === undefined ? {} : { capturedAt: options.capturedAt }),
-    },
-  )
+  const tree = supervisorRunRolloutLinesFromFacts(src, facts0, {
+    suite: options.suite ?? `runtime/${basename(runDir)}`,
+    runId: basename(runDir),
+    ...(options.capturedAt === undefined ? {} : { capturedAt: options.capturedAt }),
+  })
   const facts = await journalFacts(runDir)
   const settledTree = record(parseJsonRecord(src.result)?.tree)
   const checks = new Set<string>()

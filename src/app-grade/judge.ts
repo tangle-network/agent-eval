@@ -35,6 +35,8 @@ export interface JudgeReply {
   costUsd: number | null
   /** Names of tools the model called while answering; a judge should call none. */
   toolCalls: string[]
+  /** The provider's finish reason, or null when it sent none. `length` means the reply is cut off. */
+  finishReason: string | null
 }
 
 /** One JSON chat call. A failed call throws the client's error. */
@@ -70,10 +72,19 @@ export async function askJudge(
     outputTokens: result.usage.completionTokens,
     costUsd: result.costUsd,
     toolCalls: (result.toolCalls ?? []).map((call) => call.name),
+    finishReason: result.finishReason ?? null,
   }
 }
 
-/** A judge's JSON reply, without a fence the model wrapped it in. */
-export function parseJudgeJson(content: string): Record<string, unknown> {
-  return JSON.parse(stripFencedJson(content)) as Record<string, unknown>
+/**
+ * A judge's JSON reply, without a fence the model wrapped it in. A reply that ended on the
+ * output cap is refused even when its prefix parses: it is not the answer the model gave.
+ */
+export function parseJudgeJson(
+  reply: Pick<JudgeReply, 'content' | 'finishReason'>,
+): Record<string, unknown> {
+  if (reply.finishReason === 'length') {
+    throw new Error('the reply ended on the output cap (finishReason=length)')
+  }
+  return JSON.parse(stripFencedJson(reply.content)) as Record<string, unknown>
 }

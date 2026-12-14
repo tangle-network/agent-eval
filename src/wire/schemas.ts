@@ -357,7 +357,7 @@ export const ErrorResponseSchema = z
         code: z
           .string()
           .describe(
-            'Machine-readable code: "validation_error", "rubric_not_found", "judge_error".',
+            'Machine-readable code: "validation_error", "rubric_not_found", "judge_error", "judge_truncated" (the judge answer ended on its output cap; no score).',
           ),
         message: z.string().describe('Human-readable message.'),
         details: z.unknown().optional().describe('Optional structured detail.'),

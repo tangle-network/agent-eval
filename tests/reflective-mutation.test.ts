@@ -137,26 +137,16 @@ describe('parseReflectionResponse', () => {
     expect((out[0].payload as { persona: string }).persona).toBe('A')
   })
 
-  it('recovers complete proposals from a truncated tail (regression)', () => {
-    // gpt-4o-mini hit a max_tokens cap mid-third-proposal in production and
-    // emitted 3 unclosed braces at the file tail. Strict parse → 0 proposals
-    // → optimizer stalls. Auto-close should recover the first two complete
-    // proposals and drop the truncated third. The captured response was
-    // ~5982 chars; we use a minimised fixture here.
+  it('yields no proposals from a response cut at the output cap', () => {
+    // A third proposal cut off mid-payload. Closing the prefix would make a
+    // candidate of a payload the model never finished, so nothing is proposed;
+    // the caller reads the finish reason and sizes the cap.
     const truncated =
       '{"proposals":[' +
       '{"label":"a","rationale":"r","payload":{"persona":"alpha"}},' +
       '{"label":"b","rationale":"r","payload":{"persona":"beta"}},' +
-      // Third proposal cut off mid-payload (string still open + 2 unclosed objects)
       '{"label":"c","rationale":"r","payload":{"persona":"gam'
-    const out = parseReflectionResponse(truncated, 5)
-    // The truncation-tolerant path closes the dangling string + objects, so
-    // we can recover at minimum the two complete proposals before the cap.
-    // (The third "gam"-suffix string may or may not produce a usable proposal
-    // depending on what the auto-close fills in; we don't assert on it.)
-    expect(out.length).toBeGreaterThanOrEqual(2)
-    expect((out[0].payload as { persona: string }).persona).toBe('alpha')
-    expect((out[1].payload as { persona: string }).persona).toBe('beta')
+    expect(parseReflectionResponse(truncated, 5)).toEqual([])
   })
 
   it('returns [] for over-closed JSON (extra closing braces)', () => {

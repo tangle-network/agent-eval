@@ -20,6 +20,7 @@ interface JournalEvent {
   label?: unknown
   role?: unknown
   profileDigest?: unknown
+  ownedTreeRoot?: unknown
   runtime?: unknown
   status?: unknown
   verdict?: unknown
@@ -38,6 +39,10 @@ interface Tokens {
   output: number
   cacheRead: number
   cacheWrite: number
+  inputKnown?: boolean
+  outputKnown?: boolean
+  cacheReadKnown?: boolean
+  cacheWriteKnown?: boolean
   /** False when the event carried no cache counters at all — not "zero cached". */
   hasCache: boolean
   /**
@@ -51,18 +56,10 @@ interface Tokens {
 interface SpendLike {
   readonly resources?: Measured<readonly NamedResourceReceipt[]>
   tokens: Tokens
-  /**
-   * False only when the record carried `tokensKnown: false` — Runtime's mark for work that
-   * HAPPENED with an unreported token count. `tokens` then holds the known subtotal (often
-   * zero), never the measured total. An absent flag means the record is complete.
-   */
+  /** Both counts are present and the source considers the token receipt complete. */
   tokensKnown: boolean
   usd: number
-  /**
-   * False only when the record carried `usdKnown: false` — work that HAPPENED at a price the
-   * provider never reported. `usd` then holds a catalog estimate or zero, never a measured
-   * price. An absent flag means the record is complete.
-   */
+  /** The receipt carries a measured price. An estimate can still appear in `usd`. */
   usdKnown: boolean
 }
 
@@ -70,8 +67,16 @@ export function asRecord(v: unknown): Record<string, unknown> {
   return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {}
 }
 
-function num(v: unknown): number {
-  return typeof v === 'number' && Number.isFinite(v) ? v : 0
+function recordedAmount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+/** An unflagged legacy price is measured unless the receipt identifies it as an estimate. */
+export function measuredUsd(amount: unknown, receipt: Record<string, unknown>): number | null {
+  return receipt.usdKnown === true ||
+    (receipt.usdKnown === undefined && receipt.usdEstimated === undefined)
+    ? recordedAmount(amount)
+    : null
 }
 
 function readResources(value: unknown): Measured<readonly NamedResourceReceipt[]> {
@@ -102,21 +107,32 @@ function readResources(value: unknown): Measured<readonly NamedResourceReceipt[]
 function readSpend(v: unknown): SpendLike {
   const rec = asRecord(v)
   const tok = asRecord(rec.tokens)
-  const cacheRead = tok.cacheRead ?? tok.cache_read
-  const cacheWrite = tok.cacheWrite ?? tok.cache_write
+  const input = recordedAmount(tok.input)
+  const output = recordedAmount(tok.output)
+  const cacheRead = recordedAmount(tok.cacheRead ?? tok.cache_read)
+  const cacheWrite = recordedAmount(tok.cacheWrite ?? tok.cache_write)
+  const usd = recordedAmount(rec.usd)
+  const counted =
+    (rec.tokensKnown === undefined || rec.tokensKnown === true) &&
+    (tok.tokensKnown === undefined || tok.tokensKnown === true)
+  const breakdownKnown = tok.cacheBreakdownKnown === undefined || tok.cacheBreakdownKnown === true
   return {
     tokens: {
-      input: num(tok.input),
-      output: num(tok.output),
-      cacheRead: num(cacheRead),
-      cacheWrite: num(cacheWrite),
-      hasCache: cacheRead !== undefined || cacheWrite !== undefined,
-      breakdownKnown: tok.cacheBreakdownKnown !== false,
+      input: input ?? 0,
+      output: output ?? 0,
+      cacheRead: cacheRead ?? 0,
+      cacheWrite: cacheWrite ?? 0,
+      inputKnown: counted && input !== null,
+      outputKnown: counted && output !== null,
+      cacheReadKnown: counted && breakdownKnown && cacheRead !== null,
+      cacheWriteKnown: counted && breakdownKnown && cacheWrite !== null,
+      hasCache: cacheRead !== null || cacheWrite !== null,
+      breakdownKnown,
     },
     resources: readResources(rec.resources),
-    tokensKnown: rec.tokensKnown !== false,
-    usd: num(rec.usd),
-    usdKnown: rec.usdKnown !== false,
+    tokensKnown: counted && input !== null && output !== null,
+    usd: usd ?? 0,
+    usdKnown: measuredUsd(usd, rec) !== null,
   }
 }
 
@@ -184,6 +200,8 @@ export interface SpawnRow {
   profileDigest: string | null
   /** Exact execution runtime tag, when the source recorded one. */
   runtime: string | null
+  /** Runtime tree key declared by a driving node when it differs from the node id. */
+  ownedTreeRoot?: string
   /** The node whose held session this spawn continues, when the row names one. */
   continues: string | null
   at: number | null
@@ -272,30 +290,24 @@ export interface SupervisorTreeFacts {
   readonly closes: readonly CloseRow[]
   readonly workerSpawns: readonly SpawnRow[]
   readonly workerCloses: readonly CloseRow[]
+  /** Sums of reporting root meters, with the coverage of each channel. */
   readonly brain: {
-    /**
-     * Summed over the root's metered rows that reported a token count. A row Runtime marked
-     * `tokensKnown: false` is EXCLUDED and counted in `tokensUnknownCount` instead, because
-     * its `tokens` field holds a known subtotal — folding it in would price unreported work
-     * at zero tokens.
-     */
+    /** Reported subtotals. The per-counter flags mark which totals cover every meter. */
     tokensIn: number
     tokensOut: number
     cacheRead: number
     cacheWrite: number
-    /** False when no metered event carried cache counters — not "nothing cached". */
+    inputKnown?: boolean
+    outputKnown?: boolean
+    cacheReadKnown?: boolean
+    cacheWriteKnown?: boolean
     hasCache: boolean
-    /** False when any folded metered row declared `cacheBreakdownKnown: false`. */
     cacheBreakdownKnown: boolean
-    /** Root metered rows that reported a token count, and rows that did not. */
     tokensKnownCount: number
     tokensUnknownCount: number
-    /** Summed over the root's metered rows that reported a price, on the same rule. */
     usd: number
-    /** Root metered rows that reported a price, and rows Runtime marked `usdKnown: false`. */
     usdKnownCount: number
     usdUnknownCount: number
-    /** Root-attributed metered events only — every row this object folded or counted. */
     meteredCount: number
   }
   readonly workerLogs: ReadonlyMap<string, WorkerLogFacts>
@@ -515,6 +527,7 @@ function spawnRowOf(
   const role: SupervisorRunNodeRole | null =
     ev.role === 'supervisor' || ev.role === 'worker' ? ev.role : null
   const valid = invalidFields.length === 0
+  const ownedTreeRoot = nonEmptyString(ev.ownedTreeRoot)
   if (valid && parent === null && rootId === null) rootId = id
   return {
     sourceRow,
@@ -525,6 +538,7 @@ function spawnRowOf(
     profileDigest:
       typeof ev.profileDigest === 'string' && ev.profileDigest.length > 0 ? ev.profileDigest : null,
     runtime: typeof ev.runtime === 'string' && ev.runtime.length > 0 ? ev.runtime : null,
+    ...(ownedTreeRoot === null ? {} : { ownedTreeRoot }),
     continues: nonEmptyString(asRecord(ev.continues).ofWorker),
     at: ms(ev.at),
     valid,
@@ -548,7 +562,7 @@ function settledCloseOf(ev: JournalEvent, id: string): CloseRow {
     at: ms(ev.at),
     spend: readSpend(ev.spent),
     outRef: typeof ev.outRef === 'string' && ev.outRef.length > 0 ? ev.outRef : null,
-    hasSpend: asRecord(ev.spent).tokens !== undefined,
+    hasSpend: recordOrNull(ev.spent) !== null,
   }
 }
 
@@ -565,19 +579,7 @@ function cancelledCloseOf(ev: JournalEvent, id: string): CloseRow {
     reason: typeof ev.reason === 'string' ? ev.reason : null,
     infra: null,
     at: ms(ev.at),
-    spend: {
-      tokens: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        hasCache: false,
-        breakdownKnown: true,
-      },
-      tokensKnown: true,
-      usd: 0,
-      usdKnown: true,
-    },
+    spend: readSpend(undefined),
     outRef: typeof ev.outRef === 'string' && ev.outRef.length > 0 ? ev.outRef : null,
     hasSpend: false,
   }
@@ -589,6 +591,8 @@ export interface MeteredRow {
   tree: string | null
   spend: SpendLike
   at: number | null
+  /** This tree, node, meter sequence and timestamp already occurred in the journal. */
+  repeated?: true
 }
 
 /** What the journal rows add up to: spawn and close rows, the root, and the rows set aside. */
@@ -613,6 +617,7 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
   const dialectsSeen = new Set<JournalRowDialect>()
   const resourceRecords: ResourceSpendRecord[] = []
   const meteredRows: MeteredRow[] = []
+  const metersSeen = new Set<string>()
   const spawnTrees = new Map<string, string | null>()
   for (const [sourceRow, row] of events.entries()) {
     const expanded = expandJournalEventGroup(row)
@@ -665,7 +670,16 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
       } else if (kind === 'metered') {
         // Deferred: rows are attributed after the loop, once the root is known, so a metered
         // event that precedes the root spawn is never misattributed.
-        meteredRows.push({ id, tree, spend: readSpend(ev.spend), at: ms(ev.at) })
+        const at = ms(ev.at)
+        const meter: MeteredRow = { id, tree, spend: readSpend(ev.spend), at }
+        // A scoped meter sequence can restart after resume. Never collapse equal
+        // amounts, separate trees or a later turn with a reused sequence.
+        if (tree !== null && Number.isSafeInteger(ev.seq) && at !== null) {
+          const key = JSON.stringify([tree, id, ev.seq, at])
+          if (metersSeen.has(key)) meter.repeated = true
+          metersSeen.add(key)
+        }
+        meteredRows.push(meter)
       } else {
         // `TREE_EVENT_KINDS` and these branches are one contract: adding a kind to the set
         // without a branch here would silently drop its rows, which is the defect this
@@ -688,57 +702,63 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
   }
 }
 
-/** Only root-attributed metered events are the supervisor brain's own spend. A nested driver meters under its own id, in its own tree and again, re-homed, in its parent's (`SupervisorTreeFacts.meteredRows`); none of that is the root's own. */
-function foldBrainSpend(
-  meteredRows: JournalReading['meteredRows'],
-  rootId: string | null,
+/** Fold disjoint receipts, keeping completeness per channel alongside the observed sum. */
+export function foldSpend(
+  rows: readonly { spend: SpendLike; repeated?: true }[],
 ): SupervisorTreeFacts['brain'] {
-  let brainIn = 0
-  let brainOut = 0
-  let brainCacheRead = 0
-  let brainCacheWrite = 0
-  let brainHasCache = false
-  let brainCacheBreakdownKnown = true
-  let brainTokensKnownCount = 0
-  let brainTokensUnknownCount = 0
-  let brainUsd = 0
-  let brainUsdKnownCount = 0
-  let brainUsdUnknownCount = 0
-  let meteredCount = 0
-  for (const row of meteredRows) {
-    if (rootId === null || row.id !== rootId) continue
-    if (row.spend.tokensKnown) {
-      brainIn += row.spend.tokens.input
-      brainOut += row.spend.tokens.output
-      brainCacheRead += row.spend.tokens.cacheRead
-      brainCacheWrite += row.spend.tokens.cacheWrite
-      brainHasCache = brainHasCache || row.spend.tokens.hasCache
-      brainCacheBreakdownKnown = brainCacheBreakdownKnown && row.spend.tokens.breakdownKnown
-      brainTokensKnownCount += 1
-    } else {
-      brainTokensUnknownCount += 1
+  let tokensIn = 0
+  let tokensOut = 0
+  let cacheRead = 0
+  let cacheWrite = 0
+  let usd = 0
+  let tokensKnownCount = 0
+  let usdKnownCount = 0
+  let hasCache = false
+  let cacheBreakdownKnown = true
+  let inputKnown = rows.length > 0
+  let outputKnown = rows.length > 0
+  let cacheReadKnown = rows.length > 0
+  let cacheWriteKnown = rows.length > 0
+  for (const row of rows) {
+    const spend = row.repeated ? readSpend(null) : row.spend
+    const { tokens } = spend
+    if (tokens.inputKnown) tokensIn += tokens.input
+    if (tokens.outputKnown) tokensOut += tokens.output
+    if (tokens.cacheReadKnown) cacheRead += tokens.cacheRead
+    if (tokens.cacheWriteKnown) cacheWrite += tokens.cacheWrite
+    inputKnown &&= tokens.inputKnown === true
+    outputKnown &&= tokens.outputKnown === true
+    // A zero-input bookkeeping debit has no prompt to classify. It cannot erase
+    // another turn's cache receipt, or establish a cache counter on its own.
+    const noPrompt =
+      spend.tokensKnown && tokens.input === 0 && !tokens.hasCache && tokens.breakdownKnown
+    cacheReadKnown &&= tokens.cacheReadKnown === true || noPrompt
+    cacheWriteKnown &&= tokens.cacheWriteKnown === true || noPrompt
+    hasCache ||= tokens.hasCache
+    cacheBreakdownKnown &&= tokens.breakdownKnown
+    if (spend.tokensKnown) tokensKnownCount++
+    if (spend.usdKnown) {
+      usd += spend.usd
+      usdKnownCount++
     }
-    if (row.spend.usdKnown) {
-      brainUsd += row.spend.usd
-      brainUsdKnownCount += 1
-    } else {
-      brainUsdUnknownCount += 1
-    }
-    meteredCount += 1
   }
   return {
-    tokensIn: brainIn,
-    tokensOut: brainOut,
-    cacheRead: brainCacheRead,
-    cacheWrite: brainCacheWrite,
-    hasCache: brainHasCache,
-    cacheBreakdownKnown: brainCacheBreakdownKnown,
-    tokensKnownCount: brainTokensKnownCount,
-    tokensUnknownCount: brainTokensUnknownCount,
-    usd: brainUsd,
-    usdKnownCount: brainUsdKnownCount,
-    usdUnknownCount: brainUsdUnknownCount,
-    meteredCount,
+    tokensIn,
+    tokensOut,
+    cacheRead,
+    cacheWrite,
+    usd,
+    inputKnown,
+    outputKnown,
+    cacheReadKnown: hasCache && cacheReadKnown,
+    cacheWriteKnown: hasCache && cacheWriteKnown,
+    hasCache,
+    cacheBreakdownKnown,
+    tokensKnownCount,
+    usdKnownCount,
+    tokensUnknownCount: rows.length - tokensKnownCount,
+    usdUnknownCount: rows.length - usdKnownCount,
+    meteredCount: rows.length,
   }
 }
 
@@ -898,7 +918,10 @@ export function parseSupervisorTree(src: SupervisorRunSources): SupervisorTreeFa
     meteredRows,
     spawnTrees,
   } = readJournal(events)
-  const brain = foldBrainSpend(meteredRows, rootId)
+  const rootTree = rootId === null ? null : (spawnTrees.get(rootId) ?? rootId)
+  const brain = foldSpend(
+    meteredRows.filter((row) => row.id === rootId && (row.tree === null || row.tree === rootTree)),
+  )
 
   const workerSpawns = spawns.filter((s) => s.valid && s.id !== rootId)
   const workerIds = new Set(workerSpawns.map((s) => s.id))

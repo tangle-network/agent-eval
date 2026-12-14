@@ -18,6 +18,7 @@ import {
 } from '../final-evidence'
 import { captureJudge } from '../judge-snapshot'
 import { type RunCampaignOptions, runCampaign } from '../run-campaign'
+import { campaignCellCostProvenance } from '../run-record'
 import { createRunCostLedger, fsCampaignStorage } from '../storage'
 import { renderSurfaceDiff, surfaceDispatchRef, surfaceHash } from '../surface-identity'
 import type { CampaignResult, Gate, MutableSurface, Scenario } from '../types'
@@ -337,6 +338,14 @@ export function gateArms<TScenario extends Scenario, TArtifact>(
     cost: {
       candidate: candidate.aggregates.cost.totalCostUsd,
       baseline: baseline.aggregates.cost.totalCostUsd,
+    },
+    cellCosts: {
+      candidate: new Map(
+        candidate.cells.map((cell) => [cell.cellId, campaignCellCostProvenance(cell)]),
+      ),
+      baseline: new Map(
+        baseline.cells.map((cell) => [cell.cellId, campaignCellCostProvenance(cell)]),
+      ),
     },
   }
 }
