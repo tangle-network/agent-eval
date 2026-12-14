@@ -1,6 +1,10 @@
 export type {
   AgentReport,
   AgentReportStatus,
+  ProblemDefect,
+  ProblemVerdict,
+  ProblemVerification,
+  ReportedProblem,
   SelfReportOutcomeTable,
   SelfReportRow,
   ShareEstimate,

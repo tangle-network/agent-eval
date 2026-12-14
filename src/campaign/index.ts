@@ -32,6 +32,18 @@ export {
   runSandboxScenario,
 } from '../sandbox-harness'
 export type { SeriesDistribution } from '../statistics'
+export {
+  type CampaignProblemAccounting,
+  type CampaignProblemAccountingOptions,
+  campaignProblemAccounting,
+  campaignProblemReportCounts,
+  checkReportedProblems,
+  failureReasonProblemChecker,
+  type ProblemAccountingSlice,
+  type ProblemCheck,
+  type ProblemChecker,
+  type ProblemCheckInput,
+} from './agent-problems'
 // ── The search kernel: policies, allocation, executor and proposer ports ──
 export {
   type AshaOptions,
@@ -770,6 +782,7 @@ export type {
   CampaignArtifactWriter,
   CampaignCellResult,
   CampaignCostMeter,
+  CampaignProblemReportCounts,
   CampaignResult,
   CampaignScenarioIdentity,
   CampaignTokenUsage,

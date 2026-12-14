@@ -10,6 +10,7 @@
 
 import type { CostLedgerSummary, CostProvenance } from '../cost-ledger'
 import { confidenceInterval, summarizeNumberSeries } from '../statistics'
+import { campaignProblemReportCounts } from './agent-problems'
 import { projectCampaignCellQuality } from './run-record'
 import type {
   CampaignAggregates,
@@ -64,6 +65,7 @@ export function computeAggregates<TArtifact>(
     (cell) =>
       Boolean(cell.error) && !cell.error?.startsWith('skipped:') && cell.errorStage === undefined,
   )
+  const problemReports = campaignProblemReportCounts(cells)
   return {
     byJudge,
     byScenario,
@@ -80,6 +82,7 @@ export function computeAggregates<TArtifact>(
     cellsDispatchFailed: dispatchFailures.length,
     cellsJudgeFailed: judgeFailures.length,
     cellsUnclassifiedFailed: unclassifiedFailures.length,
+    ...(problemReports ? { problemReports } : {}),
   }
 }
 

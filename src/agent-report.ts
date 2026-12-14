@@ -13,6 +13,7 @@
  * through a model question belongs to `decisionPoint`, with a calibration of its own.
  */
 
+import type { AgentProblemReport } from '@tangle-network/agent-interface'
 import { type BootstrapInterval, clusterBootstrap } from './statistics/cluster'
 import { wilson } from './statistics/paired-binary'
 import type { ContinuationRollout } from './trace-repair/continuation-records'
@@ -21,12 +22,85 @@ import type { ContinuationRollout } from './trace-repair/continuation-records'
 export type AgentReportStatus = 'complete' | 'partial' | 'blocked' | 'none'
 
 export interface AgentReport {
-  /** The status the agent reported; `null` when its words were read and named none. */
+  /**
+   * The status the agent reported; `null` when its words were read and named none, or when
+   * only problems were reported (`source: 'report_problem'`).
+   */
   status: AgentReportStatus | null
   /** Where the status was read from, e.g. `claim-line` or `trace-repair:exit`. */
   source: string
   /** The text or record the status was read from, when it can be pointed at. */
   evidenceRef?: string
+  /**
+   * Problems the agent reported through agent-interface's `report_problem` tool, in the order it
+   * reported them. Each is a claim; `verification` says whether a check against the run's record
+   * confirmed it. Absent when the agent reported none.
+   */
+  problems?: ReportedProblem[]
+}
+
+/**
+ * A checker's reading of one reported problem against the run's own record.
+ *
+ * `confirmed`: the record shows the problem. `refuted`: the record shows it absent.
+ * `inconclusive`: the checker looked and could not tell. A problem no checker read has no
+ * verification at all, which is different from `inconclusive`.
+ */
+export type ProblemVerdict = 'confirmed' | 'refuted' | 'inconclusive'
+
+/** Who a confirmed problem is charged to instead of the agent: the task, or the environment. */
+export type ProblemDefect = 'task' | 'environment'
+
+export interface ProblemVerification {
+  verdict: ProblemVerdict
+  /** The check that decided: a rule id or the host checker's name. */
+  verifier: string
+  /** What the checker read and what it found, in a sentence. */
+  reason: string
+  /** The record the checker read: a failure receipt, a workspace path, a reference run. */
+  evidenceRef?: string
+  /**
+   * For a confirmed problem, whom it is charged to when that differs from the kind's default
+   * (a missing file the dataset never shipped is a task defect). Required to confirm `other`.
+   */
+  defect?: ProblemDefect
+}
+
+/** One problem the agent reported, and the check of it when one ran. */
+export interface ReportedProblem {
+  /** The agent's claim, exactly as agent-interface's `report_problem` tool accepted it. */
+  report: AgentProblemReport
+  /** Absent: no checker read this report. It stays a claim and never excuses a failure. */
+  verification?: ProblemVerification
+}
+
+/**
+ * The defect a reported problem's kind is charged to once confirmed: the task for
+ * `task_defect`, the environment for a missing file, a bad credential, a silent tool failure or
+ * an environment defect. `other`, and a kind added to the contract after this release, name no
+ * defect: only a checker's explicit `defect` can charge them.
+ */
+export function problemKindDefect(kind: AgentProblemReport['kind']): ProblemDefect | null {
+  switch (kind) {
+    case 'task_defect':
+      return 'task'
+    case 'missing_file':
+    case 'bad_credential':
+    case 'silent_tool_failure':
+    case 'environment_defect':
+      return 'environment'
+    default:
+      return null
+  }
+}
+
+/**
+ * The defect a reported problem establishes: its checker's `defect`, else its kind's, and only
+ * when a checker confirmed it. An unverified, refuted or inconclusive report establishes none.
+ */
+export function confirmedProblemDefect(problem: ReportedProblem): ProblemDefect | null {
+  if (problem.verification?.verdict !== 'confirmed') return null
+  return problem.verification.defect ?? problemKindDefect(problem.report.kind)
 }
 
 const STATUSES: readonly AgentReportStatus[] = ['complete', 'partial', 'blocked', 'none']
@@ -137,11 +211,11 @@ export function selfReportOutcomeTable(rows: readonly SelfReportRow[]): SelfRepo
 
   return {
     counts,
-    falseSuccessShareOfFailures: share(
+    falseSuccessShareOfFailures: taskClusteredShare(
       measured.filter((row) => !row.passed),
       (row) => row.status === 'complete',
     ),
-    completePrecision: share(
+    completePrecision: taskClusteredShare(
       measured.filter((row) => row.status === 'complete'),
       (row) => row.passed,
     ),
@@ -150,7 +224,11 @@ export function selfReportOutcomeTable(rows: readonly SelfReportRow[]): SelfRepo
   }
 }
 
-function share<T extends { taskId: string }>(
+/**
+ * The share of rows `hit` selects, with an interval that counts tasks, not rows: rows of one
+ * task are resampled together. `null` over no rows.
+ */
+export function taskClusteredShare<T extends { taskId: string }>(
   rows: readonly T[],
   hit: (row: T) => boolean,
 ): ShareEstimate | null {

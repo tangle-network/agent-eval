@@ -42,6 +42,10 @@ Read the attempt receipt before choosing a retry policy. A transport interruptio
 
 A chat call that receives HTTP 503 with the provider error code `reasoning_budget_exhausted` raises `LlmReasoningBudgetError` immediately at temperature zero (the default). Sampled requests can retry within their configured attempt budget. [Chat client](../src/llm-client.ts)
 
+## Problems the agent reported: claims, checks and agent-failure counts
+
+An agent says that something outside its control blocked a step through agent-interface's `report_problem` tool; the harness binds it to `ctx.reportProblem`, and the cell keeps each report in `agentReport.problems`, through its failure receipt, its cache and its run record. A report is a claim. `problemCheckers` read it against the settled cell: `failureReasonProblemChecker` confirms an environment or credential report when the cell's own dispatch failure reads as the machine's, and a host adds checkers that look in the task's workspace or run its reference check. A report no checker answered stays unverified and never excuses a failure. `campaignProblemAccounting` takes confirmed task and environment defects out of the agent's failure count per dataset, reports the defect rate with a task-clustered interval, and keeps refuted and unverified reports beside the failures they were made on. [Agent problems](../src/campaign/agent-problems.ts)
+
 ## Grade produced state through a judge
 
 Use the host's correctness checker on the state emitted by the actual execution. For a task that promises a saved deliverable, a title, a reported success or evidence of a tool call cannot establish the deliverable’s contents. [Produced state](./produced-state.md) · [Product adapters](./product-eval-adoption.md#product-patterns)
