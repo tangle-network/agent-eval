@@ -37,6 +37,7 @@ import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from '
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseSync } from 'oxc-parser'
+import { skillDocument, skillOverride, skillPath } from './skill-path.mjs'
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const CONSUMERS_PATH = join(REPOSITORY_ROOT, 'scripts/public-api-consumers.json')
@@ -45,7 +46,7 @@ const PACKAGE_NAME = '@tangle-network/agent-eval'
 
 /** Markdown front doors: a symbol named here is documented surface. */
 const DOC_ROOTS = ['docs', 'examples']
-const DOC_FILES = ['README.md', 'AGENTS.md', '.claude/skills/agent-eval/SKILL.md', 'clients/python/README.md']
+const DOC_FILES = ['README.md', 'AGENTS.md', 'clients/python/README.md']
 
 /** Production modules inside this package that are not part of the library
  *  barrel: the CLI, the wire server, and the maintenance scripts bind the
@@ -241,7 +242,7 @@ function inRepositoryEvidence(names) {
     }
   }
   for (const path of markdownFiles()) {
-    const text = readFileSync(join(REPOSITORY_ROOT, path), 'utf8')
+    const text = readFileSync(path === skillDocument ? skillPath : join(REPOSITORY_ROOT, path), 'utf8')
     const seen = new Set()
     for (const token of text.match(IDENTIFIER) ?? []) {
       if (names.has(token) && !seen.has(token)) {
@@ -261,6 +262,7 @@ function markdownFiles() {
     for (const file of walk(directory, /\.md$/)) files.push(relative(REPOSITORY_ROOT, file))
   }
   for (const file of DOC_FILES) if (existsSync(join(REPOSITORY_ROOT, file))) files.push(file)
+  if (skillOverride || existsSync(skillPath)) files.push(skillDocument)
   return files.filter((f) => f !== relative(REPOSITORY_ROOT, DOCUMENT_PATH)).sort()
 }
 
