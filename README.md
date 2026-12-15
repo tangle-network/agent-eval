@@ -123,6 +123,8 @@ pnpm verify:package
 ```
 
 Build before checking examples because they resolve the package's generated declarations.
+If a source archive omits `.claude`, set `AGENT_EVAL_SKILL_PATH` to a copy of `.claude/skills/agent-eval/SKILL.md` from the same revision.
+Both `pnpm check:skill` and the API census generated during packing use that copy.
 The [Python development guide](./clients/python/README.md#development) gives the locked commands for each optimizer environment.
 
 ## License

@@ -1,10 +1,6 @@
 import { readFileSync, statSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { skillPath as path } from './skill-path.mjs'
 
-const path = process.env.AGENT_EVAL_SKILL_PATH
-  ? resolve(process.env.AGENT_EVAL_SKILL_PATH)
-  : fileURLToPath(new URL('../.claude/skills/agent-eval/SKILL.md', import.meta.url))
 if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
   console.error(`agent-eval skill file is missing: ${path}`)
   process.exit(1)

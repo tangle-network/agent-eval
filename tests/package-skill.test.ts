@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -47,6 +47,28 @@ describe('agent-eval package skill check', () => {
     const path = join(root, 'SKILL.md')
     await writeFile(path, validSkill('\r\n'))
     await expect(check(path)).resolves.toMatchObject({ stderr: '' })
+  })
+
+  it('credits the same skill in the API census when the checkout omits .claude', async () => {
+    const root = await createRoot()
+    await cp('scripts', join(root, 'scripts'), { recursive: true })
+    await mkdir(join(root, 'docs'))
+    for (const entry of ['src', 'node_modules', 'package.json']) {
+      await symlink(resolve(entry), join(root, entry))
+    }
+    const path = join(root, 'supplied.md')
+    const symbol = 'ANALYST_BENCHMARK_IMPLEMENTATION_FILES'
+    await writeFile(path, validSkill().replace('# Agent Eval', `# Agent Eval\n\n${symbol}`))
+    await check(path)
+    await execFileAsync(process.execPath, ['scripts/export-census.mjs'], {
+      cwd: root,
+      env: { ...process.env, AGENT_EVAL_SKILL_PATH: path },
+    })
+    const census = await readFile(join(root, 'docs/public-api.md'), 'utf8')
+    expect(census).toContain(
+      `| \`${symbol}\` | planned | doc: .claude/skills/agent-eval/SKILL.md |`,
+    )
+    expect(census).not.toContain(path)
   })
 
   it('rejects a missing skill file', async () => {
