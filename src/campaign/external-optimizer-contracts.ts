@@ -170,7 +170,9 @@ export type ExternalOptimizerModelCallResult =
  * The package that owns execution implements this with its exact execution
  * path. For Discovery that owner is Runtime and the identity is an
  * AgentProfile. The loopback proxy owns request validation, limits, response
- * bounds, and cost-ledger recording. Once invoked, the callback must resolve
+ * bounds, and cost-ledger recording. A model mismatch rejects the completion
+ * while retaining reported usage. Requested rates cannot price the substitute.
+ * Once invoked, the callback must resolve
  * with one success/failure result. Rejecting loses the execution record and
  * therefore fails the optimizer attempt.
  */
