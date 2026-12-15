@@ -159,6 +159,7 @@ export async function handleModelProxyRequest(args: {
                 : { strippedFields: parsed.strippedFields.join(',') }),
             }
           : args.args.tags
+      let observed: CostReceiptInput | undefined
       const paid = await args.args.costLedger.runPaidCall<ProviderProxyResponse>({
         ...(args.args.callId ? { callId: args.args.callId } : {}),
         channel: args.args.channel ?? 'optimizer',
@@ -190,6 +191,9 @@ export async function handleModelProxyRequest(args: {
             callRef: args.args.callRef,
             recordExecutionReceipt: args.recordExecutionReceipt,
             recordModelCallInvocation: args.recordModelCallInvocation,
+            recordReceipt: (receipt) => {
+              observed = receipt
+            },
             path: modelPath,
             request: parsed.request,
             ...(parsed.stream === undefined ? {} : { anthropicStream: parsed.stream }),
@@ -206,13 +210,19 @@ export async function handleModelProxyRequest(args: {
             signal: paidCallSignal,
           }),
         receipt: (result) => result.receipt,
-        receiptFromError: () => ({
-          model: args.args.model,
-          inputTokens: 0,
-          outputTokens: 0,
-          costUnknown: true,
-          usageUnknown: true,
-        }),
+        receiptFromError: (error) => {
+          // Never price a different or unidentified model at the requested
+          // model's rates. An independently reported amount still stands.
+          if (
+            observed &&
+            error instanceof ModelSubstitutionError &&
+            observed.actualCostUsd === undefined &&
+            observed.estimatedCostUsd === undefined
+          ) {
+            return { ...observed, costUnknown: true }
+          }
+          return observed
+        },
       })
       if (!paid.succeeded) {
         args.recordFailure(paid.error)
