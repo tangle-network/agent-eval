@@ -196,6 +196,7 @@ describe('decisionPoint public SDK with HTTP provider and durable findings', () 
     expect((await run.decide(invocation('one', { changed: true }))).succeeded).toBe(false)
 
     const heldInput = invocation('held', { hold: true })
+    const reader = point(path)
     const beforeHeld = Number(await (await fetch(`${baseUrl}/calls`)).text())
     const control = createInterface({ input: child.stdout! })
     const observed = once(control, 'line', {
@@ -206,7 +207,7 @@ describe('decisionPoint public SDK with HTTP provider and durable findings', () 
       const [line] = await observed
       expect(line).toBe('held')
       const pending = (
-        await Promise.all([point(path).decide(heldInput), point(path).decide(heldInput)])
+        await Promise.all([reader.decide(heldInput), point(path).decide(heldInput)])
       ).map(ok)
       expect(
         pending.every(
@@ -234,12 +235,17 @@ describe('decisionPoint public SDK with HTTP provider and durable findings', () 
       }
     }
     const completed = ok(await completing)
-    const heldReplay = ok(await point(path).decide(heldInput))
+    const heldReplay = ok(await reader.decide(heldInput))
     expect(parseAnalystFinding(completed.finding).succeeded).toBe(true)
     expect(parseAnalystFinding(heldReplay.finding).succeeded).toBe(true)
     expect(heldReplay.replayed).toBe(true)
     expect(heldReplay.record).toEqual(completed.record)
     expect(heldReplay.finding).toEqual(completed.finding)
+    await rm(`${path}.head`)
+    expect(await reader.decide(heldInput)).toMatchObject({
+      succeeded: false,
+      error: { kind: 'unavailable' },
+    })
     expect(Number(await (await fetch(`${baseUrl}/calls`)).text()) - beforeHeld).toBe(1)
   })
 

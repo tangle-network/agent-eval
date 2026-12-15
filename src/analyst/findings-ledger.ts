@@ -81,6 +81,11 @@ export interface FindingsLedger {
     findings: readonly AnalystFinding[],
   ): Promise<FindingsLedgerOutcome<{ appended: number; replayed: number }>>
   read(): Promise<FindingsLedgerOutcome<FindingsLedgerRead>>
+  /** First match in caller priority order, within one verified view of this run. */
+  findFirst?(
+    runId: string,
+    findingIds: readonly string[],
+  ): Promise<FindingsLedgerOutcome<LedgerFinding | undefined>>
 }
 
 class FindingsLedgerConflictError extends Error {
@@ -97,7 +102,12 @@ class FindingsLedgerInvalidError extends Error {
   }
 }
 
-function codec(): LedgerJournalCodec<{ schema: typeof schema }, Event, LedgerFinding[]> {
+interface FindingsSnapshot {
+  at(sequence: number): LedgerFinding | undefined
+  read(): FindingsLedgerRead
+}
+
+function codec(): LedgerJournalCodec<{ schema: typeof schema }, Event, FindingsSnapshot> {
   return {
     subject: 'findings ledger',
     header: { schema },
@@ -131,14 +141,28 @@ function codec(): LedgerJournalCodec<{ schema: typeof schema }, Event, LedgerFin
               `event id ${event.eventId} does not name its finding`,
             )
           }
-          rows.push({
-            ...(event.finding as AnalystFinding),
-            run_id: event.run_id,
-            sequence: entry.sequence,
-            entryHash: entry.entryHash,
-          })
+          rows.push(
+            Object.freeze({
+              ...(event.finding as AnalystFinding),
+              run_id: event.run_id,
+              sequence: entry.sequence,
+              entryHash: entry.entryHash,
+            }),
+          )
         },
-        snapshot: () => [...rows],
+        snapshot() {
+          // Entries are immutable. A prefix length fixes the snapshot even as more arrive.
+          const end = rows.length
+          let root: LedgerHash | undefined
+          return {
+            at: (sequence) => (sequence < end ? rows[sequence] : undefined),
+            read() {
+              const findings = rows.slice(0, end)
+              root ??= merkleRoot(findings.map((row) => row.entryHash))
+              return { findings, merkleRoot: root }
+            },
+          }
+        },
       }
     },
   }
@@ -175,8 +199,15 @@ export function openFindingsLedger(options: { path: string }): FindingsLedger {
   // so a caller that reads before every decision does not take the journal lock
   // and rebuild the Merkle root each time. A write by this instance or any other
   // changes a file's inode, size or times, and the next read replays.
-  let lastRead: { files: string; read: FindingsLedgerRead } | undefined
+  type View = Awaited<ReturnType<typeof journal.replayIndexed>>
+  let lastRead: { files: string; view: View } | undefined
   const files = () => [journal.path, journal.trustedHeadPath].map(fileStamp).join('|')
+  async function current() {
+    // Stamped before the replay, so a write during it leaves a stale stamp.
+    const stamp = files()
+    if (lastRead?.files !== stamp) lastRead = { files: stamp, view: await journal.replayIndexed() }
+    return lastRead.view
+  }
   return {
     path: journal.path,
     append: (runId, findings) =>
@@ -207,18 +238,17 @@ export function openFindingsLedger(options: { path: string }): FindingsLedger {
         }
         return { appended, replayed }
       }),
-    read: () =>
+    read: () => outcome(async () => (await current()).projection.read()),
+    findFirst: (runId, findingIds) =>
       outcome(async () => {
-        // Stamped before the replay, so a write during it leaves a stale stamp.
-        const stamp = files()
-        if (lastRead?.files !== stamp) {
-          const findings = await journal.replay()
-          lastRead = {
-            files: stamp,
-            read: { findings, merkleRoot: merkleRoot(findings.map((row) => row.entryHash)) },
-          }
+        const { projection, sequenceOf } = await current()
+        for (const id of findingIds) {
+          const sequence = sequenceOf(eventIdFor(runId, id))
+          if (sequence === undefined) continue
+          const row = projection.at(sequence)
+          if (row?.run_id === runId && row.finding_id === id) return row
         }
-        return { findings: [...lastRead.read.findings], merkleRoot: lastRead.read.merkleRoot }
+        return undefined
       }),
   }
 }

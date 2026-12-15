@@ -200,6 +200,10 @@ restart; changed inputs or definitions conflict. The input includes its original
 escalates; deliberate recovery uses a new invocation id instead of silently
 repeating a possibly paid call. The journal's normal lock/dead-owner rules apply.
 
+For batches, reuse one open ledger. It looks up a result and its reservation in
+the same verified journal prefix. Only a full ledger read computes the Merkle
+root. Custom ledgers can supply `findFirst` or keep using `read`.
+
 Decision records persist each named choice and its probabilities, so an explicit
 evidence-ID question uses the same ledger and replay path. They do not automatically
 retain arbitrary native response extensions or convert a selected ID into an `EvidenceRef`.

@@ -237,6 +237,25 @@ export class FileLedgerJournal<Header extends object, Event extends LedgerEventB
     return this.locked(() => this.sync(this.requireTrustedHead).projector.snapshot())
   }
 
+  /** Resolve event IDs against the same verified prefix as the returned projection. */
+  async replayIndexed(): Promise<{
+    projection: Projection
+    sequenceOf: (eventId: string) => number | undefined
+  }> {
+    return this.locked(() => {
+      const state = this.sync(this.requireTrustedHead)
+      const { sequenceByEventId } = state
+      const length = state.offsets.length
+      return {
+        projection: state.projector.snapshot(),
+        sequenceOf(eventId) {
+          const sequence = sequenceByEventId.get(eventId)
+          return sequence !== undefined && sequence < length ? sequence : undefined
+        },
+      }
+    })
+  }
+
   async append(
     event: Event,
     options: LedgerAppendOptions = {},
