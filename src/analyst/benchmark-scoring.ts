@@ -1,4 +1,4 @@
-import { linearSumAssignment } from 'linear-sum-assignment'
+import { createRequire } from 'node:module'
 import type {
   AnalystBenchmarkCase,
   AnalystEvidenceExpectation,
@@ -6,6 +6,15 @@ import type {
   AnalystIssueExpectation,
 } from './benchmark'
 import type { AnalystFinding, EvidenceRef } from './types'
+
+type Solver = typeof import('linear-sum-assignment')
+let solver: Solver | undefined
+
+// Resolve the solver before dispatching any work or starting the benchmark clock.
+// The literal import also keeps its dependency closure in the benchmark identity.
+export async function prepareAnalystScoring(): Promise<void> {
+  solver ??= await import('linear-sum-assignment')
+}
 
 export function scoreAnalystFindings(
   testCase: Pick<AnalystBenchmarkCase, 'id' | 'expectedIssues' | 'labeledEvidence'>,
@@ -128,7 +137,9 @@ function matchFindingsToIssues(
     }),
     ...Array.from({ length: issues.length }, () => 0),
   ])
-  const assignment = linearSumAssignment(scores, { maximaze: true }).rowAssignments
+  // The standalone campaign judge can score synchronously without running a benchmark.
+  solver ??= createRequire(import.meta.url)('linear-sum-assignment') as Solver
+  const assignment = solver.linearSumAssignment(scores, { maximaze: true }).rowAssignments
   const matches = new Map<number, number>()
   for (const [issueIndex, column] of assignment.entries()) {
     if (column < 0 || column >= findings.length) continue
