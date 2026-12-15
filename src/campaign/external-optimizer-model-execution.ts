@@ -31,6 +31,7 @@ export async function forwardModelProxyRequest(args: {
   callRef: string
   recordExecutionReceipt: (observation: UnsequencedExecutionObservation) => void
   recordModelCallInvocation: () => void
+  recordReceipt: (receipt: CostReceiptInput) => void
   path: ModelProxyPath
   request: ExternalOptimizerChatRequest
   /** Anthropic-wire SSE request; the stream is synthesized after completion. */
@@ -83,11 +84,7 @@ export async function forwardModelProxyRequest(args: {
     let authoritativeReceipt: CostReceiptInput
     let canonicalResponse: ChatResponse
     try {
-      authoritativeReceipt = snapshotModelReceipt(
-        called.receipt,
-        args.model,
-        args.allowWithinFamily,
-      )
+      authoritativeReceipt = snapshotModelReceipt(called.receipt, args)
       canonicalResponse = snapshotChatResponse(called.response, args.model, args.allowWithinFamily)
       assertResponseUsageMatchesReceipt(canonicalResponse, authoritativeReceipt)
     } catch (error) {
@@ -191,7 +188,7 @@ export async function forwardModelProxyRequest(args: {
       error: called.error,
       execution,
     })
-    const failedReceipt = snapshotModelReceipt(called.receipt, args.model, args.allowWithinFamily)
+    const failedReceipt = snapshotModelReceipt(called.receipt, args)
     return {
       status: 502,
       contentType: 'application/json',
@@ -204,8 +201,11 @@ export async function forwardModelProxyRequest(args: {
 
 function snapshotModelReceipt(
   value: CostReceiptInput,
-  expectedModel: string,
-  allowWithinFamily: boolean,
+  args: {
+    model: string
+    allowWithinFamily: boolean
+    recordReceipt: (receipt: CostReceiptInput) => void
+  },
 ): CostReceiptInput {
   let snapshot: CostReceiptInput
   try {
@@ -216,9 +216,12 @@ function snapshotModelReceipt(
       `optimizer model callback returned an invalid receipt: ${toErrorMessage(error)}`,
     )
   }
-  assertServedModel(expectedModel, snapshot.model, {
+  // The call already happened. Retain the owner's measurements even when
+  // the served model or completion is ineligible for the experiment.
+  args.recordReceipt(snapshot)
+  assertServedModel(args.model, snapshot.model === 'unknown' ? null : snapshot.model, {
     context: 'optimizer model callback receipt',
-    allowWithinFamily,
+    allowWithinFamily: args.allowWithinFamily,
   })
   return snapshot
 }

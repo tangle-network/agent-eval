@@ -936,6 +936,7 @@ describe('external optimizer model proxy', () => {
 
   it('rejects a provider-qualified snapshot of a different model', async () => {
     const servedModel = 'deepseek/deepseek-v3@fp_other'
+    const ledger = new CostLedger()
     const proxy = await startRuntimeOwnedModelProxy({
       callRef: 'runtime-profile:substituted-snapshot',
       call: async () => ({
@@ -953,14 +954,14 @@ describe('external optimizer model proxy', () => {
           model: servedModel,
           inputTokens: 1,
           outputTokens: 1,
-          costUnknown: true,
+          actualCostUsd: 0.001,
         },
         execution: { kind: 'runtime-profile-call', model: servedModel },
       }),
       recordExecution: () => {},
       model: 'deepseek-v4-flash',
       budget: modelBudget({ maxRequests: 1, maxOutputTokensPerRequest: 1 }),
-      costLedger: new CostLedger(),
+      costLedger: ledger,
       phase: 'optimizer',
       actor: 'official-library',
     })
@@ -974,6 +975,9 @@ describe('external optimizer model proxy', () => {
       expect(response.status).toBe(502)
       expect(await response.text()).toContain('model substitution')
       expect(proxy.successfulCompletions()).toBe(0)
+      expect(ledger.list()).toMatchObject([
+        { model: servedModel, inputTokens: 1, outputTokens: 1, actualCostUsd: 0.001 },
+      ])
     } finally {
       await proxy.close()
     }
@@ -1217,20 +1221,22 @@ describe('external optimizer model proxy', () => {
     await expect(proxy.close()).rejects.toThrow('returned 0 execution records for 1 invoked calls')
   })
 
-  it('passes a typed failed outcome to the recorder and keeps unknown USD unknown', async () => {
+  it.each(['model-a', 'unknown'])('retains failed usage for %s', async (model) => {
     const records: Array<Record<string, unknown>> = []
     const ledger = new CostLedger()
     const execution = { kind: 'runtime-profile-call', profileDigest: 'sha256:abc' }
     const proxy = await startRuntimeOwnedModelProxy({
       callRef: 'runtime-profile:sha256:abc',
-      call: async (request) => ({
+      call: async () => ({
         succeeded: false,
         error: 'runtime execution failed',
         receipt: {
-          model: request.request.model,
+          model,
           inputTokens: 7,
-          outputTokens: 0,
-          costUnknown: true,
+          outputTokens: 3,
+          ...(model === 'unknown'
+            ? { customTokenPricing: { inputUsdPerMillion: 0, outputUsdPerMillion: 0 } }
+            : { costUnknown: true }),
         },
         execution,
       }),
@@ -1255,6 +1261,8 @@ describe('external optimizer model proxy', () => {
       })
       execution.profileDigest = 'mutated-after-call'
       expect(response.status).toBe(502)
+      if (model === 'unknown') expect(await response.text()).toContain('identity unproven')
+      expect(proxy.successfulCompletions()).toBe(0)
       expect(records).toMatchObject([
         {
           sequence: 1,
@@ -1266,8 +1274,10 @@ describe('external optimizer model proxy', () => {
       ])
       expect(ledger.list()).toEqual([
         expect.objectContaining({
+          model,
           inputTokens: 7,
-          outputTokens: 0,
+          outputTokens: 3,
+          usageUnknown: false,
           costUnknown: true,
         }),
       ])
