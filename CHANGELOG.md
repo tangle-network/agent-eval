@@ -4,6 +4,15 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [3.0.12] — 2026-12-15
+
+- Use the verified skill input in the packaged API census
+- Bind the generated analyst implementation digest
+- Load the matching solver when analyst scoring starts
+- Validate the snapshot under lock and detach returned findings
+- Refresh the analyst implementation digest from the import graph
+- Read a decision and its reservation from one verified journal prefix
+
 ## [3.0.11] — 2026-12-15
 
 - fix(campaign): retain measured usage when the optimizer rejects a model
