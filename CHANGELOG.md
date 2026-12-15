@@ -4,6 +4,10 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [3.0.11] — 2026-12-15
+
+- fix(campaign): retain measured usage when the optimizer rejects a model
+
 ## [3.0.10] — 2026-12-13
 
 - fix(accounting): charge each retained invocation at most once
