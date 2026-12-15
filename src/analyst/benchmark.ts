@@ -1,6 +1,10 @@
 import { performance } from 'node:perf_hooks'
 import type { TraceAnalysisStore } from '../trace-analyst/store'
-import { assertValidAnalystScoringCase, scoreAnalystFindings } from './benchmark-scoring'
+import {
+  assertValidAnalystScoringCase,
+  prepareAnalystScoring,
+  scoreAnalystFindings,
+} from './benchmark-scoring'
 import { summarizeAnalystBenchmarkRunner } from './benchmark-summary'
 
 import type { AnalystFinding, AnalystUsageReceipt, EvidenceRef } from './types'
@@ -270,6 +274,7 @@ export async function runAnalystBenchmark<TInput>(
   options: RunAnalystBenchmarkOptions<TInput>,
 ): Promise<AnalystBenchmarkResult> {
   validateBenchmarkOptions(options)
+  await prepareAnalystScoring()
   const startedAt = new Date().toISOString()
   const repetitions = options.repetitions ?? 1
   const runnerOrderSeed = options.runnerOrderSeed ?? 0

@@ -13,6 +13,7 @@
  */
 
 import { z } from 'zod'
+import { projectDecisionRecord } from '../decision-point-records'
 import type { LedgerHash } from '../ledger-core/canonical'
 import { FileLedgerJournal, type LedgerJournalCodec } from '../ledger-core/journal'
 import { merkleRoot } from '../ledger-core/merkle'
@@ -140,6 +141,7 @@ function codec(): LedgerJournalCodec<{ schema: typeof schema }, Event, FindingsS
               `event id ${event.eventId} does not name its finding`,
             )
           }
+          projectDecisionRecord(event.finding as AnalystFinding)
           rows.push(
             Object.freeze({
               ...(event.finding as AnalystFinding),

@@ -59,6 +59,8 @@ Before using findings to change software automatically, measure missed issues, i
 
 ## Run the analyst benchmark
 
+The benchmark loads the assignment solver before timing or running a case. A standalone campaign judge loads it on its first labeled comparison. Importing the analyst API alone leaves the solver unloaded.
+
 ```sh
 agent-eval analyst-benchmark \
   --dataset codetracebench \

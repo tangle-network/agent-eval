@@ -270,7 +270,34 @@ describe('decisionPoint public SDK with HTTP provider and durable findings', () 
     expect(ok(await reader.read()).findings).toHaveLength(0)
 
     const writer = point(path)
-    expect(ok(await writer.decide(invocation('indexed'))).replayed).toBe(true)
+    const input = invocation('indexed')
+    const replay = ok(await writer.decide(input))
+    expect(replay.replayed).toBe(true)
+    const answer = replay.record!.answers.route!
+    answer.choice = 'edited'
+    answer.probabilities.inspect = 0
+    Object.assign(answer.recommendation, { route: 'edited' })
+    replay.record!.action = 'record'
+    replay.finding.metadata = {}
+    expect(ok(await writer.decide(input)).record).toEqual(item.record)
+    input.state = { changed: true }
+    expect(await writer.decide(input)).toMatchObject({
+      succeeded: false,
+      error: { kind: 'invalid' },
+    })
+    input.state = {}
+    expect(ok(await writer.decide(input)).record).toEqual(item.record)
+
+    // A valid journal entry can contain metadata that is invalid as a decision.
+    const foreign = structuredClone(item.finding)
+    foreign.metadata = { decision_point: { ...item.record, answers: { route: answer } } }
+    ok(await reader.append('run', [foreign]))
+    expect(ok(await reader.read()).findings).toHaveLength(1)
+    expect(await point(moved).decide(input)).toMatchObject({
+      succeeded: false,
+      error: { kind: 'invalid' },
+    })
+
     const bytes = readFileSync(path, 'utf8')
     const changed = bytes.replace('indexed', 'altered')
     expect(changed.indexOf('altered')).toBeGreaterThanOrEqual(0)
