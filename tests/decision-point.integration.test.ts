@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -247,6 +248,36 @@ describe('decisionPoint public SDK with HTTP provider and durable findings', () 
       error: { kind: 'unavailable' },
     })
     expect(Number(await (await fetch(`${baseUrl}/calls`)).text()) - beforeHeld).toBe(1)
+  })
+
+  it('binds indexed findings to the locked journal and returns independent rows', async () => {
+    const path = join(directory, 'indexed.jsonl')
+    const moved = path + '.moved'
+    const item = ok(await point(path).decide(invocation('indexed')))
+    const reader = openFindingsLedger({ path: moved })
+    const copy = reader.read()
+    for (const ext of ['', '.head']) renameSync(path + ext, moved + ext)
+    const result = ok(await copy)
+    expect(result.findings).toHaveLength(2)
+    const id = item.finding.finding_id
+    const [kind, ...tail] = id.split(':')
+    expect(ok(await reader.findFirst!('run:' + kind, [tail.join(':')]))).toBeUndefined()
+    const row = ok(await reader.findFirst!('run', [id]))!
+    row.metadata = {}
+    result.findings[1]!.metadata = {}
+    expect(ok(await reader.findFirst!('run', [id]))?.metadata).toEqual(item.finding.metadata)
+    for (const ext of ['', '.head']) renameSync(moved + ext, path + ext)
+    expect(ok(await reader.read()).findings).toHaveLength(0)
+
+    const writer = point(path)
+    expect(ok(await writer.decide(invocation('indexed'))).replayed).toBe(true)
+    const bytes = readFileSync(path, 'utf8')
+    const changed = bytes.replace('indexed', 'altered')
+    expect(changed.indexOf('altered')).toBeGreaterThanOrEqual(0)
+    expect(changed.indexOf('altered')).toBeLessThan(bytes.indexOf('\n'))
+    writeFileSync(path, changed)
+    utimesSync(path, 1, 1)
+    expect((await writer.decide(invocation('indexed'))).succeeded).toBe(false)
   })
 
   it('captures record-only choices without changing routing or requiring auxiliary truth labels', async () => {

@@ -281,8 +281,8 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
   const readReplay = async (
     input: DecisionInvocation,
     inputDigest: string,
+    id: string,
   ): Promise<FindingsLedgerOutcome<DecisionPointResult> | null> => {
-    const id = decisionId(input.runId, input.invocationId)
     const result = await find(input.runId, id, `${id}:intent`)
     if (!result.succeeded) return result
     if (!result.value) return null
@@ -348,10 +348,10 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
       } catch {
         return invalid('Invocation must contain canonical JSON state and valid identity fields')
       }
-      const replay = await readReplay(input, inputDigest)
+      const id = decisionId(input.runId, input.invocationId)
+      const replay = await readReplay(input, inputDigest, id)
       if (context.signal?.aborted) return cancelled()
       if (replay) return replay
-      const id = decisionId(input.runId, input.invocationId)
       // Competing owners append different tokens at the same ledger event id. Exactly one can infer.
       const intent: AnalystFinding = {
         ...baseFinding(
@@ -372,7 +372,7 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
       const reserved = await ledger.append(input.runId, [intent])
       if (!reserved.succeeded) {
         if (reserved.error.kind === 'conflict') {
-          const replay = await readReplay(input, inputDigest)
+          const replay = await readReplay(input, inputDigest, id)
           if (context.signal?.aborted) return cancelled()
           return replay ?? reserved
         }

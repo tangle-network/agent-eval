@@ -1,6 +1,7 @@
 /** Filesystem durability and cross-process exclusion for append-only journal files. */
 
 import {
+  type BigIntStats,
   closeSync,
   constants,
   fstatSync,
@@ -24,17 +25,24 @@ export interface LedgerFileContext {
 
 /** Append one already-serialized line; the write is fsynced (file and directory)
  * before returning so an acknowledged append survives a crash. */
-export function appendLedgerLine(path: string, line: string, context: LedgerFileContext): void {
+export function appendLedgerLine(
+  path: string,
+  line: string,
+  context: LedgerFileContext,
+): BigIntStats {
   mkdirSync(dirname(path), { recursive: true })
   recoverTornFinalWrite(path, context)
   const fd = openSync(path, constants.O_CREAT | constants.O_WRONLY | constants.O_APPEND, 0o600)
+  let written: BigIntStats
   try {
     writeAll(fd, Buffer.from(line, 'utf8'), context)
     fsyncSync(fd)
+    written = fstatSync(fd, { bigint: true })
   } finally {
     closeSync(fd)
   }
   fsyncDirectory(dirname(path))
+  return written
 }
 
 function recoverTornFinalWrite(path: string, context: LedgerFileContext): void {

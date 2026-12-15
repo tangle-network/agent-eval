@@ -12,7 +12,6 @@
  * `FindingsStore` remains the unchained JSONL store for existing consumers.
  */
 
-import { statSync } from 'node:fs'
 import { z } from 'zod'
 import type { LedgerHash } from '../ledger-core/canonical'
 import { FileLedgerJournal, type LedgerJournalCodec } from '../ledger-core/journal'
@@ -157,7 +156,7 @@ function codec(): LedgerJournalCodec<{ schema: typeof schema }, Event, FindingsS
           return {
             at: (sequence) => (sequence < end ? rows[sequence] : undefined),
             read() {
-              const findings = rows.slice(0, end)
+              const findings = rows.slice(0, end).map((row) => ({ ...row }))
               root ??= merkleRoot(findings.map((row) => row.entryHash))
               return { findings, merkleRoot: root }
             },
@@ -195,18 +194,10 @@ async function outcome<T>(operation: () => Promise<T>): Promise<FindingsLedgerOu
 export function openFindingsLedger(options: { path: string }): FindingsLedger {
   if (!options.path.trim()) throw new TypeError('findings ledger: path is empty')
   const journal = new FileLedgerJournal(options.path, codec(), { requireTrustedHead: true })
-  // A read is reused while the journal and its pin file are unchanged on disk,
-  // so a caller that reads before every decision does not take the journal lock
-  // and rebuild the Merkle root each time. A write by this instance or any other
-  // changes a file's inode, size or times, and the next read replays.
-  type View = Awaited<ReturnType<typeof journal.replayIndexed>>
-  let lastRead: { files: string; view: View } | undefined
-  const files = () => [journal.path, journal.trustedHeadPath].map(fileStamp).join('|')
+  let lastRead: Awaited<ReturnType<typeof journal.replayIndexed>> | undefined
   async function current() {
-    // Stamped before the replay, so a write during it leaves a stale stamp.
-    const stamp = files()
-    if (lastRead?.files !== stamp) lastRead = { files: stamp, view: await journal.replayIndexed() }
-    return lastRead.view
+    if (!lastRead?.isCurrent()) lastRead = await journal.replayIndexed()
+    return lastRead
   }
   return {
     path: journal.path,
@@ -246,19 +237,10 @@ export function openFindingsLedger(options: { path: string }): FindingsLedger {
           const sequence = sequenceOf(eventIdFor(runId, id))
           if (sequence === undefined) continue
           const row = projection.at(sequence)
-          if (row?.run_id === runId && row.finding_id === id) return row
+          if (row?.run_id === runId && row.finding_id === id) return { ...row }
         }
         return undefined
       }),
-  }
-}
-
-function fileStamp(path: string): string {
-  try {
-    const stats = statSync(path, { bigint: true })
-    return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`
-  } catch {
-    return 'absent'
   }
 }
 
