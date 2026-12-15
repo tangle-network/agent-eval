@@ -42,6 +42,7 @@ export type MerkleVerification =
   | { readonly verified: false; readonly reason: string }
 
 const SALT_PATTERN = /^[a-f0-9]{64}$/
+const MALFORMED_LEAVES = 'merkle leaves must be sha256:<64 lowercase hex> hashes'
 const LEAF_PREFIX = 0x00
 const NODE_PREFIX = 0x01
 const encoder = new TextEncoder()
@@ -71,6 +72,46 @@ export function merkleLeafHash(content: Uint8Array | string, salt?: string): Led
 export function merkleRoot(leaves: readonly LedgerHash[]): LedgerHash {
   const nodes = decodeLeaves(leaves)
   return nodes.length === 0 ? MERKLE_EMPTY_ROOT : toLedgerHash(subtreeRoot(nodes, 0, nodes.length))
+}
+
+/** Incremental RFC 9162 root over leaves appended in order. */
+export interface MerkleRootBuilder {
+  /** Add one leaf hash, in tree order. */
+  append(leaf: LedgerHash): void
+  /** The root over every leaf appended so far; {@link MERKLE_EMPTY_ROOT} for none. */
+  root(): LedgerHash
+}
+
+/**
+ * A root that stays equal to {@link merkleRoot} over the same leaves while
+ * costing the next append O(log n) hashes (O(1) amortized) instead of a full
+ * re-derivation. The tree keeps its leftmost complete subtrees as a stack of
+ * strictly decreasing powers of two; appending merges equal-sized neighbours,
+ * so the root is the stack folded from the right.
+ */
+export function createMerkleRootBuilder(): MerkleRootBuilder {
+  const subtrees: Array<{ size: number; hash: Uint8Array }> = []
+  return {
+    append(leaf: LedgerHash): void {
+      const decoded = decodeAll([leaf])
+      if (decoded === undefined) throw new ValidationError(MALFORMED_LEAVES)
+      let size = 1
+      let hash = decoded[0]!
+      while (subtrees.length > 0 && subtrees[subtrees.length - 1]!.size === size) {
+        hash = node(subtrees.pop()!.hash, hash)
+        size *= 2
+      }
+      subtrees.push({ size, hash })
+    },
+    root(): LedgerHash {
+      if (subtrees.length === 0) return MERKLE_EMPTY_ROOT
+      let root = subtrees[subtrees.length - 1]!.hash
+      for (let index = subtrees.length - 2; index >= 0; index -= 1) {
+        root = node(subtrees[index]!.hash, root)
+      }
+      return toLedgerHash(root)
+    },
+  }
 }
 
 /** Inclusion proof for the leaf at `leafIndex` (RFC 9162 §2.1.3.1). */
@@ -167,9 +208,7 @@ function digest(prefix: number, ...parts: Uint8Array[]): LedgerHash {
 
 function decodeLeaves(leaves: readonly LedgerHash[]): Uint8Array[] {
   const decoded = decodeAll(leaves)
-  if (decoded === undefined) {
-    throw new ValidationError('merkle leaves must be sha256:<64 lowercase hex> hashes')
-  }
+  if (decoded === undefined) throw new ValidationError(MALFORMED_LEAVES)
   return decoded
 }
 

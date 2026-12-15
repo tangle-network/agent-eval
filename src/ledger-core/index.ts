@@ -48,8 +48,10 @@ export {
   writeLedgerFileAtomically,
 } from './journal-file'
 export {
+  createMerkleRootBuilder,
   type MerkleConsistencyProof,
   type MerkleInclusionProof,
+  type MerkleRootBuilder,
   type MerkleVerification,
   merkleInclusionProof,
   merkleLeafHash,

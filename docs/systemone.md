@@ -196,7 +196,12 @@ receipt. Failed or cancelled evaluations record escalation with accounting when
 available. A persistence failure returns a typed error and withholds action.
 Exact `(point id, runId, invocationId)` replay reuses the original result, across
 restart; changed inputs or definitions conflict. The input includes its original
-`at`, so callers retain it. An intent without a result remains explicit and
+`at`, so callers retain it. A batch of decisions in one run does not grow with
+the run's recorded history: the replay check reads the ledger's keyed lookup
+instead of re-reading every finding, and the reused read follows the journal
+forward over each verified append, so neither check nor append re-derives the
+run's whole ledger per call. A ledger without the optional keyed lookup keeps
+the full-snapshot read. An intent without a result remains explicit and
 escalates; deliberate recovery uses a new invocation id instead of silently
 repeating a possibly paid call. The journal's normal lock/dead-owner rules apply.
 

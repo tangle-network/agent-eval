@@ -237,6 +237,27 @@ export class FileLedgerJournal<Header extends object, Event extends LedgerEventB
     return this.locked(() => this.sync(this.requireTrustedHead).projector.snapshot())
   }
 
+  /** The verified entries appended after `sequence`, oldest first, under the
+   * same locks, verification and pin rules as a replay. A caller tracking the
+   * entries it has already applied brings a derived view forward from the tail
+   * bytes instead of replaying the verified prefix. A `sequence` beyond the
+   * verified head means the log lost entries this caller was shown, and fails
+   * loudly like any other truncation. */
+  async entriesSince(sequence: number): Promise<LedgerEntryOf<Header, Event>[]> {
+    if (!Number.isSafeInteger(sequence) || sequence < 0) {
+      throw new TypeError('sequence must be a nonnegative safe integer')
+    }
+    return this.locked(() => {
+      const state = this.sync(this.requireTrustedHead)
+      if (sequence > state.offsets.length) {
+        throw this.codec.integrityError(
+          `${this.codec.subject} ${this.path} has ${state.offsets.length} entries; sequence ${sequence} is past the verified head`,
+        )
+      }
+      return this.entriesFrom(state, sequence)
+    })
+  }
+
   async append(
     event: Event,
     options: LedgerAppendOptions = {},
@@ -640,9 +661,7 @@ export class FileLedgerJournal<Header extends object, Event extends LedgerEventB
     }
   }
 
-  /** The verified entry at `sequence`, read back from the file. The rows from
-   * it to the head are re-read and must chain to the verified head hash, which
-   * binds the returned entry to the history this instance verified. Callers ask
+  /** The verified entry at `sequence`, read back from the file. Callers ask
    * for recent entries — an idempotent retry, a pin one entry behind — so this
    * usually reads nothing or one row. */
   private entryAt(
@@ -651,7 +670,20 @@ export class FileLedgerJournal<Header extends object, Event extends LedgerEventB
   ): LedgerEntryOf<Header, Event> | undefined {
     const count = state.offsets.length
     if (!Number.isSafeInteger(sequence) || sequence < 0 || sequence >= count) return undefined
-    if (sequence === count - 1) return state.head!.entry
+    return this.entriesFrom(state, sequence)[0]
+  }
+
+  /** The verified entries from `sequence` to the head, oldest first. The rows
+   * from the first one to the head are re-read in one pass and must chain to
+   * the verified head hash, which binds the returned entries to the history
+   * this instance verified. */
+  private entriesFrom(
+    state: VerifiedJournal<LedgerEntryOf<Header, Event>, Projection>,
+    sequence: number,
+  ): LedgerEntryOf<Header, Event>[] {
+    const count = state.offsets.length
+    if (sequence >= count) return []
+    if (sequence === count - 1) return [state.head!.entry]
     const changed = () =>
       this.codec.integrityError(
         `${this.codec.subject} ${this.path} changed at or after sequence ${sequence} since this reader verified it`,
@@ -666,7 +698,7 @@ export class FileLedgerJournal<Header extends object, Event extends LedgerEventB
     }
     const rows = splitRows(bytes, this.path, this.codec)
     if (rows.length !== count - sequence) throw changed()
-    let first: LedgerEntryOf<Header, Event> | undefined
+    const entries: LedgerEntryOf<Header, Event>[] = []
     let previous: LedgerEntryOf<Header, Event> | undefined
     for (let index = 0; index < rows.length; index += 1) {
       const entry = parseRow(
@@ -682,11 +714,11 @@ export class FileLedgerJournal<Header extends object, Event extends LedgerEventB
       ) {
         throw changed()
       }
-      first ??= entry
+      entries.push(entry)
       previous = entry
     }
     if (previous?.entryHash !== state.head!.entry.entryHash) throw changed()
-    return first
+    return entries
   }
 }
 
@@ -758,6 +790,24 @@ export class MemoryLedgerJournal<Header extends object, Event extends LedgerEven
       verified.text = `${verified.text}${text}\n`
       this.store.write(this.path, verified.text)
       return { entry, appended: true, projection: journal.projector.snapshot() }
+    })
+  }
+
+  /** The verified entries appended after `sequence`, oldest first. Like the
+   * file journal's: a `sequence` beyond the stored head is a log that lost
+   * entries this caller was shown, and fails loudly. */
+  async entriesSince(sequence: number): Promise<LedgerEntryOf<Header, Event>[]> {
+    if (!Number.isSafeInteger(sequence) || sequence < 0) {
+      throw new TypeError('sequence must be a nonnegative safe integer')
+    }
+    return this.guarded(() => {
+      const { entries } = this.sync()
+      if (sequence > entries.length) {
+        throw this.codec.integrityError(
+          `${this.codec.subject} ${this.path} has ${entries.length} entries; sequence ${sequence} is past the verified head`,
+        )
+      }
+      return entries.slice(sequence)
     })
   }
 

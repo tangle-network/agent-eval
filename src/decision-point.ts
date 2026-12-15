@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { FindingCalibration, FindingLayer, FindingScope } from './analyst/finding-scope'
-import type { FindingsLedger, FindingsLedgerOutcome } from './analyst/findings-ledger'
+import type {
+  FindingsLedger,
+  FindingsLedgerOutcome,
+  LedgerFinding,
+} from './analyst/findings-ledger'
 import { type AnalystFinding, type EvidenceRef, makeFinding } from './analyst/types'
 import {
   type DecisionRecord,
@@ -259,13 +263,27 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
   const analystId = 'decision-point'
   const decisionId = (runId: string, invocationId: string) =>
     `decision:${hashCanonical({ point: config.id, runId, invocationId })}`
-  const find = async (runId: string, id: string) => {
+  /** One finding by identity. A ledger with an indexed lookup answers it
+   * without the run's snapshot, so a batch of decisions costs one lookup per
+   * call instead of a scan per call; any other ledger keeps the full read. */
+  const findRow = async (
+    runId: string,
+    id: string,
+  ): Promise<FindingsLedgerOutcome<LedgerFinding | undefined>> => {
+    if (ledger.finding) return ledger.finding(runId, id)
     const read = await ledger.read()
     if (!read.succeeded) return read
-    const row = read.value.findings.find((row) => row.run_id === runId && row.finding_id === id)
-    if (!row) return { succeeded: true as const, value: undefined }
+    return {
+      succeeded: true as const,
+      value: read.value.findings.find((row) => row.run_id === runId && row.finding_id === id),
+    }
+  }
+  const find = async (runId: string, id: string) => {
+    const row = await findRow(runId, id)
+    if (!row.succeeded) return row
+    if (!row.value) return { succeeded: true as const, value: undefined }
     // Ledger custody fields belong to read(), not public decision findings.
-    const { run_id: _runId, sequence: _sequence, entryHash: _entryHash, ...finding } = row
+    const { run_id: _runId, sequence: _sequence, entryHash: _entryHash, ...finding } = row.value
     return { succeeded: true as const, value: finding }
   }
   const readReplay = async (

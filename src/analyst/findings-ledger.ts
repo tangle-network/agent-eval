@@ -9,6 +9,8 @@
  *
  * Appends are idempotent per (run, finding): replaying a run's findings is a
  * no-op, and the same finding id with different content is a conflict.
+ * `finding` answers one identity from an in-memory index that follows the
+ * journal forward, so repeated lookups do not reread the file.
  * `FindingsStore` remains the unchained JSONL store for existing consumers.
  */
 
@@ -16,7 +18,7 @@ import { statSync } from 'node:fs'
 import { z } from 'zod'
 import type { LedgerHash } from '../ledger-core/canonical'
 import { FileLedgerJournal, type LedgerJournalCodec } from '../ledger-core/journal'
-import { merkleRoot } from '../ledger-core/merkle'
+import { createMerkleRootBuilder, type MerkleRootBuilder } from '../ledger-core/merkle'
 import { AnalystFindingSchema, type FindingLayer } from './finding-scope'
 import {
   type DiffPolicy,
@@ -81,6 +83,13 @@ export interface FindingsLedger {
     findings: readonly AnalystFinding[],
   ): Promise<FindingsLedgerOutcome<{ appended: number; replayed: number }>>
   read(): Promise<FindingsLedgerOutcome<FindingsLedgerRead>>
+  /** One finding by identity, or undefined when this run has none. Optional:
+   * a ledger that cannot answer it without materializing every finding may
+   * omit it, and callers fall back to `read()` and scan. */
+  finding?(
+    runId: string,
+    findingId: string,
+  ): Promise<FindingsLedgerOutcome<LedgerFinding | undefined>>
 }
 
 class FindingsLedgerConflictError extends Error {
@@ -167,6 +176,18 @@ async function outcome<T>(operation: () => Promise<T>): Promise<FindingsLedgerOu
   }
 }
 
+/** A cached read and the index over it, valid only while the journal and its
+ * pin still carry the stamps it was taken under; any other change to either
+ * file rebuilds both. */
+interface ReusedRead {
+  files: string
+  read: FindingsLedgerRead
+  /** Rows by journal event id, so one finding is answered without touching every row. */
+  byEventId: Map<string, LedgerFinding>
+  /** Incremental Merkle state aligned with `read.findings`, extended in place. */
+  root: MerkleRootBuilder
+}
+
 /** Open (or create on first append) the findings journal at `path`; every reopen requires its pin. */
 export function openFindingsLedger(options: { path: string }): FindingsLedger {
   if (!options.path.trim()) throw new TypeError('findings ledger: path is empty')
@@ -174,14 +195,44 @@ export function openFindingsLedger(options: { path: string }): FindingsLedger {
   // A read is reused while the journal and its pin file are unchanged on disk,
   // so a caller that reads before every decision does not take the journal lock
   // and rebuild the Merkle root each time. A write by this instance or any other
-  // changes a file's inode, size or times, and the next read replays.
-  let lastRead: { files: string; read: FindingsLedgerRead } | undefined
+  // changes a file's inode, size or times: an append by this instance moves the
+  // reused read forward over the verified tail, and anything else leaves the
+  // stamps stale, so the next read replays.
+  let lastRead: ReusedRead | undefined
   const files = () => [journal.path, journal.trustedHeadPath].map(fileStamp).join('|')
+  const rebuild = async (): Promise<ReusedRead> => {
+    // Stamped before the replay, so a write during it leaves a stale stamp.
+    const stamp = files()
+    const findings = await journal.replay()
+    const byEventId = new Map<string, LedgerFinding>()
+    const root = createMerkleRootBuilder()
+    for (const row of findings) {
+      byEventId.set(eventIdFor(row.run_id, row.finding_id), row)
+      root.append(row.entryHash)
+    }
+    return { files: stamp, read: { findings, merkleRoot: root.root() }, byEventId, root }
+  }
+  const current = async (): Promise<ReusedRead> => {
+    const cached = lastRead
+    if (cached && cached.files === files()) return cached
+    const rebuilt = await rebuild()
+    lastRead = rebuilt
+    return rebuilt
+  }
+  const read = (): Promise<FindingsLedgerOutcome<FindingsLedgerRead>> =>
+    outcome(async () => {
+      const cached = await current()
+      return { findings: [...cached.read.findings], merkleRoot: cached.read.merkleRoot }
+    })
+  const finding = (
+    runId: string,
+    findingId: string,
+  ): Promise<FindingsLedgerOutcome<LedgerFinding | undefined>> =>
+    outcome(async () => (await current()).byEventId.get(eventIdFor(runId, findingId)))
   return {
     path: journal.path,
     append: (runId, findings) =>
       outcome(async () => {
-        lastRead = undefined
         identity.parse(runId)
         let appended = 0
         let replayed = 0
@@ -205,21 +256,53 @@ export function openFindingsLedger(options: { path: string }): FindingsLedger {
           if (result.appended) appended += 1
           else replayed += 1
         }
-        return { appended, replayed }
-      }),
-    read: () =>
-      outcome(async () => {
-        // Stamped before the replay, so a write during it leaves a stale stamp.
-        const stamp = files()
-        if (lastRead?.files !== stamp) {
-          const findings = await journal.replay()
-          lastRead = {
-            files: stamp,
-            read: { findings, merkleRoot: merkleRoot(findings.map((row) => row.entryHash)) },
+        // Move the reused read forward over the rows this call verified — its
+        // own and any another writer appended meanwhile — so a decision batch
+        // pays one tail verification per append instead of replaying the whole
+        // journal on the next read. The cache's last row must still be the
+        // journal's entry just before the tail: its entryHash binds the whole
+        // prefix, so a shrunken or rewritten history drops the cache for a
+        // rebuild instead of being silently glued to stale rows. Stamped
+        // before the locked tail read, so a write during it leaves a stale
+        // stamp and the next read rebuilds. A failed extension only costs
+        // that rebuild, because the appends themselves are already durable.
+        const cached = lastRead
+        if (cached) {
+          try {
+            const stamp = files()
+            const coverage = cached.read.findings.length
+            const tail = await journal.entriesSince(coverage === 0 ? 0 : coverage - 1)
+            if (
+              coverage > 0 &&
+              tail[0]?.entryHash !== cached.read.findings[coverage - 1]!.entryHash
+            ) {
+              lastRead = undefined
+            } else {
+              for (const entry of coverage === 0 ? tail : tail.slice(1)) {
+                const row: LedgerFinding = {
+                  ...(entry.event.finding as AnalystFinding),
+                  run_id: entry.event.run_id,
+                  sequence: entry.sequence,
+                  entryHash: entry.entryHash,
+                }
+                cached.read.findings.push(row)
+                cached.byEventId.set(
+                  eventIdFor(entry.event.run_id, entry.event.finding.finding_id),
+                  row,
+                )
+                cached.root.append(row.entryHash)
+              }
+              cached.read.merkleRoot = cached.root.root()
+              cached.files = stamp
+            }
+          } catch {
+            lastRead = undefined
           }
         }
-        return { findings: [...lastRead.read.findings], merkleRoot: lastRead.read.merkleRoot }
+        return { appended, replayed }
       }),
+    read,
+    finding,
   }
 }
 
