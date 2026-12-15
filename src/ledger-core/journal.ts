@@ -22,9 +22,10 @@
  * still in place, then reads, verifies, and projects only the bytes past it, so
  * an append reads one entry however long the journal is. Rows another writer
  * appended are verified as that tail. A file that was replaced, shrank, or no
- * longer carries the verified head is verified whole again. What an open
- * instance cannot see is a same-length rewrite of rows before its head; a new
- * instance verifies every row and refuses one. A codec with `snapshotProjection`
+ * longer carries the verified head is verified whole again. A same-size
+ * change to file times also invalidates the verified prefix. Rewrites hidden
+ * by filesystem time resolution or combined with growth require a fresh read.
+ * A codec with `snapshotProjection`
  * skips parsing rows before a cached checkpoint (`projector-snapshot.ts`).
  *
  * Domain vocabulary lives entirely in the consumer's codec: entry schema
@@ -32,7 +33,15 @@
  * taxonomy, and the state machine replayed over verified entries.
  */
 
-import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs'
+import {
+  type BigIntStats,
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readSync,
+  statSync,
+} from 'node:fs'
 import { resolve } from 'node:path'
 import { Mutex } from '../concurrency'
 import { canonicalString, hashCanonical, type LedgerHash } from './canonical'
@@ -167,8 +176,8 @@ export interface FileLedgerJournalOptions {
  * between successful locked calls: any failure discards it, and the next call
  * verifies the whole file again. */
 interface VerifiedJournal<Entry, Projection> {
-  /** Device and inode of the verified file; null until the file exists. */
-  identity: { dev: bigint; ino: bigint } | null
+  /** File identity and times at the last verified read or durable append. */
+  identity: BigIntStats | null
   /** Verified byte length, which is where the next entry starts. */
   size: number
   /** Byte offset of each entry's row, indexed by sequence. */
@@ -186,6 +195,19 @@ interface VerifiedJournal<Entry, Projection> {
    * pinning appends checks whether a refresh is due without re-reading the
    * cache file on every one of them. */
   snapshotSequence: number | null
+}
+
+function unchanged(path: string, prior: BigIntStats | null | undefined): boolean {
+  if (!prior) return false
+  const now = statSync(path, { bigint: true, throwIfNoEntry: false })
+  return (
+    now !== undefined &&
+    now.ino === prior.ino &&
+    now.dev === prior.dev &&
+    now.size === prior.size &&
+    now.mtimeNs === prior.mtimeNs &&
+    now.ctimeNs === prior.ctimeNs
+  )
 }
 
 // One async mutex per resolved journal path so concurrent appends from a single
@@ -237,6 +259,33 @@ export class FileLedgerJournal<Header extends object, Event extends LedgerEventB
     return this.locked(() => this.sync(this.requireTrustedHead).projector.snapshot())
   }
 
+  /** Resolve event IDs against the same verified prefix as the returned projection. */
+  async replayIndexed(): Promise<{
+    projection: Projection
+    sequenceOf: (eventId: string) => number | undefined
+    isCurrent: () => boolean
+  }> {
+    return this.locked(() => {
+      const state = this.sync(this.requireTrustedHead)
+      const { identity, sequenceByEventId } = state
+      const length = state.offsets.length
+      // The pin and the journal must identify the prefix read under this lock.
+      const pin = statSync(this.trustedHeadPath, { bigint: true, throwIfNoEntry: false })
+      return {
+        projection: state.projector.snapshot(),
+        isCurrent: () =>
+          state === this.verified &&
+          length === state.offsets.length &&
+          unchanged(this.path, identity) &&
+          unchanged(this.trustedHeadPath, pin),
+        sequenceOf(eventId) {
+          const sequence = sequenceByEventId.get(eventId)
+          return sequence !== undefined && sequence < length ? sequence : undefined
+        },
+      }
+    })
+  }
+
   async append(
     event: Event,
     options: LedgerAppendOptions = {},
@@ -269,7 +318,7 @@ export class FileLedgerJournal<Header extends object, Event extends LedgerEventB
       const entry = parseRow(text, { path: this.path, line: sequence + 1 }, this.codec)
       const row = Buffer.from(`${text}\n`, 'utf8')
       admitEntry(state, entry, row, this.codec)
-      appendLedgerLine(this.path, `${text}\n`, this.codec)
+      state.identity = appendLedgerLine(this.path, `${text}\n`, this.codec)
       if (options.pinHead === true) {
         // Journal first, pin second: a crash or a failed pin write between
         // them leaves the pin one entry behind, which still verifies and is
@@ -378,11 +427,14 @@ export class FileLedgerJournal<Header extends object, Event extends LedgerEventB
     try {
       const stats = fstatSync(fd, { bigint: true })
       const size = Number(stats.size)
-      const identity = { dev: stats.dev, ino: stats.ino }
       if (
         state === null ||
         (state.identity !== null &&
-          (state.identity.dev !== identity.dev || state.identity.ino !== identity.ino)) ||
+          (state.identity.dev !== stats.dev ||
+            state.identity.ino !== stats.ino ||
+            (size === state.size &&
+              (state.identity.mtimeNs !== stats.mtimeNs ||
+                state.identity.ctimeNs !== stats.ctimeNs)))) ||
         size < state.size ||
         !headInPlace(fd, state.size, state.head?.row ?? null)
       ) {
@@ -393,7 +445,7 @@ export class FileLedgerJournal<Header extends object, Event extends LedgerEventB
         // reaching it.
         state = (size > 0 ? this.seedFromSnapshot(fd, size) : null) ?? emptyJournal(this.codec)
       }
-      state.identity = identity
+      state.identity = stats
       this.verified = state
       if (size > state.size) {
         extendJournal(state, readRange(fd, state.size, size), this.path, this.codec)

@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -196,6 +197,7 @@ describe('decisionPoint public SDK with HTTP provider and durable findings', () 
     expect((await run.decide(invocation('one', { changed: true }))).succeeded).toBe(false)
 
     const heldInput = invocation('held', { hold: true })
+    const reader = point(path)
     const beforeHeld = Number(await (await fetch(`${baseUrl}/calls`)).text())
     const control = createInterface({ input: child.stdout! })
     const observed = once(control, 'line', {
@@ -206,7 +208,7 @@ describe('decisionPoint public SDK with HTTP provider and durable findings', () 
       const [line] = await observed
       expect(line).toBe('held')
       const pending = (
-        await Promise.all([point(path).decide(heldInput), point(path).decide(heldInput)])
+        await Promise.all([reader.decide(heldInput), point(path).decide(heldInput)])
       ).map(ok)
       expect(
         pending.every(
@@ -234,13 +236,75 @@ describe('decisionPoint public SDK with HTTP provider and durable findings', () 
       }
     }
     const completed = ok(await completing)
-    const heldReplay = ok(await point(path).decide(heldInput))
+    const heldReplay = ok(await reader.decide(heldInput))
     expect(parseAnalystFinding(completed.finding).succeeded).toBe(true)
     expect(parseAnalystFinding(heldReplay.finding).succeeded).toBe(true)
     expect(heldReplay.replayed).toBe(true)
     expect(heldReplay.record).toEqual(completed.record)
     expect(heldReplay.finding).toEqual(completed.finding)
+    await rm(`${path}.head`)
+    expect(await reader.decide(heldInput)).toMatchObject({
+      succeeded: false,
+      error: { kind: 'unavailable' },
+    })
     expect(Number(await (await fetch(`${baseUrl}/calls`)).text()) - beforeHeld).toBe(1)
+  })
+
+  it('binds indexed findings to the locked journal and returns independent rows', async () => {
+    const path = join(directory, 'indexed.jsonl')
+    const moved = path + '.moved'
+    const item = ok(await point(path).decide(invocation('indexed')))
+    const reader = openFindingsLedger({ path: moved })
+    const copy = reader.read()
+    for (const ext of ['', '.head']) renameSync(path + ext, moved + ext)
+    const result = ok(await copy)
+    expect(result.findings).toHaveLength(2)
+    const id = item.finding.finding_id
+    const [kind, ...tail] = id.split(':')
+    expect(ok(await reader.findFirst!('run:' + kind, [tail.join(':')]))).toBeUndefined()
+    const row = ok(await reader.findFirst!('run', [id]))!
+    row.metadata = {}
+    result.findings[1]!.metadata = {}
+    expect(ok(await reader.findFirst!('run', [id]))?.metadata).toEqual(item.finding.metadata)
+    for (const ext of ['', '.head']) renameSync(moved + ext, path + ext)
+    expect(ok(await reader.read()).findings).toHaveLength(0)
+
+    const writer = point(path)
+    const input = invocation('indexed')
+    const replay = ok(await writer.decide(input))
+    expect(replay.replayed).toBe(true)
+    const answer = replay.record!.answers.route!
+    answer.choice = 'edited'
+    answer.probabilities.inspect = 0
+    Object.assign(answer.recommendation, { route: 'edited' })
+    replay.record!.action = 'record'
+    replay.finding.metadata = {}
+    expect(ok(await writer.decide(input)).record).toEqual(item.record)
+    input.state = { changed: true }
+    expect(await writer.decide(input)).toMatchObject({
+      succeeded: false,
+      error: { kind: 'invalid' },
+    })
+    input.state = {}
+    expect(ok(await writer.decide(input)).record).toEqual(item.record)
+
+    // A valid journal entry can contain metadata that is invalid as a decision.
+    const foreign = structuredClone(item.finding)
+    foreign.metadata = { decision_point: { ...item.record, answers: { route: answer } } }
+    ok(await reader.append('run', [foreign]))
+    expect(ok(await reader.read()).findings).toHaveLength(1)
+    expect(await point(moved).decide(input)).toMatchObject({
+      succeeded: false,
+      error: { kind: 'invalid' },
+    })
+
+    const bytes = readFileSync(path, 'utf8')
+    const changed = bytes.replace('indexed', 'altered')
+    expect(changed.indexOf('altered')).toBeGreaterThanOrEqual(0)
+    expect(changed.indexOf('altered')).toBeLessThan(bytes.indexOf('\n'))
+    writeFileSync(path, changed)
+    utimesSync(path, 1, 1)
+    expect((await writer.decide(invocation('indexed'))).succeeded).toBe(false)
   })
 
   it('captures record-only choices without changing routing or requiring auxiliary truth labels', async () => {

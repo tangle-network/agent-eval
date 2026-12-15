@@ -99,10 +99,31 @@ const outcomeSchema = z
   })
   .strict()
 
+// Key by the journal's deeply frozen payload, never by an id or a caller-owned row.
+// Dropping a journal view releases its decoded records as well.
+const projected = new WeakMap<object, DecisionRecord>()
+
+/** Internal to the verified findings projector. A decision-shaped finding can still
+ * have foreign or malformed metadata; it must remain readable as a finding. */
+export function projectDecisionRecord(finding: AnalystFinding) {
+  if (finding.analyst_id !== 'decision-point' || finding.area !== 'decision-point') return
+  const value = finding.metadata?.decision_point
+  if (!value || typeof value !== 'object') return
+  const parsed = decisionRecordSchema.safeParse(value)
+  if (parsed.success) projected.set(value, parsed.data)
+}
+
 /** Decode only records this owner wrote; foreign metadata never counts as a label. */
 export function readDecisionRecord(finding: AnalystFinding): DecisionRecord | null {
   if (finding.analyst_id !== 'decision-point' || finding.area !== 'decision-point') return null
-  const parsed = decisionRecordSchema.safeParse(finding.metadata?.decision_point)
+  const value = finding.metadata?.decision_point
+  if (value && typeof value === 'object') {
+    const record = projected.get(value)
+    // Match the schema's fresh public answer objects. Definition and receipt are
+    // opaque and already immutable in the journal.
+    if (record) return { ...record, answers: structuredClone(record.answers) }
+  }
+  const parsed = decisionRecordSchema.safeParse(value)
   return parsed.success ? parsed.data : null
 }
 

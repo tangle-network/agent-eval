@@ -12,8 +12,8 @@
  * `FindingsStore` remains the unchained JSONL store for existing consumers.
  */
 
-import { statSync } from 'node:fs'
 import { z } from 'zod'
+import { projectDecisionRecord } from '../decision-point-records'
 import type { LedgerHash } from '../ledger-core/canonical'
 import { FileLedgerJournal, type LedgerJournalCodec } from '../ledger-core/journal'
 import { merkleRoot } from '../ledger-core/merkle'
@@ -81,6 +81,11 @@ export interface FindingsLedger {
     findings: readonly AnalystFinding[],
   ): Promise<FindingsLedgerOutcome<{ appended: number; replayed: number }>>
   read(): Promise<FindingsLedgerOutcome<FindingsLedgerRead>>
+  /** First match in caller priority order, within one verified view of this run. */
+  findFirst?(
+    runId: string,
+    findingIds: readonly string[],
+  ): Promise<FindingsLedgerOutcome<LedgerFinding | undefined>>
 }
 
 class FindingsLedgerConflictError extends Error {
@@ -97,7 +102,12 @@ class FindingsLedgerInvalidError extends Error {
   }
 }
 
-function codec(): LedgerJournalCodec<{ schema: typeof schema }, Event, LedgerFinding[]> {
+interface FindingsSnapshot {
+  at(sequence: number): LedgerFinding | undefined
+  read(): FindingsLedgerRead
+}
+
+function codec(): LedgerJournalCodec<{ schema: typeof schema }, Event, FindingsSnapshot> {
   return {
     subject: 'findings ledger',
     header: { schema },
@@ -131,14 +141,29 @@ function codec(): LedgerJournalCodec<{ schema: typeof schema }, Event, LedgerFin
               `event id ${event.eventId} does not name its finding`,
             )
           }
-          rows.push({
-            ...(event.finding as AnalystFinding),
-            run_id: event.run_id,
-            sequence: entry.sequence,
-            entryHash: entry.entryHash,
-          })
+          projectDecisionRecord(event.finding as AnalystFinding)
+          rows.push(
+            Object.freeze({
+              ...(event.finding as AnalystFinding),
+              run_id: event.run_id,
+              sequence: entry.sequence,
+              entryHash: entry.entryHash,
+            }),
+          )
         },
-        snapshot: () => [...rows],
+        snapshot() {
+          // Entries are immutable. A prefix length fixes the snapshot even as more arrive.
+          const end = rows.length
+          let root: LedgerHash | undefined
+          return {
+            at: (sequence) => (sequence < end ? rows[sequence] : undefined),
+            read() {
+              const findings = rows.slice(0, end).map((row) => ({ ...row }))
+              root ??= merkleRoot(findings.map((row) => row.entryHash))
+              return { findings, merkleRoot: root }
+            },
+          }
+        },
       }
     },
   }
@@ -171,12 +196,11 @@ async function outcome<T>(operation: () => Promise<T>): Promise<FindingsLedgerOu
 export function openFindingsLedger(options: { path: string }): FindingsLedger {
   if (!options.path.trim()) throw new TypeError('findings ledger: path is empty')
   const journal = new FileLedgerJournal(options.path, codec(), { requireTrustedHead: true })
-  // A read is reused while the journal and its pin file are unchanged on disk,
-  // so a caller that reads before every decision does not take the journal lock
-  // and rebuild the Merkle root each time. A write by this instance or any other
-  // changes a file's inode, size or times, and the next read replays.
-  let lastRead: { files: string; read: FindingsLedgerRead } | undefined
-  const files = () => [journal.path, journal.trustedHeadPath].map(fileStamp).join('|')
+  let lastRead: Awaited<ReturnType<typeof journal.replayIndexed>> | undefined
+  async function current() {
+    if (!lastRead?.isCurrent()) lastRead = await journal.replayIndexed()
+    return lastRead
+  }
   return {
     path: journal.path,
     append: (runId, findings) =>
@@ -207,28 +231,18 @@ export function openFindingsLedger(options: { path: string }): FindingsLedger {
         }
         return { appended, replayed }
       }),
-    read: () =>
+    read: () => outcome(async () => (await current()).projection.read()),
+    findFirst: (runId, findingIds) =>
       outcome(async () => {
-        // Stamped before the replay, so a write during it leaves a stale stamp.
-        const stamp = files()
-        if (lastRead?.files !== stamp) {
-          const findings = await journal.replay()
-          lastRead = {
-            files: stamp,
-            read: { findings, merkleRoot: merkleRoot(findings.map((row) => row.entryHash)) },
-          }
+        const { projection, sequenceOf } = await current()
+        for (const id of findingIds) {
+          const sequence = sequenceOf(eventIdFor(runId, id))
+          if (sequence === undefined) continue
+          const row = projection.at(sequence)
+          if (row?.run_id === runId && row.finding_id === id) return { ...row }
         }
-        return { findings: [...lastRead.read.findings], merkleRoot: lastRead.read.merkleRoot }
+        return undefined
       }),
-  }
-}
-
-function fileStamp(path: string): string {
-  try {
-    const stats = statSync(path, { bigint: true })
-    return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`
-  } catch {
-    return 'absent'
   }
 }
 

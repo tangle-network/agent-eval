@@ -259,10 +259,20 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
   const analystId = 'decision-point'
   const decisionId = (runId: string, invocationId: string) =>
     `decision:${hashCanonical({ point: config.id, runId, invocationId })}`
-  const find = async (runId: string, id: string) => {
+  const lookup = async (runId: string, ids: string[]) => {
+    if (ledger.findFirst) return ledger.findFirst(runId, ids)
     const read = await ledger.read()
     if (!read.succeeded) return read
-    const row = read.value.findings.find((row) => row.run_id === runId && row.finding_id === id)
+    for (const id of ids) {
+      const row = read.value.findings.find((row) => row.run_id === runId && row.finding_id === id)
+      if (row) return { succeeded: true as const, value: row }
+    }
+    return { succeeded: true as const, value: undefined }
+  }
+  const find = async (runId: string, ...ids: string[]) => {
+    const found = await lookup(runId, ids)
+    if (!found.succeeded) return found
+    const row = found.value
     if (!row) return { succeeded: true as const, value: undefined }
     // Ledger custody fields belong to read(), not public decision findings.
     const { run_id: _runId, sequence: _sequence, entryHash: _entryHash, ...finding } = row
@@ -271,11 +281,12 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
   const readReplay = async (
     input: DecisionInvocation,
     inputDigest: string,
+    id: string,
   ): Promise<FindingsLedgerOutcome<DecisionPointResult> | null> => {
-    const id = decisionId(input.runId, input.invocationId)
-    const result = await find(input.runId, id)
+    const result = await find(input.runId, id, `${id}:intent`)
     if (!result.succeeded) return result
-    if (result.value) {
+    if (!result.value) return null
+    if (result.value.finding_id === id) {
       const record = readDecisionRecord(result.value)
       if (
         !record ||
@@ -288,15 +299,12 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
         value: { record, finding: result.value, replayed: true, action: record.action },
       }
     }
-    const intent = await find(input.runId, `${id}:intent`)
-    if (!intent.succeeded) return intent
-    if (!intent.value) return null
-    const metadata = intent.value.metadata?.decision_point as Record<string, unknown> | undefined
+    const metadata = result.value.metadata?.decision_point as Record<string, unknown> | undefined
     if (metadata?.inputDigest !== inputDigest || metadata.definitionDigest !== definitionDigest)
       return invalid('Invocation identity conflicts with a different intent')
     return {
       succeeded: true,
-      value: { record: null, finding: intent.value, replayed: true, action: 'escalate' },
+      value: { record: null, finding: result.value, replayed: true, action: 'escalate' },
     }
   }
   const baseFinding = (input: DecisionInvocation, area: string, claim: string) =>
@@ -340,10 +348,10 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
       } catch {
         return invalid('Invocation must contain canonical JSON state and valid identity fields')
       }
-      const replay = await readReplay(input, inputDigest)
+      const id = decisionId(input.runId, input.invocationId)
+      const replay = await readReplay(input, inputDigest, id)
       if (context.signal?.aborted) return cancelled()
       if (replay) return replay
-      const id = decisionId(input.runId, input.invocationId)
       // Competing owners append different tokens at the same ledger event id. Exactly one can infer.
       const intent: AnalystFinding = {
         ...baseFinding(
@@ -364,7 +372,7 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
       const reserved = await ledger.append(input.runId, [intent])
       if (!reserved.succeeded) {
         if (reserved.error.kind === 'conflict') {
-          const replay = await readReplay(input, inputDigest)
+          const replay = await readReplay(input, inputDigest, id)
           if (context.signal?.aborted) return cancelled()
           return replay ?? reserved
         }
