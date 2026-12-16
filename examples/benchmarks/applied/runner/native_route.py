@@ -46,7 +46,7 @@ HARNESSES = {
     # OpenCode on the Router through an OpenAI-compatible provider; its JSON stream has one step_finish
     # with tokens per model message. The export line after exit names the model OpenCode recorded.
     'opencode-glm': {
-        'router': True, 'version': 'opencode --version',
+        'router': True, 'version': 'opencode --version', 'tool_line': '"type":"tool_use"',
         'prepare': lambda f: f"printf %s {shlex.quote(json.dumps(opencode_config(f['model'])))} > {f['home']}/opencode.json",
         'run': ('env OPENCODE_CONFIG={home}/opencode.json opencode run --format json --auto --title cell '
                 '-m tangle/{model} --variant {effort} "$(cat {home}/instruction.md)"'),
@@ -78,7 +78,11 @@ OPENCODE_EXPORT = shlex.quote(
 
 
 def opencode_config(model):
-    return {'provider': {'tangle': {'npm': '@ai-sdk/openai-compatible', 'name': 'Tangle Router', 'models': {model: {}},
+    # Requests with tools would otherwise route to a flat subscription the Router reserves for customers (403
+    # flat_plan_reserved_for_customers); excluding it keeps the same model on a per-token host (Fireworks).
+    hosts = {'provider': {'ignore': ['zai']}}
+    return {'provider': {'tangle': {'npm': '@ai-sdk/openai-compatible', 'name': 'Tangle Router',
+                                    'models': {model: {'options': hosts}},
                                     'options': {'apiKey': '{env:%s}' % ROUTER_ENV, 'baseURL': ROUTER}}},
             'model': f'tangle/{model}', 'small_model': f'tangle/{model}', 'permission': 'allow',
             'autoupdate': False, 'share': 'disabled'}
