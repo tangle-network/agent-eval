@@ -115,7 +115,13 @@ def check_box(box_id, evidence, role):
     reading = {'role': role, 'nproc': nproc, 'nprocAll': nproc_all, 'cpuMax': cpu_max, 'memoryMax': memory_max,
                'ompNumThreads': omp, 'loadavg': load, 'cpus': cpus, 'memoryMB': memory_mb,
                'requested': {'cpus': BOX_CPUS, 'memoryMB': BOX_MEMORY_MB}}
+    load1 = float(load.split()[0]) if load.split() else None
+    reading['overloaded'] = load1 is not None and nproc_all.isdigit() and load1 > int(nproc_all)
     write(evidence / f'{role}-resources.json', reading)
+    # A box's /proc/loadavg is its host's: above one runnable task per host thread, the box can't get the CPU
+    # time its quota grants, so the cell isn't comparable to one on a quiet host. The retry gets a fresh box.
+    if reading['overloaded']:
+        raise Infra(f'overloaded host: {role} box {box_id} load {load1} on {nproc_all} threads')
     if cpus != BOX_CPUS or (memory_mb is not None and memory_mb != BOX_MEMORY_MB):
         raise Infra(f'{role} box {box_id} got {cpus} CPUs / {memory_mb} MB, requested {BOX_CPUS} / {BOX_MEMORY_MB}')
     return reading
@@ -345,6 +351,10 @@ def main(request_file, attempt_dir):
             print(f"restored {done['cellKey']} from attempt {done['attempt']}", file=sys.stderr)
             return
         board = plan['config']['id']
+        # Three overloaded-host retries in a row on this board stop the batch for the lead to look at.
+        recent = [r for r in ledger.rows(envelope['plan']['config']['id']) if r['outcome'] != 'refused'][-3:]
+        if len(recent) == 3 and all((r.get('error') or '').startswith('overloaded host') for r in recent):
+            raise Refusal('three overloaded hosts in a row; batch stopped for the lead')
         cap = os.environ.get('BOARD_COST_CAP_USD')
         if cap:
             spent = sum(r['listUsd'] or 0 for r in ledger.rows(board) if r['outcome'] == 'graded')
