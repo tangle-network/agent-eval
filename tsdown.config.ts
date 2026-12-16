@@ -12,5 +12,8 @@ export default defineConfig({
   fixedExtension: false,
   deps: {
     onlyBundle: ['openapi3-ts'],
+    // Optional and the caller's own package (README Install): declared only in
+    // peerDependenciesMeta, so npm fetches no metadata for it.
+    neverBundle: ['playwright'],
   },
 })
