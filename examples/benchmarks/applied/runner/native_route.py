@@ -560,14 +560,32 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
                      timeout=120)
         else:
             sh(f'setsid nohup sh {HOME}/run.sh > /dev/null 2>&1 < /dev/null &')
-        give_up = time.monotonic() + wall + 300
+        give_up = time.monotonic() + wall + 180
+        stopped_by_runner = False
         while True:
             time.sleep(POLL_SECONDS)
             probe = sh(f'cat {HOME}/exit 2>/dev/null || true', check=False)
             if (probe.get('stdout') or '').strip():
                 break
             if time.monotonic() > give_up:
-                raise d.Infra('harness passed its wall cap without exiting')
+                if stopped_by_runner:
+                    raise d.Infra('harness passed its wall cap without exiting, and the runner could not stop it')
+                # The box's own script did not finish within the cap. This was first seen on 16 Dec: a Braid
+                # hardware cell ran its full hour and never wrote exit, and its box was deleted with no record of
+                # why. Enforce the cap from outside instead of discarding the paid turn: record what was still
+                # running, stop it, collect the stream under a time limit, and grade the turn as capped.
+                stopped_by_runner = True
+                # pkill -f matches whole command lines, the shell running it included, so the patterns are
+                # bracketed and the collect step runs from a file, never as text on a command line.
+                sh(f'ps -eo pid,ppid,etimes,stat,args > {HOME}/ps-at-cap.txt 2>&1; '
+                   f'printf %s {shlex.quote(collect)} > {HOME}/collect.sh', check=False)
+                sh(f'pkill -KILL -f "/bin/s[h] {HOME}/run.sh"; pkill -KILL -f "^timeou[t] -k 15 "; '
+                   + (f'timeout 90 sh {HOME}/collect.sh; ' if collect else '')
+                   + f'[ -s {HOME}/ended ] || python3 -c "import time; print(int(time.time()*1000))" > {HOME}/ended; '
+                   f'echo 124 > {HOME}/exit', check=False, timeout=180)
+                d.tangle('fs', 'download', box_id, f'{HOME}/ps-at-cap.txt', evidence / 'agent-ps-at-cap.txt',
+                         timeout=120, check=False)
+                give_up = time.monotonic() + 120
         exit_code = int(probe['stdout'].strip())
         times = sh(f'cat {HOME}/started {HOME}/ended')['stdout'].split()
         started_ms, ended_ms = int(times[0]), int(times[1])
@@ -579,7 +597,7 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
         parsed = PARSERS[setup['harness']]((evidence / f'agent-{stream}').read_text(errors='replace'))
         call_capped = sh(f'test -e {HOME}/callcap && echo y', check=False).get('stdout', '').strip() == 'y'
         capped = exit_code in (124, 137) or call_capped
-        d.write(evidence / 'agent-turn.json', {'exit': exit_code, 'capped': capped,
+        d.write(evidence / 'agent-turn.json', {'exit': exit_code, 'capped': capped, 'stoppedByRunner': stopped_by_runner,
                                                'cappedBy': 'calls' if call_capped else 'wall' if capped else None, **{
             k: parsed.get(k) for k in ('tokens', 'outputSource', 'visibleOutputChars', 'inFlightOutputEstimate',
                                        'seatWeekUtilization', 'webSearchRequests', 'webFetchRequests', 'listCostUsd',

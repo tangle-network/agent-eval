@@ -192,7 +192,7 @@ def session_usage(ndjson):
 
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
 LEDGER_SHA256 = 'acb575beac847fc8a0a982d1f097fac34a550c5ba9f53cba644da88ff97d8a12'
-NATIVE_ROUTE_SHA256 = 'dd5fd7fcbded5eade3a0ce454d063b00b6bf6e31027dddb17e0ac72f92f6c6d6'
+NATIVE_ROUTE_SHA256 = '977ff2f8c9aa3373db9a8df6cf1d560b3a53e800c42e71cdf9d48e9ef171edc4'
 HARDWARE_SHA256 = '8af3fd68dc5d6c043e4523fdfe4bece49c7bed67a0385c10f732be7b9bc2f63d'
 GRAPH_ROUTE_SHA256 = '3146af3fa044919115764e6c347afb21ebe5f5c7bb18e0128be1d0e35aad7e77'
 
