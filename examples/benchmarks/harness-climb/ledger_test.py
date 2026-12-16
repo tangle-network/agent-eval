@@ -63,7 +63,8 @@ class DispatchTest(unittest.TestCase):
         grid.write_text(FAKE_GRID)
         grid.chmod(0o700)
         driver = path/'driver.py'
-        driver.write_text('')
+        pin = hashlib.sha256((path/'ledger.py').read_bytes()).hexdigest()
+        driver.write_text(f'LEDGER_SHA256 = {pin!r}\n')
         (path/'policy.json').write_text('{"samples":1}')
         tasks = [dict(id=str(i)) for i in range(11)]
         setup = {'id': 's', 'price': dict(source='fixture', input=1, output=1, cacheWrite=0, cacheRead=0)}
@@ -96,15 +97,41 @@ class DispatchTest(unittest.TestCase):
         self.assertNotEqual(self.invoke(1).returncode, 0)
         self.assertEqual(len((self.path/'dispatches').read_text().splitlines()), 2)
 
-    def test_checkpoint(self):
+    def test_unowned_receipt(self):
+        self.assertEqual(self.invoke(1).returncode, 0)
+        store = self.path/'results/ledgers/harness-climb'
+        next(store.glob('claim-*.json')).unlink()
+        self.assertIn(b'no candidate claim', self.invoke(1).stderr)
+        self.assertEqual((self.path/'dispatches').read_text().splitlines(), ['1'])
+
+    def test_registry_escape(self):
+        for subdir in ('../wrong', '/tmp/wrong', '.git/refs', '.'):
+            self.assertNotEqual(self.invoke(1, BOARD_RESULTS_SUBDIR=subdir).returncode, 0)
+        self.assertFalse((self.path/'dispatches').exists())
+
+    def test_substituted_ledger(self):
+        marker = self.path/'loaded'
+        with (self.path/'ledger.py').open('a') as ledger:
+            ledger.write(f"\nopen({str(marker)!r}, 'w').close()\n")
+        self.assertIn(b"ledger differs", self.invoke(1).stderr)
+        self.assertFalse(marker.exists())
+
+    def test_subdir_checkpoint(self):
+        self.env.update(BOARD_RESULTS_SUBDIR='climb/ledgers', BOARD_RESULTS_BRANCH='climb')
+        results = self.path/'results'
+        before = subprocess.check_output(['git', '-C', str(results), 'rev-parse', 'origin/main'])
+        subprocess.run(['git', '-C', str(results), 'switch', '-qc', 'climb'], check=True)
+        subprocess.run(['git', '-C', str(results), 'push', '-qu', 'origin', 'climb'], check=True)
         for i in range(10):
             result = self.invoke(i)
             self.assertEqual(result.returncode, 0, result.stderr.decode())
         pushed = subprocess.check_output(['git', '-C', str(self.path/'results'), 'show',
-                                          'origin/main:ledgers/dry-run.jsonl'])
+                                          'origin/climb:climb/ledgers/dry-run.jsonl'])
         self.assertEqual(len(pushed.splitlines()), 10)
         tree = subprocess.check_output(['git', '-C', str(self.path/'results'), 'ls-tree',
-                                        '-r', '--name-only', 'origin/main'])
+                                        '-r', '--name-only', 'origin/climb'])
+        self.assertTrue(all(p.startswith(b'climb/ledgers/') for p in tree.splitlines()))
+        self.assertEqual(before, subprocess.check_output(['git', '-C', str(results), 'rev-parse', 'origin/main']))
         self.assertEqual(tree.count(b'/claim-'), 10)
         self.assertEqual(tree.count(b'/candidate-'), 1)
 
