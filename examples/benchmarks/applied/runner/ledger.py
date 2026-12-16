@@ -151,7 +151,7 @@ def record(envelope, cell, attempt, evidence, outcome, error=None):
         'driverDigest': plan.get('driverDigest'),
         'cellKey': key, 'cell': cell, 'attempt': attempt, 'outcome': outcome, 'error': error,
         'task': cell['task'], 'setup': cell['setup'], 'repetition': cell['repetition'],
-        'boxes': {role: read(f'{role}-resources.json') or None for role in ('agent', 'grade')},
+        'boxes': {role: read(f'{role}-resources.json') or None for role in ('agent', 'agent-end', 'grade')},
         'score': receipt.get('score'), 'submission': receipt.get('submission'),
         'tokens': receipt.get('tokens') or turn.get('tokens'),
         'listUsd': round(list_usd(setup['price'], receipt['tokens']), 6) if receipt else None,

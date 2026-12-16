@@ -376,6 +376,7 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
         exit_code = int(probe['stdout'].strip())
         times = sh(f'cat {HOME}/started {HOME}/ended')['stdout'].split()
         started_ms, ended_ms = int(times[0]), int(times[1])
+        d.record_box_end(box_id, evidence, 'agent')
         for file in dict.fromkeys(('stream.jsonl', 'stderr.txt', stream)):
             d.tangle('fs', 'download', box_id, f'{HOME}/{file}', evidence / f'agent-{file}', timeout=300)
         parsed = PARSERS[setup['harness']]((evidence / f'agent-{stream}').read_text(errors='replace'))

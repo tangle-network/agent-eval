@@ -102,6 +102,30 @@ BOX_READING = ('printf "%s|%s|%s|%s|%s|%s" "$(nproc)" "$(nproc --all)" "$(cat /s
                '"$(cat /sys/fs/cgroup/memory.max 2>/dev/null)" "${OMP_NUM_THREADS:-}" "$(cut -d" " -f1-3 /proc/loadavg)"')
 
 
+CPU_PROBE = (
+    'u() { if [ -r /sys/fs/cgroup/cpu.stat ]; then awk \'/^usage_usec/{print $2}\' /sys/fs/cgroup/cpu.stat; '
+    'else awk \'/^cpu /{print ($2+$3+$4)*10000}\' /proc/stat; fi; }; '
+    'a=$(u); t0=$(date +%s%N); i=0; while [ $i -lt ' + str(BOX_CPUS) + ' ]; do '
+    'timeout 3 sh -c "while :; do :; done" & i=$((i+1)); done; wait; t1=$(date +%s%N); b=$(u); '
+    'echo $((b-a)) $(((t1-t0)/1000))')
+
+
+def delivered_cpus(box_id):
+    """CPUs the box actually delivered to two busy loops over 3 s, or None when the probe could not be read."""
+    probe = json.loads(tangle('exec', '--timeout', 60000, box_id, '--', 'sh', '-c', CPU_PROBE, timeout=120,
+                              check=False).stdout or '{}')
+    used, elapsed = ((probe.get('stdout') or '').split() + ['0', '0'])[:2]
+    return round(int(used) / int(elapsed), 3) if used.isdigit() and elapsed.isdigit() and int(elapsed) else None
+
+
+def record_box_end(box_id, evidence, role):
+    """The same CPU measurement at the end of a cell, recorded only, so a box starved mid-cell shows in its row."""
+    load = json.loads(tangle('exec', box_id, '--', 'sh', '-c', 'cut -d" " -f1-3 /proc/loadavg', timeout=120,
+                             check=False).stdout or '{}').get('stdout', '').strip()
+    write(evidence / f'{role}-end-resources.json', {'role': role, 'deliveredCpus': delivered_cpus(box_id),
+                                                    'loadavg': load, 'requested': {'cpus': BOX_CPUS}})
+
+
 def check_box(box_id, evidence, role):
     """Read the CPUs and memory a cell box actually got and refuse the cell when they differ from what every
     cell requests, so the board's equal time caps buy equal compute. A docker box's limit is its cgroup quota;
@@ -115,13 +139,15 @@ def check_box(box_id, evidence, role):
     reading = {'role': role, 'nproc': nproc, 'nprocAll': nproc_all, 'cpuMax': cpu_max, 'memoryMax': memory_max,
                'ompNumThreads': omp, 'loadavg': load, 'cpus': cpus, 'memoryMB': memory_mb,
                'requested': {'cpus': BOX_CPUS, 'memoryMB': BOX_MEMORY_MB}}
-    load1 = float(load.split()[0]) if load.split() else None
-    reading['overloaded'] = load1 is not None and nproc_all.isdigit() and load1 > int(nproc_all)
+    # Delivered CPU, measured: two busy loops for 3 s against the box's own CPU counter (the cgroup's in a
+    # docker box, the guest's /proc/stat in a Firecracker one). The host's load average is recorded but does
+    # not decide: a 2-CPU box gets its quota on a host at load 13 on 12 threads, and nothing at 338 on 24.
+    reading['deliveredCpus'] = delivered_cpus(box_id)
+    reading['overloaded'] = reading['deliveredCpus'] is None or reading['deliveredCpus'] < 0.9 * BOX_CPUS
     write(evidence / f'{role}-resources.json', reading)
-    # A box's /proc/loadavg is its host's: above one runnable task per host thread, the box can't get the CPU
-    # time its quota grants, so the cell isn't comparable to one on a quiet host. The retry gets a fresh box.
     if reading['overloaded']:
-        raise Infra(f'overloaded host: {role} box {box_id} load {load1} on {nproc_all} threads')
+        raise Infra(f"overloaded host: {role} box {box_id} delivered {reading['deliveredCpus']} of {BOX_CPUS} CPUs "
+                    f"(load {load})")
     if cpus != BOX_CPUS or (memory_mb is not None and memory_mb != BOX_MEMORY_MB):
         raise Infra(f'{role} box {box_id} got {cpus} CPUs / {memory_mb} MB, requested {BOX_CPUS} / {BOX_MEMORY_MB}')
     return reading
@@ -164,8 +190,8 @@ def session_usage(ndjson):
 
 
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
-LEDGER_SHA256 = 'f7fbe2111b0e09f77e63a9841aa45aed1e0c6ac73eedcdff62cf37abe9b52c0e'
-NATIVE_ROUTE_SHA256 = '700422e6bd6bee26d241caf40963bb138bcac1f0922cfe937177cafb62b454c9'
+LEDGER_SHA256 = 'f2cf8ae21cf8f8daafac15195753d7c9b77ff26d49dd399b83fb6574aa1aee71'
+NATIVE_ROUTE_SHA256 = 'ef6ba3d96c6645286670aeb0765c3bb9522e4c990fca3273badcb15f1d722300'
 GRAPH_ROUTE_SHA256 = '06c1ef72c5b78f531ec8604cb168408311429bfc819de568fafcda6123582845'
 
 
