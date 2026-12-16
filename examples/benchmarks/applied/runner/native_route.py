@@ -296,11 +296,15 @@ PARSERS = {'claude-code': claude_stream, 'codex': codex_rollout, 'codex-router':
 def run_native(d, plan, setup, task_dir, attempt, evidence):
     """d is the running driver module, so Infra and Refusal stay the classes its main() catches."""
     limits = plan['config']['limits']
-    wall = int(limits['wallSeconds'])
+    suite = plan['config']['suite']['id']
+    layout = next((make(task_dir) for prefix, make in d.LAYOUTS.items() if suite.startswith(prefix)), None)
+    wall = layout.wall(limits) if layout else int(limits['wallSeconds'])
+    cpus, memory = (layout.cpus, layout.memory) if layout else (d.BOX_CPUS, d.BOX_MEMORY_MB)
     calls = int(limits['calls'])
     harness = HARNESSES[setup['harness']]
     name = f'{d.NAME_PREFIX}-agent-{attempt}'
-    common = ['--cpu', d.BOX_CPUS, '--memory', d.BOX_MEMORY_MB, '--disk', 10, '--lifetime', f'{wall + 1200}s', '--idle-timeout', '30m',
+    common = [*(layout.create_args() if layout else ['--cpu', cpus, '--memory', memory, '--disk', 10]),
+              '--lifetime', f'{wall + 1200}s', '--idle-timeout', '30m',
               '--no-in-box-preview', '--timeout', 120000]
     if harness.get('router'):
         # Per-token Router cells: no seat, no platform backend; the box runs the CLI against the Router only.
@@ -334,7 +338,7 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
     d.write(evidence / 'agent-box.json', {'id': box_id, 'name': name})
     try:
         d.lock_egress(box_id, hosts, evidence)
-        d.check_box(box_id, evidence, 'agent')
+        d.check_box(box_id, evidence, 'agent', cpus=cpus, memory=memory)
 
         def sh(command, timeout=120, check=True):
             done = d.tangle('exec', '--timeout', timeout * 1000, box_id, '--', 'sh', '-c', command,
@@ -345,10 +349,15 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
         revision = version + suffix
         if revision != setup['revision']:
             raise d.Refusal(f'harness revision {revision!r} differs from the plan {setup["revision"]!r}')
-        sh(f'mkdir -p {d.WORKDIR} {HOME}')
-        for file in ('statement.txt', 'AGENT.md'):
-            d.tangle('fs', 'upload', box_id, task_dir / 'environment' / file, f'{d.WORKDIR}/{file}', timeout=120)
-        d.tangle('fs', 'upload', box_id, task_dir / 'instruction.md', f'{HOME}/instruction.md', timeout=120)
+        workdir = layout.workdir if layout else d.WORKDIR
+        sh(f'mkdir -p {workdir} {HOME}')
+        if layout:
+            (evidence / 'instruction.md').write_text(layout.upload(d, box_id, sh, evidence))
+            d.tangle('fs', 'upload', box_id, evidence / 'instruction.md', f'{HOME}/instruction.md', timeout=120)
+        else:
+            for file in ('statement.txt', 'AGENT.md'):
+                d.tangle('fs', 'upload', box_id, task_dir / 'environment' / file, f'{d.WORKDIR}/{file}', timeout=120)
+            d.tangle('fs', 'upload', box_id, task_dir / 'instruction.md', f'{HOME}/instruction.md', timeout=120)
         fields = {'home': HOME, 'model': setup['model'], 'effort': limits['effort'], 'wall': wall}
         if harness.get('prepare'):
             sh(harness['prepare'](fields))
@@ -358,7 +367,8 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
         # The wall cap is the agent's budget: GNU timeout stops the CLI (TERM 30 s before the cap, KILL 15 s
         # later, so the measured wall stays inside it), and the stream on disk keeps every message's usage.
         runner = '\n'.join([
-            '#!/bin/sh', f'cd {d.WORKDIR}', 'now() { python3 -c "import time; print(int(time.time()*1000))"; }',
+            '#!/bin/sh', f'cd {workdir}', *([layout.env_line(), f'echo "$PATH" > {HOME}/path.txt'] if layout else []),
+            'now() { python3 -c "import time; print(int(time.time()*1000))"; }',
             f'now > {HOME}/started',
             f'timeout -k 15 {wall - 30} {command} > {HOME}/stream.jsonl 2> {HOME}/stderr.txt < /dev/null &',
             'agent=$!',
@@ -371,7 +381,12 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
             f'mv {HOME}/exit.tmp {HOME}/exit', ''])
         (evidence / 'agent-runner.sh').write_text(runner)
         d.tangle('fs', 'upload', box_id, evidence / 'agent-runner.sh', f'{HOME}/run.sh', timeout=120)
-        sh(f'setsid nohup sh {HOME}/run.sh > /dev/null 2>&1 < /dev/null &')
+        if layout and layout.start == 'spawn':
+            # A process started in the background of an exec dies with the exec in some images; spawn detaches.
+            d.tangle('process', 'spawn', '--env', 'HOME=/home/agent', '--cwd', HOME, box_id, f'/bin/sh {HOME}/run.sh',
+                     timeout=120)
+        else:
+            sh(f'setsid nohup sh {HOME}/run.sh > /dev/null 2>&1 < /dev/null &')
         give_up = time.monotonic() + wall + 300
         while True:
             time.sleep(POLL_SECONDS)
@@ -383,7 +398,9 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
         exit_code = int(probe['stdout'].strip())
         times = sh(f'cat {HOME}/started {HOME}/ended')['stdout'].split()
         started_ms, ended_ms = int(times[0]), int(times[1])
-        d.record_box_end(box_id, evidence, 'agent')
+        d.record_box_end(box_id, evidence, 'agent', cpus)
+        if layout:
+            d.tangle('fs', 'download', box_id, f'{HOME}/path.txt', evidence / 'agent-path.txt', timeout=120, check=False)
         for file in dict.fromkeys(('stream.jsonl', 'stderr.txt', stream)):
             d.tangle('fs', 'download', box_id, f'{HOME}/{file}', evidence / f'agent-{file}', timeout=300)
         parsed = PARSERS[setup['harness']]((evidence / f'agent-{stream}').read_text(errors='replace'))
@@ -411,11 +428,15 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
         if not capped and (exit_code != 0 or failed):
             raise d.Infra(f'harness exit {exit_code} on a failed turn: ' + (failed[-1][-400:] if failed else ''))
         candidate = evidence / 'candidate'
-        pulled = d.tangle('fs', 'download', box_id, f'{d.WORKDIR}/solution.cpp', candidate, timeout=120, check=False)
-        if pulled.returncode != 0 or not candidate.exists():
-            sh(f'test -d {d.WORKDIR}')
-            candidate.unlink(missing_ok=True)
-            candidate.write_bytes(b'')
+        if layout:
+            if not layout.collect(d, box_id, sh, evidence):
+                candidate.write_bytes(b'')
+        else:
+            pulled = d.tangle('fs', 'download', box_id, f'{d.WORKDIR}/solution.cpp', candidate, timeout=120, check=False)
+            if pulled.returncode != 0 or not candidate.exists():
+                sh(f'test -d {d.WORKDIR}')
+                candidate.unlink(missing_ok=True)
+                candidate.write_bytes(b'')
         # Upstream scores a run without a submission as zero: an agent that ended its own turn without a
         # solution declined; one stopped at the wall cap ran out of time.
         submission = 'submitted' if candidate.read_bytes().strip() else (

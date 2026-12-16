@@ -102,54 +102,54 @@ BOX_READING = ('printf "%s|%s|%s|%s|%s|%s" "$(nproc)" "$(nproc --all)" "$(cat /s
                '"$(cat /sys/fs/cgroup/memory.max 2>/dev/null)" "${OMP_NUM_THREADS:-}" "$(cut -d" " -f1-3 /proc/loadavg)"')
 
 
-CPU_PROBE = (
-    'u() { if [ -r /sys/fs/cgroup/cpu.stat ]; then awk \'/^usage_usec/{print $2}\' /sys/fs/cgroup/cpu.stat; '
-    'else awk \'/^cpu /{print ($2+$3+$4)*10000}\' /proc/stat; fi; }; '
-    'a=$(u); t0=$(date +%s%N); i=0; while [ $i -lt ' + str(BOX_CPUS) + ' ]; do '
-    'timeout 3 sh -c "while :; do :; done" & i=$((i+1)); done; wait; t1=$(date +%s%N); b=$(u); '
-    'echo $((b-a)) $(((t1-t0)/1000))')
+def cpu_probe(cpus):
+    return ('u() { if [ -r /sys/fs/cgroup/cpu.stat ]; then awk \'/^usage_usec/{print $2}\' /sys/fs/cgroup/cpu.stat; '
+            'else awk \'/^cpu /{print ($2+$3+$4)*10000}\' /proc/stat; fi; }; '
+            f'a=$(u); t0=$(date +%s%N); i=0; while [ $i -lt {cpus} ]; do '
+            'timeout 3 sh -c "while :; do :; done" & i=$((i+1)); done; wait; t1=$(date +%s%N); b=$(u); '
+            'echo $((b-a)) $(((t1-t0)/1000))')
 
 
-def delivered_cpus(box_id):
-    """CPUs the box actually delivered to two busy loops over 3 s, or None when the probe could not be read."""
-    probe = json.loads(tangle('exec', '--timeout', 60000, box_id, '--', 'sh', '-c', CPU_PROBE, timeout=120,
+def delivered_cpus(box_id, cpus=BOX_CPUS):
+    """CPUs the box actually delivered to one busy loop per quota CPU over 3 s, or None when unreadable."""
+    probe = json.loads(tangle('exec', '--timeout', 60000, box_id, '--', 'sh', '-c', cpu_probe(cpus), timeout=120,
                               check=False).stdout or '{}')
     used, elapsed = ((probe.get('stdout') or '').split() + ['0', '0'])[:2]
     return round(int(used) / int(elapsed), 3) if used.isdigit() and elapsed.isdigit() and int(elapsed) else None
 
 
-def record_box_end(box_id, evidence, role):
+def record_box_end(box_id, evidence, role, cpus=BOX_CPUS):
     """The same CPU measurement at the end of a cell, recorded only, so a box starved mid-cell shows in its row."""
     load = json.loads(tangle('exec', box_id, '--', 'sh', '-c', 'cut -d" " -f1-3 /proc/loadavg', timeout=120,
                              check=False).stdout or '{}').get('stdout', '').strip()
-    write(evidence / f'{role}-end-resources.json', {'role': role, 'deliveredCpus': delivered_cpus(box_id),
-                                                    'loadavg': load, 'requested': {'cpus': BOX_CPUS}})
+    write(evidence / f'{role}-end-resources.json', {'role': role, 'deliveredCpus': delivered_cpus(box_id, cpus),
+                                                    'loadavg': load, 'requested': {'cpus': cpus}})
 
 
-def check_box(box_id, evidence, role):
+def check_box(box_id, evidence, role, cpus=BOX_CPUS, memory=BOX_MEMORY_MB):
     """Read the CPUs and memory a cell box actually got and refuse the cell when they differ from what every
     cell requests, so the board's equal time caps buy equal compute. A docker box's limit is its cgroup quota;
     a Firecracker guest has no quota and its vCPU count is the limit."""
     out = json.loads(tangle('exec', '--timeout', 60000, box_id, '--', 'sh', '-c', BOX_READING, timeout=120).stdout)
     nproc, nproc_all, cpu_max, memory_max, omp, load = ((out.get('stdout') or '').split('|') + [''] * 6)[:6]
     quota, _, period = cpu_max.partition(' ')
-    cpus = int(quota) / int(period) if quota.isdigit() and period.strip().isdigit() else (
+    box_cpus = int(quota) / int(period) if quota.isdigit() and period.strip().isdigit() else (
         int(nproc_all) if nproc_all.isdigit() else None)
     memory_mb = int(memory_max) // 2 ** 20 if memory_max.isdigit() else None
     reading = {'role': role, 'nproc': nproc, 'nprocAll': nproc_all, 'cpuMax': cpu_max, 'memoryMax': memory_max,
-               'ompNumThreads': omp, 'loadavg': load, 'cpus': cpus, 'memoryMB': memory_mb,
-               'requested': {'cpus': BOX_CPUS, 'memoryMB': BOX_MEMORY_MB}}
+               'ompNumThreads': omp, 'loadavg': load, 'cpus': box_cpus, 'memoryMB': memory_mb,
+               'requested': {'cpus': cpus, 'memoryMB': memory}}
     # Delivered CPU, measured: two busy loops for 3 s against the box's own CPU counter (the cgroup's in a
     # docker box, the guest's /proc/stat in a Firecracker one). The host's load average is recorded but does
     # not decide: a 2-CPU box gets its quota on a host at load 13 on 12 threads, and nothing at 338 on 24.
-    reading['deliveredCpus'] = delivered_cpus(box_id)
-    reading['overloaded'] = reading['deliveredCpus'] is None or reading['deliveredCpus'] < 0.9 * BOX_CPUS
+    reading['deliveredCpus'] = delivered_cpus(box_id, cpus)
+    reading['overloaded'] = reading['deliveredCpus'] is None or reading['deliveredCpus'] < 0.9 * cpus
     write(evidence / f'{role}-resources.json', reading)
     if reading['overloaded']:
-        raise Infra(f"overloaded host: {role} box {box_id} delivered {reading['deliveredCpus']} of {BOX_CPUS} CPUs "
+        raise Infra(f"overloaded host: {role} box {box_id} delivered {reading['deliveredCpus']} of {cpus} CPUs "
                     f"(load {load})")
-    if cpus != BOX_CPUS or (memory_mb is not None and memory_mb != BOX_MEMORY_MB):
-        raise Infra(f'{role} box {box_id} got {cpus} CPUs / {memory_mb} MB, requested {BOX_CPUS} / {BOX_MEMORY_MB}')
+    if box_cpus != cpus or (memory_mb is not None and memory_mb != memory):
+        raise Infra(f'{role} box {box_id} got {box_cpus} CPUs / {memory_mb} MB, requested {cpus} / {memory}')
     return reading
 
 
@@ -191,7 +191,7 @@ def session_usage(ndjson):
 
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
 LEDGER_SHA256 = '3cff9c15d1b5c87c636bef600b5ace44bd9b109cf12deeb582d852a64a060186'
-NATIVE_ROUTE_SHA256 = '449bd551fe9f11ad428005a17db3e0db3fe75316098e2f9ad1eed807fe51aef0'
+NATIVE_ROUTE_SHA256 = '2ef47113bcb30b17947b510795b7522230baed034fa2d7daac0e0b236887e09f'
 GRAPH_ROUTE_SHA256 = '06c1ef72c5b78f531ec8604cb168408311429bfc819de568fafcda6123582845'
 
 
@@ -306,6 +306,28 @@ def run_agent(plan, setup, task_dir, attempt, cell, evidence):
         tangle('sandbox', 'delete', '--force', box_id, timeout=180, check=False)
 
 
+def checked_box(create_args, evidence, role, cpus, memory, hosts=None, tries=3):
+    """Create a grading box and keep it only if it delivers its CPUs; a refused box is replaced here, up to
+    three times, so a slow host never re-runs the agent's turn. Each refused box is recorded."""
+    for attempt_no in range(1, tries + 1):
+        box = json.loads(tangle('sandbox', 'create', *create_args, timeout=700).stdout)['id']
+        write(evidence / 'checker-box.json', {'id': box, 'try': attempt_no})
+        try:
+            if hosts is not None:
+                lock_egress(box, hosts, evidence)
+            check_box(box, evidence, role, cpus=cpus, memory=memory)
+            return box
+        except Infra as error:
+            tangle('sandbox', 'delete', '--force', box, timeout=180, check=False)
+            with open(evidence / f'{role}-refused-boxes.jsonl', 'a') as refused:
+                refused.write(json.dumps({'box': box, 'try': attempt_no, 'error': str(error)}) + '\n')
+            if attempt_no == tries:
+                raise
+        except BaseException:
+            tangle('sandbox', 'delete', '--force', box, timeout=180, check=False)
+            raise
+
+
 def grade_frontier(task_dir, evidence, attempt):
     meta = tomllib.loads((task_dir / 'task.toml').read_text())['metadata']
     pid, cases, budget = meta['upstream_problem_id'], meta['n_cases'], meta['grade_budget_sec']
@@ -321,13 +343,11 @@ def grade_frontier(task_dir, evidence, attempt):
         for name in ('grade.mjs', 'run-grader.sh'):
             bundle.add(task_dir / 'tests' / name, arcname=name, recursive=False)
     name = f'{NAME_PREFIX}-grade-{attempt}'
-    box = json.loads(tangle('sandbox', 'create', '--name', name, '--environment', 'universal', '--runtime',
-                            'firecracker', '--privilege', 'user', '--bare', '--cpu', BOX_CPUS, '--memory', BOX_MEMORY_MB, '--disk', 10,
-                            '--lifetime', f'{budget + 900}s', '--idle-timeout', '10m', '--no-in-box-preview',
-                            '--timeout', 90000, timeout=300).stdout)['id']
-    write(evidence / 'checker-box.json', {'id': box, 'name': name})
+    box = checked_box(['--name', name, '--environment', 'universal', '--runtime', 'firecracker', '--privilege', 'user',
+                       '--bare', '--cpu', BOX_CPUS, '--memory', BOX_MEMORY_MB, '--disk', 10, '--lifetime',
+                       f'{budget + 900}s', '--idle-timeout', '10m', '--no-in-box-preview', '--timeout', 90000],
+                      evidence, 'grade', BOX_CPUS, BOX_MEMORY_MB)
     try:
-        check_box(box, evidence, 'grade')
         tangle('fs', 'upload', box, candidate, '/home/agent/solution.cpp')
         tangle('fs', 'upload', box, evidence / 'grader.tar.gz', '/home/agent/grader.tar.gz')
         tangle('exec', '--timeout', (budget + 300) * 1000, box, 'set -eu; cd /home/agent; tar -xzf grader.tar.gz; '
@@ -352,7 +372,11 @@ def grade_frontier(task_dir, evidence, attempt):
     return grade
 
 
-GRADERS = {'frontier-cs-algorithmic': grade_frontier}
+import hardware  # noqa: E402  (after Infra, tangle and check_box, which it calls through this module)
+
+GRADERS = {'frontier-cs-algorithmic': grade_frontier, 'hardware-bench': lambda *a: hardware.grade(sys.modules[__name__], *a)}
+# A suite's agent box layout; Frontier-CS uses run_native's defaults.
+LAYOUTS = {'hardware-bench': hardware.Layout}
 
 
 def main(request_file, attempt_dir):
