@@ -25,6 +25,8 @@ ROUTER_ENV = 'BOARD_ROUTER_KEY'
 
 # Per harness: the custody env name the CLI reads, the hosts it presents the token to, the version command, and
 # the command that runs one task with its event stream on stdout. {model}, {effort}, {wall} are filled per cell.
+GLM_OUTPUT = 48000  # OpenCode GLM-5.3 output cap per request; see the opencode-glm entry
+
 HARNESSES = {
     'claude-code': {
         'env': 'CLAUDE_CODE_OAUTH_TOKEN', 'custody_hosts': ['api.anthropic.com'], 'version': 'claude --version',
@@ -68,8 +70,10 @@ HARNESSES = {
         'prepare': lambda f: f"printf %s {shlex.quote(json.dumps(opencode_config(f['model'])))} > {f['home']}/opencode.json",
         # OpenCode caps a request's output at 32k unless this is raised, whatever the model limit says; GLM's
         # reasoning stopped there (finish reason length) before writing code. With it, one step reasoned 119k tokens.
-        'tag': ' · web off',
-        'run': ('env OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX=131072 OPENCODE_CONFIG={home}/opencode.json '
+        # Since 16 Dec ~09:45Z the Router serves glm-5.3 to internal keys only up to about 49k output tokens (above
+        # that it falls to a customer-reserved subscription), so the board freezes 48k and the revision says so.
+        'tag': f' · web off · out {GLM_OUTPUT // 1000}k',
+        'run': (f'env OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX={GLM_OUTPUT} OPENCODE_CONFIG={{home}}/opencode.json '
                 'opencode run --format json --auto --title cell '
                 '-m tangle/{model} --variant {effort} "$(cat {home}/instruction.md)"'),
         'collect': ('sid=$(grep -o -m1 \'"sessionID":"[^"]*"\' {home}/stream.jsonl | cut -d\'"\' -f4); '
@@ -126,7 +130,7 @@ def opencode_config(model):
     return {'provider': {'tangle': {'npm': '@ai-sdk/openai-compatible', 'name': 'Tangle Router',
                                     # Without limits OpenCode caps output at its default for an unknown model, and
                                     # GLM's reasoning hit it (finish reason length) before writing any code.
-                                    'models': {model: {'options': hosts, 'limit': {'context': 1048576, 'output': 131072}}},
+                                    'models': {model: {'options': hosts, 'limit': {'context': 1048576, 'output': GLM_OUTPUT}}},
                                     'options': {'apiKey': '{env:%s}' % ROUTER_ENV, 'baseURL': ROUTER}}},
             # No web: OpenCode's websearch and webfetch tools would otherwise run (3 searches in a GLM cell).
             'tools': {'websearch': False, 'webfetch': False},

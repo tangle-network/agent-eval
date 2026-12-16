@@ -192,7 +192,7 @@ def session_usage(ndjson):
 
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
 LEDGER_SHA256 = '3cff9c15d1b5c87c636bef600b5ace44bd9b109cf12deeb582d852a64a060186'
-NATIVE_ROUTE_SHA256 = 'caf3a419fcbc9e27b0fec39661e5140510fb7aea05d2dad36b0c5aaafa347dd8'
+NATIVE_ROUTE_SHA256 = '19ad10775ff2fa6c2c3d2c31465960a044d28a72b39925ac19587b516d090180'
 HARDWARE_SHA256 = '082e6db0cdba2661dd0c1c7ffcfc7ef31b918c9ab88464452f18364d0e6872d4'
 GRAPH_ROUTE_SHA256 = '06c1ef72c5b78f531ec8604cb168408311429bfc819de568fafcda6123582845'
 
@@ -417,8 +417,11 @@ def main(request_file, attempt_dir):
             print(f"restored {done['cellKey']} from attempt {done['attempt']}", file=sys.stderr)
             return
         board = plan['config']['id']
-        # Three overloaded-host retries in a row on this board stop the batch for the lead to look at.
-        recent = [r for r in ledger.rows(envelope['plan']['config']['id']) if r['outcome'] != 'refused'][-3:]
+        # Three cells in a row ending on an overloaded host stop the batch for the lead to look at. With in-place
+        # box retries a row is a cell that ran out of boxes, not one box. Only this driver's rows count, so rows
+        # written under an earlier box policy do not stop a later one.
+        recent = [r for r in ledger.rows(envelope['plan']['config']['id']) if r['outcome'] != 'refused'
+                  and r.get('driverDigest') == envelope['plan'].get('driverDigest')][-3:]
         if len(recent) == 3 and all((r.get('error') or '').startswith('overloaded host') for r in recent):
             raise Refusal('three overloaded hosts in a row; batch stopped for the lead')
         cap = os.environ.get('BOARD_COST_CAP_USD')
