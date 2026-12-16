@@ -1,14 +1,15 @@
 """Dispatch a sealed grid cell once. The grid owns inference, grading and its private results ledger."""
 
 import argparse
+import ast
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
+from types import ModuleType
 
 
 def digest(data):
@@ -39,8 +40,8 @@ def ensure_directory(path):
 def persist(path, data):
     """Link complete, synced bytes into place. Return true only to the winning creator."""
     ensure_directory(path.parent)
-    # The board checkpoints the ledgers/ subtree. Keep temporary bytes outside it.
-    with tempfile.NamedTemporaryFile(dir=path.parents[2]) as tmp:
+    # This sibling stays outside the staged subtree at every supported nesting depth.
+    with tempfile.NamedTemporaryFile(dir=Path(os.environ["BOARD_RESULTS"]).resolve()) as tmp:
         tmp.write(data)
         tmp.flush()
         os.fsync(tmp.fileno())
@@ -62,10 +63,21 @@ def register(store, candidate):
     return sha
 
 
-def board_module(driver):
-    spec = importlib.util.spec_from_file_location("applied_grid_ledger", driver.with_name("ledger.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+def board_module(driver, driver_digest):
+    driver_bytes = driver.read_bytes()
+    if "sha256:" + digest(driver_bytes) != driver_digest:
+        raise ValueError("driver differs from sealed plan")
+    pins = [stmt.value.value for stmt in ast.parse(driver_bytes).body
+            if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Constant)
+            and any(isinstance(name, ast.Name) and name.id == "LEDGER_SHA256" for name in stmt.targets)]
+    path = driver.with_name("ledger.py")
+    source = path.read_bytes()
+    if pins != [digest(source)]:
+        raise ValueError("ledger differs from the sealed driver's pin")
+    # Execute the exact verified bytes; loading by path would reopen it after verification.
+    module = ModuleType("applied_grid_ledger")
+    module.__file__ = str(path)
+    exec(compile(source, path, "exec"), module.__dict__)
     return module
 
 
@@ -84,14 +96,14 @@ def accepted_digest(run, cell, row):
 
 
 def dispatch(args, store):
-    board = board_module(args.driver)
     envelope = json.loads((args.run / "plan.json").read_bytes())
     plan = envelope["plan"]
     conf = plan["config"]
     if conf["repetitions"] != 1:
         raise ValueError("one repetition per plan is required for one-cell dispatch")
-    if plan["driverDigest"] != "sha256:" + board.sha256(args.driver):
-        raise ValueError("driver differs from sealed plan")
+    board = board_module(args.driver, plan["driverDigest"])
+    if board.ledger_file(conf["id"]).parent.resolve() != store.parent:
+        raise ValueError("board ledger directory differs from the climb checkpoint directory")
     task = next((t for t in plan["tasks"] if t["id"] == args.task), None)
     setup = next((s for s in conf["setups"] if s["id"] == args.setup), None)
     if task is None or setup is None:
@@ -136,6 +148,17 @@ def dispatch(args, store):
         return result
 
 
+def claim_store(results, subdir="ledgers"):
+    results = Path(results).resolve()
+    subdir = Path(subdir)
+    if subdir.is_absolute() or ".." in subdir.parts or not subdir.parts or ".git" in subdir.parts:
+        raise ValueError("BOARD_RESULTS_SUBDIR must be a relative subtree of BOARD_RESULTS")
+    store = (results / subdir / "harness-climb").resolve()
+    if not store.is_relative_to(results) or ".git" in store.relative_to(results).parts:
+        raise ValueError("ledger directory escapes BOARD_RESULTS")
+    return store
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     cli = parser.add_subparsers(dest="command", required=True)
@@ -147,7 +170,7 @@ def main():
         run.add_argument("--" + name, required=True)
     args = parser.parse_args()
     os.umask(0o077)
-    store = Path(os.environ["BOARD_RESULTS"]).resolve() / "ledgers" / "harness-climb"
+    store = claim_store(os.environ["BOARD_RESULTS"], os.environ.get("BOARD_RESULTS_SUBDIR", "ledgers"))
     if args.command == "candidate":
         print(register(store, args.candidate))
     else:
