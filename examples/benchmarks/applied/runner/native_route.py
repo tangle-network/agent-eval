@@ -64,6 +64,10 @@ name = "Tangle Router"
 base_url = "{ROUTER}"
 env_key = "{ROUTER_ENV}"
 wire_api = "responses"
+# Codex's multi-agent tools arrive as a namespace tool the Router cannot bound in cost, and it refuses
+# company-funded dispatch for the whole request (503 "spend safety check failed"); cells run one agent.
+[features]
+multi_agent = false
 '''
 
 # One line naming the models OpenCode recorded per assistant message, appended to the stream after exit.
@@ -339,7 +343,10 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
                                        'messages', 'toolCalls', 'models', 'finished', 'resultSubtype')}})
         if not parsed['messages']:
             # No model message at all is a harness or seat fault, never the setup's outcome.
+            errors = [line for line in (evidence / 'agent-stream.jsonl').read_text(errors='replace').splitlines()
+                      if '"type":"error"' in line or '"type":"turn.failed"' in line]
             raise d.Infra(f'harness exit {exit_code} with no model message: '
+                          + (errors[-1][-400:] if errors else '')
                           + (evidence / 'agent-stderr.txt').read_text(errors='replace')[-300:])
         if not capped and not parsed['finished']:
             raise d.Infra(f'harness exit {exit_code} before its result event')
