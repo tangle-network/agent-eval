@@ -453,7 +453,7 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
                                                          'egressAfter': hosts}} if harness.get('install') else {})})
         def create(box_name):
             return json.loads(d.tangle(
-                'sandbox', 'create', '--name', box_name, '--backend', route.get('backend', setup['harness']),
+                'sandbox', 'create', '--name', box_name, '--backend', route.get('backend', route['harness']),
                 '--backend-model', f"{route['provider']}/{setup['model']}", '--reasoning-effort', limits['effort'],
                 *common, '--cli-auth', secret, '--proxy-secret', json.dumps(custody),
                 '--allow-domain', *hosts, timeout=300).stdout)['id']
