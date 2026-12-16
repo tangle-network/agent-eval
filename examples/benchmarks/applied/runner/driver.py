@@ -130,6 +130,7 @@ def session_usage(ndjson):
 
 
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
+LEDGER_SHA256 = 'ad5db3546e9199bfb57ca6b784164d57610b8f33e5f4809e5d7372559208690a'
 NATIVE_ROUTE_SHA256 = 'dbd3753b73ba29ad27fe0dacd89b7f616ec29bf19f7d3b8b31f275305ea56f10'
 GRAPH_ROUTE_SHA256 = '68592b1e6c8081c3962a5a4cb1ccdf39722371b6b3b41fd560740e83f9637947'
 
@@ -298,6 +299,35 @@ def main(request_file, attempt_dir):
     plan, cell = envelope['plan'], request['cell']
     attempt = str(uuid.UUID(request['attempt']))
     evidence = Path(attempt_dir)
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, 'ledger.py'), 'rb') as f:
+        if hashlib.sha256(f.read()).hexdigest() != LEDGER_SHA256:
+            raise Refusal('ledger.py differs from the one this driver pins')
+    sys.path.insert(0, here)
+    import ledger
+    # A cell already graded under this sealed plan is restored from its stored artifacts, never run again.
+    done = ledger.prior(envelope, cell)
+    if done:
+        ledger.restore(done, evidence)
+        print(f"restored {done['cellKey']} from attempt {done['attempt']}", file=sys.stderr)
+        return
+    cap = os.environ.get('BOARD_COST_CAP_USD')
+    if cap:
+        spent = sum(r['listUsd'] or 0 for r in ledger.rows(plan['config']['id']) if r['outcome'] == 'graded')
+        if spent >= float(cap):
+            raise Refusal(f'board list spend ${spent:.2f} reached its cap ${float(cap):.2f}')
+    try:
+        run_cell(plan, envelope, cell, attempt, evidence, request)
+    except Infra as error:
+        ledger.record(envelope, cell, attempt, evidence, 'infra', str(error)[:500])
+        raise
+    except Refusal as error:
+        ledger.record(envelope, cell, attempt, evidence, 'refused', str(error)[:500])
+        raise
+    ledger.record(envelope, cell, attempt, evidence, 'graded')
+
+
+def run_cell(plan, envelope, cell, attempt, evidence, request):
     setup = next(s for s in plan['config']['setups'] if s['id'] == cell['setup'])
     task = next(t for t in plan['tasks'] if t['id'] == cell['task'])
     task_dir = Path(request['directory'])

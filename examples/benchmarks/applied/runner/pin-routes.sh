@@ -6,4 +6,5 @@ for name in native graph; do
   upper=$(echo "$name" | tr a-z A-Z)
   sed -i "s/^${upper}_ROUTE_SHA256 = '[0-9a-f]*'/${upper}_ROUTE_SHA256 = '$(sha256sum ${name}_route.py | cut -c1-64)'/" driver.py
 done
-grep -n '_ROUTE_SHA256 = ' driver.py
+sed -i "s/^LEDGER_SHA256 = '[0-9a-f]*'/LEDGER_SHA256 = '$(sha256sum ledger.py | cut -c1-64)'/" driver.py
+grep -nE '^(LEDGER|[A-Z]+_ROUTE)_SHA256 = ' driver.py

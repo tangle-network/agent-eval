@@ -1,0 +1,219 @@
+"""Durable per-cell ledger for the applied boards: nothing lost, nothing paid for twice.
+
+Every attempt the driver ends (graded, infrastructure failure or refusal) is appended, the moment it ends, to
+an append-only JSONL ledger in the private results repository, and its artifacts are copied to
+/mnt/traces/applied-boards/<board>/<cell-key>/<attempt>/ with each file's sha256 in the ledger line. The ledger
+is committed and pushed every PUSH_EVERY graded cells and at the end of every batch (`ledger.py push`).
+
+Before spending anything on a cell, the driver asks prior(): a graded record for the same sealed plan and cell
+is restored from its stored artifacts instead of run again, so a crash, a restart, a lost run directory or a
+seat move never reruns a graded cell.
+
+Usage: ledger.py push | ledger.py project <plan.json> <cap-usd> | ledger.py status <plan.json>
+"""
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+RESULTS = Path(os.environ.get('BOARD_RESULTS', '/home/drew/lanes/applied-boards/results'))
+ARTIFACTS = Path(os.environ.get('BOARD_ARTIFACTS', '/mnt/traces/applied-boards'))
+PUSH_EVERY = 10
+SKIP = {'grader.tar.gz'}  # the grader bundle is identical for every cell; its sha256 is still recorded
+
+
+def cell_key(cell):
+    return f"{cell['task']}__{cell['setup']}__r{cell['repetition']}" + ('__replay' if cell.get('replay') else '')
+
+
+def ledger_file(board):
+    return RESULTS / 'ledgers' / f'{board}.jsonl'
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+@contextmanager
+def locked():
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    with open(RESULTS / '.lock', 'w') as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def rows(board):
+    path = ledger_file(board)
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text().splitlines():
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue  # never rewrite the ledger; a torn final line is skipped
+    return out
+
+
+def list_usd(price, tokens):
+    return (tokens['input'] * price['input'] + tokens['cacheRead'] * price['cacheRead'] +
+            tokens['cacheWrite'] * price['cacheWrite'] + tokens['output'] * price['output']) / 1e6
+
+
+def prior(envelope, cell):
+    """The latest graded record for this sealed plan and cell whose stored artifacts still verify, or None."""
+    board, key = envelope['plan']['config']['id'], cell_key(cell)
+    for row in reversed(rows(board)):
+        if row['outcome'] == 'graded' and row['configDigest'] == envelope['digest'] and row['cellKey'] == key:
+            home = Path(row['artifactDir'])
+            if all((home / name).exists() and sha256(home / name) == digest
+                   for name, digest in row['artifacts'].items() if name not in SKIP):
+                return row
+    return None
+
+
+def restore(row, evidence):
+    """Copy a graded attempt's stored artifacts into a new attempt directory, verifying every digest."""
+    home = Path(row['artifactDir'])
+    for name, digest in row['artifacts'].items():
+        if name in SKIP:
+            continue
+        shutil.copy2(home / name, evidence / name)
+        if sha256(evidence / name) != digest:
+            raise RuntimeError(f'stored artifact {name} changed')
+
+
+def record(envelope, cell, attempt, evidence, outcome, error=None):
+    """Append one ended attempt to the ledger and store its artifacts. Called for every outcome."""
+    plan = envelope['plan']
+    board, key = plan['config']['id'], cell_key(cell)
+    home = ARTIFACTS / board / key / attempt
+    home.mkdir(parents=True, exist_ok=True)
+    artifacts = {}
+    for path in sorted(Path(evidence).iterdir()):
+        if path.is_file():
+            artifacts[path.name] = sha256(path)
+            if path.name not in SKIP:
+                shutil.copy2(path, home / path.name)
+    receipt = json.loads((Path(evidence) / 'receipt.json').read_text()) if outcome == 'graded' else {}
+    setup = next(s for s in plan['config']['setups'] if s['id'] == cell['setup'])
+
+    def read(name):
+        try:
+            return json.loads((Path(evidence) / name).read_text())
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    turn = read('agent-turn.json')
+    row = {
+        'at': datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
+        'board': board, 'configDigest': envelope['digest'], 'driverDigest': plan.get('driverDigest'),
+        'cellKey': key, 'cell': cell, 'attempt': attempt, 'outcome': outcome, 'error': error,
+        'task': cell['task'], 'setup': cell['setup'], 'repetition': cell['repetition'],
+        'score': receipt.get('score'), 'submission': receipt.get('submission'),
+        'tokens': receipt.get('tokens') or turn.get('tokens'),
+        'listUsd': round(list_usd(setup['price'], receipt['tokens']), 6) if receipt else None,
+        'priceSource': setup['price']['source'], 'agentWallMs': receipt.get('agentWallMs'),
+        'capped': turn.get('capped'), 'calls': receipt.get('calls'),
+        'seat': {**read('seat.json'), 'weekUtilization': turn.get('seatWeekUtilization')},
+        'sandboxId': receipt.get('sandboxId'), 'checkerSandboxId': receipt.get('checkerSandboxId'),
+        'artifactDir': str(home), 'artifacts': artifacts,
+    }
+    with locked():
+        path = ledger_file(board)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, 'a') as f:
+            f.write(json.dumps(row, sort_keys=True) + '\n')
+            f.flush()
+            os.fsync(f.fileno())
+        if outcome == 'graded' and unpushed() >= PUSH_EVERY:
+            push_locked()
+    return row
+
+
+def git(*args, check=True):
+    return subprocess.run(['git', '-C', str(RESULTS), *args], capture_output=True, text=True, check=check)
+
+
+def unpushed():
+    """Graded lines appended since the last pushed commit, across every ledger."""
+    count = 0
+    for path in (RESULTS / 'ledgers').glob('*.jsonl'):
+        # Against the remote branch, so a commit whose push failed is still counted and pushed next time.
+        shown = git('show', f'origin/main:ledgers/{path.name}', check=False)
+        pushed = len(shown.stdout.splitlines()) if shown.returncode == 0 else 0
+        count += sum('"outcome": "graded"' in line for line in path.read_text().splitlines()[pushed:])
+    return count
+
+
+def push_locked():
+    git('add', 'ledgers')
+    if git('diff', '--cached', '--quiet', check=False).returncode != 0:
+        git('commit', '-q', '-m', 'Append board cells to the ledger')
+    if git('rev-list', '--count', 'origin/main..HEAD', check=False).stdout.strip() in ('', '0') and \
+            git('rev-parse', '--verify', '-q', 'origin/main', check=False).returncode == 0:
+        return False
+    # A failed push leaves the commit local; the next push sends it. The ledger file itself is already durable.
+    return git('push', '-q', 'origin', 'HEAD:main', check=False).returncode == 0
+
+
+def project(plan_file, cap):
+    """Projected list cost of a plan's remaining cells from measured per-setup means; refuse past the cap."""
+    envelope = json.loads(Path(plan_file).read_text())
+    plan = envelope['plan']
+    board = plan['config']['id']
+    done = {r['cellKey'] for r in rows(board) if r['outcome'] == 'graded' and r['configDigest'] == envelope['digest']}
+    spent = sum(r['listUsd'] or 0 for r in rows(board) if r['outcome'] == 'graded')
+    # Measured means come from every graded cell in any ledger with the same setup id and model.
+    means = {}
+    for path in (RESULTS / 'ledgers').glob('*.jsonl'):
+        for r in rows(path.stem):
+            if r['outcome'] == 'graded' and r['listUsd'] is not None:
+                means.setdefault(r['setup'], []).append(r['listUsd'])
+    remaining, lines, unknown = 0.0, [], []
+    for setup in plan['config']['setups']:
+        todo = sum(1 for t in plan['tasks'] for rep in range(plan['config']['repetitions'])
+                   if cell_key({'task': t['id'], 'setup': setup['id'], 'repetition': rep}) not in done)
+        seen = means.get(setup['id'])
+        if not seen:
+            unknown.append(setup['id'])
+            continue
+        mean = sum(seen) / len(seen)
+        remaining += todo * mean
+        lines.append(f"  {setup['id']}: {todo} cells x ${mean:.2f} (n={len(seen)}) = ${todo * mean:,.2f}")
+    print(f'board {board}: spent ${spent:,.2f} list; remaining projection ${remaining:,.2f}; cap ${cap:,.2f}')
+    print('\n'.join(lines))
+    if unknown:
+        print('  no measured cell yet for: ' + ', '.join(unknown))
+    return spent, remaining
+
+
+if __name__ == '__main__':
+    command = sys.argv[1] if len(sys.argv) > 1 else ''
+    if command == 'push':
+        with locked():
+            print('pushed' if push_locked() else 'nothing to push')
+    elif command == 'project':
+        spent, remaining = project(sys.argv[2], float(sys.argv[3]))
+        sys.exit(0 if spent + remaining <= float(sys.argv[3]) else 3)
+    elif command == 'status':
+        envelope = json.loads(Path(sys.argv[2]).read_text())
+        board = envelope['plan']['config']['id']
+        mine = [r for r in rows(board) if r['configDigest'] == envelope['digest']]
+        graded = {r['cellKey'] for r in mine if r['outcome'] == 'graded'}
+        total = len(envelope['plan']['tasks']) * len(envelope['plan']['config']['setups']) * envelope['plan']['config']['repetitions']
+        print(json.dumps({'board': board, 'graded': len(graded), 'cells': total,
+                          'attempts': len(mine), 'retries': len(mine) - len(graded),
+                          'duplicateGraded': sum(r['outcome'] == 'graded' for r in mine) - len(graded)}))
+    else:
+        sys.exit(__doc__)
