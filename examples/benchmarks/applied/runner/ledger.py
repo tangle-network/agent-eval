@@ -36,15 +36,14 @@ def cell_key(cell):
 
 
 def cell_digest(envelope, cell):
-    """The frozen inputs of one cell: suite, grader, limits and repetitions, its setup, its task's digest and the
-    driver. A graded cell is reused under any plan with the same inputs, so adding a setup or a task to a board
+    """The frozen inputs of one cell: suite, grader, limits and repetitions, its setup and its task's digest.
+    Each row still records its driver digest; a runner fix that leaves these inputs alone keeps graded cells. A graded cell is reused under any plan with the same inputs, so adding a setup or a task to a board
     later never reruns or invalidates the cells already graded."""
     plan = envelope['plan']
     config = plan['config']
     frozen = {key: config[key] for key in ('suite', 'grader', 'limits', 'repetitions') if key in config}
     frozen['setup'] = next(s for s in config['setups'] if s['id'] == cell['setup'])
     frozen['task'] = next(t for t in plan['tasks'] if t['id'] == cell['task'])
-    frozen['driverDigest'] = plan.get('driverDigest')
     return 'sha256:' + hashlib.sha256(json.dumps(frozen, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
@@ -152,6 +151,7 @@ def record(envelope, cell, attempt, evidence, outcome, error=None):
         'driverDigest': plan.get('driverDigest'),
         'cellKey': key, 'cell': cell, 'attempt': attempt, 'outcome': outcome, 'error': error,
         'task': cell['task'], 'setup': cell['setup'], 'repetition': cell['repetition'],
+        'boxes': {role: read(f'{role}-resources.json') or None for role in ('agent', 'grade')},
         'score': receipt.get('score'), 'submission': receipt.get('submission'),
         'tokens': receipt.get('tokens') or turn.get('tokens'),
         'listUsd': round(list_usd(setup['price'], receipt['tokens']), 6) if receipt else None,

@@ -97,6 +97,30 @@ def lock_egress(box_id, hosts, evidence):
     write(evidence / 'egress.json', {'policy': applied, 'githubProbe': probe.get('stdout', '').strip() or '000'})
 
 
+BOX_CPUS, BOX_MEMORY_MB = 2, 4096
+BOX_READING = ('printf "%s|%s|%s|%s|%s|%s" "$(nproc)" "$(nproc --all)" "$(cat /sys/fs/cgroup/cpu.max 2>/dev/null)" '
+               '"$(cat /sys/fs/cgroup/memory.max 2>/dev/null)" "${OMP_NUM_THREADS:-}" "$(cut -d" " -f1-3 /proc/loadavg)"')
+
+
+def check_box(box_id, evidence, role):
+    """Read the CPUs and memory a cell box actually got and refuse the cell when they differ from what every
+    cell requests, so the board's equal time caps buy equal compute. A docker box's limit is its cgroup quota;
+    a Firecracker guest has no quota and its vCPU count is the limit."""
+    out = json.loads(tangle('exec', '--timeout', 60000, box_id, '--', 'sh', '-c', BOX_READING, timeout=120).stdout)
+    nproc, nproc_all, cpu_max, memory_max, omp, load = ((out.get('stdout') or '').split('|') + [''] * 6)[:6]
+    quota, _, period = cpu_max.partition(' ')
+    cpus = int(quota) / int(period) if quota.isdigit() and period.strip().isdigit() else (
+        int(nproc_all) if nproc_all.isdigit() else None)
+    memory_mb = int(memory_max) // 2 ** 20 if memory_max.isdigit() else None
+    reading = {'role': role, 'nproc': nproc, 'nprocAll': nproc_all, 'cpuMax': cpu_max, 'memoryMax': memory_max,
+               'ompNumThreads': omp, 'loadavg': load, 'cpus': cpus, 'memoryMB': memory_mb,
+               'requested': {'cpus': BOX_CPUS, 'memoryMB': BOX_MEMORY_MB}}
+    write(evidence / f'{role}-resources.json', reading)
+    if cpus != BOX_CPUS or (memory_mb is not None and memory_mb != BOX_MEMORY_MB):
+        raise Infra(f'{role} box {box_id} got {cpus} CPUs / {memory_mb} MB, requested {BOX_CPUS} / {BOX_MEMORY_MB}')
+    return reading
+
+
 def resolve_seat(route, model, key, deadline):
     request = {'input': {'idempotencyKey': key, 'profile': {
         'harness': route.get('backend', route['harness']),
@@ -134,8 +158,8 @@ def session_usage(ndjson):
 
 
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
-LEDGER_SHA256 = '509a44a93c428518f46e5d510754831b8ff29f98cbff3ac4f7f444acbd1ce78e'
-NATIVE_ROUTE_SHA256 = '8138a5f103ca4d713f8bd98d2fc2790c2d4f15ad404a26cec5f31df3aeba183e'
+LEDGER_SHA256 = 'f7fbe2111b0e09f77e63a9841aa45aed1e0c6ac73eedcdff62cf37abe9b52c0e'
+NATIVE_ROUTE_SHA256 = '700422e6bd6bee26d241caf40963bb138bcac1f0922cfe937177cafb62b454c9'
 GRAPH_ROUTE_SHA256 = '06c1ef72c5b78f531ec8604cb168408311429bfc819de568fafcda6123582845'
 
 
@@ -169,7 +193,7 @@ def run_agent(plan, setup, task_dir, attempt, cell, evidence):
     seat = {'backend': backend, 'provider': route['provider']}
     args = ['sandbox', 'create', '--name', f'{NAME_PREFIX}-agent-{attempt}', '--backend', backend,
             '--backend-model', f"{route['provider']}/{setup['model']}", '--reasoning-effort', limits['effort'],
-            '--cpu', 2, '--memory', 4096, '--disk', 10, '--lifetime', f'{wall + 1200}s', '--idle-timeout', '30m',
+            '--cpu', BOX_CPUS, '--memory', BOX_MEMORY_MB, '--disk', 10, '--lifetime', f'{wall + 1200}s', '--idle-timeout', '30m',
             '--no-in-box-preview', '--timeout', 120000]
     hosts = list(route['hosts'])
     if 'cliAuth' in credential:
@@ -190,6 +214,7 @@ def run_agent(plan, setup, task_dir, attempt, cell, evidence):
     write(evidence / 'agent-box.json', {'id': box_id, 'name': f'{NAME_PREFIX}-agent-{attempt}'})
     try:
         lock_egress(box_id, hosts, evidence)
+        check_box(box_id, evidence, 'agent')
         version = json.loads(tangle('exec', box_id, '--', 'sh', '-c', route['version'], timeout=120).stdout)
         served_harness = (version.get('stdout') or '').strip()
         if served_harness != setup['revision']:
@@ -265,11 +290,12 @@ def grade_frontier(task_dir, evidence, attempt):
             bundle.add(task_dir / 'tests' / name, arcname=name, recursive=False)
     name = f'{NAME_PREFIX}-grade-{attempt}'
     box = json.loads(tangle('sandbox', 'create', '--name', name, '--environment', 'universal', '--runtime',
-                            'firecracker', '--privilege', 'user', '--bare', '--cpu', 2, '--memory', 4096, '--disk', 10,
+                            'firecracker', '--privilege', 'user', '--bare', '--cpu', BOX_CPUS, '--memory', BOX_MEMORY_MB, '--disk', 10,
                             '--lifetime', f'{budget + 900}s', '--idle-timeout', '10m', '--no-in-box-preview',
                             '--timeout', 90000, timeout=300).stdout)['id']
     write(evidence / 'checker-box.json', {'id': box, 'name': name})
     try:
+        check_box(box, evidence, 'grade')
         tangle('fs', 'upload', box, candidate, '/home/agent/solution.cpp')
         tangle('fs', 'upload', box, evidence / 'grader.tar.gz', '/home/agent/grader.tar.gz')
         tangle('exec', '--timeout', (budget + 300) * 1000, box, 'set -eu; cd /home/agent; tar -xzf grader.tar.gz; '

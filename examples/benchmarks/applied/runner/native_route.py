@@ -119,7 +119,9 @@ def opencode_config(model):
     # flat_plan_reserved_for_customers); excluding it keeps the same model on a per-token host (Fireworks).
     hosts = {'provider': {'ignore': ['zai']}}
     return {'provider': {'tangle': {'npm': '@ai-sdk/openai-compatible', 'name': 'Tangle Router',
-                                    'models': {model: {'options': hosts}},
+                                    # Without limits OpenCode caps output at its default for an unknown model, and
+                                    # GLM's reasoning hit it (finish reason length) before writing any code.
+                                    'models': {model: {'options': hosts, 'limit': {'context': 1048576, 'output': 131072}}},
                                     'options': {'apiKey': '{env:%s}' % ROUTER_ENV, 'baseURL': ROUTER}}},
             'model': f'tangle/{model}', 'small_model': f'tangle/{model}', 'permission': 'allow',
             'autoupdate': False, 'share': 'disabled'}
@@ -291,7 +293,7 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
     calls = int(limits['calls'])
     harness = HARNESSES[setup['harness']]
     name = f'{d.NAME_PREFIX}-agent-{attempt}'
-    common = ['--cpu', 2, '--memory', 4096, '--disk', 10, '--lifetime', f'{wall + 1200}s', '--idle-timeout', '30m',
+    common = ['--cpu', d.BOX_CPUS, '--memory', d.BOX_MEMORY_MB, '--disk', 10, '--lifetime', f'{wall + 1200}s', '--idle-timeout', '30m',
               '--no-in-box-preview', '--timeout', 120000]
     if harness.get('router'):
         # Per-token Router cells: no seat, no platform backend; the box runs the CLI against the Router only.
@@ -325,6 +327,7 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
     d.write(evidence / 'agent-box.json', {'id': box_id, 'name': name})
     try:
         d.lock_egress(box_id, hosts, evidence)
+        d.check_box(box_id, evidence, 'agent')
 
         def sh(command, timeout=120, check=True):
             done = d.tangle('exec', '--timeout', timeout * 1000, box_id, '--', 'sh', '-c', command,
