@@ -192,6 +192,7 @@ def session_usage(ndjson):
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
 LEDGER_SHA256 = '3cff9c15d1b5c87c636bef600b5ace44bd9b109cf12deeb582d852a64a060186'
 NATIVE_ROUTE_SHA256 = '2ef47113bcb30b17947b510795b7522230baed034fa2d7daac0e0b236887e09f'
+HARDWARE_SHA256 = '9c37e36abd541014792fdbc5a3e9fe643a923c54c48f66753a460a7f88a70cf7'
 GRAPH_ROUTE_SHA256 = '06c1ef72c5b78f531ec8604cb168408311429bfc819de568fafcda6123582845'
 
 
@@ -372,11 +373,21 @@ def grade_frontier(task_dir, evidence, attempt):
     return grade
 
 
-import hardware  # noqa: E402  (after Infra, tangle and check_box, which it calls through this module)
+def hardware():
+    """hardware.py, checked against the digest this driver pins (the plan seals only this file's bytes)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, 'hardware.py'), 'rb') as f:
+        if hashlib.sha256(f.read()).hexdigest() != HARDWARE_SHA256:
+            raise Refusal('hardware.py differs from the one this driver pins')
+    sys.path.insert(0, here)  # python -I drops the script directory
+    import hardware as module
+    return module
 
-GRADERS = {'frontier-cs-algorithmic': grade_frontier, 'hardware-bench': lambda *a: hardware.grade(sys.modules[__name__], *a)}
+
+GRADERS = {'frontier-cs-algorithmic': grade_frontier,
+           'hardware-bench': lambda *a: hardware().grade(sys.modules[__name__], *a)}
 # A suite's agent box layout; Frontier-CS uses run_native's defaults.
-LAYOUTS = {'hardware-bench': hardware.Layout}
+LAYOUTS = {'hardware-bench': lambda task_dir: hardware().Layout(task_dir)}
 
 
 def main(request_file, attempt_dir):
