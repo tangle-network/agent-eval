@@ -69,6 +69,27 @@ def freeze(phase, setup, candidate, verifier, runs):
             "verifier": verifier, "plans": plans, "tasks": tasks}
 
 
+NO_ARTIFACT = "none:no-artifact"
+
+
+def check_sandboxes(receipt, folder, used):
+    agent, checker = receipt["sandboxId"], receipt["checkerSandboxId"]
+    require(agent and agent != NO_ARTIFACT and agent not in used, "candidate sandbox missing or reused")
+    used.add(agent)
+    if checker == NO_ARTIFACT:
+        grade = read(folder / "grade.json")
+        require(receipt["submission"] in ("declined", "no-submission") and receipt["score"] == 0
+                and receipt["solved"] is None and not (folder / "candidate").read_bytes().strip()
+                and grade["disposition"] == "no-artifact" and grade["score"] == 0
+                and grade["solved"] is None and grade["completedCases"] == 0
+                and grade["checkerSandboxId"] == NO_ARTIFACT and grade["graderWallMs"] == 0
+                and grade["candidateSha256"] == digest(b"") and grade["reward"] == 0,
+                "invalid no-artifact checker sentinel")
+    else:
+        require(checker and checker not in used, "checker sandbox missing or reused")
+        used.add(checker)
+
+
 def project(spec, runs, store, supplements):
     require(freeze(spec["phase"], spec["setup"], spec["candidate"], spec["verifier"], runs)
             == {k: v for k, v in spec.items() if k != "searchRegistrationSha256"}, "seal or draw order changed")
@@ -108,12 +129,9 @@ def project(spec, runs, store, supplements):
                     and 0 < receipt["calls"] <= conf["limits"]["calls"]
                     and 0 < receipt["agentWallMs"] <= 1000 * conf["limits"]["wallSeconds"],
                     "served configuration differs from registration")
-            sb, checker = receipt["sandboxId"], receipt["checkerSandboxId"]
-            require(sb and checker and sb != checker and sb not in boxes and checker not in boxes,
-                    "candidate or checker sandbox reused")
-            boxes.update([sb, checker])
             for filename, field in [("candidate", "artifactDigest"), ("grade.json", "gradeDigest")]:
                 require("sha256:" + file_sha(folder / filename) == receipt[field], "changed " + filename)
+            check_sandboxes(receipt, folder, boxes)
             require(receipt["score"] == accepted["score"], "score differs from admission")
             billed = math.fsum(number(receipt["tokens"][k], "invalid usage") *
                                number(setup["price"][k], "invalid price")
