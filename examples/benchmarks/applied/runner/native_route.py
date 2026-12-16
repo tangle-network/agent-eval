@@ -516,7 +516,10 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
         def sh(command, timeout=120, check=True):
             done = d.tangle('exec', '--timeout', timeout * 1000, box_id, '--', 'sh', '-c', command,
                             timeout=timeout + 60, check=check)
-            return json.loads(done.stdout) if done.stdout.strip() else {}
+            if done.stdout.strip():
+                return json.loads(done.stdout)
+            # An exec that printed nothing failed before the box answered; keep why (callers read stdout only).
+            return {'execExit': done.returncode, 'execStderr': (done.stderr or '')[-500:]}
 
         version = (sh(harness['version']).get('stdout') or '').strip()
         revision = version + suffix
@@ -577,14 +580,18 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
                 stopped_by_runner = True
                 # pkill -f matches whole command lines, the shell running it included, so the patterns are
                 # bracketed and the collect step runs from a file, never as text on a command line.
-                sh(f'ps -eo pid,ppid,etimes,stat,args > {HOME}/ps-at-cap.txt 2>&1; '
-                   f'printf %s {shlex.quote(collect)} > {HOME}/collect.sh', check=False)
-                sh(f'pkill -KILL -f "/bin/s[h] {HOME}/run.sh"; pkill -KILL -f "^timeou[t] -k 15 "; '
+                # Each step's result is kept: on 16 Dec a Claude Code hardware cell's box answered none of these
+                # execs and the attempt kept no record of why (dcdc-014, 18:32Z).
+                trail = [sh(f'ps -eo pid,ppid,etimes,stat,args > {HOME}/ps-at-cap.txt 2>&1; '
+                            f'printf %s {shlex.quote(collect)} > {HOME}/collect.sh', check=False)]
+                trail.append(sh(f'pkill -KILL -f "/bin/s[h] {HOME}/run.sh"; pkill -KILL -f "^timeou[t] -k 15 "; '
                    + (f'timeout 90 sh {HOME}/collect.sh; ' if collect else '')
                    + f'[ -s {HOME}/ended ] || python3 -c "import time; print(int(time.time()*1000))" > {HOME}/ended; '
-                   f'echo 124 > {HOME}/exit', check=False, timeout=180)
-                d.tangle('fs', 'download', box_id, f'{HOME}/ps-at-cap.txt', evidence / 'agent-ps-at-cap.txt',
-                         timeout=120, check=False)
+                   f'echo 124 > {HOME}/exit', check=False, timeout=180))
+                fetched = d.tangle('fs', 'download', box_id, f'{HOME}/ps-at-cap.txt', evidence / 'agent-ps-at-cap.txt',
+                                   timeout=120, check=False)
+                d.write(evidence / 'agent-cap-stop.json', {'at': time.time(), 'steps': trail,
+                                                           'download': getattr(fetched, 'returncode', None)})
                 give_up = time.monotonic() + 120
         exit_code = int(probe['stdout'].strip())
         times = sh(f'cat {HOME}/started {HOME}/ended')['stdout'].split()
