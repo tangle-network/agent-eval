@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from bank import NO_ARTIFACT, check_sandboxes
 from ledger import digest, document
 from split import make_manifest
 
@@ -25,6 +26,29 @@ def cli(*args, check=True):
 
 
 class BankTest(unittest.TestCase):
+    def test_forged_checker_sentinel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            receipt = dict(sandboxId="agent-a", checkerSandboxId=NO_ARTIFACT,
+                           score=0, solved=None, submission="declined")
+            grade = dict(disposition="no-artifact", score=0, solved=None, completedCases=0,
+                         graderWallMs=0, checkerSandboxId=NO_ARTIFACT, reward=0, candidateSha256=digest(b""))
+            save(folder / "grade.json", grade)
+            (folder / "candidate").write_bytes(b"real submission")
+            with self.assertRaisesRegex(ValueError, "invalid no-artifact"):
+                check_sandboxes(receipt, folder, set())
+            (folder / "candidate").write_bytes(b"")
+            for changes in (dict(submission="submitted"), dict(score=1), dict(solved=False)):
+                with self.assertRaisesRegex(ValueError, "invalid no-artifact"):
+                    check_sandboxes(dict(receipt, **changes), folder, set())
+            save(folder / "grade.json", dict(grade, completedCases=1))
+            with self.assertRaisesRegex(ValueError, "invalid no-artifact"):
+                check_sandboxes(receipt, folder, set())
+            boxes = set()
+            check_sandboxes(dict(receipt, checkerSandboxId="real-checker"), folder, boxes)
+            with self.assertRaisesRegex(ValueError, "checker sandbox missing or reused"):
+                check_sandboxes(dict(receipt, sandboxId="agent-b", checkerSandboxId="real-checker"), folder, boxes)
+
     @patch.dict(os.environ, BOARD_RESULTS_SUBDIR="climb/ledgers")
     def test_projection(self):
         with tempfile.TemporaryDirectory() as output:
@@ -57,13 +81,22 @@ class BankTest(unittest.TestCase):
                     key = digest(document([seal, cell]))
                     folder = run / key
                     folder.mkdir()
-                    (folder / "candidate").write_bytes(b"sample")
-                    save(folder / "grade.json", dict(score=i))
-                    artifact = "sha256:" + digest(b"sample")
+                    empty = i == 0
+                    candidate_bytes = b"" if empty else b"sample"
+                    (folder / "candidate").write_bytes(candidate_bytes)
+                    checker = NO_ARTIFACT if empty else key+"checker"
+                    grade = dict(score=i)
+                    if empty:
+                        grade.update(disposition="no-artifact", solved=None, completedCases=0,
+                                     graderWallMs=0, checkerSandboxId=checker, reward=0,
+                                     candidateSha256=digest(b""))
+                    save(folder / "grade.json", grade)
+                    artifact = "sha256:" + digest(candidate_bytes)
                     receipt = dict(plan=seal, cell=cell, billing="subscription", status="graded",
                                    taskDigest=task["digest"], servedModel="model-rev",
                                    harnessRevision="harness-rev", effort="high", agentWallMs=82, calls=2,
-                                   sandboxId=key, checkerSandboxId=key+"checker", artifactDigest=artifact,
+                                   sandboxId=key, checkerSandboxId=checker, artifactDigest=artifact, solved=None,
+                                   submission="no-submission" if empty else "submitted",
                                    gradeDigest="sha256:"+digest((folder/"grade.json").read_bytes()),
                                    tokens=dict(input=1, output=1, cacheRead=0, cacheWrite=0), score=i)
                     save(folder / "receipt.json", receipt)
