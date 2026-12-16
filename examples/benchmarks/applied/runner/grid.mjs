@@ -21963,7 +21963,7 @@ var completed = external_exports.object({
   artifactDigest: digest,
   gradeDigest: digest,
   provider: external_exports.literal("tangle"),
-  billing: external_exports.literal("subscription"),
+  billing: external_exports.enum(["subscription", "router"]),
   servedModel: name,
   harnessRevision: name,
   effort: name,

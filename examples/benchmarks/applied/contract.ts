@@ -124,7 +124,8 @@ export const completed = z
     artifactDigest: digest,
     gradeDigest: digest,
     provider: z.literal('tangle'),
-    billing: z.literal('subscription'),
+    // A Router harness (Codex) pays with the board's Router key; every other harness runs on a subscription seat.
+    billing: z.enum(['subscription', 'router']),
     servedModel: name,
     harnessRevision: name,
     effort: name,
