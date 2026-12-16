@@ -21924,6 +21924,7 @@ var config2 = external_exports.object({
   setups: external_exports.array(setup).min(1),
   taskIds: external_exports.array(name).min(1),
   purpose: external_exports.enum(["pilot", "board"]),
+  notes: external_exports.array(external_exports.string().min(1)).optional(),
   bootstrap: external_exports.object({ seed: external_exports.number().int().safe(), resamples: positive.min(1e3).max(1e5) }).strict()
 }).strict().superRefine((p, ctx) => {
   const fail = (message) => ctx.addIssue({ code: "custom", message });
@@ -22099,6 +22100,7 @@ function project(p, receipts, replay) {
     profiles,
     cells: matrix,
     grader: { kind: "verification", ...p.config.grader },
+    ...p.config.notes ? { notes: p.config.notes } : {},
     comparisons: [],
     integrity: {
       expectedCells: expected.length,

@@ -67,6 +67,9 @@ export const config = z
     setups: z.array(setup).min(1),
     taskIds: z.array(name).min(1),
     purpose: z.enum(['pilot', 'board']),
+    // Facts a reader needs that the sealed suite text cannot carry without re-keying graded cells (the suite is a
+    // cell-digest input); the board record repeats them under its digest.
+    notes: z.array(z.string().min(1)).optional(),
     bootstrap: z
       .object({ seed: z.number().int().safe(), resamples: positive.min(1000).max(100000) })
       .strict(),

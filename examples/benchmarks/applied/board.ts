@@ -105,6 +105,7 @@ export function project(p: Plan, receipts: Receipt[], replay: Receipt) {
     profiles,
     cells: matrix,
     grader: { kind: 'verification', ...p.config.grader },
+    ...(p.config.notes ? { notes: p.config.notes } : {}),
     comparisons: [],
     integrity: {
       expectedCells: expected.length,
