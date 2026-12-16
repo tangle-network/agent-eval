@@ -64,10 +64,10 @@ name = "Tangle Router"
 base_url = "{ROUTER}"
 env_key = "{ROUTER_ENV}"
 wire_api = "responses"
-# Codex's multi-agent tools arrive as a namespace tool the Router cannot bound in cost, and it refuses
+# Codex's subagent tools arrive as a namespace tool the Router cannot bound in cost, and it refuses
 # company-funded dispatch for the whole request (503 "spend safety check failed"); cells run one agent.
-[features]
-multi_agent = false
+[agents]
+enabled = false
 '''
 
 # One line naming the models OpenCode recorded per assistant message, appended to the stream after exit.
@@ -350,6 +350,13 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
                           + (evidence / 'agent-stderr.txt').read_text(errors='replace')[-300:])
         if not capped and not parsed['finished']:
             raise d.Infra(f'harness exit {exit_code} before its result event')
+        # A turn the harness ended on an error (provider refusal, transport failure) is not the setup's answer:
+        # without this a refused request read as a declined task and was graded zero.
+        stream_text = (evidence / 'agent-stream.jsonl').read_text(errors='replace')
+        failed = [line for line in stream_text.splitlines() if '"type":"turn.failed"' in line
+                  or (line.startswith('{"type":"error"') and setup['harness'] != 'claude-code')]
+        if not capped and (exit_code != 0 or failed):
+            raise d.Infra(f'harness exit {exit_code} on a failed turn: ' + (failed[-1][-400:] if failed else ''))
         candidate = evidence / 'candidate'
         pulled = d.tangle('fs', 'download', box_id, f'{d.WORKDIR}/solution.cpp', candidate, timeout=120, check=False)
         if pulled.returncode != 0 or not candidate.exists():
