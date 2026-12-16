@@ -29,7 +29,7 @@ def rebase(text, root=''):
 def task_meta(task_dir):
     toml = tomllib.loads((Path(task_dir) / 'task.toml').read_text())
     image = toml['metadata']['toolchain_image']
-    if not re.fullmatch(r'[\w./-]+@sha256:[0-9a-f]{64}', image):
+    if not re.fullmatch(r'[a-z0-9./_-]+@sha256:[0-9a-f]{64}', image):
         raise ValueError(f'toolchain image {image!r} is not pinned by digest')
     return {'image': image, 'cpus': int(toml['environment']['cpus']), 'memoryMB': int(toml['environment']['memory_mb']),
             'agentSeconds': int(toml['agent']['timeout_sec']), 'verifierSeconds': int(toml['verifier']['timeout_sec']),

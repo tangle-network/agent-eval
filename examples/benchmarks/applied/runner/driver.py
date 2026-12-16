@@ -193,7 +193,7 @@ def session_usage(ndjson):
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
 LEDGER_SHA256 = 'acb575beac847fc8a0a982d1f097fac34a550c5ba9f53cba644da88ff97d8a12'
 NATIVE_ROUTE_SHA256 = '666c1c59ef1f54f40be32ff2ed73ba2229afad87e7b0182220d8a9dc219258d9'
-HARDWARE_SHA256 = '082e6db0cdba2661dd0c1c7ffcfc7ef31b918c9ab88464452f18364d0e6872d4'
+HARDWARE_SHA256 = '8af3fd68dc5d6c043e4523fdfe4bece49c7bed67a0385c10f732be7b9bc2f63d'
 GRAPH_ROUTE_SHA256 = '3146af3fa044919115764e6c347afb21ebe5f5c7bb18e0128be1d0e35aad7e77'
 
 
@@ -424,6 +424,12 @@ def main(request_file, attempt_dir):
                   and r.get('driverDigest') == envelope['plan'].get('driverDigest')][-3:]
         if len(recent) == 3 and all((r.get('error') or '').startswith('overloaded host') for r in recent):
             raise Refusal('three overloaded hosts in a row; batch stopped for the lead')
+        # A create the platform refuses twice in a row with the same error is a bad request or a bad host, not
+        # capacity: stop instead of repeating it (an inherited IMG once sent a screenshot path as --environment
+        # and crashed production host agents, lead incident 16 Dec).
+        failed = [r.get('error') or '' for r in recent[-2:]]
+        if len(failed) == 2 and failed[0] == failed[1] and failed[0].startswith('tangle sandbox create exit'):
+            raise Refusal(f'the same sandbox create failure twice in a row; batch stopped: {failed[0][:200]}')
         cap = os.environ.get('BOARD_COST_CAP_USD')
         if cap:
             spent = sum(r['listUsd'] or 0 for r in ledger.rows(board) if r['outcome'] == 'graded')
