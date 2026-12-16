@@ -323,6 +323,10 @@ def checked_box(create_args, evidence, role, cpus, memory, hosts=None, tries=3):
             tangle('sandbox', 'delete', '--force', box, timeout=180, check=False)
             with open(evidence / f'{role}-refused-boxes.jsonl', 'a') as refused:
                 refused.write(json.dumps({'box': box, 'try': attempt_no, 'error': str(error)}) + '\n')
+            # Evidence files are write-once: a refused box's records move aside so the next box writes its own.
+            for name in ('checker-box.json', f'{role}-resources.json', f'{role}-egress.json'):
+                if (evidence / name).exists():
+                    (evidence / name).rename(evidence / name.replace('.json', f'.refused-{attempt_no}.json'))
             if attempt_no == tries:
                 raise
         except BaseException:
