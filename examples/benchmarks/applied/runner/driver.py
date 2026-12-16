@@ -127,7 +127,7 @@ def record_box_end(box_id, evidence, role, cpus=BOX_CPUS):
                                                     'loadavg': load, 'requested': {'cpus': cpus}})
 
 
-def check_box(box_id, evidence, role, cpus=BOX_CPUS, memory=BOX_MEMORY_MB):
+def check_box(box_id, evidence, role, cpus=BOX_CPUS, memory=BOX_MEMORY_MB, enforce_delivered=True):
     """Read the CPUs and memory a cell box actually got and refuse the cell when they differ from what every
     cell requests, so the board's equal time caps buy equal compute. A docker box's limit is its cgroup quota;
     a Firecracker guest has no quota and its vCPU count is the limit."""
@@ -146,7 +146,7 @@ def check_box(box_id, evidence, role, cpus=BOX_CPUS, memory=BOX_MEMORY_MB):
     reading['deliveredCpus'] = delivered_cpus(box_id, cpus)
     reading['overloaded'] = reading['deliveredCpus'] is None or reading['deliveredCpus'] < 0.9 * cpus
     write(evidence / f'{role}-resources.json', reading)
-    if reading['overloaded']:
+    if reading['overloaded'] and enforce_delivered:
         raise Infra(f"overloaded host: {role} box {box_id} delivered {reading['deliveredCpus']} of {cpus} CPUs "
                     f"(load {load})")
     if box_cpus != cpus or (memory_mb is not None and memory_mb != memory):
@@ -193,7 +193,7 @@ def session_usage(ndjson):
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
 LEDGER_SHA256 = '3cff9c15d1b5c87c636bef600b5ace44bd9b109cf12deeb582d852a64a060186'
 NATIVE_ROUTE_SHA256 = '2ef47113bcb30b17947b510795b7522230baed034fa2d7daac0e0b236887e09f'
-HARDWARE_SHA256 = '9c37e36abd541014792fdbc5a3e9fe643a923c54c48f66753a460a7f88a70cf7'
+HARDWARE_SHA256 = '082e6db0cdba2661dd0c1c7ffcfc7ef31b918c9ab88464452f18364d0e6872d4'
 GRAPH_ROUTE_SHA256 = '06c1ef72c5b78f531ec8604cb168408311429bfc819de568fafcda6123582845'
 
 
@@ -308,7 +308,7 @@ def run_agent(plan, setup, task_dir, attempt, cell, evidence):
         tangle('sandbox', 'delete', '--force', box_id, timeout=180, check=False)
 
 
-def checked_box(create_args, evidence, role, cpus, memory, hosts=None, tries=3):
+def checked_box(create_args, evidence, role, cpus, memory, hosts=None, tries=3, enforce_delivered=True):
     """Create a grading box and keep it only if it delivers its CPUs; a refused box is replaced here, up to
     three times, so a slow host never re-runs the agent's turn. Each refused box is recorded."""
     for attempt_no in range(1, tries + 1):
@@ -317,7 +317,7 @@ def checked_box(create_args, evidence, role, cpus, memory, hosts=None, tries=3):
         try:
             if hosts is not None:
                 lock_egress(box, hosts, evidence, role)
-            check_box(box, evidence, role, cpus=cpus, memory=memory)
+            check_box(box, evidence, role, cpus=cpus, memory=memory, enforce_delivered=enforce_delivered)
             return box
         except Infra as error:
             tangle('sandbox', 'delete', '--force', box, timeout=180, check=False)

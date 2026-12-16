@@ -111,7 +111,10 @@ def grade(d, task_dir, evidence, attempt):
                          '--disk', DISK_GB, '--env', f'OMP_NUM_THREADS={meta["cpus"]}',
                          '--lifetime', f'{meta["verifierSeconds"] + 900}s', '--idle-timeout', '20m',
                          '--no-in-box-preview', '--timeout', 600000], evidence, 'grade', meta['cpus'], meta['memoryMB'],
-                        hosts=[])
+                        hosts=[], enforce_delivered=False)
+    # The grade is a deterministic simulation that runs in about 20 s against a 900-1200 s verifier cap, so a
+    # slow host cannot change it: the grading box's delivered CPU is recorded, not enforced. A refused grading
+    # box would otherwise discard a finished agent turn (thermal-001 Codex, 16 Dec: three boxes at 8.7-9.6).
     try:
         d.tangle('fs', 'upload', box, bundle, '/home/agent/grader.tar.gz', timeout=180)
         d.tangle('fs', 'upload', box, candidate, '/home/agent/design.tgz', timeout=180)
