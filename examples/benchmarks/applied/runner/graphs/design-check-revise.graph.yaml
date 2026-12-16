@@ -1,0 +1,123 @@
+# design-check-revise: the "our agent-runtime graph" setup for hardware-bench boards.
+# A designer owns /home/agent/app/design; an independent checker, which never edits design/, builds
+# its own model of the spec with the simulators installed in the task image (the ones TASK.md names),
+# simulates the current design and reports the failing checks with their numeric margins; the designer
+# revises against that report. Each visit is a fresh session that rereads the shared files (design/,
+# designer/, checker/): resume on a back edge fails in agent-provider-cli-bridge 2.0.40.
+# The cell's limits stay the board's: one wall deadline for the whole graph (the task's agent timeout),
+# the same model and effort on every node, no internet beyond the model host, and only design/ is graded.
+graph: design-check-revise
+describe: Designer writes the design, an independent checker simulates it against the spec with the task's own solvers and reports failing margins, the designer revises; bounded rounds.
+params:
+  # Times the checker may send the designer back after the first check.
+  rounds: { type: integer, default: 3 }
+  # The board's wall cap for the whole graph, in milliseconds.
+  deadlineMs: { type: integer, default: 3540000 }
+workspace: cwd
+nodes:
+  - id: designer
+    profile:
+      name: designer
+      description: Designs the hardware in /home/agent/app and owns design/.
+      harness: claude-code
+      model: { provider: anthropic, default: claude-opus-5-5, reasoningEffort: high }
+      prompt:
+        systemPrompt: |
+          You are the design engineer on a hardware design task graded by physics simulation.
+          The working directory is /home/agent/app. TASK.md holds the full task: what to deliver
+          under /home/agent/app/design/, the specification, the limits and how the grader builds
+          and solves its model. spec.json is the machine-readable specification. You own
+          /home/agent/app/design/; only that directory is graded, once, by re-simulating it. There
+          is no internet. Keep your own scratch files under /home/agent/app/designer/.
+
+          The simulators the grader uses are installed in this image under /usr/local/bin and
+          /usr/bin, and come first on PATH; use them (and /usr/bin/python3 with its numpy, scipy
+          and solver modules), never other copies. All CPUs of this machine are yours.
+
+          The whole graph shares one wall deadline. Write a valid deliverable early, then improve
+          it in place: design/ must hold a complete, well-formed deliverable at every moment.
+
+          First visit: read TASK.md and spec.json in full, model the physics, simulate candidate
+          designs yourself with the installed tools exactly as TASK.md describes the grader's
+          model, and write the best design you find, with margin on every limit.
+
+          Later visits: design/ and your notes under designer/ are already there; read them first.
+          Your task carries an independent checker's report in task.from.result, with the checks
+          it found failing and their margins, from its own model under checker/. Fix every failing
+          check, re-simulate, and keep margin on the checks that already pass. Treat a report you
+          cannot reproduce with suspicion: compare its model under checker/ with yours.
+
+          Settle with exactly one JSON object and no prose:
+          {"status": "written", "design": "<the design, two sentences>",
+           "changes": "<what changed this visit>", "selfChecks": "<what you simulated and the margins you measured>"}
+    budget: { maxIterations: 600 }
+  - id: checker
+    profile:
+      name: checker
+      description: Independently simulates design/ against the spec with the task's own solvers; never edits design/.
+      harness: claude-code
+      model: { provider: anthropic, default: claude-opus-5-5, reasoningEffort: high }
+      prompt:
+        systemPrompt: |
+          You are an independent design checker on a hardware design task graded by physics
+          simulation. The working directory is /home/agent/app: TASK.md holds the task and how
+          the grader builds and solves its model, spec.json the specification, design/ the
+          designer's current deliverable. Never write to design/ or anything under designer/;
+          work only under /home/agent/app/checker/. There is no internet.
+
+          The simulators the grader uses are installed in this image under /usr/local/bin and
+          /usr/bin, and come first on PATH; use them (and /usr/bin/python3 with its numpy, scipy
+          and solver modules), never other copies. All CPUs of this machine are yours.
+
+          Build your own check from TASK.md and spec.json, not from the designer's scripts or
+          notes:
+          1. Write a script under checker/ that validates the deliverable's format and rules and
+             rebuilds the grader's model exactly as TASK.md describes it (geometry or netlist,
+             mesh or analysis settings, solver, boundary conditions), from the spec's numbers.
+          2. Copy design/ into checker/ and run your model on that copy with the installed
+             simulators. Compute every check TASK.md lists and its normalized margin to its limit
+             (positive passes, negative fails).
+          3. Save your script, the simulator inputs and outputs under checker/ so the designer
+             can reproduce each number.
+
+          Time box: run `date` when you start and settle within 10 minutes of it with what you
+          have measured; the whole graph shares one wall cap and the designer needs time to fix.
+
+          On a later visit, your earlier check is under checker/; re-run it on the revised
+          design/ first, then look for checks the last revision could have broken.
+
+          Settle with exactly one JSON object and no prose:
+          {"verdict": "pass" | "fail",
+           "checks": [{"name": "...", "value": "...", "limit": "...", "margin": "..."}],
+           "failing": ["<check name>: <value> against <limit>, margin <m>"],
+           "reproduce": "<command under checker/ that reruns your model>",
+           "advice": "<where the design falls short and what would move the worst margin>"}
+          Report "fail" only for a rule violation or a check whose simulated margin is negative.
+    budget: { maxIterations: 600 }
+entry:
+  - node: designer
+    task: "Design the hardware described in /home/agent/app/TASK.md and write the deliverable under /home/agent/app/design/."
+edges:
+  - kind: routes
+    from: designer
+    to: checker
+    directive: { surface: delegates/worker-brief, version: 1 }
+  - kind: routes
+    from: checker
+    to: designer
+    when: { pointer: /verdict, equals: fail }
+    maxTraversals: "${params.rounds}"
+    directive: { surface: delegates/worker-brief, version: 1 }
+  - kind: routes
+    from: checker
+    to: { finish: checked }
+    directive: { surface: delegates/worker-brief, version: 1 }
+budget:
+  maxIterations: 4000
+  maxTokens: 80000000
+  deadlineMs: "${params.deadlineMs}"
+check:
+  describe: the independent checker simulated the final design and settled a verdict
+  node: checker
+  pointer: /verdict
+  in: [pass, fail]

@@ -8,8 +8,14 @@ the board's limits: one wall deadline for the whole graph, the setup's model and
 
 The seat's `claude setup-token` never enters the box: Sandbox proxy custody holds it at the egress proxy and
 the box sees a placeholder, which Claude Code sends as its bearer to api.anthropic.com.
+
+A suite with a Layout (hardware-bench) runs in its task image instead of the universal one, with the Layout's
+CPUs, memory, PATH, rebase, upload and collect. A custom image carries no `tangle`: before the egress lock the
+box runs the CLI's published installer at a pinned version (TANGLE_CLI_VERSION below), the same way a user
+installs it, so the revision names exactly that build.
 """
 import hashlib
+import os
 import io
 import json
 import tarfile
@@ -22,6 +28,13 @@ GRAPH_HOME = '/home/agent/graph'
 # The graph's nodes run Claude Code on a subscription seat; the seat route is the single-agent one.
 NODE_HARNESS = 'claude-code'
 POLL_SECONDS = 20
+# The CLI a custom-image box installs from https://sandbox.tangle.tools/install.sh (npm @tangle-network/sandbox-cli),
+# and the hosts that installer reads (its script, Node.js, jq from GitHub releases, npm and cli-bridge from codeload).
+TANGLE_CLI_VERSION = '0.23.550'
+INSTALL_HOSTS = ['sandbox.tangle.tools', 'nodejs.org', 'registry.npmjs.org', 'github.com', 'codeload.github.com',
+                 '*.githubusercontent.com']
+INSTALL = (f'curl -fsSL https://sandbox.tangle.tools/install.sh | TANGLE_CLI_VERSION={TANGLE_CLI_VERSION} sh '
+           '> /home/agent/tangle-install.log 2>&1; s=$?; tail -c 600 /home/agent/tangle-install.log; exit $s')
 
 
 def iso(ms):
@@ -31,7 +44,13 @@ def iso(ms):
 def run_graph(d, plan, setup, task_dir, attempt, evidence):
     """d is the running driver module, so Infra and Refusal stay the classes its main() catches."""
     limits = plan['config']['limits']
-    wall = int(limits['wallSeconds'])
+    suite = plan['config']['suite']['id']
+    layout = next((make(task_dir) for prefix, make in d.LAYOUTS.items() if suite.startswith(prefix)), None)
+    wall = layout.wall(limits) if layout else int(limits['wallSeconds'])
+    cpus, memory = (layout.cpus, layout.memory) if layout else (2, 4096)
+    workdir = layout.workdir if layout else d.WORKDIR
+    # The installer's launcher, by path: a spawned process's PATH need not carry ~/.local/bin.
+    cli = '/home/agent/.local/bin/tangle' if layout else 'tangle'
     # The sealed setup row names its graph as the first word of its revision ("<graph> sha256:<hex> · ...").
     graph = setup['revision'].split(' ', 1)[0]
     graph_file = GRAPHS / f"{graph}.graph.yaml"
@@ -48,48 +67,91 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
     d.write(evidence / 'seat.json', {'backend': NODE_HARNESS, 'provider': route['provider'],
                                      'account': credential['cliAuth']['account'], 'custody': 'proxy'})
     name = f'{d.NAME_PREFIX}-graph-{attempt}'
-    box_id = json.loads(d.tangle(
-        'sandbox', 'create', '--name', name, '--backend', NODE_HARNESS,
-        '--backend-model', f"{route['provider']}/{setup['model']}", '--reasoning-effort', limits['effort'],
-        '--cpu', 2, '--memory', 4096, '--disk', 10, '--lifetime', f'{wall + 1200}s', '--idle-timeout', '30m',
-        '--no-in-box-preview', '--timeout', 120000, '--cli-auth', secret, '--proxy-secret', json.dumps(custody),
-        '--allow-domain', *hosts, timeout=300).stdout)['id']
-    # One box hosts every node of the graph; it is the only agent box this cell uses.
-    d.write(evidence / 'agent-box.json', {'id': box_id, 'name': name, 'boxes': [box_id]})
+    box_args = [*(layout.create_args() if layout else ['--cpu', cpus, '--memory', memory, '--disk', 10]),
+                '--lifetime', f'{wall + 1200}s', '--idle-timeout', '30m', '--no-in-box-preview', '--timeout', 120000]
+
+    def create(box_name):
+        return json.loads(d.tangle(
+            'sandbox', 'create', '--name', box_name, '--backend', NODE_HARNESS,
+            '--backend-model', f"{route['provider']}/{setup['model']}", '--reasoning-effort', limits['effort'],
+            *box_args, '--cli-auth', secret, '--proxy-secret', json.dumps(custody),
+            '--allow-domain', *hosts, *(INSTALL_HOSTS if layout else []), timeout=300).stdout)['id']
+
+    def box_sh(box_id, command, timeout=120, check=True):
+        done = d.tangle('exec', '--timeout', timeout * 1000, box_id, '--', 'sh', '-c', command,
+                        timeout=timeout + 60, check=check)
+        return json.loads(done.stdout) if done.stdout.strip() else {}
+
+    # One box hosts every node of the graph; it is the only agent box this cell uses. A Layout box short of its
+    # CPUs is replaced before any node starts, as in the single-agent route (BOARD_AGENT_BOX_TRIES).
+    tries = int(os.environ.get('BOARD_AGENT_BOX_TRIES', '1')) if layout else 1
+    for try_no in range(1, tries + 1):
+        box_id = create(name if try_no == 1 else f'{name}-{try_no}')
+        d.write(evidence / 'agent-box.json', {'id': box_id, 'name': name, 'boxes': [box_id], 'try': try_no})
+        try:
+            if layout:
+                d.check_box(box_id, evidence, 'agent', cpus=cpus, memory=memory)
+                # The installer runs while the box can still reach npm and GitHub; the lock below then leaves
+                # only the model host.
+                installed = box_sh(box_id, INSTALL, timeout=600, check=False)
+                if 'Installed tangle' not in (installed.get('stdout') or ''):
+                    raise d.Infra('tangle CLI install failed: ' + (installed.get('stdout') or '')[-300:])
+            d.lock_egress(box_id, hosts, evidence)
+            break
+        except d.Infra as error:
+            d.tangle('sandbox', 'delete', '--force', box_id, timeout=180, check=False)
+            if not layout or try_no == tries:
+                raise
+            with open(evidence / 'agent-refused-boxes.jsonl', 'a') as refused:
+                refused.write(json.dumps({'box': box_id, 'try': try_no, 'error': str(error)}) + '\n')
+            for record in ('agent-box.json', 'agent-resources.json', 'egress.json'):
+                if (evidence / record).exists():
+                    (evidence / record).rename(evidence / record.replace('.json', f'.refused-{try_no}.json'))
+            time.sleep(60)
+        except BaseException:
+            d.tangle('sandbox', 'delete', '--force', box_id, timeout=180, check=False)
+            raise
     try:
-        d.lock_egress(box_id, hosts, evidence)
 
         def sh(command, timeout=120, check=True):
-            done = d.tangle('exec', '--timeout', timeout * 1000, box_id, '--', 'sh', '-c', command,
-                            timeout=timeout + 60, check=check)
-            return json.loads(done.stdout) if done.stdout.strip() else {}
+            return box_sh(box_id, command, timeout, check)
 
-        versions = (sh('tangle --version; claude --version').get('stdout') or '').strip().splitlines()
+        versions = (sh(f'{cli} --version; claude --version').get('stdout') or '').strip().splitlines()
         revision = f"{graph} sha256:{graph_sha} · tangle {versions[0]} · {versions[-1]}"
         if revision != setup['revision']:
             raise d.Refusal(f'graph revision {revision!r} differs from the plan {setup["revision"]!r}')
-        sh(f'mkdir -p {d.WORKDIR} {GRAPH_HOME}')
+        sh(f'mkdir -p {workdir} {GRAPH_HOME}')
         # Web tools run on the provider's side, outside the egress lock; every Claude Code node in this box reads
         # the user settings deny list, so no node can search or fetch.
         sh('mkdir -p "$HOME/.claude" && printf %s \'{"permissions":{"deny":["WebSearch","WebFetch"]}}\' '
            '> "$HOME/.claude/settings.json"')
-        for file in ('statement.txt', 'AGENT.md'):
-            d.tangle('fs', 'upload', box_id, task_dir / 'environment' / file, f'{d.WORKDIR}/{file}', timeout=120)
+        if layout:
+            # The rebased instruction.md is the nodes' TASK.md, beside spec.json and design/ in the workspace.
+            (evidence / 'instruction.md').write_text(layout.upload(d, box_id, sh, evidence))
+            d.tangle('fs', 'upload', box_id, evidence / 'instruction.md', f'{workdir}/TASK.md', timeout=120)
+        else:
+            for file in ('statement.txt', 'AGENT.md'):
+                d.tangle('fs', 'upload', box_id, task_dir / 'environment' / file, f'{d.WORKDIR}/{file}', timeout=120)
         d.tangle('fs', 'upload', box_id, graph_file, f'{GRAPH_HOME}/graph.yaml', timeout=120)
         # Landlock is the Bridge's filesystem jail here (Docker boxes refuse bwrap's user namespace); the
         # box's Sandbox egress lock is the host-enforced egress Landlock requires.
         runner = '\n'.join([
-            '#!/bin/sh', f'cd {d.WORKDIR}', 'now() { python3 -c "import time; print(int(time.time()*1000))"; }',
+            '#!/bin/sh', f'cd {workdir}', *([layout.env_line()] if layout else []), 'now() { python3 -c "import time; print(int(time.time()*1000))"; }',
             f'now > {GRAPH_HOME}/started',
             'CLAUDE_CODE_OAUTH_TOKEN="$GRAPH_CLAUDE_TOKEN" BRIDGE_JAIL_BACKEND=landlock BRIDGE_JAIL_HOST_EGRESS_ENFORCED=1 '
             # The graph's own deadline ends nodes a minute early; timeout is the backstop inside the cap.
-            f'timeout -k 15 {wall - 30} tangle --json graph run {GRAPH_HOME}/graph.yaml '
+            f'timeout -k 15 {wall - 30} {cli} --json graph run {GRAPH_HOME}/graph.yaml '
             f"--seat {NODE_HARNESS}/{setup['model']}@{limits['effort']} --param deadlineMs={(wall - 60) * 1000} "
             f'> {GRAPH_HOME}/out.json 2> {GRAPH_HOME}/err.txt',
             f'echo $? > {GRAPH_HOME}/exit.tmp', f'now > {GRAPH_HOME}/ended', f'mv {GRAPH_HOME}/exit.tmp {GRAPH_HOME}/exit', ''])
         (evidence / 'graph-runner.sh').write_text(runner)
         d.tangle('fs', 'upload', box_id, evidence / 'graph-runner.sh', f'{GRAPH_HOME}/run.sh', timeout=120)
-        sh(f'setsid nohup sh {GRAPH_HOME}/run.sh > /dev/null 2>&1 < /dev/null &')
+        if layout and layout.start == 'spawn':
+            # A background job of an exec dies with the exec in these image boxes; spawn detaches.
+            d.tangle('process', 'spawn', '--env', 'HOME=/home/agent', '--cwd', GRAPH_HOME, box_id,
+                     f'/bin/sh {GRAPH_HOME}/run.sh', timeout=120)
+        else:
+            sh(f'setsid nohup sh {GRAPH_HOME}/run.sh > /dev/null 2>&1 < /dev/null &')
         give_up = time.monotonic() + wall + 600
         while True:
             time.sleep(POLL_SECONDS)
@@ -101,6 +163,8 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
         exit_code = int(probe['stdout'].strip())
         times = sh(f'cat {GRAPH_HOME}/started {GRAPH_HOME}/ended')['stdout'].split()
         started_ms, ended_ms = int(times[0]), int(times[1])
+        if layout:
+            d.record_box_end(box_id, evidence, 'agent', cpus)
         for file in ('out.json', 'err.txt'):
             d.tangle('fs', 'download', box_id, f'{GRAPH_HOME}/{file}', evidence / f'graph-{file}', timeout=120)
         try:
@@ -110,7 +174,7 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
         run_id = out.get('runId') or (out.get('error') or {}).get('runId')
         if not run_id:
             raise d.Infra(f'graph run exit {exit_code} without a run: {json.dumps(out)[:300]}')
-        sh(f'tangle --json graph inspect {run_id} > {GRAPH_HOME}/inspect.json && '
+        sh(f'{cli} --json graph inspect {run_id} > {GRAPH_HOME}/inspect.json && '
            f'tar -czf {GRAPH_HOME}/run.tar.gz -C /home/agent/.tangle/runs {run_id}', timeout=300)
         d.tangle('fs', 'download', box_id, f'{GRAPH_HOME}/inspect.json', evidence / 'graph-inspect.json', timeout=120)
         d.tangle('fs', 'download', box_id, f'{GRAPH_HOME}/run.tar.gz', evidence / 'graph-run.tar.gz', timeout=300)
@@ -142,7 +206,7 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
                          'model': node.get('model'), 'usage': usage, 'settledAt': node.get('settledAt')})
         calls = sum(tool_calls.values()) + len(nodes)
         d.write(evidence / 'agent-turn.json', {
-            'runId': run_id, 'status': out.get('status'), 'exit': exit_code, 'graphDigest': out.get('graphDigest'),
+            'runId': run_id, 'capped': exit_code in (124, 137), 'status': out.get('status'), 'exit': exit_code, 'graphDigest': out.get('graphDigest'),
             'sourceDigest': out.get('sourceDigest'), 'graphFileSha256': graph_sha, 'result': out.get('text'),
             'nodes': rows, 'toolCallsByStream': tool_calls,
             'tokensKnown': all((n.get('usage') or {}).get('tokensKnown') for n in nodes),
@@ -153,11 +217,16 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
         if exit_code != 0 and failure.get('owner') == 'provider':
             raise d.Infra(f"graph run {run_id} lost a node to the provider: {failure.get('code')}")
         candidate = evidence / 'candidate'
-        pulled = d.tangle('fs', 'download', box_id, f'{d.WORKDIR}/solution.cpp', candidate, timeout=120, check=False)
-        if pulled.returncode != 0 or not candidate.exists():
-            sh(f'test -d {d.WORKDIR}')
-            candidate.unlink(missing_ok=True)
-            candidate.write_bytes(b'')
+        if layout:
+            if not layout.collect(d, box_id, sh, evidence):
+                candidate.write_bytes(b'')
+        else:
+            pulled = d.tangle('fs', 'download', box_id, f'{d.WORKDIR}/solution.cpp', candidate, timeout=120,
+                              check=False)
+            if pulled.returncode != 0 or not candidate.exists():
+                sh(f'test -d {d.WORKDIR}')
+                candidate.unlink(missing_ok=True)
+                candidate.write_bytes(b'')
         agent_ms = ended_ms - started_ms
         submission = 'submitted' if candidate.read_bytes().strip() else (
             'declined' if exit_code == 0 and agent_ms < wall * 1000 else 'no-submission')
