@@ -102,7 +102,9 @@ HARNESSES = {
     # from Claude Code's own transcript, where each message's final usage is written once it ends.
     'braid': {
         'route': 'claude-code', 'env': 'CLAUDE_CODE_OAUTH_TOKEN', 'custody_hosts': ['api.anthropic.com'],
-        'install': f'npm install -g --prefix {BRAID_HOME} --no-audit --no-fund {BRAID_PACKAGE}',
+        # The public registry by name: a box's npm points at the platform's mirror (verdaccio:4873), which answered
+        # 421 Misdirected Request for this package on some hosts (16 Dec, five boxes in a row).
+        'install': f'npm install -g --prefix {BRAID_HOME} --no-audit --no-fund --registry https://registry.npmjs.org/ {BRAID_PACKAGE}',
         'version': (f'printf "braid %s · cli-bridge %s · claude %s" "$({BRAID_HOME}/bin/braid --version)" '
                     f'"$(node -p \'require("{BRAID_BRIDGE}/package.json").version\')" "$(claude --version)"'),
         'tag': ' · braid-rpc · web off', 'stream': 'transcript.jsonl',
