@@ -8,10 +8,13 @@ priced. This is how Harbor counts tokens too, from the harness's own transcript.
 The seat's subscription token never enters the box: Sandbox proxy custody presents it at the model host and the
 box sees a placeholder.
 """
+import hashlib
 import os
 import json
 import shlex
 import time
+import urllib.request
+from pathlib import Path
 from datetime import datetime, timezone
 
 HOME = '/home/agent/cell'
@@ -26,6 +29,19 @@ ROUTER_ENV = 'BOARD_ROUTER_KEY'
 # Per harness: the custody env name the CLI reads, the hosts it presents the token to, the version command, and
 # the command that runs one task with its event stream on stdout. {model}, {effort}, {wall} are filled per cell.
 GLM_OUTPUT = 48000  # OpenCode GLM-5.3 output cap per request; see the opencode-glm entry
+
+# Braid (tangle-network/braid) drives a runner CLI through its bundled CLI Bridge over `braid rpc`. The image's
+# /nix/clis braid (0.3.22) has no Bridge, so the cell installs this release into the box before the egress lock.
+BRAID_PACKAGE = '@tangle-network/braid@0.3.31'
+BRAID_HOME = '/home/agent/.braid'
+BRAID_BRIDGE = f'{BRAID_HOME}/lib/node_modules/@tangle-network/braid/node_modules/@tangle-network/cli-bridge'
+# Install egress: the npm registry, plus the platform's implicit domains (GitHub: cli-bridge is a release asset).
+BRAID_INSTALL_HOSTS = ['registry.npmjs.org']
+# The turn adapter beside this file, sealed here so the driver's pin of this module covers it too.
+BRAID_TURN = Path(__file__).with_name('braid-turn.mjs')
+BRAID_TURN_SHA256 = '87ce1d1a382027fc60432d21616a9023c6adaf5e32bd44d4d9db8e7c149df94b'
+# Claude Code's own session transcripts (subagents in their own files), whatever the cell's working directory.
+CLAUDE_TRANSCRIPTS = '/home/agent/.claude/projects/*/*.jsonl /home/agent/.claude/projects/*/*/subagents/*.jsonl'
 
 HARNESSES = {
     'claude-code': {
@@ -80,7 +96,58 @@ HARNESSES = {
                     '[ -n "$sid" ] && {{ printf "\\n"; env OPENCODE_CONFIG={home}/opencode.json opencode export "$sid" '
                     '2>/dev/null | python3 -c {export}; }} >> {home}/stream.jsonl'),
     },
+    # Braid with its bundled Bridge driving Claude Code on a Claude subscription seat (the claude-code seat route
+    # and backend). braid-turn.mjs sends the instruction as one headless turn; its profile denies WebSearch and
+    # WebFetch and pre-allows every other native tool (the Bridge would otherwise ask for each call). Usage is read
+    # from Claude Code's own transcript, where each message's final usage is written once it ends.
+    'braid': {
+        'route': 'claude-code', 'env': 'CLAUDE_CODE_OAUTH_TOKEN', 'custody_hosts': ['api.anthropic.com'],
+        'install': f'npm install -g --prefix {BRAID_HOME} --no-audit --no-fund {BRAID_PACKAGE}',
+        'version': (f'printf "braid %s · cli-bridge %s · claude %s" "$({BRAID_HOME}/bin/braid --version)" '
+                    f'"$(node -p \'require("{BRAID_BRIDGE}/package.json").version\')" "$(claude --version)"'),
+        'tag': ' · braid-rpc · web off', 'stream': 'transcript.jsonl',
+        'tool_count': f"cat {CLAUDE_TRANSCRIPTS} 2>/dev/null | grep -c '\"type\":\"tool_use\"'",
+        'prepare': lambda f: f"printf %s {shlex.quote(braid_turn())} > {f['home']}/braid-turn.mjs",
+        'run': (f'env BRAID_BIN={BRAID_HOME}/bin/braid node {{home}}/braid-turn.mjs --instruction {{home}}/instruction.md '
+                '--out {home}/braid --state {home}/braid-state --stream {home}/braid-events.jsonl '
+                '--runner claude-code --provider anthropic --model {model} --effort {effort}'),
+        # Braid leaves its Bridge (and the Bridge its claude) running for a next client; stop them before the
+        # transcript is read, then append Braid's own run summary as the stream's last line.
+        'collect': ('for s in TERM KILL; do pkill -$s -f "dist/bin/braid.js rpc"; pkill -$s -f cli-bridge/bin/cli-bridge; '
+                    'pkill -$s -f "^claude --print"; [ $s = TERM ] && sleep 3; done; '
+                    f'cat {CLAUDE_TRANSCRIPTS} > {{home}}/transcript.jsonl 2>/dev/null; '
+                    'python3 -c {braid_summary} >> {home}/transcript.jsonl'),
+    },
 }
+
+
+def braid_turn():
+    text = BRAID_TURN.read_text()
+    if hashlib.sha256(text.encode()).hexdigest() != BRAID_TURN_SHA256:
+        raise RuntimeError('braid-turn.mjs differs from the copy native_route.py seals')
+    return text
+
+
+# One line carrying Braid's run summary (status, Braid's own usage totals), appended to the transcript after exit.
+BRAID_SUMMARY = shlex.quote(
+    'import json\ntry:\n    s=json.load(open("/home/agent/cell/braid/summary.json"))\nexcept Exception as e:\n'
+    '    s={"status":"no-summary","error":repr(e)}\n'
+    'try:\n    s["response"]=open("/home/agent/cell/braid/assistant-output.txt").read()[-2000:]\nexcept OSError:\n    pass\n'
+    'print(json.dumps({"type":"board.braid","summary":s}))')
+
+
+def open_install_egress(d, box_id, hosts):
+    """Strict egress plus the install hosts and the platform's implicit domains, until lock_egress closes it."""
+    key = json.loads((Path.home() / '.tangle/credentials.json').read_text())[d.PROFILE]
+    policy = {'mode': 'strict', 'allowDomains': [*hosts, *BRAID_INSTALL_HOSTS], 'includeImplicitDomains': True}
+    request = urllib.request.Request(f'{d.SANDBOX_URL}/v1/sandboxes/{box_id}/egress', method='PATCH',
+                                     data=json.dumps(policy).encode(),
+                                     headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.load(response)['egressPolicy']
+    except (OSError, KeyError, ValueError) as error:
+        raise d.Infra(f'install egress failed: {type(error).__name__}') from None
 
 CODEX_SEAT_CONFIG = '''# Web search runs on the provider's side, outside the egress lock; board cells have no internet.
 web_search = "disabled"
@@ -295,7 +362,51 @@ def opencode_stream(text):
             'finished': finished, 'resultSubtype': last, 'response': response[-2000:]}
 
 
-PARSERS = {'claude-code': claude_stream, 'codex': codex_rollout, 'codex-router': codex_rollout, 'opencode-glm': opencode_stream}
+def braid_transcript(text):
+    """Usage, tool calls and models from Claude Code session transcripts, with Braid's summary line at the end.
+
+    Unlike stream-json, a transcript writes each content block as its own line carrying its message's final
+    usage, so one usage per message id is the message's whole count; nothing is estimated. A turn cut at the wall
+    cap counts every message that ended; the one in flight has no line yet (inFlightOutputEstimate stays 0)."""
+    messages, tools, models, web, summary = {}, set(), set(), {'search': 0, 'fetch': 0}, {}
+    for line in text.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if event.get('type') == 'board.braid':
+            summary = event.get('summary') or {}
+            continue
+        if event.get('type') != 'assistant':
+            continue
+        message = event.get('message') or {}
+        if message.get('model') and message['model'] != '<synthetic>':
+            models.add(message['model'])
+        if message.get('id') and isinstance(message.get('usage'), dict):
+            messages[message['id']] = message['usage']
+        tools.update(b.get('id') for b in message.get('content') or [] if b.get('type') == 'tool_use')
+    total = {'input': 0, 'cacheRead': 0, 'cacheWrite': 0, 'output': 0}
+    for usage in messages.values():
+        total['input'] += int(usage.get('input_tokens') or 0)
+        total['cacheRead'] += int(usage.get('cache_read_input_tokens') or 0)
+        total['cacheWrite'] += int(usage.get('cache_creation_input_tokens') or 0)
+        total['output'] += int(usage.get('output_tokens') or 0)
+        server = usage.get('server_tool_use') or {}
+        web['search'] += int(server.get('web_search_requests') or 0)
+        web['fetch'] += int(server.get('web_fetch_requests') or 0)
+    return {'tokens': total, 'outputSource': 'transcript', 'inFlightOutputEstimate': 0, 'seatWeekUtilization': [],
+            'messages': len(messages), 'toolCalls': len(tools), 'models': sorted(models),
+            'webSearchRequests': web['search'], 'webFetchRequests': web['fetch'],
+            'braidUsage': summary.get('usage'), 'approvals': summary.get('approvals'),
+            'finished': summary.get('status') == 'completed', 'resultSubtype': summary.get('status'),
+            'response': str(summary.get('response') or '')[-2000:]}
+
+
+PARSERS = {'braid': braid_transcript, 'claude-code': claude_stream, 'codex': codex_rollout, 'codex-router': codex_rollout, 'opencode-glm': opencode_stream}
+
+
+def tool_grep(harness):
+    return f"grep -c '{harness['tool_line']}' {HOME}/stream.jsonl 2>/dev/null"
 
 
 def run_native(d, plan, setup, task_dir, attempt, evidence):
@@ -323,7 +434,8 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
                                        json.dumps(custody), '--allow-domain', *hosts, timeout=300).stdout)['id']
         suffix = NATIVE + ' · router' + harness.get('tag', '')
     else:
-        route = {**d.ROUTES[setup['harness']], 'harness': setup['harness']}
+        seat_route = harness.get('route', setup['harness'])
+        route = {**d.ROUTES[seat_route], 'harness': seat_route}
         deadline = datetime.fromtimestamp(time.time() + wall + 1800, timezone.utc).isoformat().replace('+00:00', 'Z')
         credential = d.resolve_seat(route, setup['model'], f"board-{plan['config']['id']}-{attempt}", deadline)
         if 'cliAuth' not in credential:
@@ -334,14 +446,18 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
             'envName': harness['env'], 'secretRef': ref, 'presentation': {'type': 'bearer'}, 'hosts': harness['custody_hosts']}
         hosts = list(route['hosts'])
         d.write(evidence / 'seat.json', {'backend': setup['harness'], 'provider': route['provider'],
-                                         'account': credential['cliAuth']['account'], 'custody': 'proxy'})
+                                         'account': credential['cliAuth']['account'], 'custody': 'proxy',
+                                         # A harness installed in the box had egress open for its install only.
+                                         **({'install': {'command': harness['install'],
+                                                         'egressDuringInstall': [*hosts, *BRAID_INSTALL_HOSTS, 'implicit'],
+                                                         'egressAfter': hosts}} if harness.get('install') else {})})
         def create(box_name):
             return json.loads(d.tangle(
                 'sandbox', 'create', '--name', box_name, '--backend', route.get('backend', setup['harness']),
                 '--backend-model', f"{route['provider']}/{setup['model']}", '--reasoning-effort', limits['effort'],
                 *common, '--cli-auth', secret, '--proxy-secret', json.dumps(custody),
                 '--allow-domain', *hosts, timeout=300).stdout)['id']
-        suffix = NATIVE
+        suffix = NATIVE + harness.get('tag', '')
     # A box short of its CPUs is replaced before the agent starts, so a refusal costs box time and no model
     # spend. BOARD_AGENT_BOX_TRIES (default 1) sets how many boxes a cell may try, a minute apart.
     tries = int(os.environ.get('BOARD_AGENT_BOX_TRIES', '1'))
@@ -349,6 +465,18 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
         box_id = create(name if try_no == 1 else f'{name}-{try_no}')
         d.write(evidence / 'agent-box.json', {'id': box_id, 'name': name, 'try': try_no})
         try:
+            if harness.get('install'):
+                # Installed before the lock, so the agent never runs with more than the model's hosts.
+                opened = open_install_egress(d, box_id, hosts)
+                begun = time.monotonic()
+                done = d.tangle('exec', '--timeout', 600000, box_id, '--', 'sh', '-c',
+                                f'{harness["install"]} > /tmp/harness-install.log 2>&1; echo $?', timeout=660)
+                status = (json.loads(done.stdout or '{}').get('stdout') or '').strip()
+                with open(evidence / 'agent-install.jsonl', 'a') as installed:
+                    installed.write(json.dumps({'box': box_id, 'command': harness['install'], 'egress': opened,
+                                                'exit': status, 'seconds': round(time.monotonic() - begun, 1)}) + '\n')
+                if status != '0':
+                    raise d.Infra(f'harness install exit {status}')
             d.lock_egress(box_id, hosts, evidence)
             d.check_box(box_id, evidence, 'agent', cpus=cpus, memory=memory)
             break
@@ -389,7 +517,7 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
         if harness.get('prepare'):
             sh(harness['prepare'](fields))
         command = harness['run'].format(**fields)
-        collect = harness.get('collect', '').format(**fields, export=OPENCODE_EXPORT)
+        collect = harness.get('collect', '').format(**fields, export=OPENCODE_EXPORT, braid_summary=BRAID_SUMMARY)
         stream = harness.get('stream', 'stream.jsonl')
         # The wall cap is the agent's budget: GNU timeout stops the CLI (TERM 30 s before the cap, KILL 15 s
         # later, so the measured wall stays inside it), and the stream on disk keeps every message's usage.
@@ -402,8 +530,8 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
             # The call cap is enforced during the run, not only at admission: a watcher counts tool calls in the
             # stream (one per matching event line) and stops the CLI the way the wall cap does.
             *([f'( while kill -0 $agent 2>/dev/null; do sleep 5; '
-               f'n=$(grep -c \'{harness["tool_line"]}\' {HOME}/stream.jsonl 2>/dev/null); [ "${{n:-0}}" -ge {calls - 1} ] && '
-               f'touch {HOME}/callcap && pkill -TERM -P $agent; done ) &'] if harness.get('tool_line') else []),
+               f'n=$({harness.get("tool_count") or tool_grep(harness)}); [ "${{n:-0}}" -ge {calls - 1} ] && '
+               f'touch {HOME}/callcap && pkill -TERM -P $agent; done ) &'] if harness.get('tool_line') or harness.get('tool_count') else []),
             'wait $agent', f'echo $? > {HOME}/exit.tmp', f'now > {HOME}/ended', *([collect] if collect else []),
             f'mv {HOME}/exit.tmp {HOME}/exit', ''])
         (evidence / 'agent-runner.sh').write_text(runner)
@@ -437,7 +565,8 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
                                                'cappedBy': 'calls' if call_capped else 'wall' if capped else None, **{
             k: parsed.get(k) for k in ('tokens', 'outputSource', 'visibleOutputChars', 'inFlightOutputEstimate',
                                        'seatWeekUtilization', 'webSearchRequests', 'webFetchRequests', 'listCostUsd',
-                                       'messages', 'toolCalls', 'models', 'finished', 'resultSubtype')}})
+                                       'messages', 'toolCalls', 'models', 'finished', 'resultSubtype')},
+            **{k: parsed[k] for k in ('braidUsage', 'approvals') if k in parsed}})
         if not parsed['messages']:
             # No model message at all is a harness or seat fault, never the setup's outcome.
             errors = [line for line in (evidence / 'agent-stream.jsonl').read_text(errors='replace').splitlines()
