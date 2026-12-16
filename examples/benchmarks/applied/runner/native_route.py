@@ -8,6 +8,7 @@ priced. This is how Harbor counts tokens too, from the harness's own transcript.
 The seat's subscription token never enters the box: Sandbox proxy custody presents it at the model host and the
 box sees a placeholder.
 """
+import os
 import json
 import shlex
 import time
@@ -313,8 +314,9 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
                    'presentation': {'type': 'bearer'}, 'hosts': [ROUTER_HOST]}
         d.write(evidence / 'seat.json', {'backend': setup['harness'], 'provider': 'tangle-router',
                                          'account': ROUTER_SECRET, 'custody': 'proxy'})
-        box_id = json.loads(d.tangle('sandbox', 'create', '--name', name, *common, '--proxy-secret', json.dumps(custody),
-                                     '--allow-domain', *hosts, timeout=300).stdout)['id']
+        def create(box_name):
+            return json.loads(d.tangle('sandbox', 'create', '--name', box_name, *common, '--proxy-secret',
+                                       json.dumps(custody), '--allow-domain', *hosts, timeout=300).stdout)['id']
         suffix = NATIVE + ' · router' + harness.get('tag', '')
     else:
         route = {**d.ROUTES[setup['harness']], 'harness': setup['harness']}
@@ -329,16 +331,37 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
         hosts = list(route['hosts'])
         d.write(evidence / 'seat.json', {'backend': setup['harness'], 'provider': route['provider'],
                                          'account': credential['cliAuth']['account'], 'custody': 'proxy'})
-        box_id = json.loads(d.tangle(
-            'sandbox', 'create', '--name', name, '--backend', route.get('backend', setup['harness']),
-            '--backend-model', f"{route['provider']}/{setup['model']}", '--reasoning-effort', limits['effort'],
-            *common, '--cli-auth', secret, '--proxy-secret', json.dumps(custody),
-            '--allow-domain', *hosts, timeout=300).stdout)['id']
+        def create(box_name):
+            return json.loads(d.tangle(
+                'sandbox', 'create', '--name', box_name, '--backend', route.get('backend', setup['harness']),
+                '--backend-model', f"{route['provider']}/{setup['model']}", '--reasoning-effort', limits['effort'],
+                *common, '--cli-auth', secret, '--proxy-secret', json.dumps(custody),
+                '--allow-domain', *hosts, timeout=300).stdout)['id']
         suffix = NATIVE
-    d.write(evidence / 'agent-box.json', {'id': box_id, 'name': name})
+    # A box short of its CPUs is replaced before the agent starts, so a refusal costs box time and no model
+    # spend. BOARD_AGENT_BOX_TRIES (default 1) sets how many boxes a cell may try, a minute apart.
+    tries = int(os.environ.get('BOARD_AGENT_BOX_TRIES', '1'))
+    for try_no in range(1, tries + 1):
+        box_id = create(name if try_no == 1 else f'{name}-{try_no}')
+        d.write(evidence / 'agent-box.json', {'id': box_id, 'name': name, 'try': try_no})
+        try:
+            d.lock_egress(box_id, hosts, evidence)
+            d.check_box(box_id, evidence, 'agent', cpus=cpus, memory=memory)
+            break
+        except d.Infra as error:
+            d.tangle('sandbox', 'delete', '--force', box_id, timeout=180, check=False)
+            with open(evidence / 'agent-refused-boxes.jsonl', 'a') as refused:
+                refused.write(json.dumps({'box': box_id, 'try': try_no, 'error': str(error)}) + '\n')
+            for record in ('agent-box.json', 'agent-resources.json', 'egress.json'):
+                if (evidence / record).exists():
+                    (evidence / record).rename(evidence / record.replace('.json', f'.refused-{try_no}.json'))
+            if try_no == tries:
+                raise
+            time.sleep(60)
+        except BaseException:
+            d.tangle('sandbox', 'delete', '--force', box_id, timeout=180, check=False)
+            raise
     try:
-        d.lock_egress(box_id, hosts, evidence)
-        d.check_box(box_id, evidence, 'agent', cpus=cpus, memory=memory)
 
         def sh(command, timeout=120, check=True):
             done = d.tangle('exec', '--timeout', timeout * 1000, box_id, '--', 'sh', '-c', command,
