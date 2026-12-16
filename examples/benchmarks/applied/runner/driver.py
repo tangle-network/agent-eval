@@ -194,7 +194,7 @@ def session_usage(ndjson):
 LEDGER_SHA256 = '3cff9c15d1b5c87c636bef600b5ace44bd9b109cf12deeb582d852a64a060186'
 NATIVE_ROUTE_SHA256 = 'ed071fd86f2f547840b88de9f5acd1b39de4cf944b85a1435709a63dd0713477'
 HARDWARE_SHA256 = '082e6db0cdba2661dd0c1c7ffcfc7ef31b918c9ab88464452f18364d0e6872d4'
-GRAPH_ROUTE_SHA256 = 'c53283de64e8e71c025941d951e8c07e865233dd4eb46eb5ca3bb9f5cbb1cd61'
+GRAPH_ROUTE_SHA256 = '3146af3fa044919115764e6c347afb21ebe5f5c7bb18e0128be1d0e35aad7e77'
 
 
 def run_agent(plan, setup, task_dir, attempt, cell, evidence):

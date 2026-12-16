@@ -4,7 +4,9 @@
 # simulates the current design and reports the failing checks with their numeric margins; the designer
 # revises against that report. Each visit is a fresh session that rereads the shared files (design/,
 # designer/, checker/): resume on a back edge fails in agent-provider-cli-bridge 2.0.40.
-# The cell's limits stay the board's: one wall deadline for the whole graph (the task's agent timeout),
+# The designer's first visit settles by half the wall (DEADLINE.txt, written by the route), so a slow family
+# still leaves a checker pass and a revision. The cell's limits stay the board's: one wall deadline for the
+# whole graph (the task's agent timeout),
 # the same model and effort on every node, no internet beyond the model host, and only design/ is graded.
 graph: design-check-revise
 describe: Designer writes the design, an independent checker simulates it against the spec with the task's own solvers and reports failing margins, the designer revises; bounded rounds.
@@ -34,18 +36,23 @@ nodes:
           /usr/bin, and come first on PATH; use them (and /usr/bin/python3 with its numpy, scipy
           and solver modules), never other copies. All CPUs of this machine are yours.
 
-          The whole graph shares one wall deadline. Write a valid deliverable early, then improve
+          The whole graph shares one wall deadline. /home/agent/app/DEADLINE.txt gives it in UTC
+          ("deadline") and gives your first-visit cutoff ("first-visit-cutoff", half the wall);
+          check `date -u` against them as you work. Write a valid deliverable early, then improve
           it in place: design/ must hold a complete, well-formed deliverable at every moment.
 
           First visit: read TASK.md and spec.json in full, model the physics, simulate candidate
           designs yourself with the installed tools exactly as TASK.md describes the grader's
-          model, and write the best design you find, with margin on every limit.
+          model, and write the best design you find, with margin on every limit. Settle by the
+          first-visit cutoff with the best design you have, passing or not: the checker and a
+          revision need the second half of the wall.
 
           Later visits: design/ and your notes under designer/ are already there; read them first.
           Your task carries an independent checker's report in task.from.result, with the checks
           it found failing and their margins, from its own model under checker/. Fix every failing
           check, re-simulate, and keep margin on the checks that already pass. Treat a report you
-          cannot reproduce with suspicion: compare its model under checker/ with yours.
+          cannot reproduce with suspicion: compare its model under checker/ with yours. Settle
+          with at least 12 minutes left before the deadline, so the checker can re-check.
 
           Settle with exactly one JSON object and no prose:
           {"status": "written", "design": "<the design, two sentences>",

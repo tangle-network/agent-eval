@@ -138,6 +138,10 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
         runner = '\n'.join([
             '#!/bin/sh', f'cd {workdir}', *([layout.env_line()] if layout else []), 'now() { python3 -c "import time; print(int(time.time()*1000))"; }',
             f'now > {GRAPH_HOME}/started',
+            # The nodes' clock: the graph's wall deadline and the designer's first-visit cutoff, half of it, so a
+            # checker pass and a revision still fit (read by design-check-revise).
+            *([f'printf "deadline %s\\nfirst-visit-cutoff %s\\n" "$(date -u -d @$(( $(date +%s) + {wall - 60} )) +%FT%TZ)" '
+               f'"$(date -u -d @$(( $(date +%s) + {(wall - 60) // 2} )) +%FT%TZ)" > {workdir}/DEADLINE.txt'] if layout else []),
             'CLAUDE_CODE_OAUTH_TOKEN="$GRAPH_CLAUDE_TOKEN" BRIDGE_JAIL_BACKEND=landlock BRIDGE_JAIL_HOST_EGRESS_ENFORCED=1 '
             # The graph's own deadline ends nodes a minute early; timeout is the backstop inside the cap.
             f'timeout -k 15 {wall - 30} {cli} --json graph run {GRAPH_HOME}/graph.yaml '
