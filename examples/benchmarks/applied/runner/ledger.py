@@ -112,8 +112,13 @@ def prior(envelope, cell):
     return None
 
 
-def restore(row, evidence):
-    """Copy a graded attempt's stored artifacts into a new attempt directory, verifying every digest."""
+def restore(row, evidence, envelope):
+    """Copy a graded attempt's stored artifacts into a new attempt directory, verifying every digest.
+
+    prior() only returns a row whose cell digest (suite, grader, limits, setup, task) equals this plan's, so the
+    cell ran under the same frozen inputs. When the plan was resealed since (a runner fix changes the driver's
+    digest), the receipt is bound to the current plan and restored-from.json names the plan and driver that
+    produced it, so the board's method notes can list every driver behind its cells."""
     home = Path(row['artifactDir'])
     for name, digest in row['artifacts'].items():
         if name in SKIP:
@@ -121,6 +126,14 @@ def restore(row, evidence):
         shutil.copy2(home / name, evidence / name)
         if sha256(evidence / name) != digest:
             raise RuntimeError(f'stored artifact {name} changed')
+    receipt_file = Path(evidence) / 'receipt.json'
+    receipt = json.loads(receipt_file.read_text())
+    if receipt.get('plan') != envelope['digest']:
+        (Path(evidence) / 'restored-from.json').write_text(json.dumps(
+            {'plan': receipt.get('plan'), 'driverDigest': row.get('driverDigest'), 'attempt': row['attempt'],
+             'cellDigest': row['cellDigest']}, indent=1) + '\n')
+        receipt['plan'] = envelope['digest']
+        receipt_file.write_text(json.dumps(receipt, indent=1) + '\n')
 
 
 def record(envelope, cell, attempt, evidence, outcome, error=None):

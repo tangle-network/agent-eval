@@ -190,7 +190,7 @@ def session_usage(ndjson):
 
 
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
-LEDGER_SHA256 = 'f2cf8ae21cf8f8daafac15195753d7c9b77ff26d49dd399b83fb6574aa1aee71'
+LEDGER_SHA256 = '3cff9c15d1b5c87c636bef600b5ace44bd9b109cf12deeb582d852a64a060186'
 NATIVE_ROUTE_SHA256 = 'ef6ba3d96c6645286670aeb0765c3bb9522e4c990fca3273badcb15f1d722300'
 GRAPH_ROUTE_SHA256 = '06c1ef72c5b78f531ec8604cb168408311429bfc819de568fafcda6123582845'
 
@@ -373,7 +373,7 @@ def main(request_file, attempt_dir):
         # A cell already graded under this sealed plan is restored from its stored artifacts, never run again.
         done = ledger.prior(envelope, cell)
         if done:
-            ledger.restore(done, evidence)
+            ledger.restore(done, evidence, envelope)
             print(f"restored {done['cellKey']} from attempt {done['attempt']}", file=sys.stderr)
             return
         board = plan['config']['id']
