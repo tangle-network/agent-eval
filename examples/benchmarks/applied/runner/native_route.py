@@ -225,7 +225,7 @@ def claude_stream(text):
     cut at the wall cap therefore counts each message's input and cache tokens exactly and its output from the
     streamed thinking estimates plus those opening counts, and says so (outputSource).
     """
-    messages, tools, models, result, seat, chars = {}, set(), set(), None, [], {}
+    messages, tools, models, result, seat, chars, results = {}, set(), set(), None, [], {}, []
     thinking_done, thinking_now = 0, 0
     for line in text.splitlines():
         try:
@@ -260,13 +260,23 @@ def claude_stream(text):
                 chars[key] = size
         elif kind == 'result':
             result = event
-    if result and isinstance(result.get('usage'), dict):
-        usage = result['usage']
-        total = {'input': int(usage.get('input_tokens') or 0), 'cacheRead': int(usage.get('cache_read_input_tokens') or 0),
-                 'cacheWrite': int(usage.get('cache_creation_input_tokens') or 0),
-                 'output': int(usage.get('output_tokens') or 0)}
+            results.append(event)
+    if result and all(isinstance(r.get('usage'), dict) for r in results):
+        # Claude Code writes one result per turn segment: a background job finishing after the answer wakes the
+        # agent again, and that segment's result carries only its own usage (total_cost_usd stays cumulative).
+        # So the run's tokens are the sum over every result (dcdc-013 Opus, 16 Dec: 4 results, the last one
+        # alone was 126 of 52,111 output tokens).
+        total = {'input': 0, 'cacheRead': 0, 'cacheWrite': 0, 'output': 0}
+        web = {'web_search_requests': 0, 'web_fetch_requests': 0}
+        for event in results:
+            usage = event['usage']
+            total['input'] += int(usage.get('input_tokens') or 0)
+            total['cacheRead'] += int(usage.get('cache_read_input_tokens') or 0)
+            total['cacheWrite'] += int(usage.get('cache_creation_input_tokens') or 0)
+            total['output'] += int(usage.get('output_tokens') or 0)
+            for key in web:
+                web[key] += int((usage.get('server_tool_use') or {}).get(key) or 0)
         source, in_flight = 'result', 0
-        web = (usage.get('server_tool_use') or {})
     else:
         total = {'input': 0, 'cacheRead': 0, 'cacheWrite': 0, 'output': 0}
         for usage in messages.values():

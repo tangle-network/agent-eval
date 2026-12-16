@@ -10,6 +10,7 @@ is restored from its stored artifacts instead of run again, so a crash, a restar
 seat move never reruns a graded cell.
 
 Usage: ledger.py push | ledger.py project <plan.json> <cap-usd> | ledger.py status <plan.json>
+       ledger.py reprice <plan.json> <attempt>   (re-read a graded attempt's stored stream; see reprice())
 """
 import fcntl
 import hashlib
@@ -245,6 +246,49 @@ def project(plan_file, cap):
     return spent, remaining
 
 
+def reprice(envelope, attempt):
+    """Append a corrected graded row for a stored attempt whose token counts the route under-read.
+
+    The stream the agent wrote is re-read with the route's current parser (claude_stream). The attempt's
+    artifacts are copied to a new attempt directory with receipt.json and agent-turn.json carrying the corrected
+    tokens, and a graded row pointing back at the old attempt (repricedFrom) is appended. The old row stays (the
+    ledger is append-only) and prior() picks the newest, so no cell is run again to fix a receipt.
+    """
+    board = envelope['plan']['config']['id']
+    old = next(r for r in reversed(rows(board)) if r['attempt'] == attempt and r['outcome'] == 'graded')
+    here = Path(__file__).resolve().parent
+    sys.path.insert(0, str(here))
+    from native_route import claude_stream
+    source = Path(old['artifactDir'])
+    parsed = claude_stream((source / 'agent-stream.jsonl').read_text())
+    if parsed['outputSource'] != 'result':
+        raise SystemExit(f'{attempt}: the stored stream has no finished result to reprice from')
+    new_attempt = str(__import__('uuid').uuid4())
+    home = ARTIFACTS / board / old['cellKey'] / new_attempt
+    home.mkdir(parents=True)
+    for path in sorted(source.iterdir()):
+        if path.is_file():
+            shutil.copy2(path, home / path.name)
+    receipt = json.loads((home / 'receipt.json').read_text())
+    receipt['tokens'] = parsed['tokens']
+    (home / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    turn = json.loads((home / 'agent-turn.json').read_text())
+    turn.update({k: parsed[k] for k in ('tokens', 'listCostUsd', 'messages', 'toolCalls')})
+    (home / 'agent-turn.json').write_text(json.dumps(turn, indent=2) + '\n')
+    setup = next(s for s in envelope['plan']['config']['setups'] if s['id'] == old['setup'])
+    row = {**old, 'at': datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
+           'attempt': new_attempt, 'artifactDir': str(home), 'tokens': parsed['tokens'],
+           'listUsd': round(list_usd(setup['price'], parsed['tokens']), 6), 'repricedFrom': attempt,
+           'artifacts': {**old['artifacts'], 'receipt.json': sha256(home / 'receipt.json'),
+                         'agent-turn.json': sha256(home / 'agent-turn.json')}}
+    with locked():
+        with open(ledger_file(board), 'a') as f:
+            f.write(json.dumps(row, sort_keys=True) + '\n')
+            f.flush()
+            os.fsync(f.fileno())
+    return row
+
+
 if __name__ == '__main__':
     command = sys.argv[1] if len(sys.argv) > 1 else ''
     if command == 'push':
@@ -263,5 +307,8 @@ if __name__ == '__main__':
         print(json.dumps({'board': board, 'graded': len(graded), 'cells': total,
                           'attempts': len(mine), 'retries': len(mine) - len(graded),
                           'duplicateGraded': sum(r['outcome'] == 'graded' for r in mine) - len(graded)}))
+    elif command == 'reprice':
+        row = reprice(json.loads(Path(sys.argv[2]).read_text()), sys.argv[3])
+        print(json.dumps({k: row[k] for k in ('cellKey', 'attempt', 'repricedFrom', 'tokens', 'listUsd')}))
     else:
         sys.exit(__doc__)
