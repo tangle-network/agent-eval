@@ -21930,7 +21930,7 @@ var config2 = external_exports.object({
   if (new Set(p.taskIds).size !== p.taskIds.length) fail("duplicate task");
   if (new Set(p.setups.map((s) => s.id)).size !== p.setups.length) fail("duplicate setup");
   if (p.suite.metric.min >= p.suite.metric.max) fail("invalid score range");
-  if (p.purpose === "board" && (p.setups.length < 6 || p.taskIds.length < 2))
+  if (p.purpose === "board" && (p.setups.length < 3 || p.taskIds.length < 2))
     fail("board roster too small");
 });
 var plan = external_exports.object({
