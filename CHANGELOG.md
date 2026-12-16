@@ -4,6 +4,10 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [3.0.13] — 2026-12-16
+
+- fix(package): npm fetches no Playwright metadata for a plain install
+
 ## [3.0.12] — 2026-12-15
 
 - Use the verified skill input in the packaged API census
