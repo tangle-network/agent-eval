@@ -289,6 +289,44 @@ def reprice(envelope, attempt):
     return row
 
 
+def rebill(envelope, attempt):
+    """Append a corrected graded row for a stored attempt whose receipt names the wrong billing.
+
+    Receipts written before the route reported billing all said 'subscription', Router cells included (16 Dec,
+    hardware-bench read 35 Codex receipts). The billing comes from the setup's harness: a harness that calls the
+    Router bills the Router key. As with reprice, the artifacts are copied to a new attempt with the corrected
+    receipt and a row pointing back (rebilledFrom) is appended; nothing is run again.
+    """
+    board = envelope['plan']['config']['id']
+    old = next(r for r in reversed(rows(board)) if r['attempt'] == attempt and r['outcome'] == 'graded')
+    here = Path(__file__).resolve().parent
+    sys.path.insert(0, str(here))
+    from native_route import HARNESSES
+    setup = next(s for s in envelope['plan']['config']['setups'] if s['id'] == old['setup'])
+    billing = 'router' if HARNESSES.get(setup.get('harness'), {}).get('router') else 'subscription'
+    source = Path(old['artifactDir'])
+    receipt = json.loads((source / 'receipt.json').read_text())
+    if receipt.get('billing') == billing:
+        raise SystemExit(f'{attempt}: the receipt already says {billing}')
+    new_attempt = str(__import__('uuid').uuid4())
+    home = ARTIFACTS / board / old['cellKey'] / new_attempt
+    home.mkdir(parents=True)
+    for path in sorted(source.iterdir()):
+        if path.is_file():
+            shutil.copy2(path, home / path.name)
+    receipt['billing'] = billing
+    (home / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    row = {**old, 'at': datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
+           'attempt': new_attempt, 'artifactDir': str(home), 'billing': billing, 'rebilledFrom': attempt,
+           'artifacts': {**old['artifacts'], 'receipt.json': sha256(home / 'receipt.json')}}
+    with locked():
+        with open(ledger_file(board), 'a') as f:
+            f.write(json.dumps(row, sort_keys=True) + '\n')
+            f.flush()
+            os.fsync(f.fileno())
+    return row
+
+
 if __name__ == '__main__':
     command = sys.argv[1] if len(sys.argv) > 1 else ''
     if command == 'push':
@@ -310,5 +348,8 @@ if __name__ == '__main__':
     elif command == 'reprice':
         row = reprice(json.loads(Path(sys.argv[2]).read_text()), sys.argv[3])
         print(json.dumps({k: row[k] for k in ('cellKey', 'attempt', 'repricedFrom', 'tokens', 'listUsd')}))
+    elif command == 'rebill':
+        row = rebill(json.loads(Path(sys.argv[2]).read_text()), sys.argv[3])
+        print(json.dumps({k: row[k] for k in ('cellKey', 'attempt', 'rebilledFrom', 'billing')}))
     else:
         sys.exit(__doc__)

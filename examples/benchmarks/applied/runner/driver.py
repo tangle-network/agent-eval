@@ -191,10 +191,10 @@ def session_usage(ndjson):
 
 
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
-LEDGER_SHA256 = 'acb575beac847fc8a0a982d1f097fac34a550c5ba9f53cba644da88ff97d8a12'
+LEDGER_SHA256 = '68b3af6d5731a871d349c87a182b83389e71cc17ab1c343f4cff292f278a1dc1'
 FRONTIER_TASK_GRADER_SHA256 = '9d20873f2940cc9ad29788e10c33b46251746abac7f50f463657773f3be089e6'
 FRONTIER_GRADER_SHA256 = 'ac5bffd276380081f79f26742b7d457242a3cdc4fdca4b4eb62a377c71c02271'
-NATIVE_ROUTE_SHA256 = '977ff2f8c9aa3373db9a8df6cf1d560b3a53e800c42e71cdf9d48e9ef171edc4'
+NATIVE_ROUTE_SHA256 = '98a54df9bb5ba0de1fe998dd780445e2eb2833c9fc34f745395449e8394d9c50'
 HARDWARE_SHA256 = '8af3fd68dc5d6c043e4523fdfe4bece49c7bed67a0385c10f732be7b9bc2f63d'
 GRAPH_ROUTE_SHA256 = '3146af3fa044919115764e6c347afb21ebe5f5c7bb18e0128be1d0e35aad7e77'
 
@@ -479,7 +479,7 @@ def run_cell(plan, envelope, cell, attempt, evidence, request):
         'status': 'graded', 'plan': envelope['digest'], 'cell': cell, 'taskDigest': task['digest'],
         'sandboxId': agent['sandboxId'], 'checkerSandboxId': grade['checkerSandboxId'],
         'artifactDigest': sha(evidence / 'candidate'), 'gradeDigest': sha(evidence / 'grade.json'),
-        'provider': 'tangle', 'billing': 'subscription', 'servedModel': agent['servedModel'],
+        'provider': 'tangle', 'billing': agent.get('billing', 'subscription'), 'servedModel': agent['servedModel'],
         'harnessRevision': agent['harnessRevision'], 'effort': plan['config']['limits']['effort'],
         'calls': agent['calls'], 'tokens': agent['tokens'], 'startedAt': agent['startedAt'],
         'endedAt': agent['endedAt'], 'agentWallMs': agent['agentWallMs'], 'score': grade['score'],

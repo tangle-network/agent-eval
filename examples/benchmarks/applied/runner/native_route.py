@@ -637,6 +637,7 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
                                                'response': parsed['response']})
         return {
             'sandboxId': box_id, 'servedModel': ','.join(parsed['models']), 'harnessRevision': revision,
+            'billing': 'router' if harness.get('router') else 'subscription',
             'startedAt': iso(started_ms), 'endedAt': iso(ended_ms), 'agentWallMs': max(1, ended_ms - started_ms),
             'calls': parsed['toolCalls'] + 1, 'tokens': parsed['tokens'],
         }
