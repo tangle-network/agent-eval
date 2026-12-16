@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""Run one board cell: a subscription seat's agent in its own Tangle Sandbox, then the suite's grader
+in a fresh checker Sandbox. grid.ts calls it as `driver.py <request.json> <attempt dir>`.
+
+Exit 0: graded; candidate, grade.json and receipt.json are in the attempt directory.
+Exit 75: infrastructure failure; grid.ts retries the cell in a new attempt.
+Exit 76: seat quota or policy refusal; the wave stops and nothing is retried.
+Any other exit: driver fault; the wave stops.
+
+Never prints a credential: seat resolution returns secret names, and the Sandbox key is read from the
+tangle CLI's stored login (TANGLE_PROFILE) inside each tangle call.
+"""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tarfile
+import time
+import tomllib
+import urllib.error
+import urllib.request
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+PROFILE = os.environ.get('BOARD_TANGLE_PROFILE', 'braid-prod')
+SANDBOX_URL = 'https://sandbox.tangle.tools'
+WORKDIR = '/home/agent/work'
+# Seat routes and the sign-in hosts a strict-egress box needs (disco config/seats.json).
+ROUTES = {
+    'claude-code': {'provider': 'anthropic', 'hosts': ['api.anthropic.com', 'claude.ai', 'console.anthropic.com'],
+                    'version': 'claude --version'},
+    'codex': {'provider': 'openai', 'hosts': ['chatgpt.com', 'auth.openai.com'], 'version': 'codex --version'},
+    'opencode-glm': {'backend': 'opencode', 'provider': 'zai-coding-plan', 'hosts': [], 'version': 'opencode --version'},
+    'opencode-kimi': {'backend': 'opencode', 'provider': 'kimi-code-plan-cn', 'hosts': [], 'version': 'opencode --version'},
+}
+
+
+class Infra(Exception):
+    """Retryable: the platform, not the setup or the candidate, failed."""
+
+
+class Refusal(Exception):
+    """Not retryable: quota, policy or a setup that differs from the sealed plan."""
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+
+
+def sha(path):
+    return 'sha256:' + hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def tangle(*args, timeout=600, check=True):
+    env = {**os.environ, 'TANGLE_PROFILE': PROFILE}
+    env.pop('TANGLE_API_KEY', None)
+    try:
+        done = subprocess.run(['tangle', '--json', *map(str, args)], capture_output=True, text=True,
+                              timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        raise Infra(f'tangle {args[0]} {args[1] if len(args) > 1 else ""} timed out') from None
+    if check and done.returncode != 0:
+        raise Infra(f'tangle {args[0]} {args[1] if len(args) > 1 else ""} exit {done.returncode}: {done.stderr.strip()[-300:]}')
+    return done
+
+
+def write(path, document):
+    with open(path, 'x') as handle:
+        json.dump(document, handle, indent=2, allow_nan=False)
+        handle.write('\n')
+
+
+def lock_egress(box_id, hosts, evidence):
+    """Strict egress without the platform's implicit domains (GitHub, PyPI): the CLI cannot set that."""
+    key = json.loads((Path.home() / '.tangle/credentials.json').read_text())[PROFILE]
+    policy = {'mode': 'strict', 'allowDomains': hosts, 'includeImplicitDomains': False}
+    request = urllib.request.Request(f'{SANDBOX_URL}/v1/sandboxes/{box_id}/egress', method='PATCH',
+                                     data=json.dumps(policy).encode(),
+                                     headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            applied = json.load(response)['egressPolicy']
+    except (urllib.error.URLError, OSError, KeyError, ValueError) as error:
+        raise Infra(f'egress lock failed: {type(error).__name__}') from None
+    if applied != policy:
+        raise Infra('egress lock returned a different policy')
+    probe = json.loads(tangle('exec', box_id, '--', 'sh', '-c',
+                              'curl -s -m 8 -o /dev/null -w "%{http_code}" https://github.com/ || true', timeout=120).stdout)
+    if probe.get('stdout', '').strip() not in ('', '000'):
+        raise Infra('egress lock did not hold: github.com answered ' + probe['stdout'].strip())
+    write(evidence / 'egress.json', {'policy': applied, 'githubProbe': probe.get('stdout', '').strip() or '000'})
+
+
+def resolve_seat(route, model, key, deadline):
+    request = {'input': {'idempotencyKey': key, 'profile': {
+        'harness': route.get('backend', route['harness']),
+        'model': {'provider': route['provider'], 'default': model, 'metadata': {'credentialSource': 'subscription'}}}},
+        'minimumValidUntil': deadline}
+    # BOARD_SEAT pins one enrolled account (sha256 of its casefolded email) so a cell's seat-% delta is
+    # attributable; without it the resolver picks any seat above the lanes' room floor.
+    if os.environ.get('BOARD_SEAT'):
+        request['input']['selector'] = {'kind': 'seat', 'id': os.environ['BOARD_SEAT']}
+    store = json.loads((Path.home() / '.tangle/credentials.json').read_text())
+    env = {**os.environ, 'BOARD_SANDBOX_KEY': store[PROFILE]}
+    done = subprocess.run(['acct', 'sandbox', 'resolve', '--key-env', 'BOARD_SANDBOX_KEY', '--base-url', SANDBOX_URL],
+                          input=json.dumps(request), capture_output=True, text=True, timeout=180, env=env)
+    if done.returncode == 75:
+        raise Refusal('seat quota exhausted: ' + done.stdout.strip()[-300:])
+    if done.returncode != 0:
+        raise Infra(f'seat resolution exit {done.returncode}: {done.stderr.strip()[-300:]}')
+    return json.loads(done.stdout)
+
+
+def session_usage(ndjson):
+    """Usage and tool calls of a session read back with `tangle --json agent session`, or {} when absent."""
+    records = []
+    for line in ndjson.splitlines():
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    with_usage = [r for r in records if isinstance(r, dict) and isinstance(r.get('usage'), dict)]
+    if not with_usage:
+        return {}
+    last = with_usage[-1]
+    return {'usage': last['usage'], 'toolInvocations': last.get('toolInvocations') or [],
+            'effectiveBackend': last.get('effectiveBackend') or {}}
+
+
+# Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
+NATIVE_ROUTE_SHA256 = 'dbd3753b73ba29ad27fe0dacd89b7f616ec29bf19f7d3b8b31f275305ea56f10'
+GRAPH_ROUTE_SHA256 = '68592b1e6c8081c3962a5a4cb1ccdf39722371b6b3b41fd560740e83f9637947'
+
+
+def run_agent(plan, setup, task_dir, attempt, cell, evidence):
+    if setup['harness'] == 'agent-runtime-graph':
+        # Our graph runs inside one egress-locked Sandbox like the single agents; see graph_route.py.
+        here = os.path.dirname(os.path.abspath(__file__))
+        # The plan seals this file's digest only, so it pins the graph route's bytes too.
+        with open(os.path.join(here, 'graph_route.py'), 'rb') as f:
+            if hashlib.sha256(f.read()).hexdigest() != GRAPH_ROUTE_SHA256:
+                raise Refusal('graph_route.py differs from the one this driver pins')
+        sys.path.insert(0, here)  # python -I drops the script directory
+        from graph_route import run_graph
+        return run_graph(sys.modules[__name__], plan, setup, task_dir, attempt, evidence)
+    if setup['revision'].endswith(' · native stream-json'):
+        # The harness CLI runs in the box with its event stream on disk, so a cell cut at the wall cap keeps
+        # its usage (the agent API returns none for an aborted turn, agent-container#27132).
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, 'native_route.py'), 'rb') as f:
+            if hashlib.sha256(f.read()).hexdigest() != NATIVE_ROUTE_SHA256:
+                raise Refusal('native_route.py differs from the one this driver pins')
+        sys.path.insert(0, here)
+        from native_route import run_native
+        return run_native(sys.modules[__name__], plan, setup, task_dir, attempt, evidence)
+    limits = plan['config']['limits']
+    route = {**ROUTES[setup['harness']], 'harness': setup['harness']}
+    backend = route.get('backend', setup['harness'])
+    wall = int(limits['wallSeconds'])
+    deadline = datetime.fromtimestamp(time.time() + wall + 1800, timezone.utc).isoformat().replace('+00:00', 'Z')
+    credential = resolve_seat(route, setup['model'], f"board-{plan['config']['id']}-{attempt}", deadline)
+    seat = {'backend': backend, 'provider': route['provider']}
+    args = ['sandbox', 'create', '--name', f'board-agent-{attempt}', '--backend', backend,
+            '--backend-model', f"{route['provider']}/{setup['model']}", '--reasoning-effort', limits['effort'],
+            '--cpu', 2, '--memory', 4096, '--disk', 10, '--lifetime', f'{wall + 1200}s', '--idle-timeout', '30m',
+            '--no-in-box-preview', '--timeout', 120000]
+    hosts = list(route['hosts'])
+    if 'cliAuth' in credential:
+        args += ['--cli-auth', credential['cliAuth']['secretEnv']]
+        seat['account'] = credential['cliAuth']['account']
+    elif 'apiKeyEnv' in credential and 'baseUrl' in credential:
+        args += ['--backend-model-secret', credential['apiKeyEnv'], '--backend-base-url', credential['baseUrl']]
+        hosts.append(credential['baseUrl'].split('/')[2])
+        seat['account'] = credential['apiKeyEnv']
+    else:
+        raise Infra('seat resolution returned no usable credential reference')
+    # Strict egress: the model's hosts and Tangle's control plane only, so no agent can fetch the
+    # public test data or upstream reference solutions.
+    args += ['--allow-domain', *hosts]
+    write(evidence / 'seat.json', seat)
+    box = json.loads(tangle(*args, timeout=300).stdout)
+    box_id = box['id']
+    write(evidence / 'agent-box.json', {'id': box_id, 'name': f'board-agent-{attempt}'})
+    try:
+        lock_egress(box_id, hosts, evidence)
+        version = json.loads(tangle('exec', box_id, '--', 'sh', '-c', route['version'], timeout=120).stdout)
+        served_harness = (version.get('stdout') or '').strip()
+        if served_harness != setup['revision']:
+            raise Refusal(f'harness revision {served_harness!r} differs from the plan {setup["revision"]!r}')
+        tangle('exec', box_id, '--', 'mkdir', '-p', WORKDIR)
+        for name in ('statement.txt', 'AGENT.md'):
+            tangle('fs', 'upload', box_id, task_dir / 'environment' / name, f'{WORKDIR}/{name}', timeout=120)
+        instruction = (task_dir / 'instruction.md').read_text()
+        started = now()
+        done = tangle('agent', 'prompt', box_id, instruction, '--max-duration', wall * 1000,
+                      '--timeout', wall * 1000, timeout=wall + 600, check=False)
+        ended = now()
+        # Wall time from the recorded instants, so endedAt - startedAt == agentWallMs exactly.
+        agent_ms = int((datetime.fromisoformat(ended.replace('Z', '+00:00')) -
+                        datetime.fromisoformat(started.replace('Z', '+00:00'))).total_seconds() * 1000)
+        (evidence / 'agent-stderr.txt').write_text(done.stderr[-4000:])
+        write(evidence / 'agent-prompt.json', {'exit': done.returncode, 'stdoutHead': done.stdout[:2000],
+                                                'stdoutBytes': len(done.stdout), 'agentWallMs': agent_ms})
+        try:
+            turn = json.loads(done.stdout)
+        except json.JSONDecodeError:
+            raise Infra(f'agent prompt exit {done.returncode} returned no turn record') from None
+        if turn.get('errorCode') == 'TIMEOUT' and turn.get('sessionId'):
+            # The box stopped the run at the wall cap, which is the agent's outcome, not infrastructure. The
+            # timeout reply carries no usage, so read the session back from the box before it is deleted.
+            read = tangle('agent', 'session', turn['sessionId'], '--box', box_id, timeout=300, check=False)
+            (evidence / 'agent-session.ndjson').write_text(read.stdout)
+            turn = {**turn, **session_usage(read.stdout)}
+        if not isinstance(turn.get('usage'), dict) or not turn.get('sessionId'):
+            raise Infra(f'agent prompt exit {done.returncode} without a session and usage')
+        write(evidence / 'agent-turn.json', {k: turn.get(k) for k in (
+            'status', 'success', 'sessionId', 'executionId', 'traceId', 'durationMs', 'costUsd', 'usage',
+            'effectiveBackend')} | {'toolInvocations': len(turn.get('toolInvocations') or []), 'exit': done.returncode})
+        candidate = evidence / 'candidate'
+        pulled = tangle('fs', 'download', box_id, f'{WORKDIR}/solution.cpp', candidate, timeout=120, check=False)
+        if pulled.returncode != 0 or not candidate.exists():
+            # No artifact is the agent's outcome, graded as zero; a reachable box proves it is not infrastructure.
+            tangle('exec', box_id, '--', 'test', '-d', WORKDIR, timeout=120)
+            candidate.unlink(missing_ok=True)
+            candidate.write_bytes(b'')
+        # Upstream scores a run without a submission as zero. An agent that ended its own turn without
+        # writing a solution declined; one stopped at the wall cap ran out of time.
+        submission = 'submitted' if candidate.read_bytes().strip() else (
+            'declined' if turn.get('status') == 'success' and agent_ms < wall * 1000 else 'no-submission')
+        write(evidence / 'submission.json', {'submission': submission, 'turnStatus': turn.get('status'),
+                                             'response': str(turn.get('response') or '')[-2000:]})
+        usage = turn['usage']
+        return {
+            'sandboxId': box_id, 'servedModel': (turn.get('effectiveBackend') or {}).get('model', ''),
+            'harnessRevision': served_harness, 'startedAt': started, 'endedAt': ended, 'agentWallMs': max(1, agent_ms),
+            # One model call per tool invocation plus the final answer.
+            'calls': len(turn.get('toolInvocations') or []) + 1,
+            'tokens': {'input': int(usage.get('inputTokens') or 0), 'cacheRead': int(usage.get('cacheReadTokens') or 0),
+                       'cacheWrite': int(usage.get('cacheWriteTokens') or 0), 'output': int(usage.get('outputTokens') or 0)},
+        }
+    finally:
+        tangle('sandbox', 'delete', '--force', box_id, timeout=180, check=False)
+
+
+def grade_frontier(task_dir, evidence, attempt):
+    meta = tomllib.loads((task_dir / 'task.toml').read_text())['metadata']
+    pid, cases, budget = meta['upstream_problem_id'], meta['n_cases'], meta['grade_budget_sec']
+    candidate = evidence / 'candidate'
+    if not candidate.read_bytes().strip():
+        grade = {'suite': 'frontier-cs-algorithmic', 'problemId': pid, 'disposition': 'no-artifact', 'score': 0,
+                 'reward': 0, 'completedCases': 0, 'candidateSha256': hashlib.sha256(b'').hexdigest(),
+                 'checkerSandboxId': 'none:no-artifact', 'graderWallMs': 0, 'solved': None}
+        write(evidence / 'grade.json', grade)
+        return grade
+    started = time.monotonic()
+    with tarfile.open(evidence / 'grader.tar.gz', 'x:gz') as bundle:
+        for name in ('grade.mjs', 'run-grader.sh'):
+            bundle.add(task_dir / 'tests' / name, arcname=name, recursive=False)
+    name = f'board-grade-{attempt}'
+    box = json.loads(tangle('sandbox', 'create', '--name', name, '--environment', 'universal', '--runtime',
+                            'firecracker', '--privilege', 'user', '--bare', '--cpu', 2, '--memory', 4096, '--disk', 10,
+                            '--lifetime', f'{budget + 900}s', '--idle-timeout', '10m', '--no-in-box-preview',
+                            '--timeout', 90000, timeout=300).stdout)['id']
+    write(evidence / 'checker-box.json', {'id': box, 'name': name})
+    try:
+        tangle('fs', 'upload', box, candidate, '/home/agent/solution.cpp')
+        tangle('fs', 'upload', box, evidence / 'grader.tar.gz', '/home/agent/grader.tar.gz')
+        tangle('exec', '--timeout', (budget + 300) * 1000, box, 'set -eu; cd /home/agent; tar -xzf grader.tar.gz; '
+               f'CHECKER_SANDBOX_ID={box} bash run-grader.sh solution.cpp evidence {pid} {cases} {budget}',
+               timeout=budget + 400)
+        for file in ('receipt.json', 'judge-result.json', 'go-judge-operations.json', 'go-judge.log'):
+            tangle('fs', 'download', box, '/home/agent/evidence/' + file, evidence / ('judge-' + file))
+    finally:
+        tangle('sandbox', 'delete', '--force', box, timeout=180, check=False)
+    native = json.loads((evidence / 'judge-receipt.json').read_text())
+    for field, file in {'candidateSha256': 'candidate', 'judgeResultSha256': 'judge-judge-result.json',
+                        'executionEvidenceSha256': 'judge-go-judge-operations.json'}.items():
+        if native[field] != hashlib.sha256((evidence / file).read_bytes()).hexdigest():
+            raise Infra('grader evidence changed in transit')
+    if native['problemId'] != pid:
+        raise Infra('grader graded another problem')
+    # The score is upstream's judge output, unchanged. Frontier-CS defines no solved or pass notion (README,
+    # "Scoring principles": problems are averaged by score), so the record carries none.
+    grade = {**native, 'checkerSandboxId': box, 'graderWallMs': int(1000 * (time.monotonic() - started)),
+             'solved': None}
+    write(evidence / 'grade.json', grade)
+    return grade
+
+
+GRADERS = {'frontier-cs-algorithmic': grade_frontier}
+
+
+def main(request_file, attempt_dir):
+    request = json.loads(Path(request_file).read_text())
+    envelope = json.loads(Path(request['planFile']).read_text())
+    plan, cell = envelope['plan'], request['cell']
+    attempt = str(uuid.UUID(request['attempt']))
+    evidence = Path(attempt_dir)
+    setup = next(s for s in plan['config']['setups'] if s['id'] == cell['setup'])
+    task = next(t for t in plan['tasks'] if t['id'] == cell['task'])
+    task_dir = Path(request['directory'])
+    agent = run_agent(plan, setup, task_dir, attempt, cell, evidence)
+    grade = GRADERS[plan['config']['suite']['id']](task_dir, evidence, attempt)
+    receipt = {
+        'status': 'graded', 'plan': envelope['digest'], 'cell': cell, 'taskDigest': task['digest'],
+        'sandboxId': agent['sandboxId'], 'checkerSandboxId': grade['checkerSandboxId'],
+        'artifactDigest': sha(evidence / 'candidate'), 'gradeDigest': sha(evidence / 'grade.json'),
+        'provider': 'tangle', 'billing': 'subscription', 'servedModel': agent['servedModel'],
+        'harnessRevision': agent['harnessRevision'], 'effort': plan['config']['limits']['effort'],
+        'calls': agent['calls'], 'tokens': agent['tokens'], 'startedAt': agent['startedAt'],
+        'endedAt': agent['endedAt'], 'agentWallMs': agent['agentWallMs'], 'score': grade['score'],
+        'solved': grade['solved'],
+        'submission': json.loads((evidence / 'submission.json').read_text())['submission'],
+    }
+    write(evidence / 'receipt.json', receipt)
+
+
+if __name__ == '__main__':
+    try:
+        main(sys.argv[1], sys.argv[2])
+    except Infra as error:
+        print(f'infrastructure: {error}', file=sys.stderr)
+        sys.exit(75)
+    except Refusal as error:
+        print(f'refused: {error}', file=sys.stderr)
+        sys.exit(76)
