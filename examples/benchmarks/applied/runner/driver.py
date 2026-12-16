@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 PROFILE = os.environ.get('BOARD_TANGLE_PROFILE', 'braid-prod')
+# Sandbox names start with this, so another lane's boxes (climb-*) are told apart from the board's.
+NAME_PREFIX = os.environ.get('BOARD_SANDBOX_PREFIX', 'board')
 SANDBOX_URL = 'https://sandbox.tangle.tools'
 WORKDIR = '/home/agent/work'
 # Seat routes and the sign-in hosts a strict-egress box needs (disco config/seats.json).
@@ -130,9 +132,9 @@ def session_usage(ndjson):
 
 
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
-LEDGER_SHA256 = 'ad5db3546e9199bfb57ca6b784164d57610b8f33e5f4809e5d7372559208690a'
-NATIVE_ROUTE_SHA256 = 'dbd3753b73ba29ad27fe0dacd89b7f616ec29bf19f7d3b8b31f275305ea56f10'
-GRAPH_ROUTE_SHA256 = '68592b1e6c8081c3962a5a4cb1ccdf39722371b6b3b41fd560740e83f9637947'
+LEDGER_SHA256 = 'a6125c10ad491bcb9c1d21f9d568c00a795b727300c16c98e74819f204e8e24d'
+NATIVE_ROUTE_SHA256 = '172685d0c42cc7a41ca5f7d5fdc736e126c4c5572a87f98b43a960efd82ad005'
+GRAPH_ROUTE_SHA256 = '30c207a60ed8ffd6ee9b65ea658b4f98acd2c361b1cbef9a1b38ade3fe936721'
 
 
 def run_agent(plan, setup, task_dir, attempt, cell, evidence):
@@ -146,7 +148,7 @@ def run_agent(plan, setup, task_dir, attempt, cell, evidence):
         sys.path.insert(0, here)  # python -I drops the script directory
         from graph_route import run_graph
         return run_graph(sys.modules[__name__], plan, setup, task_dir, attempt, evidence)
-    if setup['revision'].endswith(' · native stream-json'):
+    if ' · native stream-json' in setup['revision']:
         # The harness CLI runs in the box with its event stream on disk, so a cell cut at the wall cap keeps
         # its usage (the agent API returns none for an aborted turn, agent-container#27132).
         here = os.path.dirname(os.path.abspath(__file__))
@@ -163,7 +165,7 @@ def run_agent(plan, setup, task_dir, attempt, cell, evidence):
     deadline = datetime.fromtimestamp(time.time() + wall + 1800, timezone.utc).isoformat().replace('+00:00', 'Z')
     credential = resolve_seat(route, setup['model'], f"board-{plan['config']['id']}-{attempt}", deadline)
     seat = {'backend': backend, 'provider': route['provider']}
-    args = ['sandbox', 'create', '--name', f'board-agent-{attempt}', '--backend', backend,
+    args = ['sandbox', 'create', '--name', f'{NAME_PREFIX}-agent-{attempt}', '--backend', backend,
             '--backend-model', f"{route['provider']}/{setup['model']}", '--reasoning-effort', limits['effort'],
             '--cpu', 2, '--memory', 4096, '--disk', 10, '--lifetime', f'{wall + 1200}s', '--idle-timeout', '30m',
             '--no-in-box-preview', '--timeout', 120000]
@@ -183,7 +185,7 @@ def run_agent(plan, setup, task_dir, attempt, cell, evidence):
     write(evidence / 'seat.json', seat)
     box = json.loads(tangle(*args, timeout=300).stdout)
     box_id = box['id']
-    write(evidence / 'agent-box.json', {'id': box_id, 'name': f'board-agent-{attempt}'})
+    write(evidence / 'agent-box.json', {'id': box_id, 'name': f'{NAME_PREFIX}-agent-{attempt}'})
     try:
         lock_egress(box_id, hosts, evidence)
         version = json.loads(tangle('exec', box_id, '--', 'sh', '-c', route['version'], timeout=120).stdout)
@@ -259,7 +261,7 @@ def grade_frontier(task_dir, evidence, attempt):
     with tarfile.open(evidence / 'grader.tar.gz', 'x:gz') as bundle:
         for name in ('grade.mjs', 'run-grader.sh'):
             bundle.add(task_dir / 'tests' / name, arcname=name, recursive=False)
-    name = f'board-grade-{attempt}'
+    name = f'{NAME_PREFIX}-grade-{attempt}'
     box = json.loads(tangle('sandbox', 'create', '--name', name, '--environment', 'universal', '--runtime',
                             'firecracker', '--privilege', 'user', '--bare', '--cpu', 2, '--memory', 4096, '--disk', 10,
                             '--lifetime', f'{budget + 900}s', '--idle-timeout', '10m', '--no-in-box-preview',
@@ -305,26 +307,41 @@ def main(request_file, attempt_dir):
             raise Refusal('ledger.py differs from the one this driver pins')
     sys.path.insert(0, here)
     import ledger
-    # A cell already graded under this sealed plan is restored from its stored artifacts, never run again.
-    done = ledger.prior(envelope, cell)
-    if done:
-        ledger.restore(done, evidence)
-        print(f"restored {done['cellKey']} from attempt {done['attempt']}", file=sys.stderr)
-        return
-    cap = os.environ.get('BOARD_COST_CAP_USD')
-    if cap:
-        spent = sum(r['listUsd'] or 0 for r in ledger.rows(plan['config']['id']) if r['outcome'] == 'graded')
-        if spent >= float(cap):
-            raise Refusal(f'board list spend ${spent:.2f} reached its cap ${float(cap):.2f}')
-    try:
-        run_cell(plan, envelope, cell, attempt, evidence, request)
-    except Infra as error:
-        ledger.record(envelope, cell, attempt, evidence, 'infra', str(error)[:500])
-        raise
-    except Refusal as error:
-        ledger.record(envelope, cell, attempt, evidence, 'refused', str(error)[:500])
-        raise
-    ledger.record(envelope, cell, attempt, evidence, 'graded')
+    # One driver per cell at a time, across runners and restarts: a second one waits, then finds the first's
+    # graded record below and restores it instead of paying for the cell again.
+    with ledger.cell_lock(envelope, cell):
+        # A cell already graded under this sealed plan is restored from its stored artifacts, never run again.
+        done = ledger.prior(envelope, cell)
+        if done:
+            ledger.restore(done, evidence)
+            print(f"restored {done['cellKey']} from attempt {done['attempt']}", file=sys.stderr)
+            return
+        board = plan['config']['id']
+        cap = os.environ.get('BOARD_COST_CAP_USD')
+        if cap:
+            spent = sum(r['listUsd'] or 0 for r in ledger.rows(board) if r['outcome'] == 'graded')
+            if spent >= float(cap):
+                raise Refusal(f'board list spend ${spent:.2f} reached its cap ${float(cap):.2f}')
+        # Stop a subscription seat at its weekly line, read from the last cell it served on this board.
+        stop = float(os.environ.get('BOARD_SEAT_STOP', '0.85'))
+        pin = os.environ.get('BOARD_SEAT')
+        last = next((r for r in reversed(ledger.rows(board)) if r['outcome'] == 'graded' and pin and
+                     (r.get('seat') or {}).get('pin') == pin), None)
+        if last and max((last['seat'].get('weekUtilization') or [0])) >= stop:
+            raise Refusal(f"seat {pin[:12]} reached {max(last['seat']['weekUtilization']):.0%} of its week")
+        try:
+            run_cell(plan, envelope, cell, attempt, evidence, request)
+        except Infra as error:
+            ledger.record(envelope, cell, attempt, evidence, 'infra', str(error)[:500])
+            raise
+        except Refusal as error:
+            ledger.record(envelope, cell, attempt, evidence, 'refused', str(error)[:500])
+            raise
+        except BaseException as error:
+            # Interrupted (SIGINT, SIGTERM, crash): recorded so the attempt and its spend are never invisible.
+            ledger.record(envelope, cell, attempt, evidence, 'interrupted', repr(error)[:500])
+            raise
+        ledger.record(envelope, cell, attempt, evidence, 'graded')
 
 
 def run_cell(plan, envelope, cell, attempt, evidence, request):
@@ -348,6 +365,9 @@ def run_cell(plan, envelope, cell, attempt, evidence, request):
 
 
 if __name__ == '__main__':
+    import signal
+    # SIGTERM unwinds like SIGINT, so the box is deleted and the attempt recorded.
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt('SIGTERM')))
     try:
         main(sys.argv[1], sys.argv[2])
     except Infra as error:

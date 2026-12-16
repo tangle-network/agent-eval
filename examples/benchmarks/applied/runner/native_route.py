@@ -9,94 +9,273 @@ The seat's subscription token never enters the box: Sandbox proxy custody presen
 box sees a placeholder.
 """
 import json
+import shlex
 import time
 from datetime import datetime, timezone
 
 HOME = '/home/agent/cell'
 POLL_SECONDS = 15
 NATIVE = ' · native stream-json'
+ROUTER = 'https://router.tangle.tools/v1'
+ROUTER_HOST = 'router.tangle.tools'
+# Router cells: the lead's Router key is a Tangle secret held by proxy custody; the box reads a placeholder.
+ROUTER_SECRET = 'APPLIED_BOARDS_ROUTER_KEY'
+ROUTER_ENV = 'BOARD_ROUTER_KEY'
 
 # Per harness: the custody env name the CLI reads, the hosts it presents the token to, the version command, and
 # the command that runs one task with its event stream on stdout. {model}, {effort}, {wall} are filled per cell.
 HARNESSES = {
     'claude-code': {
         'env': 'CLAUDE_CODE_OAUTH_TOKEN', 'custody_hosts': ['api.anthropic.com'], 'version': 'claude --version',
+        'tool_line': '"type":"tool_use"',
         'run': ('claude -p "$(cat {home}/instruction.md)" --output-format stream-json --verbose '
-                '--model {model} --effort {effort} --dangerously-skip-permissions'),
+                '--model {model} --effort {effort} --dangerously-skip-permissions '
+                # Web tools run on the provider's side, outside the egress lock; board cells have no internet.
+                '--disallowedTools WebSearch WebFetch'),
+    },
+    # Codex on the Router's /v1/responses through a custom provider; its rollout file is the usage record
+    # (one token_usage_record per model response, written as it lands), copied out after the CLI exits.
+    'codex': {
+        'router': True, 'version': 'codex --version', 'stream': 'rollout.jsonl',
+        'prepare': lambda f: (f"mkdir -p {f['home']}/codex && printf %s {shlex.quote(CODEX_CONFIG)} > {f['home']}/codex/config.toml"),
+        'run': ('env CODEX_HOME={home}/codex codex exec --json --skip-git-repo-check '
+                '--dangerously-bypass-approvals-and-sandbox -m {model} -c model_reasoning_effort={effort} '
+                '"$(cat {home}/instruction.md)"'),
+        'collect': 'cat {home}/codex/sessions/*/*/*/rollout-*.jsonl > {home}/rollout.jsonl 2>/dev/null',
+    },
+    # OpenCode on the Router through an OpenAI-compatible provider; its JSON stream has one step_finish
+    # with tokens per model message. The export line after exit names the model OpenCode recorded.
+    'opencode-glm': {
+        'router': True, 'version': 'opencode --version',
+        'prepare': lambda f: f"printf %s {shlex.quote(json.dumps(opencode_config(f['model'])))} > {f['home']}/opencode.json",
+        'run': ('env OPENCODE_CONFIG={home}/opencode.json opencode run --format json --auto --title cell '
+                '-m tangle/{model} --variant {effort} "$(cat {home}/instruction.md)"'),
+        'collect': ('sid=$(grep -o -m1 \'"sessionID":"[^"]*"\' {home}/stream.jsonl | cut -d\'"\' -f4); '
+                    '[ -n "$sid" ] && {{ printf "\\n"; env OPENCODE_CONFIG={home}/opencode.json opencode export "$sid" '
+                    '2>/dev/null | python3 -c {export}; }} >> {home}/stream.jsonl'),
     },
 }
+
+CODEX_CONFIG = f'''model_provider = "tangle"
+# Web search runs on the provider's side, outside the egress lock; board cells have no internet.
+web_search = "disabled"
+[model_providers.tangle]
+name = "Tangle Router"
+base_url = "{ROUTER}"
+env_key = "{ROUTER_ENV}"
+wire_api = "responses"
+'''
+
+# One line naming the models OpenCode recorded per assistant message, appended to the stream after exit.
+OPENCODE_EXPORT = shlex.quote(
+    'import json,sys\nt=sys.stdin.read()\nd=json.loads(t[t.find("{"):])\n'
+    'print(json.dumps({"type":"board.export","models":sorted({m["info"].get("providerID","")+"/"+m["info"].get("modelID","") '
+    'for m in d.get("messages",[]) if m["info"].get("role")=="assistant"})}))')
+
+
+def opencode_config(model):
+    return {'provider': {'tangle': {'npm': '@ai-sdk/openai-compatible', 'name': 'Tangle Router', 'models': {model: {}},
+                                    'options': {'apiKey': '{env:%s}' % ROUTER_ENV, 'baseURL': ROUTER}}},
+            'model': f'tangle/{model}', 'small_model': f'tangle/{model}', 'permission': 'allow',
+            'autoupdate': False, 'share': 'disabled'}
 
 
 def iso(ms):
     return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
 
 
+# Characters of visible output per token: 1.70 on a finished Opus 5.5 Frontier-CS cell (25,920 chars, 15,245
+# tokens); recalibrated from finished board cells before any capped cell is published.
+VISIBLE_CHARS_PER_TOKEN = 1.70
+
+
 def claude_stream(text):
-    """Usage, tool calls and models from Claude Code stream-json, complete or cut at any line."""
-    messages, tools, models, result, thinking, seat = {}, set(), set(), None, 0, []
+    """Usage, tool calls and models from Claude Code stream-json, complete or cut at any line.
+
+    A finished run's result event carries the authoritative totals (its usage and modelUsage). Per-message
+    usage in the stream is written when a message starts, so its output count is the opening few tokens; a run
+    cut at the wall cap therefore counts each message's input and cache tokens exactly and its output from the
+    streamed thinking estimates plus those opening counts, and says so (outputSource).
+    """
+    messages, tools, models, result, seat, chars = {}, set(), set(), None, [], {}
+    thinking_done, thinking_now = 0, 0
     for line in text.splitlines():
         try:
             event = json.loads(line)
         except json.JSONDecodeError:
             continue  # a line cut by the wall cap
-        if event.get('type') == 'system' and event.get('subtype') == 'thinking_tokens':
-            # The in-flight message's running estimate; it resets when that message lands with real usage.
-            thinking = int(event.get('estimated_tokens') or 0)
-        elif event.get('type') == 'rate_limit_event':
+        kind = event.get('type')
+        if kind == 'system' and event.get('subtype') == 'thinking_tokens':
+            thinking_now = max(thinking_now, int(event.get('estimated_tokens') or 0))
+        elif kind == 'rate_limit_event':
             window = ((event.get('rate_limit_info') or {}).get('unifiedWindows') or {}).get('seven_day') or {}
             if 'utilization' in window:
                 seat.append(window['utilization'])
-        if event.get('type') == 'assistant':
-            thinking = 0
+        elif kind == 'assistant':
             message = event.get('message') or {}
-            # One event per content block; each repeats its message's usage, so keep one per message id.
+            if message.get('id') and message['id'] not in messages:
+                thinking_done += thinking_now  # the estimate belonged to this message
+                thinking_now = 0
             if message.get('id') and isinstance(message.get('usage'), dict):
                 messages[message['id']] = message['usage']
             if message.get('model'):
                 models.add(message['model'])
             tools.update(block.get('id') for block in message.get('content') or [] if block.get('type') == 'tool_use')
-        elif event.get('type') == 'result':
+            for block in message.get('content') or []:
+                if block.get('type') == 'text':
+                    size = len(block.get('text') or '')
+                elif block.get('type') == 'tool_use':
+                    size = len(json.dumps(block.get('input') or {}))
+                else:
+                    continue
+                key = (message.get('id'), block.get('id') or block.get('type'), len(chars))
+                chars[key] = size
+        elif kind == 'result':
             result = event
-    total = {'input': 0, 'cacheRead': 0, 'cacheWrite': 0, 'output': 0}
-    for usage in messages.values():
-        total['input'] += int(usage.get('input_tokens') or 0)
-        total['cacheRead'] += int(usage.get('cache_read_input_tokens') or 0)
-        total['cacheWrite'] += int(usage.get('cache_creation_input_tokens') or 0)
-        total['output'] += int(usage.get('output_tokens') or 0)
-    # A message cut by the wall cap never reports usage; its streamed thinking estimate is the best measure of
-    # the output it was billed for, counted in output and named here.
-    total['output'] += thinking
-    return {'tokens': total, 'inFlightOutputEstimate': thinking, 'seatWeekUtilization': seat, 'messages': len(messages), 'toolCalls': len(tools), 'models': sorted(models),
+    if result and isinstance(result.get('usage'), dict):
+        usage = result['usage']
+        total = {'input': int(usage.get('input_tokens') or 0), 'cacheRead': int(usage.get('cache_read_input_tokens') or 0),
+                 'cacheWrite': int(usage.get('cache_creation_input_tokens') or 0),
+                 'output': int(usage.get('output_tokens') or 0)}
+        source, in_flight = 'result', 0
+        web = (usage.get('server_tool_use') or {})
+    else:
+        total = {'input': 0, 'cacheRead': 0, 'cacheWrite': 0, 'output': 0}
+        for usage in messages.values():
+            total['input'] += int(usage.get('input_tokens') or 0)
+            total['cacheRead'] += int(usage.get('cache_read_input_tokens') or 0)
+            total['cacheWrite'] += int(usage.get('cache_creation_input_tokens') or 0)
+            total['output'] += int(usage.get('output_tokens') or 0)
+        in_flight = thinking_now
+        # Visible output (text and tool input) of finished messages, from its characters at the measured ratio of
+        # finished board cells (VISIBLE_CHARS_PER_TOKEN); the ledger keeps the characters to re-price later.
+        total['output'] += thinking_done + in_flight + round(sum(chars.values()) / VISIBLE_CHARS_PER_TOKEN)
+        source, web = 'stream-estimate', {}
+    return {'tokens': total, 'outputSource': source, 'inFlightOutputEstimate': in_flight,
+            'seatWeekUtilization': seat, 'visibleOutputChars': sum(chars.values()), 'messages': len(messages), 'toolCalls': len(tools), 'models': sorted(models),
+            'webSearchRequests': web.get('web_search_requests'), 'webFetchRequests': web.get('web_fetch_requests'),
+            'listCostUsd': (result or {}).get('total_cost_usd'),
             'finished': result is not None, 'resultSubtype': (result or {}).get('subtype'),
             'response': str((result or {}).get('result') or '')[-2000:]}
 
 
-PARSERS = {'claude-code': claude_stream}
+def codex_rollout(text):
+    """Usage, tool calls, models and seat windows from a Codex rollout file, complete or cut at any line.
+
+    Codex writes one token_usage_record per finished model response (keyed by response_id). It records no
+    running count for a response still in flight, so a capped cell's last response is uncounted here
+    (inFlightOutputEstimate stays 0: the stream offers none)."""
+    responses, tools, models, seat, done, response = {}, set(), set(), [], None, ''
+    for line in text.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        payload = event.get('payload') or {}
+        if event.get('type') == 'token_usage_record' and payload.get('response_id') and isinstance(payload.get('usage'), dict):
+            responses[payload['response_id']] = payload['usage']
+        elif event.get('type') == 'turn_context' and payload.get('model'):
+            models.add(payload['model'])
+        elif event.get('type') == 'response_item' and payload.get('type') in (
+                'function_call', 'custom_tool_call', 'local_shell_call', 'web_search_call'):
+            tools.add(payload.get('call_id') or payload.get('id'))
+        elif event.get('type') == 'event_msg' and payload.get('type') == 'token_count':
+            for window in ((payload.get('rate_limits') or {}).get(k) or {} for k in ('primary', 'secondary')):
+                if window.get('window_minutes') == 10080 and 'used_percent' in window:
+                    seat.append(window['used_percent'] / 100)
+        elif event.get('type') == 'event_msg' and payload.get('type') in ('task_complete', 'turn_aborted'):
+            done = payload['type']
+            response = str(payload.get('last_agent_message') or '')
+    total = {'input': 0, 'cacheRead': 0, 'cacheWrite': 0, 'output': 0}
+    for usage in responses.values():
+        cached = int(usage.get('cached_input_tokens') or 0)
+        written = int(usage.get('cache_write_input_tokens') or 0)
+        # OpenAI input_tokens include cached reads and writes; input here is the uncached rest, like Claude's.
+        total['input'] += max(0, int(usage.get('input_tokens') or 0) - cached - written)
+        total['cacheRead'] += cached
+        total['cacheWrite'] += written
+        total['output'] += int(usage.get('output_tokens') or 0)  # includes reasoning_output_tokens
+    return {'tokens': total, 'inFlightOutputEstimate': 0, 'seatWeekUtilization': seat, 'messages': len(responses),
+            'toolCalls': len(tools), 'models': sorted(models), 'finished': done == 'task_complete',
+            'resultSubtype': done, 'response': response[-2000:], 'responseIds': sorted(responses)}
+
+
+def opencode_stream(text):
+    """Usage, tool calls and models from `opencode run --format json`, complete or cut at any line.
+
+    Each step_finish carries its message's tokens; a message cut by the wall cap has none, and the stream
+    carries no running count, so inFlightOutputEstimate stays 0."""
+    steps, tools, models, last, response, open_step = {}, set(), set(), None, '', False
+    for line in text.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        part = event.get('part') or {}
+        if event.get('type') == 'step_start':
+            open_step = True
+        elif event.get('type') == 'step_finish' and isinstance(part.get('tokens'), dict):
+            steps[part.get('id') or len(steps)] = (part.get('messageID'), part['tokens'])
+            last, open_step = part.get('reason'), False
+        elif event.get('type') == 'tool_use' and part.get('callID'):
+            tools.add(part['callID'])
+        elif event.get('type') == 'text':
+            response = str(part.get('text') or '')
+        elif event.get('type') == 'board.export':
+            models.update(event.get('models') or [])
+    total = {'input': 0, 'cacheRead': 0, 'cacheWrite': 0, 'output': 0}
+    for _, tokens in steps.values():
+        cache = tokens.get('cache') or {}
+        total['input'] += int(tokens.get('input') or 0)
+        total['cacheRead'] += int(cache.get('read') or 0)
+        total['cacheWrite'] += int(cache.get('write') or 0)
+        total['output'] += int(tokens.get('output') or 0) + int(tokens.get('reasoning') or 0)
+    finished = last is not None and last != 'tool-calls' and not open_step
+    return {'tokens': total, 'inFlightOutputEstimate': 0, 'seatWeekUtilization': [],
+            'messages': len({m for m, _ in steps.values()}), 'toolCalls': len(tools), 'models': sorted(models),
+            'finished': finished, 'resultSubtype': last, 'response': response[-2000:]}
+
+
+PARSERS = {'claude-code': claude_stream, 'codex': codex_rollout, 'opencode-glm': opencode_stream}
 
 
 def run_native(d, plan, setup, task_dir, attempt, evidence):
     """d is the running driver module, so Infra and Refusal stay the classes its main() catches."""
     limits = plan['config']['limits']
     wall = int(limits['wallSeconds'])
+    calls = int(limits['calls'])
     harness = HARNESSES[setup['harness']]
-    route = {**d.ROUTES[setup['harness']], 'harness': setup['harness']}
-    deadline = datetime.fromtimestamp(time.time() + wall + 1800, timezone.utc).isoformat().replace('+00:00', 'Z')
-    credential = d.resolve_seat(route, setup['model'], f"board-{plan['config']['id']}-{attempt}", deadline)
-    if 'cliAuth' not in credential:
-        raise d.Infra('seat resolution returned no subscription credential')
-    secret = credential['cliAuth']['secretEnv']
-    custody = {'envName': harness['env'], 'secretRef': {'kind': 'secret-ref', 'key': secret},
-               'presentation': {'type': 'bearer'}, 'hosts': harness['custody_hosts']}
-    hosts = list(route['hosts'])
-    d.write(evidence / 'seat.json', {'backend': setup['harness'], 'provider': route['provider'],
-                                     'account': credential['cliAuth']['account'], 'custody': 'proxy'})
-    name = f'board-agent-{attempt}'
-    box_id = json.loads(d.tangle(
-        'sandbox', 'create', '--name', name, '--backend', route.get('backend', setup['harness']),
-        '--backend-model', f"{route['provider']}/{setup['model']}", '--reasoning-effort', limits['effort'],
-        '--cpu', 2, '--memory', 4096, '--disk', 10, '--lifetime', f'{wall + 1200}s', '--idle-timeout', '30m',
-        '--no-in-box-preview', '--timeout', 120000, '--cli-auth', secret, '--proxy-secret', json.dumps(custody),
-        '--allow-domain', *hosts, timeout=300).stdout)['id']
+    name = f'{d.NAME_PREFIX}-agent-{attempt}'
+    common = ['--cpu', 2, '--memory', 4096, '--disk', 10, '--lifetime', f'{wall + 1200}s', '--idle-timeout', '30m',
+              '--no-in-box-preview', '--timeout', 120000]
+    if harness.get('router'):
+        # Per-token Router cells: no seat, no platform backend; the box runs the CLI against the Router only.
+        hosts = [ROUTER_HOST]
+        custody = {'envName': ROUTER_ENV, 'secretRef': {'kind': 'secret-ref', 'key': ROUTER_SECRET},
+                   'presentation': {'type': 'bearer'}, 'hosts': [ROUTER_HOST]}
+        d.write(evidence / 'seat.json', {'backend': setup['harness'], 'provider': 'tangle-router',
+                                         'account': ROUTER_SECRET, 'custody': 'proxy'})
+        box_id = json.loads(d.tangle('sandbox', 'create', '--name', name, *common, '--proxy-secret', json.dumps(custody),
+                                     '--allow-domain', *hosts, timeout=300).stdout)['id']
+        suffix = NATIVE + ' · router'
+    else:
+        route = {**d.ROUTES[setup['harness']], 'harness': setup['harness']}
+        deadline = datetime.fromtimestamp(time.time() + wall + 1800, timezone.utc).isoformat().replace('+00:00', 'Z')
+        credential = d.resolve_seat(route, setup['model'], f"board-{plan['config']['id']}-{attempt}", deadline)
+        if 'cliAuth' not in credential:
+            raise d.Infra('seat resolution returned no subscription credential')
+        secret = credential['cliAuth']['secretEnv']
+        custody = {'envName': harness['env'], 'secretRef': {'kind': 'secret-ref', 'key': secret},
+                   'presentation': {'type': 'bearer'}, 'hosts': harness['custody_hosts']}
+        hosts = list(route['hosts'])
+        d.write(evidence / 'seat.json', {'backend': setup['harness'], 'provider': route['provider'],
+                                         'account': credential['cliAuth']['account'], 'custody': 'proxy'})
+        box_id = json.loads(d.tangle(
+            'sandbox', 'create', '--name', name, '--backend', route.get('backend', setup['harness']),
+            '--backend-model', f"{route['provider']}/{setup['model']}", '--reasoning-effort', limits['effort'],
+            *common, '--cli-auth', secret, '--proxy-secret', json.dumps(custody),
+            '--allow-domain', *hosts, timeout=300).stdout)['id']
+        suffix = NATIVE
     d.write(evidence / 'agent-box.json', {'id': box_id, 'name': name})
     try:
         d.lock_egress(box_id, hosts, evidence)
@@ -107,21 +286,33 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
             return json.loads(done.stdout) if done.stdout.strip() else {}
 
         version = (sh(harness['version']).get('stdout') or '').strip()
-        revision = version + NATIVE
+        revision = version + suffix
         if revision != setup['revision']:
             raise d.Refusal(f'harness revision {revision!r} differs from the plan {setup["revision"]!r}')
         sh(f'mkdir -p {d.WORKDIR} {HOME}')
         for file in ('statement.txt', 'AGENT.md'):
             d.tangle('fs', 'upload', box_id, task_dir / 'environment' / file, f'{d.WORKDIR}/{file}', timeout=120)
         d.tangle('fs', 'upload', box_id, task_dir / 'instruction.md', f'{HOME}/instruction.md', timeout=120)
-        command = harness['run'].format(home=HOME, model=setup['model'], effort=limits['effort'], wall=wall)
+        fields = {'home': HOME, 'model': setup['model'], 'effort': limits['effort'], 'wall': wall}
+        if harness.get('prepare'):
+            sh(harness['prepare'](fields))
+        command = harness['run'].format(**fields)
+        collect = harness.get('collect', '').format(**fields, export=OPENCODE_EXPORT)
+        stream = harness.get('stream', 'stream.jsonl')
         # The wall cap is the agent's budget: GNU timeout stops the CLI (TERM 30 s before the cap, KILL 15 s
         # later, so the measured wall stays inside it), and the stream on disk keeps every message's usage.
         runner = '\n'.join([
             '#!/bin/sh', f'cd {d.WORKDIR}', 'now() { python3 -c "import time; print(int(time.time()*1000))"; }',
             f'now > {HOME}/started',
-            f'timeout -k 15 {wall - 30} {command} > {HOME}/stream.jsonl 2> {HOME}/stderr.txt < /dev/null',
-            f'echo $? > {HOME}/exit.tmp', f'now > {HOME}/ended', f'mv {HOME}/exit.tmp {HOME}/exit', ''])
+            f'timeout -k 15 {wall - 30} {command} > {HOME}/stream.jsonl 2> {HOME}/stderr.txt < /dev/null &',
+            'agent=$!',
+            # The call cap is enforced during the run, not only at admission: a watcher counts tool calls in the
+            # stream (one per matching event line) and stops the CLI the way the wall cap does.
+            *([f'( while kill -0 $agent 2>/dev/null; do sleep 5; '
+               f'n=$(grep -c \'{harness["tool_line"]}\' {HOME}/stream.jsonl 2>/dev/null); [ "${{n:-0}}" -ge {calls - 1} ] && '
+               f'touch {HOME}/callcap && pkill -TERM -P $agent; done ) &'] if harness.get('tool_line') else []),
+            'wait $agent', f'echo $? > {HOME}/exit.tmp', f'now > {HOME}/ended', *([collect] if collect else []),
+            f'mv {HOME}/exit.tmp {HOME}/exit', ''])
         (evidence / 'agent-runner.sh').write_text(runner)
         d.tangle('fs', 'upload', box_id, evidence / 'agent-runner.sh', f'{HOME}/run.sh', timeout=120)
         sh(f'setsid nohup sh {HOME}/run.sh > /dev/null 2>&1 < /dev/null &')
@@ -136,12 +327,16 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
         exit_code = int(probe['stdout'].strip())
         times = sh(f'cat {HOME}/started {HOME}/ended')['stdout'].split()
         started_ms, ended_ms = int(times[0]), int(times[1])
-        for file in ('stream.jsonl', 'stderr.txt'):
+        for file in dict.fromkeys(('stream.jsonl', 'stderr.txt', stream)):
             d.tangle('fs', 'download', box_id, f'{HOME}/{file}', evidence / f'agent-{file}', timeout=300)
-        parsed = PARSERS[setup['harness']]((evidence / 'agent-stream.jsonl').read_text(errors='replace'))
-        capped = exit_code in (124, 137)
-        d.write(evidence / 'agent-turn.json', {'exit': exit_code, 'capped': capped, **{
-            k: parsed[k] for k in ('tokens', 'inFlightOutputEstimate', 'seatWeekUtilization', 'messages', 'toolCalls', 'models', 'finished', 'resultSubtype')}})
+        parsed = PARSERS[setup['harness']]((evidence / f'agent-{stream}').read_text(errors='replace'))
+        call_capped = sh(f'test -e {HOME}/callcap && echo y', check=False).get('stdout', '').strip() == 'y'
+        capped = exit_code in (124, 137) or call_capped
+        d.write(evidence / 'agent-turn.json', {'exit': exit_code, 'capped': capped,
+                                               'cappedBy': 'calls' if call_capped else 'wall' if capped else None, **{
+            k: parsed.get(k) for k in ('tokens', 'outputSource', 'visibleOutputChars', 'inFlightOutputEstimate',
+                                       'seatWeekUtilization', 'webSearchRequests', 'webFetchRequests', 'listCostUsd',
+                                       'messages', 'toolCalls', 'models', 'finished', 'resultSubtype')}})
         if not parsed['messages']:
             # No model message at all is a harness or seat fault, never the setup's outcome.
             raise d.Infra(f'harness exit {exit_code} with no model message: '

@@ -25,6 +25,9 @@ from pathlib import Path
 RESULTS = Path(os.environ.get('BOARD_RESULTS', '/home/drew/lanes/applied-boards/results'))
 ARTIFACTS = Path(os.environ.get('BOARD_ARTIFACTS', '/mnt/traces/applied-boards'))
 PUSH_EVERY = 10
+# Branch and subdirectory of the results repository, so another lane (climb/) shares the writer, not the ledger.
+BRANCH = os.environ.get('BOARD_RESULTS_BRANCH', 'main')
+LEDGERS = os.environ.get('BOARD_RESULTS_SUBDIR', 'ledgers')
 SKIP = {'grader.tar.gz'}  # the grader bundle is identical for every cell; its sha256 is still recorded
 
 
@@ -33,7 +36,7 @@ def cell_key(cell):
 
 
 def ledger_file(board):
-    return RESULTS / 'ledgers' / f'{board}.jsonl'
+    return RESULTS / LEDGERS / f'{board}.jsonl'
 
 
 def sha256(path):
@@ -48,6 +51,15 @@ def sha256(path):
 def locked():
     RESULTS.mkdir(parents=True, exist_ok=True)
     with open(RESULTS / '.lock', 'w') as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
+def cell_lock(envelope, cell):
+    home = ARTIFACTS / envelope['plan']['config']['id'] / cell_key(cell)
+    home.mkdir(parents=True, exist_ok=True)
+    with open(home / '.lock', 'w') as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         yield
 
@@ -125,7 +137,8 @@ def record(envelope, cell, attempt, evidence, outcome, error=None):
         'listUsd': round(list_usd(setup['price'], receipt['tokens']), 6) if receipt else None,
         'priceSource': setup['price']['source'], 'agentWallMs': receipt.get('agentWallMs'),
         'capped': turn.get('capped'), 'calls': receipt.get('calls'),
-        'seat': {**read('seat.json'), 'weekUtilization': turn.get('seatWeekUtilization')},
+        'seat': {**read('seat.json'), 'pin': os.environ.get('BOARD_SEAT'),
+                 'weekUtilization': turn.get('seatWeekUtilization')},
         'sandboxId': receipt.get('sandboxId'), 'checkerSandboxId': receipt.get('checkerSandboxId'),
         'artifactDir': str(home), 'artifacts': artifacts,
     }
@@ -148,23 +161,23 @@ def git(*args, check=True):
 def unpushed():
     """Graded lines appended since the last pushed commit, across every ledger."""
     count = 0
-    for path in (RESULTS / 'ledgers').glob('*.jsonl'):
+    for path in (RESULTS / LEDGERS).glob('*.jsonl'):
         # Against the remote branch, so a commit whose push failed is still counted and pushed next time.
-        shown = git('show', f'origin/main:ledgers/{path.name}', check=False)
+        shown = git('show', f'origin/{BRANCH}:{LEDGERS}/{path.name}', check=False)
         pushed = len(shown.stdout.splitlines()) if shown.returncode == 0 else 0
         count += sum('"outcome": "graded"' in line for line in path.read_text().splitlines()[pushed:])
     return count
 
 
 def push_locked():
-    git('add', 'ledgers')
+    git('add', LEDGERS)
     if git('diff', '--cached', '--quiet', check=False).returncode != 0:
         git('commit', '-q', '-m', 'Append board cells to the ledger')
-    if git('rev-list', '--count', 'origin/main..HEAD', check=False).stdout.strip() in ('', '0') and \
-            git('rev-parse', '--verify', '-q', 'origin/main', check=False).returncode == 0:
+    if git('rev-list', '--count', f'origin/{BRANCH}..HEAD', check=False).stdout.strip() in ('', '0') and \
+            git('rev-parse', '--verify', '-q', f'origin/{BRANCH}', check=False).returncode == 0:
         return False
     # A failed push leaves the commit local; the next push sends it. The ledger file itself is already durable.
-    return git('push', '-q', 'origin', 'HEAD:main', check=False).returncode == 0
+    return git('push', '-q', 'origin', f'HEAD:{BRANCH}', check=False).returncode == 0
 
 
 def project(plan_file, cap):
@@ -176,7 +189,7 @@ def project(plan_file, cap):
     spent = sum(r['listUsd'] or 0 for r in rows(board) if r['outcome'] == 'graded')
     # Measured means come from every graded cell in any ledger with the same setup id and model.
     means = {}
-    for path in (RESULTS / 'ledgers').glob('*.jsonl'):
+    for path in (RESULTS / LEDGERS).glob('*.jsonl'):
         for r in rows(path.stem):
             if r['outcome'] == 'graded' and r['listUsd'] is not None:
                 means.setdefault(r['setup'], []).append(r['listUsd'])

@@ -86,7 +86,7 @@ async function frozen() {
 }
 const grade = z.object({
   score: z.number().finite(),
-  solved: z.boolean(),
+  solved: z.boolean().nullable(),
   checkerSandboxId: z.string().min(1),
   graderWallMs: z.number().finite().nonnegative(),
 })

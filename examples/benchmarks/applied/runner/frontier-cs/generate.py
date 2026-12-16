@@ -49,7 +49,10 @@ def main(checkout: Path, subset_file: Path, out: Path):
         kind = config.get('type', 'default')
         time_limit = parse_time_limit(config.get('time', '1s'))
         cases = sum(s.get('n_cases', 1) for s in (config.get('subtasks') or [{'n_cases': 1}]))
-        grade_budget = int(max(240, cases * time_limit * 5 + 180))
+        # The judge runs every test file in testdata, which for problems 7, 75, 80 and 85 is more than config.yaml's
+        # n_cases; grading expects the judge's count. The prompt keeps upstream's stated count (parity).
+        judged = len(list((src / 'testdata').glob('*.in'))) or cases
+        grade_budget = int(max(240, judged * time_limit * 5 + 180))
         parts = [c.PARITY_PROMPT.format(problem_dir=WORKDIR, time_limit=f'{time_limit:g}s',
                                         memory_limit=f"{parse_memory_limit(config.get('memory', '256m'))}m",
                                         total_cases=cases)]
@@ -79,7 +82,7 @@ keywords = ["competitive-programming", "frontier-cs"]
 upstream_problem_id = {pid}
 upstream_revision = "{REVISION}"
 problem_type = "{kind}"
-n_cases = {cases}
+n_cases = {judged}
 grade_budget_sec = {grade_budget}
 public_test_data = true
 

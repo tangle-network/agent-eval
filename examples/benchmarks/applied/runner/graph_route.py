@@ -47,7 +47,7 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
     hosts = list(route['hosts'])
     d.write(evidence / 'seat.json', {'backend': NODE_HARNESS, 'provider': route['provider'],
                                      'account': credential['cliAuth']['account'], 'custody': 'proxy'})
-    name = f'board-graph-{attempt}'
+    name = f'{d.NAME_PREFIX}-graph-{attempt}'
     box_id = json.loads(d.tangle(
         'sandbox', 'create', '--name', name, '--backend', NODE_HARNESS,
         '--backend-model', f"{route['provider']}/{setup['model']}", '--reasoning-effort', limits['effort'],
