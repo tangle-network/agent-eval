@@ -64,7 +64,9 @@ def tangle(*args, timeout=600, check=True):
     except subprocess.TimeoutExpired:
         raise Infra(f'tangle {args[0]} {args[1] if len(args) > 1 else ""} timed out') from None
     if check and done.returncode != 0:
-        raise Infra(f'tangle {args[0]} {args[1] if len(args) > 1 else ""} exit {done.returncode}: {done.stderr.strip()[-300:]}')
+        # The CLI's JSON error is on stdout; stderr mostly carries its login notice.
+        detail = ' '.join(part.strip()[-300:] for part in (done.stdout, done.stderr) if part.strip())
+        raise Infra(f'tangle {args[0]} {args[1] if len(args) > 1 else ""} exit {done.returncode}: {detail}')
     return done
 
 
@@ -133,8 +135,8 @@ def session_usage(ndjson):
 
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
 LEDGER_SHA256 = 'a6125c10ad491bcb9c1d21f9d568c00a795b727300c16c98e74819f204e8e24d'
-NATIVE_ROUTE_SHA256 = 'afb28a9983c1ed1d5b6490314d7f54dd0d6b63ac3b7a5f00e0e4d30253d295f1'
-GRAPH_ROUTE_SHA256 = '30c207a60ed8ffd6ee9b65ea658b4f98acd2c361b1cbef9a1b38ade3fe936721'
+NATIVE_ROUTE_SHA256 = '8138a5f103ca4d713f8bd98d2fc2790c2d4f15ad404a26cec5f31df3aeba183e'
+GRAPH_ROUTE_SHA256 = '06c1ef72c5b78f531ec8604cb168408311429bfc819de568fafcda6123582845'
 
 
 def run_agent(plan, setup, task_dir, attempt, cell, evidence):

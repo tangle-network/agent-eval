@@ -69,6 +69,10 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
         if revision != setup['revision']:
             raise d.Refusal(f'graph revision {revision!r} differs from the plan {setup["revision"]!r}')
         sh(f'mkdir -p {d.WORKDIR} {GRAPH_HOME}')
+        # Web tools run on the provider's side, outside the egress lock; every Claude Code node in this box reads
+        # the user settings deny list, so no node can search or fetch.
+        sh('mkdir -p "$HOME/.claude" && printf %s \'{"permissions":{"deny":["WebSearch","WebFetch"]}}\' '
+           '> "$HOME/.claude/settings.json"')
         for file in ('statement.txt', 'AGENT.md'):
             d.tangle('fs', 'upload', box_id, task_dir / 'environment' / file, f'{d.WORKDIR}/{file}', timeout=120)
         d.tangle('fs', 'upload', box_id, graph_file, f'{GRAPH_HOME}/graph.yaml', timeout=120)

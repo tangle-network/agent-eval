@@ -33,9 +33,26 @@ HARNESSES = {
                 # Web tools run on the provider's side, outside the egress lock; board cells have no internet.
                 '--disallowedTools WebSearch WebFetch'),
     },
+    # Codex on a ChatGPT subscription seat. The proxy swaps two placeholders for the seat's token and account id at
+    # chatgpt.com; the box writes an auth.json holding only those placeholders, so no usable token is in it.
+    'codex': {
+        'version': 'codex --version', 'stream': 'rollout.jsonl', 'custody_hosts': ['chatgpt.com'],
+        'binds': lambda ref: [
+            {'envName': 'CODEX_SEAT_TOKEN', 'secretRef': ref, 'presentation': {'type': 'bearer'},
+             'hosts': ['chatgpt.com'], 'placeholderFormat': 'jwt'},
+            {'envName': 'CODEX_SEAT_ACCOUNT', 'secretRef': ref,
+             'presentation': {'type': 'header', 'name': 'ChatGPT-Account-Id'}, 'hosts': ['chatgpt.com'],
+             'placeholderFormat': 'opaque'}],
+        'prepare': lambda f: (f"mkdir -p {f['home']}/codex && printf %s {shlex.quote(CODEX_SEAT_CONFIG)} > {f['home']}/codex/config.toml"
+                              f" && CODEX_HOME={f['home']}/codex python3 -c {shlex.quote(CODEX_SEAT_AUTH)}"),
+        'run': ('env CODEX_HOME={home}/codex codex exec --json --skip-git-repo-check '
+                '--dangerously-bypass-approvals-and-sandbox -m {model} -c model_reasoning_effort={effort} '
+                '"$(cat {home}/instruction.md)"'),
+        'collect': 'cat {home}/codex/sessions/*/*/*/rollout-*.jsonl > {home}/rollout.jsonl 2>/dev/null',
+    },
     # Codex on the Router's /v1/responses through a custom provider; its rollout file is the usage record
     # (one token_usage_record per model response, written as it lands), copied out after the CLI exits.
-    'codex': {
+    'codex-router': {
         'router': True, 'version': 'codex --version', 'stream': 'rollout.jsonl',
         'prepare': lambda f: (f"mkdir -p {f['home']}/codex && printf %s {shlex.quote(CODEX_CONFIG)} > {f['home']}/codex/config.toml"),
         'run': ('env CODEX_HOME={home}/codex codex exec --json --skip-git-repo-check '
@@ -55,6 +72,26 @@ HARNESSES = {
                     '2>/dev/null | python3 -c {export}; }} >> {home}/stream.jsonl'),
     },
 }
+
+CODEX_SEAT_CONFIG = '''# Web search runs on the provider's side, outside the egress lock; board cells have no internet.
+web_search = "disabled"
+# One agent per cell, as on the Router.
+[agents]
+enabled = false
+'''
+
+# auth.json from the proxy placeholders only (the env names avoid CODEX_ACCESS_TOKEN, which codex reads as an
+# agent identity token). The id token is an unsigned placeholder carrying only the access token's expiry.
+CODEX_SEAT_AUTH = '''import base64, json, os, time
+access, account = os.environ["CODEX_SEAT_TOKEN"], os.environ["CODEX_SEAT_ACCOUNT"]
+exp = json.loads(base64.urlsafe_b64decode(access.split(".")[1] + "=="))["exp"]
+claims = base64.urlsafe_b64encode(json.dumps({"sub": "sandbox-placeholder", "exp": exp}).encode()).decode().rstrip("=")
+path = os.path.join(os.environ["CODEX_HOME"], "auth.json")
+with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+    json.dump({"auth_mode": "chatgpt", "OPENAI_API_KEY": None, "tokens": {"id_token": "e30." + claims + ".placeholder",
+               "access_token": access, "refresh_token": "", "account_id": account},
+               "last_refresh": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, f)
+'''
 
 CODEX_CONFIG = f'''model_provider = "tangle"
 # Web search runs on the provider's side, outside the egress lock; board cells have no internet.
@@ -244,7 +281,7 @@ def opencode_stream(text):
             'finished': finished, 'resultSubtype': last, 'response': response[-2000:]}
 
 
-PARSERS = {'claude-code': claude_stream, 'codex': codex_rollout, 'opencode-glm': opencode_stream}
+PARSERS = {'claude-code': claude_stream, 'codex': codex_rollout, 'codex-router': codex_rollout, 'opencode-glm': opencode_stream}
 
 
 def run_native(d, plan, setup, task_dir, attempt, evidence):
@@ -273,8 +310,9 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
         if 'cliAuth' not in credential:
             raise d.Infra('seat resolution returned no subscription credential')
         secret = credential['cliAuth']['secretEnv']
-        custody = {'envName': harness['env'], 'secretRef': {'kind': 'secret-ref', 'key': secret},
-                   'presentation': {'type': 'bearer'}, 'hosts': harness['custody_hosts']}
+        ref = {'kind': 'secret-ref', 'key': secret}
+        custody = harness['binds'](ref) if harness.get('binds') else {
+            'envName': harness['env'], 'secretRef': ref, 'presentation': {'type': 'bearer'}, 'hosts': harness['custody_hosts']}
         hosts = list(route['hosts'])
         d.write(evidence / 'seat.json', {'backend': setup['harness'], 'provider': route['provider'],
                                          'account': credential['cliAuth']['account'], 'custody': 'proxy'})
