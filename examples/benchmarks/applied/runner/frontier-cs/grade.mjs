@@ -75,19 +75,24 @@ const code = await readFile(solution, 'utf8')
 if (!code.trim()) throw new Error('Missing candidate artifact')
 const id = await engine.submit(problem, 'cpp', code)
 const nativePath = join(submissionsStore.submissionPaths(id).subDir, 'result.json')
+// The judge writes result.json in place, so a read can see a partial file: frontier-cs-22's result passed 20 KiB
+// and three paid turns failed on JSON cut at byte 20480 (16 Dec). Poll until the whole file parses.
 let raw
+let native
 const deadline = Date.now() + Number(process.env.GRADE_POLL_MS ?? 180_000)
 while (Date.now() < deadline) {
   try {
     raw = await readFile(nativePath)
-    if (raw.length) break
+    if (raw.length) {
+      native = JSON.parse(raw)
+      break
+    }
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error
   }
   await new Promise((done) => setTimeout(done, 100))
 }
-if (!raw?.length) throw new Error('Timed out waiting for the independent verifier')
-const native = JSON.parse(raw)
+if (native === undefined) throw new Error('Timed out waiting for a complete result from the independent verifier')
 await writeFile(join(evidence, 'judge-result.json'), raw)
 await writeFile(join(evidence, 'go-judge-operations.json'), JSON.stringify(observations))
 const compiler = observations[0]

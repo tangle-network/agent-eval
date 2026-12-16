@@ -192,6 +192,8 @@ def session_usage(ndjson):
 
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
 LEDGER_SHA256 = 'acb575beac847fc8a0a982d1f097fac34a550c5ba9f53cba644da88ff97d8a12'
+FRONTIER_TASK_GRADER_SHA256 = '9d20873f2940cc9ad29788e10c33b46251746abac7f50f463657773f3be089e6'
+FRONTIER_GRADER_SHA256 = 'ac5bffd276380081f79f26742b7d457242a3cdc4fdca4b4eb62a377c71c02271'
 NATIVE_ROUTE_SHA256 = '977ff2f8c9aa3373db9a8df6cf1d560b3a53e800c42e71cdf9d48e9ef171edc4'
 HARDWARE_SHA256 = '8af3fd68dc5d6c043e4523fdfe4bece49c7bed67a0385c10f732be7b9bc2f63d'
 GRAPH_ROUTE_SHA256 = '3146af3fa044919115764e6c347afb21ebe5f5c7bb18e0128be1d0e35aad7e77'
@@ -345,9 +347,19 @@ def grade_frontier(task_dir, evidence, attempt):
         write(evidence / 'grade.json', grade)
         return grade
     started = time.monotonic()
+    # The task's own grade.mjs read the judge's result.json as soon as it was non-empty, which can be a partial
+    # file (frontier-cs-22 lost three graded turns on JSON cut at byte 20480, 16 Dec). The fixed copy beside this
+    # driver, pinned below, replaces exactly that known original; the judge, cases and scoring are unchanged, and
+    # task digests stay the same, so graded cells keep their keys.
+    task_grader = (task_dir / 'tests' / 'grade.mjs').read_bytes()
+    if hashlib.sha256(task_grader).hexdigest() != FRONTIER_TASK_GRADER_SHA256:
+        raise Refusal(f'{task_dir.name}: tests/grade.mjs is not the known original this driver replaces')
+    grader = Path(__file__).resolve().parent / 'frontier-cs' / 'grade.mjs'
+    if hashlib.sha256(grader.read_bytes()).hexdigest() != FRONTIER_GRADER_SHA256:
+        raise RuntimeError('frontier-cs/grade.mjs differs from the copy driver.py pins')
     with tarfile.open(evidence / 'grader.tar.gz', 'x:gz') as bundle:
-        for name in ('grade.mjs', 'run-grader.sh'):
-            bundle.add(task_dir / 'tests' / name, arcname=name, recursive=False)
+        bundle.add(grader, arcname='grade.mjs', recursive=False)
+        bundle.add(task_dir / 'tests' / 'run-grader.sh', arcname='run-grader.sh', recursive=False)
     name = f'{NAME_PREFIX}-grade-{attempt}'
     box = checked_box(['--name', name, '--environment', 'universal', '--runtime', 'firecracker', '--privilege', 'user',
                        '--bare', '--cpu', BOX_CPUS, '--memory', BOX_MEMORY_MB, '--disk', 10, '--lifetime',
@@ -372,7 +384,7 @@ def grade_frontier(task_dir, evidence, attempt):
         raise Infra('grader graded another problem')
     # The score is upstream's judge output, unchanged. Frontier-CS defines no solved or pass notion (README,
     # "Scoring principles": problems are averaged by score), so the record carries none.
-    grade = {**native, 'checkerSandboxId': box, 'graderWallMs': int(1000 * (time.monotonic() - started)),
+    grade = {**native, 'checkerSandboxId': box, 'graderWallMs': int(1000 * (time.monotonic() - started)), 'graderSha256': FRONTIER_GRADER_SHA256,
              'solved': None}
     write(evidence / 'grade.json', grade)
     return grade
