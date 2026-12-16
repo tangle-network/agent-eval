@@ -76,7 +76,7 @@ def write(path, document):
         handle.write('\n')
 
 
-def lock_egress(box_id, hosts, evidence):
+def lock_egress(box_id, hosts, evidence, role='agent'):
     """Strict egress without the platform's implicit domains (GitHub, PyPI): the CLI cannot set that."""
     key = json.loads((Path.home() / '.tangle/credentials.json').read_text())[PROFILE]
     policy = {'mode': 'strict', 'allowDomains': hosts, 'includeImplicitDomains': False}
@@ -94,7 +94,8 @@ def lock_egress(box_id, hosts, evidence):
                               'curl -s -m 8 -o /dev/null -w "%{http_code}" https://github.com/ || true', timeout=120).stdout)
     if probe.get('stdout', '').strip() not in ('', '000'):
         raise Infra('egress lock did not hold: github.com answered ' + probe['stdout'].strip())
-    write(evidence / 'egress.json', {'policy': applied, 'githubProbe': probe.get('stdout', '').strip() or '000'})
+    write(evidence / ('egress.json' if role == 'agent' else f'{role}-egress.json'),
+          {'policy': applied, 'githubProbe': probe.get('stdout', '').strip() or '000'})
 
 
 BOX_CPUS, BOX_MEMORY_MB = 2, 4096
@@ -315,7 +316,7 @@ def checked_box(create_args, evidence, role, cpus, memory, hosts=None, tries=3):
         write(evidence / 'checker-box.json', {'id': box, 'try': attempt_no})
         try:
             if hosts is not None:
-                lock_egress(box, hosts, evidence)
+                lock_egress(box, hosts, evidence, role)
             check_box(box, evidence, role, cpus=cpus, memory=memory)
             return box
         except Infra as error:
