@@ -65,7 +65,11 @@ HARNESSES = {
     'opencode-glm': {
         'router': True, 'version': 'opencode --version', 'tool_line': '"type":"tool_use"',
         'prepare': lambda f: f"printf %s {shlex.quote(json.dumps(opencode_config(f['model'])))} > {f['home']}/opencode.json",
-        'run': ('env OPENCODE_CONFIG={home}/opencode.json opencode run --format json --auto --title cell '
+        # OpenCode caps a request's output at 32k unless this is raised, whatever the model limit says; GLM's
+        # reasoning stopped there (finish reason length) before writing code. With it, one step reasoned 119k tokens.
+        'tag': ' · web off',
+        'run': ('env OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX=131072 OPENCODE_CONFIG={home}/opencode.json '
+                'opencode run --format json --auto --title cell '
                 '-m tangle/{model} --variant {effort} "$(cat {home}/instruction.md)"'),
         'collect': ('sid=$(grep -o -m1 \'"sessionID":"[^"]*"\' {home}/stream.jsonl | cut -d\'"\' -f4); '
                     '[ -n "$sid" ] && {{ printf "\\n"; env OPENCODE_CONFIG={home}/opencode.json opencode export "$sid" '
@@ -123,7 +127,10 @@ def opencode_config(model):
                                     # GLM's reasoning hit it (finish reason length) before writing any code.
                                     'models': {model: {'options': hosts, 'limit': {'context': 1048576, 'output': 131072}}},
                                     'options': {'apiKey': '{env:%s}' % ROUTER_ENV, 'baseURL': ROUTER}}},
-            'model': f'tangle/{model}', 'small_model': f'tangle/{model}', 'permission': 'allow',
+            # No web: OpenCode's websearch and webfetch tools would otherwise run (3 searches in a GLM cell).
+            'tools': {'websearch': False, 'webfetch': False},
+            'model': f'tangle/{model}', 'small_model': f'tangle/{model}',
+            'permission': {'*': 'allow', 'websearch': 'deny', 'webfetch': 'deny'},
             'autoupdate': False, 'share': 'disabled'}
 
 
@@ -304,7 +311,7 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
                                          'account': ROUTER_SECRET, 'custody': 'proxy'})
         box_id = json.loads(d.tangle('sandbox', 'create', '--name', name, *common, '--proxy-secret', json.dumps(custody),
                                      '--allow-domain', *hosts, timeout=300).stdout)['id']
-        suffix = NATIVE + ' · router'
+        suffix = NATIVE + ' · router' + harness.get('tag', '')
     else:
         route = {**d.ROUTES[setup['harness']], 'harness': setup['harness']}
         deadline = datetime.fromtimestamp(time.time() + wall + 1800, timezone.utc).isoformat().replace('+00:00', 'Z')
