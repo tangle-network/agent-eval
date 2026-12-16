@@ -473,6 +473,7 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
     # A box short of its CPUs is replaced before the agent starts, so a refusal costs box time and no model
     # spend. BOARD_AGENT_BOX_TRIES (default 1) sets how many boxes a cell may try, a minute apart.
     tries = int(os.environ.get('BOARD_AGENT_BOX_TRIES', '1'))
+    install_failed = False
     for try_no in range(1, tries + 1):
         box_id = create(name if try_no == 1 else f'{name}-{try_no}')
         d.write(evidence / 'agent-box.json', {'id': box_id, 'name': name, 'try': try_no})
@@ -488,7 +489,12 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
                     installed.write(json.dumps({'box': box_id, 'command': harness['install'], 'egress': opened,
                                                 'exit': status, 'seconds': round(time.monotonic() - begun, 1)}) + '\n')
                 if status != '0':
-                    raise d.Infra(f'harness install exit {status}')
+                    log = json.loads(d.tangle('exec', box_id, '--', 'sh', '-c', 'tail -c 300 /tmp/harness-install.log',
+                                              timeout=120, check=False).stdout or '{}').get('stdout', '')
+                    # Not a capacity fault: another box would fail the same way (16 Dec: five boxes, 421 from the
+                    # npm mirror), so the cell stops here instead of trying its next box.
+                    install_failed = True
+                    raise d.Infra(f'harness install exit {status}: {log.strip()[-300:]}')
             d.lock_egress(box_id, hosts, evidence)
             d.check_box(box_id, evidence, 'agent', cpus=cpus, memory=memory)
             break
@@ -499,7 +505,7 @@ def run_native(d, plan, setup, task_dir, attempt, evidence):
             for record in ('agent-box.json', 'agent-resources.json', 'egress.json'):
                 if (evidence / record).exists():
                     (evidence / record).rename(evidence / record.replace('.json', f'.refused-{try_no}.json'))
-            if try_no == tries:
+            if try_no == tries or install_failed:
                 raise
             time.sleep(60)
         except BaseException:
