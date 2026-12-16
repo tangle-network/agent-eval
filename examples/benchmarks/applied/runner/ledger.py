@@ -35,6 +35,25 @@ def cell_key(cell):
     return f"{cell['task']}__{cell['setup']}__r{cell['repetition']}" + ('__replay' if cell.get('replay') else '')
 
 
+def cell_digest(envelope, cell):
+    """The frozen inputs of one cell: suite, grader, limits and repetitions, its setup, its task's digest and the
+    driver. A graded cell is reused under any plan with the same inputs, so adding a setup or a task to a board
+    later never reruns or invalidates the cells already graded."""
+    plan = envelope['plan']
+    config = plan['config']
+    frozen = {key: config[key] for key in ('suite', 'grader', 'limits', 'repetitions') if key in config}
+    frozen['setup'] = next(s for s in config['setups'] if s['id'] == cell['setup'])
+    frozen['task'] = next(t for t in plan['tasks'] if t['id'] == cell['task'])
+    frozen['driverDigest'] = plan.get('driverDigest')
+    return 'sha256:' + hashlib.sha256(json.dumps(frozen, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def plan_cells(envelope):
+    plan = envelope['plan']
+    return [{'task': t['id'], 'setup': s['id'], 'repetition': r} for t in plan['tasks']
+            for s in plan['config']['setups'] for r in range(plan['config']['repetitions'])]
+
+
 def ledger_file(board):
     return RESULTS / LEDGERS / f'{board}.jsonl'
 
@@ -83,10 +102,10 @@ def list_usd(price, tokens):
 
 
 def prior(envelope, cell):
-    """The latest graded record for this sealed plan and cell whose stored artifacts still verify, or None."""
-    board, key = envelope['plan']['config']['id'], cell_key(cell)
+    """The latest graded record for this cell under the same frozen inputs whose artifacts still verify, or None."""
+    board, key, digest = envelope['plan']['config']['id'], cell_key(cell), cell_digest(envelope, cell)
     for row in reversed(rows(board)):
-        if row['outcome'] == 'graded' and row['configDigest'] == envelope['digest'] and row['cellKey'] == key:
+        if row['outcome'] == 'graded' and row['cellKey'] == key and row.get('cellDigest') == digest:
             home = Path(row['artifactDir'])
             if all((home / name).exists() and sha256(home / name) == digest
                    for name, digest in row['artifacts'].items() if name not in SKIP):
@@ -129,7 +148,8 @@ def record(envelope, cell, attempt, evidence, outcome, error=None):
     turn = read('agent-turn.json')
     row = {
         'at': datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
-        'board': board, 'configDigest': envelope['digest'], 'driverDigest': plan.get('driverDigest'),
+        'board': board, 'configDigest': envelope['digest'], 'cellDigest': cell_digest(envelope, cell),
+        'driverDigest': plan.get('driverDigest'),
         'cellKey': key, 'cell': cell, 'attempt': attempt, 'outcome': outcome, 'error': error,
         'task': cell['task'], 'setup': cell['setup'], 'repetition': cell['repetition'],
         'score': receipt.get('score'), 'submission': receipt.get('submission'),
@@ -185,7 +205,8 @@ def project(plan_file, cap):
     envelope = json.loads(Path(plan_file).read_text())
     plan = envelope['plan']
     board = plan['config']['id']
-    done = {r['cellKey'] for r in rows(board) if r['outcome'] == 'graded' and r['configDigest'] == envelope['digest']}
+    wanted = {cell_digest(envelope, c) for c in plan_cells(envelope)}
+    done = {r['cellKey'] for r in rows(board) if r['outcome'] == 'graded' and r.get('cellDigest') in wanted}
     spent = sum(r['listUsd'] or 0 for r in rows(board) if r['outcome'] == 'graded')
     # Measured means come from every graded cell in any ledger with the same setup id and model.
     means = {}
@@ -222,7 +243,8 @@ if __name__ == '__main__':
     elif command == 'status':
         envelope = json.loads(Path(sys.argv[2]).read_text())
         board = envelope['plan']['config']['id']
-        mine = [r for r in rows(board) if r['configDigest'] == envelope['digest']]
+        wanted = {cell_digest(envelope, c) for c in plan_cells(envelope)}
+        mine = [r for r in rows(board) if r.get('cellDigest') in wanted]
         graded = {r['cellKey'] for r in mine if r['outcome'] == 'graded'}
         total = len(envelope['plan']['tasks']) * len(envelope['plan']['config']['setups']) * envelope['plan']['config']['repetitions']
         print(json.dumps({'board': board, 'graded': len(graded), 'cells': total,
