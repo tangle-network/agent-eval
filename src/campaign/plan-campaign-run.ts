@@ -8,6 +8,7 @@ import {
 } from './cell-cache'
 import { buildCellSchedule, cellCachePath, stableCostTagsFor } from './cell-schedule'
 import { assertCampaignDesign, campaignSplitDigest } from './coverage'
+import type { CampaignMeasurement } from './measurement'
 import { resolveRunDir } from './run-dir'
 import { type CampaignStorage, createRunCostLedger, fsCampaignStorage } from './storage'
 import type { DispatchFn, JudgeConfig, Scenario } from './types'
@@ -34,6 +35,7 @@ export interface CampaignRunPlan {
 
 export interface PlanCampaignRunOptions<TScenario extends Scenario, TArtifact> {
   scenarios: TScenario[]
+  measurement?: CampaignMeasurement<TScenario, TArtifact>
   dispatch?: DispatchFn<TScenario, TArtifact>
   dispatchRef?: string
   judges?: JudgeConfig<TArtifact, TScenario>[]
@@ -77,6 +79,12 @@ export function planCampaignRun<TScenario extends Scenario, TArtifact>(
     scenarios: opts.scenarios,
     judges: (opts.judges ?? []) as unknown as JudgeConfig<unknown>[],
     dispatchRef: dispatchRefFor(opts.dispatch, opts.dispatchRef),
+    measurement: opts.measurement && {
+      path: opts.measurement.path,
+      ruler: opts.measurement.ruler,
+      harness: opts.measurement.harness,
+      assignments: opts.scenarios.map((s) => opts.measurement!.assignment(s)),
+    },
     seed,
     reps,
   })

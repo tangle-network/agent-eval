@@ -1,4 +1,6 @@
+import { TREATMENT_LAYERS } from '../analyst/finding-composition'
 import { ValidationError } from '../errors'
+import { LEDGER_HASH_PATTERN } from '../ledger-core/canonical'
 import {
   MEASUREMENT_ROW_FIELDS,
   MEASUREMENT_ROW_SCHEMA,
@@ -277,6 +279,21 @@ export function checkMeasurementRow(
     (key) => !(MEASUREMENT_ROW_FIELDS as readonly string[]).includes(key),
   )
   if (extra.length > 0) return fail(`a row has no field ${extra.map((k) => `'${k}'`).join(', ')}`)
+  if ('treatmentDigest' in fields || 'treatmentLayers' in fields || 'conditionsRef' in fields) {
+    if (
+      typeof fields.treatmentDigest !== 'string' ||
+      !LEDGER_HASH_PATTERN.test(fields.treatmentDigest)
+    )
+      return fail('treatmentDigest must identify the assigned definition')
+    if (
+      !Array.isArray(fields.treatmentLayers) ||
+      !fields.treatmentLayers.every((layer) => TREATMENT_LAYERS.includes(layer)) ||
+      new Set(fields.treatmentLayers).size !== fields.treatmentLayers.length
+    )
+      return fail('treatmentLayers must list distinct treatment layers')
+    if (typeof fields.conditionsRef !== 'string' || !fields.conditionsRef.trim())
+      return fail('conditionsRef must name the cell conditions receipt')
+  }
   const names = [
     'run',
     'path',
@@ -357,7 +374,7 @@ export function rowIdentity(row: MeasurementRow): string {
 /** The row with exactly the row's fields, in ledger order. */
 export function normalizeRow(row: MeasurementRow): MeasurementRow {
   return Object.fromEntries(
-    MEASUREMENT_ROW_FIELDS.map((key) => [key, row[key]]),
+    MEASUREMENT_ROW_FIELDS.filter((key) => row[key] !== undefined).map((key) => [key, row[key]]),
   ) as unknown as MeasurementRow
 }
 
@@ -415,6 +432,9 @@ export function measurementRow(
     run: row.run,
     path: row.path,
     candidate: row.candidate,
+    ...(row.treatmentDigest === undefined ? {} : { treatmentDigest: row.treatmentDigest }),
+    ...(row.treatmentLayers === undefined ? {} : { treatmentLayers: row.treatmentLayers }),
+    ...(row.conditionsRef === undefined ? {} : { conditionsRef: row.conditionsRef }),
     item: row.item,
     trial: row.trial ?? 0,
     split: row.split,

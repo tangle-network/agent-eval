@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
+import type { CampaignStorage } from '../campaign/storage'
 import { ValidationError } from '../errors'
 import { LockedJsonlAppender } from '../locked-jsonl-appender'
 import { checkMeasurementRow, checkRows, normalizeRow, rowIdentity } from './registry'
@@ -14,8 +15,14 @@ export interface MeasurementLedger {
   append(rows: readonly MeasurementRow[]): Promise<void>
 }
 
-export function openMeasurementLedger(file: string, registry: StageRegistry): MeasurementLedger {
-  const appender = new LockedJsonlAppender(file)
+export function openMeasurementLedger(
+  file: string,
+  registry: StageRegistry,
+  storage?: CampaignStorage,
+): MeasurementLedger {
+  const appender =
+    !storage || storage.kind === 'filesystem' ? new LockedJsonlAppender(file) : undefined
+  let bytes = storage && !appender ? Buffer.byteLength(storage.read(file) ?? '') : 0
   return {
     file,
     async append(rows) {
@@ -26,7 +33,15 @@ export function openMeasurementLedger(file: string, registry: StageRegistry): Me
           `measurement ledger ${file} refused the batch: ${(error as Error).message}`,
         )
       }
-      await appender.appendAll(rows.map(normalizeRow))
+      const normalized = rows.map(normalizeRow)
+      if (appender) await appender.appendAll(normalized)
+      else if (storage && normalized.length) {
+        const lines = normalized.map((row) => JSON.stringify(row)).join('\n') + '\n'
+        const next = storage.append(file, lines, bytes)
+        if (next === undefined)
+          throw new ValidationError(`measurement ledger ${file} changed before append`)
+        bytes = next
+      }
     },
   }
 }
