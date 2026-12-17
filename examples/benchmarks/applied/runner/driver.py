@@ -217,7 +217,7 @@ FRONTIER_TASK_GRADER_SHA256 = '9d20873f2940cc9ad29788e10c33b46251746abac7f50f463
 FRONTIER_GRADER_SHA256 = 'ac5bffd276380081f79f26742b7d457242a3cdc4fdca4b4eb62a377c71c02271'
 NATIVE_ROUTE_SHA256 = '9625c4af48c8ef3b5225c6ec3bab9701fcbc7e6cf0ab9ea1c2e90afabc66c9d8'
 HARDWARE_SHA256 = '8af3fd68dc5d6c043e4523fdfe4bece49c7bed67a0385c10f732be7b9bc2f63d'
-GRAPH_ROUTE_SHA256 = 'c10f22c70ce70c560d3d86da5bda9c4e4af2e464a0845b4bf3bfcd2063f141d1'
+GRAPH_ROUTE_SHA256 = '268733e3f64c25ff74f4f3267e8328ef7dc5cf3d318f09f109d6d5c7636b20c7'
 
 
 def run_agent(plan, setup, task_dir, attempt, cell, evidence):
@@ -504,6 +504,8 @@ def run_cell(plan, envelope, cell, attempt, evidence, request):
         'harnessRevision': agent['harnessRevision'], 'effort': plan['config']['limits']['effort'],
         'calls': agent['calls'], 'tokens': agent['tokens'], 'startedAt': agent['startedAt'],
         'endedAt': agent['endedAt'], 'agentWallMs': agent['agentWallMs'], 'score': grade['score'],
+        # The exact builds the box served (a plan pins releases; the graph route reports them).
+        **({'servedBuild': agent['servedBuild']} if agent.get('servedBuild') else {}),
         'solved': grade['solved'],
         'submission': json.loads((evidence / 'submission.json').read_text())['submission'],
     }

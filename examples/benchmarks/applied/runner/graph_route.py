@@ -30,6 +30,7 @@ import hashlib
 import os
 import io
 import json
+import re
 import shlex
 import tarfile
 import time
@@ -172,6 +173,27 @@ print(json.dumps(out))
 STALL_SECONDS = 300
 
 
+def release(version):
+    """The CLI release a `tangle --version` names, without a source build's suffix (0.23.550-src.<commit> -> 0.23.550).
+
+    The universal image's build of a release changes between image trains (17 Dec: 480b6a4f5a82, then beffa72f2604);
+    a plan pins the release, and each receipt records the exact build it was served (servedBuild)."""
+    return re.sub(r'-src\.[0-9a-f]+$', '', version.strip())
+
+
+def served_revision(setup, graph, graph_sha, tangle_version, harness_version, harness):
+    """The plan's revision when the box serves it, a different revision when only the served versions differ, or
+    None when the graph file differs (a runner or plan fault, never a box's)."""
+    plan = setup['revision']
+    if not plan.startswith(f'{graph} sha256:{graph_sha} · '):
+        return None
+    served = (f"{graph} sha256:{graph_sha} · tangle {release(tangle_version)} · {harness_version}"
+              + (' · router' if harness == 'codex' else ''))
+    # A plan sealed before release pinning names a build; it pins that build's release.
+    pinned = re.sub(r'( · tangle [^ ]+?)-src\.[0-9a-f]+( · )', r'\1\2', plan)
+    return plan if served == pinned else served
+
+
 def iso(ms):
     return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
 
@@ -284,10 +306,14 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
 
         version = 'codex --version' if harness == 'codex' else 'claude --version'
         versions = (sh(f'{cli} --version; {version}').get('stdout') or '').strip().splitlines()
-        revision = (f"{graph} sha256:{graph_sha} · tangle {versions[0]} · {versions[-1]}"
-                    + (' · router' if harness == 'codex' else ''))
+        served_build = {'tangle': versions[0], harness: versions[-1]}
+        revision = served_revision(setup, graph, graph_sha, versions[0], versions[-1], harness)
+        if revision is None:
+            raise d.Refusal(f'graph {graph} sha256:{graph_sha} differs from the plan {setup["revision"]!r}')
         if revision != setup['revision']:
-            raise d.Refusal(f'graph revision {revision!r} differs from the plan {setup["revision"]!r}')
+            # The image, not the setup, moved: another box may serve the pinned version, and the wave goes on.
+            raise d.Infra(f'served tangle {versions[0]} · {versions[-1]} is outside the plan {setup["revision"]!r}')
+        (evidence / 'served-build.json').write_text(json.dumps(served_build) + '\n')
         sh(f'mkdir -p {workdir} {GRAPH_HOME}')
         if harness == 'codex':
             node_env += jailed_ca_env(d, sh, outer_proxy_refusals(d, sh, evidence))
@@ -448,7 +474,7 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
         # A Router node reports the provider-qualified id the route sent (openai/<model>) or the bare one.
         served = setup['model'] if models and all(m in (setup['model'], model) for m in models) else ','.join(sorted(models))
         return {
-            'sandboxId': box_id, 'servedModel': served, 'harnessRevision': revision,
+            'sandboxId': box_id, 'servedModel': served, 'harnessRevision': revision, 'servedBuild': served_build,
             'billing': 'router' if harness == 'codex' else 'subscription',
             'startedAt': iso(started_ms), 'endedAt': iso(ended_ms), 'agentWallMs': max(1, agent_ms),
             'calls': calls, 'tokens': tokens,
