@@ -1,0 +1,63 @@
+{
+ "id": "frontier-cs-algorithmic-pilot-20261216",
+ "suite": {
+  "id": "frontier-cs-algorithmic",
+  "name": "Frontier-CS algorithmic",
+  "description": "179 open-ended algorithmic problems (C++), each scored 0 to 100 by its own checker against a reference of 60.",
+  "revision": "1448ced602870ff2470080203aa5680cbbfebed7",
+  "source": "https://github.com/FrontierCS/Frontier-CS",
+  "contamination": "Test cases public since 2026-05-26; agents ran with strict egress (model hosts only) and no test data or graded feedback in the box.",
+  "metric": {
+   "label": "Mean score",
+   "format": "number",
+   "min": 0,
+   "max": 100,
+   "reference": 60
+  },
+  "frontier": {
+   "label": "Opus 5.5 (high), one-shot, published",
+   "score": 56.52,
+   "url": "https://github.com/FrontierCS/Frontier-CS/blob/1448ced602870ff2470080203aa5680cbbfebed7/results/README.md",
+   "date": "2026-10-18"
+  }
+ },
+ "grader": {
+  "label": "Frontier-CS judge (go-judge 1.11.1, upstream checkers) in a separate Sandbox",
+  "category": "verification",
+  "pass": "score >= 60 (reference level)",
+  "revision": "1448ced602870ff2470080203aa5680cbbfebed7",
+  "url": "https://github.com/FrontierCS/Frontier-CS/tree/1448ced602870ff2470080203aa5680cbbfebed7/algorithmic/judge"
+ },
+ "limits": {
+  "calls": 2000,
+  "wallSeconds": 1800,
+  "effort": "high"
+ },
+ "repetitions": 1,
+ "setups": [
+  {
+   "id": "claude-code-opus-5-5",
+   "label": "Claude Code \u00b7 Opus 5.5",
+   "harness": "claude-code",
+   "model": "claude-opus-5-5",
+   "revision": "2.1.332 (Claude Code)",
+   "price": {
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "asOf": "2026-12-16",
+    "input": 4,
+    "cacheRead": 0.2,
+    "cacheWrite": 5,
+    "output": 20
+   }
+  }
+ ],
+ "taskIds": [
+  "frontier-cs-1",
+  "frontier-cs-2"
+ ],
+ "purpose": "pilot",
+ "bootstrap": {
+  "seed": 20261216,
+  "resamples": 10000
+ }
+}
