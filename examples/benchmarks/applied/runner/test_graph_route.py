@@ -26,9 +26,10 @@ class Refusal(Exception):
     pass
 
 
-def fake_driver(versions, models):
+def fake_driver(versions, models, refusals=None, out=None):
     """A driver module whose platform calls are recorded and answered like a box that runs a two-node graph."""
     calls, uploads = [], {}
+    run_out = out or {'runId': 'run-1', 'status': 'completed', 'text': 'reviewed'}
 
     def tangle(*args, timeout=600, check=True):
         args = [str(a) for a in args]
@@ -38,10 +39,13 @@ def fake_driver(versions, models):
             out = json.dumps({'id': 'box-1'})
         elif args[0] == 'exec':
             command = args[-1]
-            if '--version' in command:
+            if '"refusals"' in command:
+                out = json.dumps({'stdout': json.dumps({'httpsProxy': True, 'envNames': ['HTTPS_PROXY'], 'caTrust': {},
+                                                        'refusals': refusals or {'127.0.0.1': 403, 'localhost': 403}})})
+            elif '--version' in command:
                 out = json.dumps({'stdout': versions})
             elif command.endswith('/exit 2>/dev/null || true'):
-                out = json.dumps({'stdout': '0\n'})
+                out = json.dumps({'stdout': '1\n' if 'error' in run_out else '0\n'})
             elif '/started' in command and '/ended' in command:
                 out = json.dumps({'stdout': '1000\n61000\n'})
             else:
@@ -51,11 +55,13 @@ def fake_driver(versions, models):
         elif args[:2] == ['fs', 'download']:
             target, remote = Path(args[-1]), args[-2]
             if remote.endswith('/out.json'):
-                target.write_text(json.dumps({'runId': 'run-1', 'status': 'completed', 'text': 'reviewed'}))
+                target.write_text(json.dumps(run_out))
             elif remote.endswith('/inspect.json'):
-                nodes = [{'id': n, 'label': n, 'status': 'settled', 'model': models[0],
-                          'providerModel': {'models': models},
-                          'usage': {'freshInput': 10, 'cacheRead': 5, 'cacheWrite': 0, 'output': 7, 'tokensKnown': True}}
+                used = 'error' not in run_out
+                nodes = [{'id': n, 'label': n, 'status': 'settled' if used else 'failed', 'model': models[0],
+                          'providerModel': {'models': models if used else []},
+                          'usage': {'freshInput': 10, 'cacheRead': 5, 'cacheWrite': 0, 'output': 7, 'tokensKnown': True}
+                          if used else {}}
                          for n in ('solver', 'reviewer')]
                 target.write_text(json.dumps({'pursuit': {'nodes': nodes, 'runs': [{'targets': {}}]}}))
             elif remote.endswith('/run.tar.gz'):
@@ -94,8 +100,8 @@ def graph_sha(name):
 
 
 class GraphRoute(unittest.TestCase):
-    def run_graph(self, setup, versions, models):
-        d, calls, uploads = fake_driver(versions, models)
+    def run_graph(self, setup, versions, models, **fake):
+        d, calls, uploads = fake_driver(versions, models, **fake)
         with tempfile.TemporaryDirectory() as tmp:
             task_dir, evidence = Path(tmp, 'task'), Path(tmp, 'evidence')
             (task_dir / 'environment').mkdir(parents=True)
@@ -127,6 +133,7 @@ class GraphRoute(unittest.TestCase):
         self.assertIn('TANGLE_API_KEY="$BOARD_ROUTER_KEY" ', runner)
         self.assertIn('CODEX_TANGLE_ROUTER_URL=https://router.tangle.tools/v1 ', runner)
         self.assertIn('BRIDGE_SUBSCRIPTIONS_ONLY=0 ', runner)
+        self.assertIn('BRIDGE_JAIL_OUTER_PROXY_ENFORCED=1 ', runner)
         self.assertIn('--seat codex/openai/gpt-6.3-astra@high ', runner)
         self.assertNotIn('CLAUDE_CODE_OAUTH_TOKEN', runner)
         config = next(c[-1] for c in calls if c[0] == 'exec' and '/codex/config.toml' in c[-1])
@@ -158,6 +165,26 @@ class GraphRoute(unittest.TestCase):
                  'revision': f"solve-review-codex sha256:{'0' * 64} · tangle 0.23.550 · codex-cli 0.169.0 · router"}
         with self.assertRaises(Refusal):
             self.run_graph(setup, '0.23.550\ncodex-cli 0.169.0\n', ['openai/gpt-6.3-astra'])
+
+    CODEX = {'id': 'graph-codex', 'harness': 'agent-runtime-graph', 'model': 'gpt-6.3-astra',
+             'revision': f"solve-review-codex sha256:{graph_sha('solve-review-codex')} · tangle 0.23.550 · "
+                         'codex-cli 0.169.0 · router'}
+
+    def test_a_custody_proxy_that_does_not_refuse_private_destinations_stops_the_cell(self):
+        with self.assertRaises(Refusal):
+            self.run_graph(self.CODEX, '0.23.550\ncodex-cli 0.169.0\n', ['openai/gpt-6.3-astra'],
+                           refusals={'127.0.0.1': 200, 'localhost': 403})
+
+    def test_a_node_lost_to_the_platform_is_infrastructure_not_a_graded_zero(self):
+        # The 17 Dec proof's graph-out.json shape: the Bridge refused the jailed spawn.
+        failed = {'ok': False, 'error': {'code': 'GRAPH_RUN_FAILED', 'runId': 'run-1', 'subject': {'node': 'solver'},
+                                         'runtimeFailure': {'code': 'transport', 'owner': 'platform',
+                                                            'cause': 'cli-bridge 500: host HTTPS_PROXY requires ...'}}}
+        with self.assertRaisesRegex(Infra, 'lost a node to the platform'):
+            self.run_graph(self.CODEX, '0.23.550\ncodex-cli 0.169.0\n', ['openai/gpt-6.3-astra'], out=failed)
+        failed['error'].pop('runtimeFailure')
+        with self.assertRaisesRegex(Infra, 'no model usage'):
+            self.run_graph(self.CODEX, '0.23.550\ncodex-cli 0.169.0\n', ['openai/gpt-6.3-astra'], out=failed)
 
     def test_node_harness_declarations(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -22207,9 +22207,12 @@ async function loadReceipt(p, c) {
 }
 function execute3(file2, args) {
   return new Promise((done, reject) => {
-    const child = spawn(file2, args, { stdio: "ignore" });
+    const child = spawn(file2, args, { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => stderr = (stderr + chunk).slice(-2e3));
     child.once("error", reject);
-    child.once("close", (code) => done(code ?? 1));
+    child.once("close", (code) => done({ code: code ?? 1, reason: stderr.trim() }));
   });
 }
 async function exists(file2) {
@@ -22228,10 +22231,10 @@ async function attemptCell(p, c, driver, directory, retries) {
     await mkdir2(dir, { recursive: true, mode: 448 });
     const request = join3(dir, "request.json");
     await atomic(request, { cell: c, planFile: join3(run, "plan.json"), directory, attempt: id });
-    const code = await execute3(driver, [request, dir]);
-    await atomic(join3(dir, "exit.json"), { code });
+    const { code, reason } = await execute3(driver, [request, dir]);
+    await atomic(join3(dir, "exit.json"), { code, reason });
     if (code === 75) continue;
-    if (code !== 0) throw Error("driver refused cell, exit " + code + ", attempt " + id);
+    if (code !== 0) throw Error("driver refused cell, exit " + code + ", attempt " + id + ": " + reason.slice(-500));
     const r = admit(p, c, await json2(join3(dir, "receipt.json")));
     await verifyFiles(dir, r);
     await atomic(join3(slot(c), "accepted.json"), { attempt: id, digest: seal(r) });

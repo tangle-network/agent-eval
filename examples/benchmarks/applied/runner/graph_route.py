@@ -16,6 +16,11 @@ every node of a graph runs the same one, under the setup's model and the board's
   a proxy-custody placeholder for the lead's Router key, swapped at router.tangle.tools. The graph file's
   sha256 is in the revision, so changing a node's harness changes the sealed setup.
 
+The revision names the box's own `tangle --version` and harness version, which the image decides (the universal
+image served `0.23.550-src.480b6a4f5a82` on 17 Dec). A setup learns them from its first attempt: the route refuses
+before any node starts and names the served revision, which grid keeps in the attempt's exit.json reason. Copy it
+into the config and reseal; configs/frontier-codex-graph-proof.json carries the 17 Dec value.
+
 A suite with a Layout (hardware-bench) runs in its task image instead of the universal one, with the Layout's
 CPUs, memory, PATH, rebase, upload and collect. A custom image carries no `tangle`: before the egress lock the
 box runs the CLI's published installer at a pinned version (TANGLE_CLI_VERSION below), the same way a user
@@ -73,6 +78,55 @@ def node_harness(graph_file):
     return harness
 
 
+# The Bridge's outer-proxy check, run in the box: CONNECT through HTTPS_PROXY to private destinations must get
+# 403 from the proxy's policy. Prints status codes and env names only; the proxy URL can carry credentials.
+OUTER_PROXY_PROBE = shlex.quote('''import base64, json, os, re, socket, urllib.parse
+raw = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or ""
+names = sorted(k for k in os.environ if re.search("PROXY|CERT|_CA", k, re.I))
+codes = {}
+if raw:
+    url = urllib.parse.urlsplit(raw)
+    auth = ""
+    if url.username or url.password:
+        pair = urllib.parse.unquote(url.username or "") + ":" + urllib.parse.unquote(url.password or "")
+        auth = "Proxy-Authorization: Basic " + base64.b64encode(pair.encode()).decode() + "\\r\\n"
+    for host in ("127.0.0.1", "localhost"):
+        try:
+            with socket.create_connection((url.hostname, url.port or 80), timeout=10) as s:
+                s.sendall(("CONNECT %s:443 HTTP/1.1\\r\\nHost: %s:443\\r\\n%s\\r\\n" % (host, host, auth)).encode())
+                head = s.recv(4096).decode("latin1")
+            m = re.match(r"HTTP/1\\.[01] (\\d{3}) ", head)
+            codes[host] = int(m.group(1)) if m else head[:40]
+        except OSError as e:
+            codes[host] = type(e).__name__
+# A jailed child gets no SSL_CERT_FILE or NODE_EXTRA_CA_CERTS (cli-bridge OPERATOR_TRANSPORT_ENV_KEYS): it trusts
+# the custody proxy only if the system bundle holds the CA the box names.
+system = ""
+for path in ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"):
+    if os.path.isfile(path):
+        system += open(path).read()
+pem = re.compile("-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----")
+trust = {}
+for name in ("SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+    path = os.environ.get(name)
+    if path and os.path.isfile(path):
+        blocks = [re.sub(r"\\s", "", b) for b in pem.findall(open(path).read())]
+        flat = re.sub(r"\\s", "", system)
+        trust[name] = {"certs": len(blocks), "inSystemBundle": sum(b in flat for b in blocks)}
+print(json.dumps({"httpsProxy": bool(raw), "refusals": codes, "envNames": names, "caTrust": trust}))
+''')
+
+
+def outer_proxy_refusals(d, sh, evidence):
+    """Record whether the box's HTTPS_PROXY refuses private destinations, as the Bridge's relay will require."""
+    probe = json.loads((sh(f'python3 -c {OUTER_PROXY_PROBE}').get('stdout') or '{}').strip() or '{}')
+    d.write(evidence / 'outer-proxy.json', probe)
+    if probe.get('httpsProxy') and set(probe.get('refusals', {}).values()) != {403}:
+        # Not transient: every box of this kind has the same proxy, and the Bridge would refuse each node.
+        raise d.Refusal(f"custody proxy does not refuse private destinations with 403: {probe.get('refusals')}")
+    return probe
+
+
 def iso(ms):
     return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
 
@@ -112,7 +166,13 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
                                          'custody': 'proxy'})
         node_env = (f'CODEX_HOME={GRAPH_HOME}/codex CODEX_TANGLE_ROUTER_URL={ROUTER} TANGLE_API_KEY="${ROUTER_ENV}" '
                     # Per-token Router routes run only with the Bridge's subscription-only admission off.
-                    'BRIDGE_SUBSCRIPTIONS_ONLY=0 ')
+                    'BRIDGE_SUBSCRIPTIONS_ONLY=0 '
+                    # The custody proxy is the box's HTTPS_PROXY, and the jail's egress relay dials through it. The
+                    # Bridge accepts an outer proxy only when declared enforcing, and then verifies it itself: its
+                    # relay CONNECTs to 127.0.0.1:443 and localhost:443 and refuses to start unless both get 403
+                    # (cli-bridge src/jail/egress-relay.ts startRelay). outer_proxy_refusals() records the same
+                    # probe before the graph starts.
+                    'BRIDGE_JAIL_OUTER_PROXY_ENFORCED=1 ')
     else:
         model = setup['model']
         route = {**d.ROUTES[harness], 'harness': harness}
@@ -185,6 +245,7 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
             raise d.Refusal(f'graph revision {revision!r} differs from the plan {setup["revision"]!r}')
         sh(f'mkdir -p {workdir} {GRAPH_HOME}')
         if harness == 'codex':
+            outer_proxy_refusals(d, sh, evidence)
             # The Bridge seeds each jailed Codex node's home from this config.toml: no web search, and no
             # multi-agent tools, which the Router refuses to fund (native_route.CODEX_CONFIG).
             sh(f'mkdir -p {GRAPH_HOME}/codex && printf %s {shlex.quote(GRAPH_CODEX_CONFIG)} > {GRAPH_HOME}/codex/config.toml')
@@ -285,9 +346,15 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
             'targets': ((pursuit.get('runs') or [{}])[0]).get('targets')})
         # A node lost to the provider (graph-probe a1: a retained-session fault ended the run before the
         # solver's revision) is a harness failure, not the setup's outcome: the grid re-runs the cell.
+        # A node lost to the platform (proof 17 Dec: the Bridge refused the jailed Codex spawn, cli-bridge 500) is
+        # the same: an infrastructure outcome, never a graded 0. So is a run no model answered.
         failure = (out.get('error') or {}).get('runtimeFailure') or {}
-        if exit_code != 0 and failure.get('owner') == 'provider':
-            raise d.Infra(f"graph run {run_id} lost a node to the provider: {failure.get('code')}")
+        if exit_code != 0 and failure.get('owner') in ('provider', 'platform'):
+            raise d.Infra(f"graph run {run_id} lost a node to the {failure['owner']}: {failure.get('code')}: "
+                          + str(failure.get('cause') or '')[-300:])
+        if not models or not any(tokens.values()):
+            raise d.Infra(f'graph run {run_id} exit {exit_code} has no model usage: '
+                          + json.dumps(out.get('error') or out.get('status'))[-300:])
         candidate = evidence / 'candidate'
         if layout:
             if not layout.collect(d, box_id, sh, evidence):
