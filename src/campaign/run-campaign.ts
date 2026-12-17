@@ -24,6 +24,7 @@ import {
   type ExecuteCellResult,
   executeCell,
 } from './execute-cell'
+import { type CampaignMeasurement, campaignMeasurements } from './measurement'
 import { resolveRunDir } from './run-dir'
 import { type CampaignStorage, createRunCostLedger, fsCampaignStorage } from './storage'
 import type {
@@ -45,6 +46,7 @@ export {
 } from './plan-campaign-run'
 
 export interface RunCampaignOptions<TScenario extends Scenario, TArtifact> {
+  measurement?: CampaignMeasurement<TScenario, TArtifact>
   scenarios: TScenario[]
   dispatch: DispatchFn<TScenario, TArtifact>
   /** Abort active dispatches when the owning operation is cancelled. */
@@ -349,6 +351,12 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
     scenarios: opts.scenarios,
     judges: judges as unknown as JudgeConfig<unknown>[],
     dispatchRef: dispatchRefFor(opts.dispatch, opts.dispatchRef),
+    measurement: opts.measurement && {
+      path: opts.measurement.path,
+      ruler: opts.measurement.ruler,
+      harness: opts.measurement.harness,
+      assignments: opts.scenarios.map((s) => opts.measurement!.assignment(s)),
+    },
     seed,
     reps,
   })
@@ -413,6 +421,15 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
   if (opts.signal?.aborted) campaignAbort.abort(opts.signal.reason)
   else opts.signal?.addEventListener('abort', onOwnerAbort, { once: true })
   const campaignSignal = campaignAbort.signal
+  const measurements = campaignMeasurements({
+    runDir: opts.runDir,
+    invocation: runAttemptId,
+    manifestHash,
+    storage,
+    dispatchRef: dispatchRefFor(opts.dispatch, opts.dispatchRef),
+    measurement: opts.measurement,
+  })
+  artifactsByPath['measurements/rows.jsonl'] = measurements.file
   const cellsRef = cells
   let firstLaneFailure: { cause: unknown } | undefined
   let firstCellFailure: CellFailure | undefined
@@ -455,6 +472,7 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
             if (!result.retry) break
             attempt += 1
           }
+          await measurements.record(result.cell, slot.scenario, now().toISOString())
           cellsRef.push(result.cell)
           await opts.onCellSettled?.(result.cell, slot.scenario)
           if (opts.labeledStore && opts.labeledStore !== 'off' && !result.cell.error) {

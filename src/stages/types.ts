@@ -1,3 +1,6 @@
+import type { TreatmentLayer } from '../analyst/finding-composition'
+import type { LedgerHash } from '../ledger-core/canonical'
+
 /**
  * Stages, paths and the one measurement row.
  *
@@ -110,6 +113,9 @@ export interface MeasurementRow {
   path: string
   /** The configuration under measurement: a revision, a prompt, a voice. The keep rule pairs two candidates. */
   candidate: string
+  treatmentDigest?: LedgerHash
+  treatmentLayers?: TreatmentLayer[]
+  conditionsRef?: string
   /** The benchmark item measured. Rows of one item and candidate are averaged before any pairing. */
   item: string
   /** Which repeat of the item this is within the run, from 0. A trial is a run and a trial number, so runs that each
@@ -148,6 +154,9 @@ export const MEASUREMENT_ROW_FIELDS = [
   'run',
   'path',
   'candidate',
+  'treatmentDigest',
+  'treatmentLayers',
+  'conditionsRef',
   'item',
   'trial',
   'split',

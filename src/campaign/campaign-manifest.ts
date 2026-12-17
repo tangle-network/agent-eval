@@ -9,6 +9,7 @@ import type { DispatchFn, JudgeConfig, Scenario } from './types'
 export function computeManifestHash<TScenario extends Scenario, TArtifact>(input: {
   scenarios: TScenario[]
   judges: JudgeConfig<TArtifact, TScenario>[]
+  measurement?: { path: string; ruler: string; harness: string; assignments: readonly unknown[] }
   dispatchRef: string
   seed: number
   reps: number
@@ -21,6 +22,7 @@ export function computeManifestHash<TScenario extends Scenario, TArtifact>(input
       version: judgeVersionFor(judge),
     })),
     dispatch: input.dispatchRef,
+    ...(input.measurement ? { measurement: input.measurement } : {}),
     seed: input.seed,
     reps: input.reps,
   })

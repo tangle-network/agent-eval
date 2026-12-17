@@ -853,6 +853,7 @@ export {
   searchNodeStages,
   searchReportedEstimates,
 } from './estimate-node'
+export type { CampaignMeasurement } from './measurement'
 export {
   formatNoiseFloor,
   isNoiseFloorSearch,
