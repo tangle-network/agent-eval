@@ -844,6 +844,13 @@ export {
 
 // ── Noise floor, pooled estimates and the screen's random-promotion share ──
 
+export type { MeasurementSuite, SuiteItem, SuiteTreatment } from '../suite/definition'
+export {
+  fixtureHost,
+  replayMeasurementSuite,
+  runMeasurementSuite,
+  type SuiteHost,
+} from '../suite/run'
 export { SEARCH_RANDOM_PROMOTION_RULE, searchRandomPromotionDrawn } from './allocation'
 export {
   type SearchNodeStage,

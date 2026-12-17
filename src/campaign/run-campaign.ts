@@ -415,21 +415,22 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
     })
   }
 
+  const measurements = campaignMeasurements({
+    runDir: opts.runDir,
+    invocation: runAttemptId,
+    scenarios: opts.scenarios,
+    storage,
+    dispatchRef: dispatchRefFor(opts.dispatch, opts.dispatchRef),
+    measurement: opts.measurement,
+  })
+  artifactsByPath['measurements/rows.jsonl'] = measurements.file
+
   // Concurrency-limited execution.
   const campaignAbort = new AbortController()
   const onOwnerAbort = (): void => campaignAbort.abort(opts.signal?.reason)
   if (opts.signal?.aborted) campaignAbort.abort(opts.signal.reason)
   else opts.signal?.addEventListener('abort', onOwnerAbort, { once: true })
   const campaignSignal = campaignAbort.signal
-  const measurements = campaignMeasurements({
-    runDir: opts.runDir,
-    invocation: runAttemptId,
-    manifestHash,
-    storage,
-    dispatchRef: dispatchRefFor(opts.dispatch, opts.dispatchRef),
-    measurement: opts.measurement,
-  })
-  artifactsByPath['measurements/rows.jsonl'] = measurements.file
   const cellsRef = cells
   let firstLaneFailure: { cause: unknown } | undefined
   let firstCellFailure: CellFailure | undefined

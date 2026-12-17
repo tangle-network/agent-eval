@@ -19,7 +19,7 @@
  * <method> is one of: judge, listRubrics, version. When omitted, the
  * stdin payload must be a full {method, params} envelope.
  */
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { runAnalystBenchmarkCommand } from './analyst/benchmark-command'
 import { resolveCliLlmConfig } from './cli-config'
 import { runProcedureRegistryCommand } from './procedure-registry/command'
@@ -28,6 +28,7 @@ import { runRealWorkCommand } from './real-work/command'
 import { runRolloutReleaseCli } from './rollout/release/hf-dataset'
 import { runSearchCommand } from './search-command'
 import { runSkillUsageCommand } from './skill-usage/command'
+import { replayMeasurementSuite, runMeasurementSuite } from './suite/run'
 import { runSupervisorRunCommand } from './supervisor-run/report-command'
 import { handleVersion } from './wire/handlers'
 import { buildOpenApi } from './wire/openapi'
@@ -77,6 +78,10 @@ function parseArgs(argv: string[]): Args {
 const HELP = `agent-eval: evaluation RPC and HTTP server.
 
 Commands:
+  run <suite.json> [--out directory]
+        Measure assigned items and controls. Writes the suite, ledger and report to a fresh run directory.
+  replay <directory>
+        Recompute the report from the stored suite and measurement ledger.
   serve [--port 5005] [--host 127.0.0.1]
         Start the HTTP server. POST /v1/judge, GET /v1/rubrics, GET /v1/version, GET /openapi.json.
   rpc <method>
@@ -161,6 +166,21 @@ async function main(): Promise<number> {
   }
 
   switch (command) {
+    case 'run':
+    case 'replay': {
+      if (positional.length !== 1) throw new Error(`${command} requires one path`)
+      const path = positional[0]!
+      const result =
+        command === 'replay'
+          ? replayMeasurementSuite(path)
+          : await runMeasurementSuite(
+              JSON.parse(readFileSync(path, 'utf8')),
+              flags.out ?? 'eval-runs',
+            )
+      process.stdout.write(`${JSON.stringify(result)}\n`)
+      const report = 'report' in result ? result.report : result
+      return report.controls.some((c) => c.status === 'refused') ? 2 : 0
+    }
     case 'serve': {
       const port = parsePort(flags.port ?? '5005')
       const host = flags.host ?? '127.0.0.1'
@@ -248,6 +268,8 @@ async function main(): Promise<number> {
 }
 
 const FLAGS_BY_COMMAND: Record<string, ReadonlySet<string>> = {
+  run: new Set(['help', 'out']),
+  replay: new Set(['help']),
   serve: new Set(['help', 'host', 'port']),
   rpc: new Set(['help']),
   'rpc-batch': new Set(['help']),
