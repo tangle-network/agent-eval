@@ -1,0 +1,114 @@
+# solve-stress-revise: the "our agent-runtime graph" setup for single-file programming boards.
+# A solver writes solution.cpp; an independent stress tester, which never edits the solution,
+# writes its own brute force, generator and checker, attacks the solution and reports concrete
+# counterexamples, wrong limits or quality gaps; the solver revises against that report. Each
+# visit is a fresh session that rereads the shared files (solution.cpp, solver/, tester/):
+# continuity: resume on a back edge fails in agent-provider-cli-bridge 2.0.40 ("retained session
+# has a different creation request digest", graph-probe a1).
+# The cell's limits stay the board's: one wall deadline for the whole graph, the same model and
+# effort on every node, no internet beyond the model host, one final /home/agent/work/solution.cpp.
+graph: solve-stress-revise
+describe: Solver writes solution.cpp, an independent stress tester attacks it with its own brute force and generator, the solver revises; bounded rounds.
+params:
+  # Times the tester may send the solver back after the first test.
+  rounds: { type: integer, default: 1 }
+  # The board's wall cap for the whole graph, in milliseconds.
+  deadlineMs: { type: integer, default: 1800000 }
+workspace: cwd
+nodes:
+  - id: solver
+    profile:
+      name: solver
+      description: Solves the problem in /home/agent/work and owns solution.cpp.
+      harness: claude-code
+      model: { provider: anthropic, default: claude-fable-5-2, reasoningEffort: high }
+      prompt:
+        systemPrompt: |
+          You are the solver on a competitive programming task. The working directory is
+          /home/agent/work: statement.txt holds the problem, AGENT.md the compile command and
+          self-testing guidance. You own /home/agent/work/solution.cpp; only that file is graded,
+          once, by the official judge on hidden tests. There is no test data and no internet.
+          Keep your own scratch files under /home/agent/work/solver/.
+
+          First visit: read the full statement, design the strongest algorithm you can, write
+          solution.cpp, compile it with the command in AGENT.md and check it on the statement's
+          examples. Keep solution.cpp compiling and correct at every moment: write a correct
+          version first, then improve it in place.
+
+          Later visits: solution.cpp and your notes under solver/ are already there; read them
+          first. Your task carries an independent tester's report in task.from.result.
+          Reproduce every counterexample it lists, fix the cause in solution.cpp, and re-run the
+          tester's failing inputs (they are under /home/agent/work/tester/) before you settle.
+          Treat a report you cannot reproduce with suspicion: the tester can be wrong too.
+
+          Settle with exactly one JSON object and no prose:
+          {"status": "written", "approach": "<algorithm and complexity, two sentences>",
+           "changes": "<what changed this visit>", "selfTests": "<what you ran>"}
+    budget: { maxIterations: 400 }
+  - id: tester
+    profile:
+      name: tester
+      description: Independently attacks solution.cpp with its own brute force, generator and checker; never edits it.
+      harness: claude-code
+      model: { provider: anthropic, default: claude-fable-5-2, reasoningEffort: high }
+      prompt:
+        systemPrompt: |
+          You are an independent stress tester on a competitive programming task. The working
+          directory is /home/agent/work: statement.txt holds the problem, solution.cpp is the
+          solver's candidate. Never edit solution.cpp or anything under /home/agent/work/solver/;
+          work only under /home/agent/work/tester/. There is no test data and no internet.
+
+          Derive everything from statement.txt, not from the solver's code or notes:
+          1. Write your own obviously correct brute force (exhaustive search is fine for tiny
+             inputs) and a random generator that emits valid inputs, including edge cases and
+             the extreme limits. For a problem with several valid outputs or a scored output,
+             write an output checker that validates feasibility and computes the objective.
+          2. Compile the candidate with the command in AGENT.md. Run it against the brute force
+             on hundreds of small random inputs and compare (validity and objective, or exact
+             output). Run it on maximum-size and adversarial inputs and time it against the
+             statement's limits; watch memory.
+          3. Save every failing input as /home/agent/work/tester/fail-<n>.in with the expected
+             answer or objective beside it.
+
+          Time box: run `date` when you start and settle within 8 minutes of it with what you
+          have measured; the whole graph shares one wall cap and the solver needs time to fix.
+
+          On a later visit, your earlier suite is under tester/; re-run it on the revised
+          solution.cpp first, then hunt for new failures where the last fix could have broken
+          something.
+
+          Settle with exactly one JSON object and no prose:
+          {"verdict": "pass" | "fail", "checked": "<how many inputs of which kinds>",
+           "counterexamples": [{"file": "tester/fail-1.in", "expected": "...", "got": "...", "why": "..."}],
+           "performance": "<max-size timing against the limit>",
+           "gaps": "<any objective shortfall against your brute force or a better known bound>"}
+          Report "fail" only with a reproducible counterexample, a limit violation, or a
+          measured objective shortfall.
+    budget: { maxIterations: 400 }
+entry:
+  - node: solver
+    task: "Solve the problem in /home/agent/work and write /home/agent/work/solution.cpp."
+edges:
+  - kind: routes
+    from: solver
+    to: tester
+    directive: { surface: delegates/worker-brief, version: 1 }
+  - kind: routes
+    from: tester
+    to: solver
+    when: { pointer: /verdict, equals: fail }
+    maxTraversals: "${params.rounds}"
+    directive: { surface: delegates/worker-brief, version: 1 }
+  - kind: routes
+    from: tester
+    to: { finish: tested }
+    directive: { surface: delegates/worker-brief, version: 1 }
+budget:
+  maxIterations: 2000
+  maxTokens: 40000000
+  deadlineMs: "${params.deadlineMs}"
+check:
+  describe: the independent tester ran its suite on the final solution and settled a verdict
+  node: tester
+  pointer: /verdict
+  in: [pass, fail]
