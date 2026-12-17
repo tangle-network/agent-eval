@@ -15,6 +15,7 @@ import {
   pathMeasures,
   readMeasurementLedger,
   renderLedgerReport,
+  rulerDigest,
   type StageRegistry,
   summarizeLedger,
 } from '../src/stages'
@@ -1400,4 +1401,29 @@ describe('keep rule: a change is kept only where it generalizes', () => {
       /minTrials must be an integer of at least 1/,
     )
   })
+})
+
+it('identifies a ruler across splits and changes identity when any instrument input changes', () => {
+  const inputs = {
+    items: [{ id: 'one', split: 'final', input: 'question' }],
+    references: { one: 'answer' },
+    calibrationPlants: [],
+    graderCode: { exact: 'equals-v1' },
+    judgePrompts: {},
+    stages: [{ id: 'reply', measures: [] }],
+    path: { id: 'answer', stages: ['reply'] },
+  }
+  const digest = rulerDigest(inputs)
+  expect(rulerDigest(JSON.parse(JSON.stringify(inputs)))).toBe(digest)
+  for (const change of [
+    { items: [{ ...inputs.items[0]!, split: 'search' }] },
+    { references: { one: 'edited' } },
+    { calibrationPlants: [{ item: 'one', expected: 'accept' as const }] },
+    { graderCode: { exact: 'equals-v2' } },
+    { judgePrompts: { quality: 'judge accuracy' } },
+    { stages: [] },
+    { path: { ...inputs.path, id: 'another' } },
+  ]) {
+    expect(rulerDigest({ ...inputs, ...change })).not.toBe(digest)
+  }
 })

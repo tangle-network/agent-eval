@@ -25,7 +25,7 @@
 
 **Measurement row:** the one shape every measured value takes: run, path, candidate, item, trial, split, stage, metric, value, unit, judge, ruler, harness, time, cost. An unmeasured value has no row, and a second row with the same identity is a duplicate.
 
-**Ruler:** the version or digest of what measures a path, across every split: its items, plants and references, grader code, and judge prompts and criteria. Rows under different rulers are never compared.
+**Ruler:** the content digest of the path and stage definitions, items across every split, calibration plants, references, grader code and judge prompts. Legacy ledgers can identify their ruler by version. Rows under different rulers are never compared.
 
 **Calibration plant:** an item graded through a path with a known verdict, a known-good output a check must pass or a known-bad one it must fail, from which a grader's false-pass and false-fail rates are measured. _Avoid:_ plant, which in `/meta-eval` is a planted flaw for a reviewer.
 
