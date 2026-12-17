@@ -56,6 +56,7 @@ export {
   renderLedgerReport,
   summarizeLedger,
 } from './report'
+export { type Ruler, type RulerInputs, rulerDigest } from './ruler'
 export {
   type ControlKind,
   type GraderKind,
@@ -69,4 +70,3 @@ export {
   type StageRegistry,
   type StageSpec,
 } from './types'
-export { type Ruler, type RulerInputs, rulerDigest } from './ruler'
