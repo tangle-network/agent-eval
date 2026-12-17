@@ -8,7 +8,9 @@ Exit 76: seat quota or policy refusal; the wave stops and nothing is retried.
 Any other exit: driver fault; the wave stops.
 
 Never prints a credential: seat resolution returns secret names, and the Sandbox key is read from the
-tangle CLI's stored login (TANGLE_PROFILE) inside each tangle call.
+tangle CLI's stored login (TANGLE_PROFILE) inside each tangle call, or, with BOARD_SANDBOX_KEY_ENV set, from the
+variable it names (a Discovery play check's TANGLE_API_KEY: the run's own account, which owns every box the check
+creates). A keyed driver holds no host login and no seat, so it runs Router-paid cells only.
 """
 import hashlib
 import json
@@ -25,9 +27,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 PROFILE = os.environ.get('BOARD_TANGLE_PROFILE', 'braid-prod')
+# The variable holding the Sandbox key of the account that owns the boxes, instead of the host login above.
+KEY_ENV = os.environ.get('BOARD_SANDBOX_KEY_ENV')
 # Sandbox names start with this, so another lane's boxes (climb-*) are told apart from the board's.
 NAME_PREFIX = os.environ.get('BOARD_SANDBOX_PREFIX', 'board')
-SANDBOX_URL = 'https://sandbox.tangle.tools'
+SANDBOX_URL = os.environ.get('BOARD_SANDBOX_URL') or 'https://sandbox.tangle.tools'
 WORKDIR = '/home/agent/work'
 # Seat routes and the sign-in hosts a strict-egress box needs (disco config/seats.json).
 ROUTES = {
@@ -55,9 +59,25 @@ def sha(path):
     return 'sha256:' + hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def sandbox_key():
+    """The Sandbox key every platform call uses: the named variable's when keyed, else the host login's."""
+    if KEY_ENV:
+        key = os.environ.get(KEY_ENV, '')
+        if not key:
+            raise Refusal(f'BOARD_SANDBOX_KEY_ENV names {KEY_ENV}, which holds no Sandbox key')
+        return key
+    return json.loads((Path.home() / '.tangle/credentials.json').read_text())[PROFILE]
+
+
 def tangle(*args, timeout=600, check=True):
-    env = {**os.environ, 'TANGLE_PROFILE': PROFILE}
-    env.pop('TANGLE_API_KEY', None)
+    env = {**os.environ}
+    if KEY_ENV:
+        env.pop('TANGLE_PROFILE', None)
+        env['TANGLE_API_KEY'] = sandbox_key()
+        env['TANGLE_BASE_URL'] = SANDBOX_URL
+    else:
+        env['TANGLE_PROFILE'] = PROFILE
+        env.pop('TANGLE_API_KEY', None)
     try:
         done = subprocess.run(['tangle', '--json', *map(str, args)], capture_output=True, text=True,
                               timeout=timeout, env=env)
@@ -78,7 +98,7 @@ def write(path, document):
 
 def lock_egress(box_id, hosts, evidence, role='agent'):
     """Strict egress without the platform's implicit domains (GitHub, PyPI): the CLI cannot set that."""
-    key = json.loads((Path.home() / '.tangle/credentials.json').read_text())[PROFILE]
+    key = sandbox_key()
     policy = {'mode': 'strict', 'allowDomains': hosts, 'includeImplicitDomains': False}
     request = urllib.request.Request(f'{SANDBOX_URL}/v1/sandboxes/{box_id}/egress', method='PATCH',
                                      data=json.dumps(policy).encode(),
@@ -155,6 +175,8 @@ def check_box(box_id, evidence, role, cpus=BOX_CPUS, memory=BOX_MEMORY_MB, enfor
 
 
 def resolve_seat(route, model, key, deadline):
+    if KEY_ENV:
+        raise Refusal(f"{route['harness']} needs a subscription seat; a keyed driver runs Router-paid cells only")
     request = {'input': {'idempotencyKey': key, 'profile': {
         'harness': route.get('backend', route['harness']),
         'model': {'provider': route['provider'], 'default': model, 'metadata': {'credentialSource': 'subscription'}}}},
@@ -163,8 +185,7 @@ def resolve_seat(route, model, key, deadline):
     # attributable; without it the resolver picks any seat above the lanes' room floor.
     if os.environ.get('BOARD_SEAT'):
         request['input']['selector'] = {'kind': 'seat', 'id': os.environ['BOARD_SEAT']}
-    store = json.loads((Path.home() / '.tangle/credentials.json').read_text())
-    env = {**os.environ, 'BOARD_SANDBOX_KEY': store[PROFILE]}
+    env = {**os.environ, 'BOARD_SANDBOX_KEY': sandbox_key()}
     done = subprocess.run(['acct', 'sandbox', 'resolve', '--key-env', 'BOARD_SANDBOX_KEY', '--base-url', SANDBOX_URL],
                           input=json.dumps(request), capture_output=True, text=True, timeout=180, env=env)
     if done.returncode == 75:
@@ -191,10 +212,10 @@ def session_usage(ndjson):
 
 
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
-LEDGER_SHA256 = '70d92e251918dfbe60791e5610fefed439724b7d3bb52cff6bb47e0b39d5f16c'
+LEDGER_SHA256 = '5c67be1c3056abb2475e01d1493fad2e15199e79ac8e5ee8ad3f263a5d3961ec'
 FRONTIER_TASK_GRADER_SHA256 = '9d20873f2940cc9ad29788e10c33b46251746abac7f50f463657773f3be089e6'
 FRONTIER_GRADER_SHA256 = 'ac5bffd276380081f79f26742b7d457242a3cdc4fdca4b4eb62a377c71c02271'
-NATIVE_ROUTE_SHA256 = '60ec64e314d9264cef8521dd61547c5fc538784006450f3c342a6b746492f522'
+NATIVE_ROUTE_SHA256 = '9625c4af48c8ef3b5225c6ec3bab9701fcbc7e6cf0ab9ea1c2e90afabc66c9d8'
 HARDWARE_SHA256 = '8af3fd68dc5d6c043e4523fdfe4bece49c7bed67a0385c10f732be7b9bc2f63d'
 GRAPH_ROUTE_SHA256 = '55a51edc196af28d89200f345acc0fb47acf9702897b270a1d7195826f692521'
 

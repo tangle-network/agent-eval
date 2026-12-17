@@ -11,6 +11,7 @@ box sees a placeholder.
 import hashlib
 import os
 import json
+import re
 import shlex
 import time
 import urllib.request
@@ -23,8 +24,25 @@ NATIVE = ' · native stream-json'
 ROUTER = 'https://router.tangle.tools/v1'
 ROUTER_HOST = 'router.tangle.tools'
 # Router cells: the lead's Router key is a Tangle secret held by proxy custody; the box reads a placeholder.
-ROUTER_SECRET = 'APPLIED_BOARDS_ROUTER_KEY'
 ROUTER_ENV = 'BOARD_ROUTER_KEY'
+
+
+def router_secret(environ=os.environ):
+    """The stored Router secret Router cells present. BOARD_ROUTER_PROXY_SECRET carries a run's proxy binding as JSON,
+    names only (a Discovery play check's PLAY_ROUTER_PROXY_SECRET), so the cell boxes present that run's own capped
+    key; it must name one secret presented as a bearer to the Router host alone. Unset keeps the lead's key."""
+    text = environ.get('BOARD_ROUTER_PROXY_SECRET')
+    if not text:
+        return 'APPLIED_BOARDS_ROUTER_KEY'
+    binding = json.loads(text)
+    ref = binding.get('secretRef') or {}
+    if [h.lower() for h in binding.get('hosts') or []] != [ROUTER_HOST] or binding.get('presentation') != {'type': 'bearer'} \
+            or ref.get('kind') != 'secret-ref' or set(ref) != {'kind', 'key'} or not re.fullmatch(r'[A-Z][A-Z0-9_]{0,127}', ref.get('key') or ''):
+        raise ValueError(f'BOARD_ROUTER_PROXY_SECRET must present one named secret as a bearer to {ROUTER_HOST} alone')
+    return ref['key']
+
+
+ROUTER_SECRET = router_secret()
 
 # Per harness: the custody env name the CLI reads, the hosts it presents the token to, the version command, and
 # the command that runs one task with its event stream on stdout. {model}, {effort}, {wall} are filled per cell.
@@ -140,7 +158,7 @@ BRAID_SUMMARY = shlex.quote(
 
 def open_install_egress(d, box_id, hosts):
     """Strict egress plus the install hosts and the platform's implicit domains, until lock_egress closes it."""
-    key = json.loads((Path.home() / '.tangle/credentials.json').read_text())[d.PROFILE]
+    key = d.sandbox_key()
     policy = {'mode': 'strict', 'allowDomains': [*hosts, *BRAID_INSTALL_HOSTS], 'includeImplicitDomains': True}
     request = urllib.request.Request(f'{d.SANDBOX_URL}/v1/sandboxes/{box_id}/egress', method='PATCH',
                                      data=json.dumps(policy).encode(),
