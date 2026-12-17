@@ -43,6 +43,7 @@ import {
   verifyAgentProfileCell,
 } from './agent-profile-cell'
 import type { ChatClient } from './analyst/chat-client'
+import { mapConcurrent } from './concurrency'
 import { hashJson } from './pre-registration'
 import type {
   JudgeScoresRecord,
@@ -337,9 +338,6 @@ interface CampaignPool<V> {
   opts: EvalCampaignOptions<V>
   settings: CampaignSettings
   cells: CampaignCell<V>[]
-  cursor: number
-  aborting: boolean
-  genuineErrors: unknown[]
   /**
    * Emitters for runs that are currently mid-flight, keyed by runId. A worker
    * registers its emitter before invoking the runner and removes it once the
@@ -352,6 +350,7 @@ interface CampaignPool<V> {
   failedRuns: FailedRun[]
 }
 
+/** @deprecated Use runCampaign or a measurement suite for new experiments. */
 export async function runEvalCampaign<V>(
   opts: EvalCampaignOptions<V>,
 ): Promise<EvalCampaignResult> {
@@ -364,9 +363,6 @@ export async function runEvalCampaign<V>(
     opts,
     settings,
     cells: planCampaignCells(opts, settings.seeds),
-    cursor: 0,
-    aborting: false,
-    genuineErrors: [],
     openRuns: new Map(),
     runs: [],
     integrityReports: [],
@@ -472,58 +468,39 @@ function planCampaignCells<V>(opts: EvalCampaignOptions<V>, seeds: number[]): Ca
  * open, and re-throw the genuine errors the workers captured.
  */
 async function drainCampaignPool<V>(pool: CampaignPool<V>): Promise<void> {
-  const workers = Array.from(
-    { length: Math.min(pool.settings.concurrency, pool.cells.length) },
-    () => campaignWorker(pool),
-  )
-  // allSettled (not all): a genuine error in one worker must not reject the
-  // pool mid-flight and orphan the others. Each worker captures its own
-  // genuine error into `genuineErrors` and returns; we re-throw below.
-  await Promise.allSettled(workers)
-
-  // Finalize any run still open after the pool wound down. With the
-  // stop-dispatch flag these are the runs that were mid-flight in peer workers
-  // when the first genuine error fired — abort them so their emitters finalize
-  // (hooks fire, store records a terminal status) instead of leaking.
-  for (const [runId, emitter] of pool.openRuns) {
-    await finalizeAbort(emitter, runId, 'campaign aborted: genuine error in a sibling run')
-  }
-  pool.openRuns.clear()
-
-  if (pool.genuineErrors.length > 0) {
-    throw pool.genuineErrors.length === 1
-      ? pool.genuineErrors[0]
-      : new AggregateError(
-          pool.genuineErrors,
-          `runEvalCampaign: ${pool.genuineErrors.length} runs failed with genuine (non-run-level) errors`,
-        )
-  }
-}
-
-/** Pull cells off the shared cursor until none remain or the pool is aborting. */
-async function campaignWorker<V>(pool: CampaignPool<V>): Promise<void> {
-  while (!pool.aborting) {
-    const i = pool.cursor++
-    if (i >= pool.cells.length) return
-    const cell = pool.cells[i]!
-    try {
-      const result = await runCampaignCell(pool, cell)
-      pool.runs.push(result.record)
-      pool.integrityReports.push(result.integrity)
-    } catch (err) {
-      if (err instanceof CellExecutionError) {
-        pool.failedRuns.push(err.failed)
-        if (err.integrity) pool.integrityReports.push(err.integrity)
-      } else {
-        // Genuine bug — not a runner failure, not an integrity failure.
-        // Capture it and stop dispatching so peers wind down gracefully;
-        // re-thrown after the pool settles. Do not surface here — that would
-        // reject Promise.all and orphan the other workers' runs.
-        pool.genuineErrors.push(err)
-        pool.aborting = true
-        return
+  const errors: unknown[] = []
+  // Preserve the legacy pool's bounded, integer worker count, including an empty grid.
+  const workers = Math.trunc(Math.min(pool.settings.concurrency, pool.cells.length))
+  if (workers < 1 || !Number.isFinite(workers)) return
+  try {
+    await mapConcurrent(pool.cells, workers, async (cell) => {
+      try {
+        const result = await runCampaignCell(pool, cell)
+        pool.runs.push(result.record)
+        pool.integrityReports.push(result.integrity)
+      } catch (error) {
+        if (error instanceof CellExecutionError) {
+          pool.failedRuns.push(error.failed)
+          if (error.integrity) pool.integrityReports.push(error.integrity)
+          return
+        }
+        errors.push(error)
+        throw error
       }
+    })
+  } catch (error) {
+    if (errors.length <= 1) throw error
+    throw new AggregateError(
+      errors,
+      `runEvalCampaign: ${errors.length} runs failed with genuine (non-run-level) errors`,
+    )
+  } finally {
+    // mapConcurrent drains admitted cells before returning. A factory can fail
+    // after registering an emitter and before the cell enters its own finally.
+    for (const [runId, emitter] of pool.openRuns) {
+      await finalizeAbort(emitter, runId, 'campaign aborted: genuine error in a sibling run')
     }
+    pool.openRuns.clear()
   }
 }
 
