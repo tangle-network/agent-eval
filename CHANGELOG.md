@@ -4,6 +4,18 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [3.0.14] — 2026-12-17
+
+- Bind replay to the suite and separate the default ruler from the treatment
+- Run and replay measurement suites through the campaign scheduler
+- Record settled campaign cells in the measurement ledger
+- Order the stages exports
+- Define the content identity of a measurement ruler
+- Preserve graded empty submissions in sampling banks
+- Bind ordered draws to admitted receipts and compare held-out cost
+- Add a frozen split and receipt-based sampling policy experiment
+- Test repeated decisions on one long-lived findings ledger
+
 ## [3.0.13] — 2026-12-16
 
 - fix(package): npm fetches no Playwright metadata for a plain install
