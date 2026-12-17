@@ -26,7 +26,7 @@ class Refusal(Exception):
     pass
 
 
-def fake_driver(versions, models, refusals=None, out=None, stall=None, ca='/run/sidecar-agent-ca-x/ca.pem'):
+def fake_driver(versions, models, refusals=None, out=None, stall=None, ca='/run/sidecar-agent-ca-x/ca.pem', inspect=None):
     """A driver module whose platform calls are recorded and answered like a box that runs a two-node graph."""
     calls, uploads = [], {}
     run_out = out or {'runId': 'run-1', 'status': 'completed', 'text': 'reviewed'}
@@ -61,6 +61,8 @@ def fake_driver(versions, models, refusals=None, out=None, stall=None, ca='/run/
             target, remote = Path(args[-1]), args[-2]
             if remote.endswith('/out.json'):
                 target.write_text(json.dumps(run_out))
+            elif remote.endswith('/inspect.json') and inspect:
+                target.write_text(json.dumps(inspect))
             elif remote.endswith('/inspect.json'):
                 used = 'error' not in run_out
                 nodes = [{'id': n, 'label': n, 'status': 'settled' if used else 'failed', 'model': models[0],
@@ -221,6 +223,20 @@ class GraphRoute(unittest.TestCase):
             self.assertFalse(ledger.admissible(home))
             (home / 'receipt.json').unlink()
             self.assertFalse(ledger.admissible(home))
+
+    def test_the_proof_runs_codex_graph_grades_from_its_recorded_usage(self):
+        # Proof 17 Dec run e7e233dc: exit 0, status winner, usage on every node, no provider-reported model.
+        inspect = json.loads((HERE / 'fixtures' / 'codex-graph-inspect-e7e233dc.json').read_text())
+        out = {'runId': 'e7e233dc-36e9-440c-a4b9-20c263e90f51', 'status': 'winner', 'text': 'reviewed'}
+        result, calls, runner, seat = self.run_graph(self.CODEX, '0.23.550\ncodex-cli 0.169.0\n', [], inspect=inspect, out=out)
+        self.assertEqual(result['servedModel'], 'gpt-6.3-astra')
+        self.assertEqual(result['tokens'], {'input': 360, 'cacheRead': 2389877, 'cacheWrite': 101914, 'output': 30270})
+        self.assertEqual(result['billing'], 'router')
+        # Spend alone (no usage block) counts the same.
+        for node in inspect['pursuit']['nodes']:
+            node.pop('usage')
+        result, *_ = self.run_graph(self.CODEX, '0.23.550\ncodex-cli 0.169.0\n', [], inspect=inspect, out=out)
+        self.assertEqual(result['tokens']['output'], 30270)
 
     def test_node_harness_declarations(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,0 +1,150 @@
+{
+ "_source": "graph-inspect.json of proof run e7e233dc-36e9-440c-a4b9-20c263e90f51 (17 Dec), nodes trimmed to the fields graph_route reads",
+ "pursuit": {
+  "nodes": [
+   {
+    "id": "e7e233dc-36e9-440c-a4b9-20c263e90f51:s0",
+    "label": "solver",
+    "status": "done",
+    "model": "openai/gpt-6.3-astra",
+    "providerModel": {
+     "status": "unknown",
+     "models": [],
+     "reason": "provider-model-missing"
+    },
+    "usage": {
+     "input": 1950298,
+     "output": 19934,
+     "freshInput": 222,
+     "cacheRead": 1899854,
+     "cacheWrite": 50222,
+     "tokensKnown": true
+    },
+    "spent": {
+     "iterations": 1,
+     "tokens": {
+      "input": 1950298,
+      "output": 19934,
+      "freshInput": 222,
+      "cacheRead": 1899854,
+      "cacheWrite": 50222
+     },
+     "usd": 0,
+     "usdKnown": false,
+     "ms": 601755
+    },
+    "settledAt": 1797477660912
+   },
+   {
+    "id": "e7e233dc-36e9-440c-a4b9-20c263e90f51:s1",
+    "label": "reviewer",
+    "status": "done",
+    "model": "openai/gpt-6.3-astra",
+    "providerModel": {
+     "status": "unknown",
+     "models": [],
+     "reason": "provider-model-missing"
+    },
+    "usage": {
+     "input": 153601,
+     "output": 4265,
+     "freshInput": 45,
+     "cacheRead": 138145,
+     "cacheWrite": 15411,
+     "tokensKnown": true
+    },
+    "spent": {
+     "iterations": 1,
+     "tokens": {
+      "input": 153601,
+      "output": 4265,
+      "freshInput": 45,
+      "cacheRead": 138145,
+      "cacheWrite": 15411
+     },
+     "usd": 0,
+     "usdKnown": false,
+     "ms": 105088
+    },
+    "settledAt": 1797477766293
+   },
+   {
+    "id": "e7e233dc-36e9-440c-a4b9-20c263e90f51:s2",
+    "label": "solver",
+    "status": "done",
+    "model": "openai/gpt-6.3-astra",
+    "providerModel": {
+     "status": "unknown",
+     "models": [],
+     "reason": "provider-model-missing"
+    },
+    "usage": {
+     "input": 211555,
+     "output": 3251,
+     "freshInput": 45,
+     "cacheRead": 191919,
+     "cacheWrite": 19591,
+     "tokensKnown": true
+    },
+    "spent": {
+     "iterations": 1,
+     "tokens": {
+      "input": 211555,
+      "output": 3251,
+      "freshInput": 45,
+      "cacheRead": 191919,
+      "cacheWrite": 19591
+     },
+     "usd": 0,
+     "usdKnown": false,
+     "ms": 105382
+    },
+    "settledAt": 1797477871874
+   },
+   {
+    "id": "e7e233dc-36e9-440c-a4b9-20c263e90f51:s3",
+    "label": "reviewer",
+    "status": "done",
+    "model": "openai/gpt-6.3-astra",
+    "providerModel": {
+     "status": "unknown",
+     "models": [],
+     "reason": "provider-model-missing"
+    },
+    "usage": {
+     "input": 176697,
+     "output": 2820,
+     "freshInput": 48,
+     "cacheRead": 159959,
+     "cacheWrite": 16690,
+     "tokensKnown": true
+    },
+    "spent": {
+     "iterations": 1,
+     "tokens": {
+      "input": 176697,
+      "output": 2820,
+      "freshInput": 48,
+      "cacheRead": 159959,
+      "cacheWrite": 16690
+     },
+     "usd": 0,
+     "usdKnown": false,
+     "ms": 81728
+    },
+    "settledAt": 1797477953963
+   }
+  ],
+  "runs": [
+   {
+    "targets": {
+     "agent.run": 2,
+     "agent.spawn": 4,
+     "agent.execution": 4,
+     "agent.tool_call": 81,
+     "agent.child": 4
+    }
+   }
+  ]
+ }
+}

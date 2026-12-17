@@ -387,21 +387,36 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
                         except (ValueError, AttributeError):
                             pass
                     tool_calls[member.name.rsplit('/', 1)[-1]] = count
-        rows, tokens, models = [], {'input': 0, 'cacheRead': 0, 'cacheWrite': 0, 'output': 0}, set()
+        rows, tokens, models, sources = [], {'input': 0, 'cacheRead': 0, 'cacheWrite': 0, 'output': 0}, set(), set()
         for node in nodes:
+            # A node's usage, or the spend the run recorded for it when usage is absent (same token fields).
             usage = node.get('usage') or {}
-            models.update((node.get('providerModel') or {}).get('models') or [])
+            if not any(usage.get(k) for k in ('freshInput', 'cacheRead', 'cacheWrite', 'output')):
+                usage = {**((node.get('spent') or {}).get('tokens') or {}), 'tokensKnown': bool(node.get('spent'))}
+            used = any(usage.get(k) for k in ('freshInput', 'cacheRead', 'cacheWrite', 'output'))
             for key, source in (('input', 'freshInput'), ('cacheRead', 'cacheRead'), ('cacheWrite', 'cacheWrite'),
                                 ('output', 'output')):
                 tokens[key] += int(usage.get(source) or 0)
+            # The provider-reported model when the run observed one; otherwise the model the node was dispatched
+            # with. Codex on the Bridge's Router route reports none (proof 17 Dec run e7e233dc: providerModel
+            # "provider-model-missing" on all four nodes, model openai/gpt-6.3-astra), so the record says which.
+            observed = (node.get('providerModel') or {}).get('models') or []
+            if observed:
+                models.update(observed)
+                sources.add('provider')
+            elif used and node.get('model'):
+                models.add(node['model'])
+                sources.add('dispatched')
             rows.append({'id': node.get('id'), 'label': node.get('label'), 'status': node.get('status'),
-                         'model': node.get('model'), 'usage': usage, 'settledAt': node.get('settledAt')})
+                         'model': node.get('model'), 'providerModels': observed, 'usage': usage,
+                         'settledAt': node.get('settledAt')})
         calls = sum(tool_calls.values()) + len(nodes)
         d.write(evidence / 'agent-turn.json', {
             'runId': run_id, 'capped': exit_code in (124, 137), 'status': out.get('status'), 'exit': exit_code, 'graphDigest': out.get('graphDigest'),
             'sourceDigest': out.get('sourceDigest'), 'graphFileSha256': graph_sha, 'result': out.get('text'),
             'nodes': rows, 'toolCallsByStream': tool_calls,
-            'tokensKnown': all((n.get('usage') or {}).get('tokensKnown') for n in nodes),
+            'tokensKnown': all(row['usage'].get('tokensKnown') for row in rows),
+            'servedModelSource': sorted(sources),
             'targets': ((pursuit.get('runs') or [{}])[0]).get('targets')})
         # A node lost to the provider (graph-probe a1: a retained-session fault ended the run before the
         # solver's revision) is a harness failure, not the setup's outcome: the grid re-runs the cell.
