@@ -119,7 +119,7 @@ export async function runMeasurementSuite(
     },
   })
   const file = result.artifactsByPath['measurements/rows.jsonl']!
-  const pointer = { rows: file.slice(dir.length + 1), ruler }
+  const pointer = { rows: file.slice(dir.length + 1), ruler, suiteDigest: hashCanonical(suite) }
   writeFileSync(join(dir, 'ledger.json'), JSON.stringify(pointer))
   const report = replayMeasurementSuite(dir)
   writeFileSync(join(dir, 'report.json'), JSON.stringify(report, null, 2))
@@ -131,6 +131,7 @@ export function replayMeasurementSuite(dir: string) {
   const pointer = JSON.parse(readFileSync(join(dir, 'ledger.json'), 'utf8'))
   if (
     pointer.ruler !== prepared.ruler ||
+    pointer.suiteDigest !== hashCanonical(prepared.suite) ||
     !/^measurements\/[a-f0-9-]{36}\/rows\.jsonl$/.test(pointer.rows)
   )
     throw new Error('stored ledger does not match the suite ruler or run')

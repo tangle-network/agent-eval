@@ -59,3 +59,25 @@ it('retains failure receipts without giving failed cells a value', async () => {
     Object.keys(result.artifactsByPath).filter((k) => k.endsWith('failure-receipt.json')),
   ).toHaveLength(2)
 })
+
+it('keeps the execution ruler fixed across dispatch treatments', async () => {
+  const storage = inMemoryCampaignStorage()
+  async function measure(dispatchRef: string) {
+    const result = await runCampaign({
+      dispatchRef,
+      storage,
+      expectUsage: 'off',
+      runDir: `/meters/${dispatchRef}`,
+      scenarios: [{ id: 'lookup', kind: 'read' }],
+      dispatch: async () => 'value',
+    })
+    return JSON.parse(
+      storage.read(result.artifactsByPath['measurements/rows.jsonl']!)!.split('\n')[0]!,
+    ) as MeasurementRow
+  }
+  const a = await measure('baseline')
+  const b = await measure('candidate')
+  expect(a.ruler).toMatch(/^sha256:/)
+  expect(b.ruler).toBe(a.ruler)
+  expect(b.treatmentDigest).not.toBe(a.treatmentDigest)
+})
