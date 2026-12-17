@@ -4,7 +4,7 @@
  */
 
 import type { GateEvidence, SplitCoverage } from './held-out-gate'
-import { pairRunRecords } from './paired-arms'
+import { pairCandidateRunRecords } from './paired-arms'
 import { isRealnessGated, observedSplitScore, type ScorePreference } from './rollout/reward'
 import type { RunRecord } from './run-record'
 import { sampleMedian } from './statistics'
@@ -61,8 +61,8 @@ export function collectGateInputs(
   const baselineSearch = scoredRuns(honestBaseline, 'search')
   const candidateHoldout = scoredRuns(honestCandidate, 'holdout')
   const baselineHoldout = scoredRuns(honestBaseline, 'holdout')
-  const searchPairing = pairRunRecords(baselineSearch, candidateSearch)
-  const holdoutPairing = pairRunRecords(baselineHoldout, candidateHoldout)
+  const searchPairing = pairCandidateRunRecords(baselineSearch, candidateSearch)
+  const holdoutPairing = pairCandidateRunRecords(baselineHoldout, candidateHoldout)
   // The DEALT denominators, measured over every row of each split — scored or
   // not — so an item that produced no number is still counted as work the
   // comparison was given. `splitCoverage` re-pairs the unfiltered rows with
@@ -75,9 +75,9 @@ export function collectGateInputs(
   const splitScoreOf = (run: RunRecord, split: ScorePreference): number =>
     observedSplitScore(run, split) as number
   const beforeSearch = searchPairing.pairs.map((pair) => splitScoreOf(pair.baseline, 'search'))
-  const afterSearch = searchPairing.pairs.map((pair) => splitScoreOf(pair.treatment, 'search'))
+  const afterSearch = searchPairing.pairs.map((pair) => splitScoreOf(pair.candidate, 'search'))
   const beforeHoldout = holdoutPairing.pairs.map((pair) => splitScoreOf(pair.baseline, 'holdout'))
-  const afterHoldout = holdoutPairing.pairs.map((pair) => splitScoreOf(pair.treatment, 'holdout'))
+  const afterHoldout = holdoutPairing.pairs.map((pair) => splitScoreOf(pair.candidate, 'holdout'))
 
   const productiveRuns = beforeHoldout.length
 
@@ -102,8 +102,8 @@ export function collectGateInputs(
   // there is no tag to sit outside the rule: a row either decided the verdict
   // or it does not describe its cost.
   const medianCandidateCost = completeCostMedian([
-    ...searchPairing.pairs.map((pair) => pair.treatment),
-    ...holdoutPairing.pairs.map((pair) => pair.treatment),
+    ...searchPairing.pairs.map((pair) => pair.candidate),
+    ...holdoutPairing.pairs.map((pair) => pair.candidate),
   ])
   const medianBaselineCost = completeCostMedian([
     ...searchPairing.pairs.map((pair) => pair.baseline),
@@ -130,7 +130,7 @@ export function collectGateInputs(
     missingSplitScores,
     commonEvidence: {
       productiveRuns,
-      unpairedCandidateRuns: holdoutPairing.unpairedTreatment.length,
+      unpairedCandidateRuns: holdoutPairing.unpairedCandidate.length,
       unpairedBaselineRuns: holdoutPairing.unpairedBaseline.length,
       searchScore: candidateSearchMean,
       holdoutScore: candidateHoldoutMean,
@@ -192,7 +192,7 @@ function hasFiniteScore(run: RunRecord, split: ScorePreference): boolean {
 /**
  * Partition one split's dealt work into answered / unscored / one-armed.
  *
- * Pairs the UNFILTERED rows with the same `pairRunRecords` the decision uses,
+ * Pairs the UNFILTERED rows with the same `pairCandidateRunRecords` the decision uses,
  * so the denominator comes out of the same identity rules as the numerator and
  * cannot drift from it. Deliberately a SECOND pairing rather than a widening of
  * the decision's own: the decision keeps pairing exactly the rows it always
@@ -204,13 +204,13 @@ function splitCoverage(
   candidate: RunRecord[],
   split: ScorePreference,
 ): SplitCoverage {
-  const pairing = pairRunRecords(dealtRuns(baseline, split), dealtRuns(candidate, split))
+  const pairing = pairCandidateRunRecords(dealtRuns(baseline, split), dealtRuns(candidate, split))
   let answered = 0
   for (const pair of pairing.pairs) {
-    if (hasFiniteScore(pair.baseline, split) && hasFiniteScore(pair.treatment, split)) answered += 1
+    if (hasFiniteScore(pair.baseline, split) && hasFiniteScore(pair.candidate, split)) answered += 1
   }
   const unscoredPairs = pairing.pairs.length - answered
-  const candidateOnly = pairing.unpairedTreatment.length
+  const candidateOnly = pairing.unpairedCandidate.length
   const baselineOnly = pairing.unpairedBaseline.length
   const dealt = pairing.pairs.length + candidateOnly + baselineOnly
   return {

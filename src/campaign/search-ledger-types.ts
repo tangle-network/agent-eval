@@ -205,7 +205,7 @@ export interface SearchFailureReason {
  * `failed` is the agent's defect and carries a score; `errored` is the
  * environment's fault, carries none, and may be retried.
  *
- * `judgePlants` is what the cell's judge did with the planted items it
+ * `judgePlants` is what the cell's judge did with the calibration plants it
  * graded beside the real output (`gradeWithPlants`, `plantedJudge`). Absent:
  * the judge was not measured in this cell, which is not a judge without error.
  */
@@ -392,20 +392,20 @@ export interface SearchClaimForm {
   /** Default `score`. */
   outcome?: SearchClaimOutcome
   /**
-   * The judge error a shipped claim tolerates, measured per node on planted
+   * The judge error a shipped claim tolerates, measured per node on calibration
    * items graded beside the real outputs of its test cells, by the rule that
    * admits an evaluator (`EvaluatorAdmissionPolicy`, whose field names these
    * are). A claim ships only when, for the root and for the finalist, the
-   * exact upper bound of every bounded rate over distinct plants is at or
-   * under its limit, with plants the judge gave no verdict counted as
-   * errors, and both graded the same plant sets. Default: no bound.
+   * exact upper bound of every bounded rate over distinct calibration plants is at or
+   * under its limit, with calibration plants the judge gave no verdict counted as
+   * errors, and both graded the same calibration plant sets. Default: no bound.
    */
   judgeError?: {
     /** Joint confidence of the two error-rate intervals. Default 0.95. */
     confidence?: number
-    /** Largest share of known-wrong plants the judge may accept. */
+    /** Largest share of known-wrong calibration plants the judge may accept. */
     maxFalseAcceptanceRate?: number
-    /** Largest share of known-equivalent plants the judge may reject. */
+    /** Largest share of known-equivalent calibration plants the judge may reject. */
     maxFalseRejectionRate?: number
   }
   /**
@@ -496,22 +496,22 @@ export type SearchClaimContrast =
       promote: boolean
     }
 
-/** One kind of plant error of one node's judge, over distinct plants. */
+/** One kind of calibration plant error of one node's judge, over distinct calibration plants. */
 export type SearchClaimPlantRate = JudgePlantRate
 
-/** A node's judge error on the plants graded in its test cells. */
+/** A node's judge error on the calibration plants graded in its test cells. */
 export interface SearchClaimJudgeError {
   nodeId: string
-  /** Scored test cells of the node that recorded a plant record. */
+  /** Scored test cells of the node that recorded a calibration plant record. */
   cells: number
-  /** The distinct plant sets those cells graded. A bound compares the root
+  /** The distinct calibration plant sets those cells graded. A bound compares the root
    * with a finalist only when both lists are the same. */
   plantSets: SearchLedgerHash[]
   /** The confidence of each rate's interval. */
   intervalConfidence: number
-  /** Known-wrong plants the judge accepted. */
+  /** Known-wrong calibration plants the judge accepted. */
   falseAcceptance: SearchClaimPlantRate
-  /** Known-equivalent plants the judge rejected. */
+  /** Known-equivalent calibration plants the judge rejected. */
   falseRejection: SearchClaimPlantRate
 }
 
@@ -589,7 +589,7 @@ export interface SearchClaim {
    * when it is an estimate. `unknown` also names a registered contrast that
    * was not made, with the reason. */
   contrastPower?: { pairwise?: SearchClaimPower; set?: SearchClaimPower }
-  /** The root's and each finalist's judge error, when any recorded plants. */
+  /** The root's and each finalist's judge error, when any recorded calibration plants. */
   judgeError?: SearchClaimJudgeError[]
   /** Results by grading method, when the header names the methods. */
   grading?: SearchClaimGradingStratum[]

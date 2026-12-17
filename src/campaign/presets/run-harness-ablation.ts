@@ -8,7 +8,7 @@
  * repetitions. Repetition r of a scenario runs with the same cell seed in every variant, so the
  * variants differ only in the structure removed.
  *
- * Each variant is paired with the full profile cell by cell (`pairRunRecords`). Repetitions and
+ * Each variant is paired with the full profile cell by cell (`pairCandidateRunRecords`). Repetitions and
  * related scenarios are averaged within their independent unit, and the paired score and the
  * paired cost on the chosen axis go to `decideStructureRemoval`, which owns the verdict. Every
  * axis (score, dollars, tokens, seconds) is also reported as a removed-minus-full interval.
@@ -16,7 +16,7 @@
 
 import { type AgentProfile, agentProfileHash, agentProfileId } from '../../agent-profile'
 import { ValidationError } from '../../errors'
-import { pairRunRecords } from '../../paired-arms'
+import { pairCandidateRunRecords } from '../../paired-arms'
 import {
   decidePairedPromotion,
   decideStructureRemoval,
@@ -322,17 +322,20 @@ function pairedUnits(
   unscored: { full: number; removed: number }
   costs: Record<ProfileMatrixCostAxis, UnitCosts[]>
 } {
-  const { pairs, unpairedBaseline, unpairedTreatment } = pairRunRecords(fullRecords, removedRecords)
-  if (unpairedBaseline.length > 0 || unpairedTreatment.length > 0) {
+  const { pairs, unpairedBaseline, unpairedCandidate } = pairCandidateRunRecords(
+    fullRecords,
+    removedRecords,
+  )
+  if (unpairedBaseline.length > 0 || unpairedCandidate.length > 0) {
     throw new ValidationError(
-      `runHarnessAblation: ${unpairedBaseline.length + unpairedTreatment.length} cells have no counterpart in the other variant`,
+      `runHarnessAblation: ${unpairedBaseline.length + unpairedCandidate.length} cells have no counterpart in the other variant`,
     )
   }
   const unscored = { full: 0, removed: 0 }
   const groups = new Map<string, PairedCell[]>()
   for (const pair of pairs) {
     const full = runTaskScore(pair.baseline)
-    const removed = runTaskScore(pair.treatment)
+    const removed = runTaskScore(pair.candidate)
     if (full === undefined || removed === undefined) {
       if (full !== undefined) unscored.removed += 1
       if (removed !== undefined) unscored.full += 1
@@ -340,7 +343,7 @@ function pairedUnits(
     }
     const unit = unitOf(pair.baseline.scenarioId)
     const group = groups.get(unit) ?? []
-    group.push({ full, removed, fullRecord: pair.baseline, removedRecord: pair.treatment })
+    group.push({ full, removed, fullRecord: pair.baseline, removedRecord: pair.candidate })
     groups.set(unit, group)
   }
   const unitIds = [...groups.keys()].sort()

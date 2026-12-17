@@ -1,8 +1,8 @@
 /**
  * Meta-eval correlation — the highest-leverage signal in the framework.
  *
- * Given a corpus of three-layer project reports, compute how well each
- * pair of layers correlates. The question we care about most:
+ * Given a corpus of project stage reports, compute how well each
+ * pair of stages correlates. The question we care about most:
  *
  *   Does `metaScore` (what the builder thinks it did) predict
  *   `runtimeScore` (what the user actually gets)?
@@ -16,7 +16,7 @@
  */
 
 import { pearsonR, spearmanR } from '../statistics'
-import type { ThreeLayerProjectReport } from './three-layer-eval'
+import type { ProjectStageReport } from './three-layer-eval'
 
 export interface LayerCorrelation {
   n: number
@@ -25,7 +25,7 @@ export interface LayerCorrelation {
 }
 
 export interface CorrelationReport {
-  /** Pairs present in the corpus (layers with ≥ 2 matched data points). */
+  /** Pairs present in the corpus (stages with ≥ 2 matched data points). */
   metaVsBuild?: LayerCorrelation
   metaVsRuntime?: LayerCorrelation
   buildVsRuntime?: LayerCorrelation
@@ -33,7 +33,7 @@ export interface CorrelationReport {
   completeProjects: number
 }
 
-export function correlateLayers(reports: ThreeLayerProjectReport[]): CorrelationReport {
+export function correlateStages(reports: ProjectStageReport[]): CorrelationReport {
   const completeProjects = reports.filter((r) => r.complete).length
   return {
     metaVsBuild: pairwise(
@@ -56,9 +56,9 @@ export function correlateLayers(reports: ThreeLayerProjectReport[]): Correlation
 }
 
 function pairwise(
-  reports: ThreeLayerProjectReport[],
-  a: (r: ThreeLayerProjectReport) => number | null,
-  b: (r: ThreeLayerProjectReport) => number | null,
+  reports: ProjectStageReport[],
+  a: (r: ProjectStageReport) => number | null,
+  b: (r: ProjectStageReport) => number | null,
 ): LayerCorrelation | undefined {
   const xs: number[] = []
   const ys: number[] = []
@@ -77,3 +77,6 @@ function pairwise(
     spearman: spearmanR(xs, ys),
   }
 }
+
+/** @deprecated Use correlateStages. */
+export const correlateLayers = correlateStages

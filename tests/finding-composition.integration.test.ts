@@ -214,7 +214,7 @@ describe('finding composition and arm populations through public SDK and file bo
     const rows = await jsonFile('observations.json', observations)
     const report = comparePairedArms(rows, {
       baselineArm: 'off',
-      treatmentArm: 'on',
+      candidateArm: 'on',
       assignments: roster,
       metricNames: ['score'],
       bootstrap: { seed: 7, resamples: 50 },

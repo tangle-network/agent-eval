@@ -153,13 +153,13 @@ export function prepareArmPopulations(
   assignments: readonly ArmAssignment[],
   options: {
     baselineArm: string
-    treatmentArm: string
+    candidateArm: string
     metricNames?: string[]
     /** Level of each arm's formation-rate interval. Default `DEFAULT_FORMATION_CONFIDENCE`. */
     formationConfidence?: number
   },
 ): { rows: PairedArmRow[]; readings: ArmPopulationReading[] } {
-  const arms = [options.baselineArm, options.treatmentArm]
+  const arms = [options.baselineArm, options.candidateArm]
   const roster = new Map<string, ArmAssignment>()
   for (const entry of assignments) {
     if (!arms.includes(entry.arm)) continue

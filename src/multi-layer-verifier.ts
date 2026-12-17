@@ -1,9 +1,9 @@
 /**
- * Multi-layer verifier — ordered pipeline of verification layers.
+ * Stage verifier for an ordered verification pipeline.
  *
- * A DAG of layers (install → typecheck → build → lint → serve → semantic → …)
- * with dependency-based skip, per-layer findings, soft-fail semantics, and an
- * aggregated `blendedScore` across all passed layers.
+ * A DAG of stages (install → typecheck → build → lint → serve → semantic → …)
+ * with dependency-based skip, per-stage findings, soft-fail semantics, and an
+ * aggregated `blendedScore` across all passed stages.
  *
  * Use when you want:
  *   - ordered stages where a failing upstream stage skips downstream ones
@@ -11,8 +11,8 @@
  *   - a single composite score across stages with per-stage weights
  *   - soft-fail stages whose failure doesn't abort the pipeline
  *
- * A layer body is an arbitrary async function, so independent checks that need
- * no ordering run as one layer that resolves them in parallel.
+ * A stage body is an arbitrary async function, so independent checks that need
+ * no ordering run as one stage that resolves them in parallel.
  */
 
 import { packageVersion } from './package-version'
@@ -162,9 +162,9 @@ export function gradeSemanticStatus(input: {
 // ─── Verifier ───────────────────────────────────────────────────────────
 
 /**
- * Ordered DAG of verification layers with dependency-based skipping, per-layer findings, soft-fail semantics, and a blended composite score across all passed layers.
+ * Ordered DAG of verification layers with dependency-based skipping, per-stage findings, soft-fail semantics, and a blended composite score across all passed stages.
  */
-export class MultiLayerVerifier<Env = unknown> {
+export class StageVerifier<Env = unknown> {
   constructor(private readonly layers: Layer<Env>[]) {
     const seen = new Set<string>()
     for (const l of layers) {
@@ -409,3 +409,6 @@ function mergeSignals(a: AbortSignal, b: AbortSignal): AbortSignal {
   b.addEventListener('abort', onAbort(b), { once: true })
   return c.signal
 }
+
+/** @deprecated Use StageVerifier. */
+export { StageVerifier as MultiLayerVerifier }

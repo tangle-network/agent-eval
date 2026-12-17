@@ -40,14 +40,14 @@ export interface DeployRunner {
   run(): Promise<DeployRunResult>
 }
 
-export interface DeployGateLayerInput {
+export interface DeployGateStageInput {
   /** Build the runner per call. */
   runner: () => DeployRunner | Promise<DeployRunner>
   /** Family hint — for logging, surfaced in diagnostics. */
   family?: DeployFamily
-  /** Layer name. Default `deploy`. */
+  /** Stage name. Default `deploy`. */
   name?: string
-  /** Layer dependencies — default `['build']`. */
+  /** Stage dependencies — default `['build']`. */
   dependsOn?: string[]
   /** Weight in blendedScore. Default 1. */
   weight?: number
@@ -60,14 +60,14 @@ export interface DeployGateLayerInput {
 // ─── Layer factory ──────────────────────────────────────────────────────
 
 /**
- * Build a deploy gate layer that runs the production build and verifies
+ * Build a deploy gate stage that runs the production build and verifies
  * the artifact. Pass: ok && artifactValid. Score: 1.0 (pass) or 0 (fail).
  *
  * For families where artifact-validation isn't applicable (e.g. a
  * server-rendered build that prints a manifest), set `requireArtifact:
  * false` and rely on the runner's own ok signal.
  */
-export function deployGateLayer<Env = unknown>(input: DeployGateLayerInput): Layer<Env> {
+export function deployGateStage<Env = unknown>(input: DeployGateStageInput): Layer<Env> {
   const requireArtifact = input.requireArtifact ?? true
   return {
     name: input.name ?? 'deploy',
@@ -301,3 +301,9 @@ export function wranglerDeployRunner(input: WranglerDeployRunnerInput): DeployRu
     },
   }
 }
+
+/** @deprecated Use deployGateStage. */
+export const deployGateLayer = deployGateStage
+
+/** @deprecated Use DeployGateStageInput. */
+export type DeployGateLayerInput = DeployGateStageInput

@@ -2,7 +2,7 @@
  * A declarative App Grade task on disk, and one grading run of it against its real product.
  *
  *   <task dir>/task.json                 the contestant leaf, its suite, the product and the grader spec
- *   <task dir>/solutions/<plant>/…       calibration submissions written over the contestant scaffold
+ *   <task dir>/solutions/<calibration-plant>/…       calibration submissions written over the contestant scaffold
  *
  * A grading run starts the product's pinned image fresh, runs the spec's admin setup, puts
  * the recording proxy between the app and the product, serves the app with only the product

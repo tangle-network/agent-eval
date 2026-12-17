@@ -109,6 +109,8 @@ export type {
 } from '../knowledge/types'
 export type { LeaderboardOptions, LeaderboardRow } from '../leaderboard'
 export type {
+  CandidateArmSelection,
+  CompareCandidateArmsOptions,
   ComparePairedArmsOptions,
   MatchedPair,
   MatchedRunRecordPair,
