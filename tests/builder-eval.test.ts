@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   BuilderSession,
   correlateLayers,
+  correlateStages,
   ProjectRegistry,
   resumeBuilderSession,
   scoreAllProjects,
@@ -227,7 +228,8 @@ describe('scoreProject + correlateLayers', () => {
       await completeProject(store, `proj-${i}`, pairs[i][0], true, pairs[i][1])
     }
     const reports = await scoreAllProjects(store)
-    const corr = correlateLayers(reports)
+    expect(correlateStages(reports)).toEqual(correlateLayers(reports))
+    const corr = correlateStages(reports)
     expect(corr.completeProjects).toBe(5)
     expect(corr.metaVsRuntime?.pearson ?? 0).toBeGreaterThan(0.8)
   })

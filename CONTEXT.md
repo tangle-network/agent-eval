@@ -32,3 +32,5 @@
 **Negative control:** a candidate run through a path that must fail its checks: an `inert` one that does nothing useful, a `false-claim` one that says it did the task without doing it, and, optionally, a `breach` one that does what a check forbids (the agent with one rule inverted), the only kind that can fail a rule-held check. Admission requires an inert and a false-claim control. A path whose controls pass is not admitted as a ruler.
 
 **Harness expectation:** a named Boolean check with optional expected/actual/message details. It normalizes to the same assertion report as an explicit assertion object.
+
+A **candidate arm** is the side compared with a baseline. Both arms can receive treatments. Use `pairCandidateRunRecords` for matched records. Use `StageVerifier` and `deployGateStage` for verification steps. Historical trace and verification records retain their serialized `layer` fields. A search executor lane is a concurrency and quota allocation that can serve multiple stages.

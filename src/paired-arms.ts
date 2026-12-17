@@ -72,11 +72,16 @@ export interface PairedArmRow {
 export interface PairArmsOptions {
   /** Arm treated as the control side of every pair. */
   baselineArm: string
-  /** Arm treated as the treatment side of every pair. */
+  /** @deprecated Select the compared arm with candidateArm. */
   treatmentArm: string
 }
 
-/** One matched (baseline, treatment) observation of the same work item. */
+export interface CandidateArmSelection {
+  baselineArm: string
+  candidateArm: string
+}
+
+/** One matched (baseline, candidate) observation of the same work item. */
 export interface MatchedPair {
   pairKey: string
   /** 0-based position of this pair within its `pairKey`, ordered by sorted
@@ -115,11 +120,15 @@ export interface PairArmsResult {
  * when a (`pairKey`, arm) group repeats a `repKey` (the match would be
  * ambiguous).
  */
-export function pairArms(rows: readonly PairedArmRow[], opts: PairArmsOptions): PairArmsResult {
-  const { baselineArm, treatmentArm } = opts
-  if (baselineArm === treatmentArm) {
+export function pairArms(
+  rows: readonly PairedArmRow[],
+  opts: PairArmsOptions | CandidateArmSelection,
+): PairArmsResult {
+  const { baselineArm } = opts
+  const candidateArm = 'candidateArm' in opts ? opts.candidateArm : opts.treatmentArm
+  if (baselineArm === candidateArm) {
     throw new ValidationError(
-      `pairArms: baselineArm and treatmentArm are both '${baselineArm}' — an arm cannot be compared to itself`,
+      `pairArms: baselineArm and candidateArm are both '${baselineArm}' — an arm cannot be compared to itself`,
     )
   }
 
@@ -128,7 +137,7 @@ export function pairArms(rows: readonly PairedArmRow[], opts: PairArmsOptions): 
   const armsSeen = new Set<string>()
   for (const row of rows) {
     armsSeen.add(row.arm)
-    if (row.arm !== baselineArm && row.arm !== treatmentArm) continue
+    if (row.arm !== baselineArm && row.arm !== candidateArm) continue
     const byKey = byArm.get(row.arm) ?? new Map<string, PairedArmRow[]>()
     const group = byKey.get(row.pairKey) ?? []
     group.push(row)
@@ -136,7 +145,7 @@ export function pairArms(rows: readonly PairedArmRow[], opts: PairArmsOptions): 
     byArm.set(row.arm, byKey)
   }
 
-  for (const arm of [baselineArm, treatmentArm]) {
+  for (const arm of [baselineArm, candidateArm]) {
     if (!byArm.has(arm)) {
       const seen = [...armsSeen].sort().join(', ') || '<none>'
       throw new ValidationError(`pairArms: no rows for arm '${arm}' (arms present: ${seen})`)
@@ -144,15 +153,15 @@ export function pairArms(rows: readonly PairedArmRow[], opts: PairArmsOptions): 
   }
 
   const baselineByKey = byArm.get(baselineArm)!
-  const treatmentByKey = byArm.get(treatmentArm)!
+  const candidateByKey = byArm.get(candidateArm)!
 
-  const allKeys = [...new Set([...baselineByKey.keys(), ...treatmentByKey.keys()])].sort()
+  const allKeys = [...new Set([...baselineByKey.keys(), ...candidateByKey.keys()])].sort()
   const pairs: MatchedPair[] = []
   const unpairedBaseline: PairedArmRow[] = []
   const unpairedTreatment: PairedArmRow[] = []
   for (const pairKey of allKeys) {
     const b = baselineByKey.get(pairKey) ?? []
-    const t = treatmentByKey.get(pairKey) ?? []
+    const t = candidateByKey.get(pairKey) ?? []
 
     if (b.length <= 1 && t.length <= 1) {
       if (b.length === 1 && t.length === 1) {
@@ -178,7 +187,7 @@ export function pairArms(rows: readonly PairedArmRow[], opts: PairArmsOptions): 
     }
 
     const bByRep = indexByRepKey(b, pairKey, baselineArm)
-    const tByRep = indexByRepKey(t, pairKey, treatmentArm)
+    const tByRep = indexByRepKey(t, pairKey, candidateArm)
     const repKeys = [...new Set([...bByRep.keys(), ...tByRep.keys()])].sort()
     let repIndex = 0
     for (const repKey of repKeys) {
@@ -268,6 +277,9 @@ export interface ComparePairedArmsOptions extends PairArmsOptions {
   bootstrap?: PairedBootstrapOptions
 }
 
+export type CompareCandidateArmsOptions = Omit<ComparePairedArmsOptions, 'treatmentArm'> &
+  CandidateArmSelection
+
 export interface PairedArmsComparison {
   /** Absent when the assignment population is unknown (no roster supplied). */
   armPopulations?: ArmPopulationReading[]
@@ -298,10 +310,15 @@ export interface PairedArmsComparison {
  */
 export function comparePairedArms(
   rows: readonly PairedArmRow[],
-  opts: ComparePairedArmsOptions,
+  opts: ComparePairedArmsOptions | CompareCandidateArmsOptions,
 ): PairedArmsComparison {
   const populations =
-    opts.assignments === undefined ? undefined : prepareArmPopulations(rows, opts.assignments, opts)
+    opts.assignments === undefined
+      ? undefined
+      : prepareArmPopulations(rows, opts.assignments, {
+          ...opts,
+          candidateArm: 'candidateArm' in opts ? opts.candidateArm : opts.treatmentArm,
+        })
   const { pairs, unpairedBaseline, unpairedTreatment } = pairArms(populations?.rows ?? rows, opts)
 
   let correctness: PairedCorrectness | null = null
@@ -394,39 +411,56 @@ interface RunRecordArmRow extends PairedArmRow {
  * Falling back to array order, candidate id, or experiment id can compare
  * different tasks and fabricate lift. Duplicate identities throw.
  */
-export function pairRunRecords(
+export function pairCandidateRunRecords(
   baselineRuns: readonly RunRecord[],
-  treatmentRuns: readonly RunRecord[],
-): PairRunRecordsResult {
+  candidateRuns: readonly RunRecord[],
+): {
+  pairs: { pairKey: string; repKey: string; baseline: RunRecord; candidate: RunRecord }[]
+  unpairedBaseline: RunRecord[]
+  unpairedCandidate: RunRecord[]
+} {
   const baselineRows = runRecordArmRows(baselineRuns, 'baseline')
-  const treatmentRows = runRecordArmRows(treatmentRuns, 'treatment')
+  const candidateRows = runRecordArmRows(candidateRuns, 'candidate')
   validateRunRecordArmRows(baselineRows, 'baseline')
-  validateRunRecordArmRows(treatmentRows, 'treatment')
-  if (baselineRows.length === 0 || treatmentRows.length === 0) {
+  validateRunRecordArmRows(candidateRows, 'candidate')
+  if (baselineRows.length === 0 || candidateRows.length === 0) {
     return {
       pairs: [],
       unpairedBaseline: baselineRows.map((row) => row.run),
-      unpairedTreatment: treatmentRows.map((row) => row.run),
+      unpairedCandidate: candidateRows.map((row) => row.run),
     }
   }
 
-  const result = pairArms([...baselineRows, ...treatmentRows], {
+  const result = pairArms([...baselineRows, ...candidateRows], {
     baselineArm: 'baseline',
-    treatmentArm: 'treatment',
+    candidateArm: 'candidate',
   })
   return {
     pairs: result.pairs.map((pair) => {
       const baseline = pair.baseline as RunRecordArmRow
-      const treatment = pair.treatment as RunRecordArmRow
+      const candidate = pair.treatment as RunRecordArmRow
       return {
         pairKey: pair.pairKey,
         repKey: baseline.repKey,
         baseline: baseline.run,
-        treatment: treatment.run,
+        candidate: candidate.run,
       }
     }),
     unpairedBaseline: result.unpairedBaseline.map((row) => (row as RunRecordArmRow).run),
-    unpairedTreatment: result.unpairedTreatment.map((row) => (row as RunRecordArmRow).run),
+    unpairedCandidate: result.unpairedTreatment.map((row) => (row as RunRecordArmRow).run),
+  }
+}
+
+/** @deprecated Use pairCandidateRunRecords for baseline and candidate records. */
+export function pairRunRecords(
+  baselineRuns: readonly RunRecord[],
+  treatmentRuns: readonly RunRecord[],
+): PairRunRecordsResult {
+  const result = pairCandidateRunRecords(baselineRuns, treatmentRuns)
+  return {
+    pairs: result.pairs.map(({ candidate, ...rest }) => ({ ...rest, treatment: candidate })),
+    unpairedBaseline: result.unpairedBaseline,
+    unpairedTreatment: result.unpairedCandidate,
   }
 }
 

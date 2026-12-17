@@ -1,7 +1,7 @@
 /** Matched split scores and paired statistical evidence for report consumers. */
 
 import { interpolatedQuantile } from './math/quantile'
-import { pairRunRecords } from './paired-arms'
+import { pairCandidateRunRecords } from './paired-arms'
 import { observedSplitScore, type ScorePreference } from './rollout/reward'
 import type { RunRecord } from './run-record'
 import { pairedBootstrap, pairedMde } from './statistics'
@@ -25,11 +25,11 @@ export function pairScoresByKey(
   }
   const scoredCandidate = candidate.filter((run) => scoreOf(run) !== undefined)
   const scoredBaseline = baseline.filter((run) => scoreOf(run) !== undefined)
-  const pairing = pairRunRecords(scoredBaseline, scoredCandidate)
+  const pairing = pairCandidateRunRecords(scoredBaseline, scoredCandidate)
   return {
     before: pairing.pairs.map((pair) => scoreOf(pair.baseline) as number),
-    after: pairing.pairs.map((pair) => scoreOf(pair.treatment) as number),
-    unpairedCandidateN: pairing.unpairedTreatment.length,
+    after: pairing.pairs.map((pair) => scoreOf(pair.candidate) as number),
+    unpairedCandidateN: pairing.unpairedCandidate.length,
     unpairedComparatorN: pairing.unpairedBaseline.length,
   }
 }

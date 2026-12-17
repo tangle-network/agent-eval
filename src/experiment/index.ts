@@ -60,12 +60,15 @@ export {
   pairHoldout,
 } from '../campaign/gates/statistical-heldout'
 export {
+  type CandidateArmSelection,
+  type CompareCandidateArmsOptions,
   comparePairedArms,
   type MatchedPair,
   type PairArmsOptions,
   type PairArmsResult,
   type PairedArmRow,
   pairArms,
+  pairCandidateRunRecords,
   pairRunRecords,
 } from '../paired-arms'
 export {

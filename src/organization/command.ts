@@ -480,7 +480,7 @@ export async function runOrganizationCommand(
       })
       const { readings } = prepareArmPopulations(observed, roster, {
         baselineArm: baseline,
-        treatmentArm: treatment,
+        candidateArm: treatment,
         formationConfidence: args.formationConfidence,
       })
       report.populations = { ...ARM_POPULATIONS, readings }

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { comparePairedArms, type PairedArmRow, pairArms, pairRunRecords } from './paired-arms'
+import {
+  comparePairedArms,
+  type PairedArmRow,
+  pairArms,
+  pairCandidateRunRecords,
+  pairRunRecords,
+} from './paired-arms'
 import type { RunRecord } from './run-record'
 import { mcnemar } from './statistics'
 
@@ -41,7 +47,7 @@ describe('pairArms — matched-pair construction', () => {
       row('t2', 'on', true),
     ]
     const forward = pairArms(rows, { baselineArm: 'off', treatmentArm: 'on' })
-    const reversed = pairArms([...rows].reverse(), { baselineArm: 'off', treatmentArm: 'on' })
+    const reversed = pairArms([...rows].reverse(), { baselineArm: 'off', candidateArm: 'on' })
     expect(reversed).toEqual(forward)
   })
 
@@ -342,6 +348,10 @@ describe('pairRunRecords', () => {
       ['b-b-1', 't-b-1'],
     ])
     expect(reversed).toEqual(forward)
+    const current = pairCandidateRunRecords(baseline, treatment)
+    expect(current.pairs.map((pair) => pair.candidate)).toEqual(
+      forward.pairs.map((pair) => pair.treatment),
+    )
   })
 
   it('does not pair different scenarios that share a seed', () => {

@@ -25,6 +25,7 @@ export type {
 export type { CanaryLeak } from '../contamination-guard'
 export type {
   DeployGateLayerInput,
+  DeployGateStageInput,
   DeployRunner,
   DeployRunResult,
   ViteDeployRunnerInput,

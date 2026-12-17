@@ -186,7 +186,7 @@ export {
   MODEL_PRICING,
   resolveModelPricing,
 } from './metrics'
-export { comparePairedArms, pairArms, pairRunRecords } from './paired-arms'
+export { comparePairedArms, pairArms, pairCandidateRunRecords, pairRunRecords } from './paired-arms'
 export { minimumPairsForPairedDeltaTest, pairedDeltaTest } from './paired-delta-test'
 export { dominates, paretoFrontier } from './pareto'
 export { partitionHeldOut } from './partition-held-out'
@@ -280,7 +280,12 @@ export {
   verifyCompletion,
 } from './completion-verifier'
 export { checkCanaries } from './contamination-guard'
-export { deployGateLayer, viteDeployRunner, wranglerDeployRunner } from './deploy-gate-layer'
+export {
+  deployGateLayer,
+  deployGateStage,
+  viteDeployRunner,
+  wranglerDeployRunner,
+} from './deploy-gate-layer'
 export { HeldOutGate } from './held-out-gate'
 export { heldOutTextGuard, RARE_RUN_DOCUMENTS, SHARED_RUN_WORDS } from './held-out-text-guard'
 export { assertNoHiddenLeak, blendHeldout } from './hidden-criteria-grading'
@@ -321,7 +326,7 @@ export {
   registerCalibrationSet,
   snapshotFromJudgeAgreement,
 } from './meta-eval/judge-gate'
-export { gradeSemanticStatus, MultiLayerVerifier } from './multi-layer-verifier'
+export { gradeSemanticStatus, MultiLayerVerifier, StageVerifier } from './multi-layer-verifier'
 export { evaluateOracles, jsonShape } from './oracle'
 export { decidePairedPromotion, decideStructureRemoval } from './paired-promotion-decision'
 export { pairedPromotionPower, requiredPairsForPairedPromotion } from './paired-promotion-power'

@@ -5,7 +5,7 @@ import { aggregatePairedHoldout } from '../campaign/gates/statistical-heldout'
 import { compareHarnessIdentities, type HarnessTreatment } from '../integrity/harness-comparison'
 import { compareModelIdentities, type ModelTreatment } from '../integrity/model-comparison'
 import { normalizeModelId } from '../integrity/served-model'
-import { pairRunRecords } from '../paired-arms'
+import { pairCandidateRunRecords } from '../paired-arms'
 import { type RunRecord, UNKNOWN_MODEL } from '../run-record'
 import {
   BOOTSTRAP_GATE_MIN_N,
@@ -187,7 +187,7 @@ export function computeLift(
 
   const scoredBaseline = baseline.filter((run) => Number.isFinite(compositeOf(run, split)))
   const scoredCandidate = candidate.filter((run) => Number.isFinite(compositeOf(run, split)))
-  const pairing = pairRunRecords(scoredBaseline, scoredCandidate)
+  const pairing = pairCandidateRunRecords(scoredBaseline, scoredCandidate)
   // A run that never observed a served model (`unknown`, intake's `unknown@otlp`) is unreported,
   // not a model change. An intake tag stands in for a snapshot no session recorded
   // (`gpt-5-codex@observed-local`): runs naming one model are unreported, runs naming different
@@ -195,13 +195,13 @@ export function computeLift(
   const unknown = (model: string) => model.split('@')[0] === UNKNOWN_MODEL
   const intake = (model: string) =>
     model !== UNKNOWN_MODEL && (unknown(model) || /@(?:observed-local|otlp|unknown)$/u.test(model))
-  const comparedPairs = pairing.pairs.flatMap(({ pairKey, baseline, treatment }) => {
-    if (baseline.servedModels || treatment.servedModels) {
+  const comparedPairs = pairing.pairs.flatMap(({ pairKey, baseline, candidate }) => {
+    if (baseline.servedModels || candidate.servedModels) {
       const modelsFor = (run: RunRecord) =>
         run.servedModels ?? (unknown(run.model) || intake(run.model) ? [] : [run.model])
-      return [{ id: pairKey, baseline: modelsFor(baseline), candidate: modelsFor(treatment) }]
+      return [{ id: pairKey, baseline: modelsFor(baseline), candidate: modelsFor(candidate) }]
     }
-    const models = [baseline.model, treatment.model]
+    const models = [baseline.model, candidate.model]
     const oneName = normalizeModelId(models[0]!) === normalizeModelId(models[1]!)
     if (models.some(unknown) || (!modelTreatment && models.some(intake) && oneName)) return []
     const [b, c] = models.map((model) => (modelTreatment && intake(model) ? [] : [model]))
@@ -221,19 +221,19 @@ export function computeLift(
     return harness ? [harness] : []
   }
   const harnessComparison = compareHarnessIdentities(
-    pairing.pairs.map(({ pairKey, baseline, treatment }) => ({
+    pairing.pairs.map(({ pairKey, baseline, candidate }) => ({
       id: pairKey,
       baseline: harnessOf(baseline),
-      candidate: harnessOf(treatment),
+      candidate: harnessOf(candidate),
     })),
     harnessTreatment,
   )
   // Lift over intake-tagged runs is descriptive unless some pair's served models were checked.
   const identityChecked =
     modelComparison.checkedPairs > 0 ||
-    !pairing.pairs.some((pair) => intake(pair.baseline.model) || intake(pair.treatment.model))
+    !pairing.pairs.some((pair) => intake(pair.baseline.model) || intake(pair.candidate.model))
   let pairedBaseline = pairing.pairs.map((pair) => compositeOf(pair.baseline, split))
-  let pairedCandidate = pairing.pairs.map((pair) => compositeOf(pair.treatment, split))
+  let pairedCandidate = pairing.pairs.map((pair) => compositeOf(pair.candidate, split))
   if (pairedBaseline.length === 0) return undefined
   const grouped = independentUnitByScenarioId
     ? aggregatePairedHoldout(
@@ -299,9 +299,9 @@ export function computeLift(
       identityChecked,
     modelComparison,
     harnessComparison,
-    unpairedBaseline: (reverseInferredArms ? pairing.unpairedTreatment : pairing.unpairedBaseline)
+    unpairedBaseline: (reverseInferredArms ? pairing.unpairedCandidate : pairing.unpairedBaseline)
       .length,
-    unpairedCandidate: (reverseInferredArms ? pairing.unpairedBaseline : pairing.unpairedTreatment)
+    unpairedCandidate: (reverseInferredArms ? pairing.unpairedBaseline : pairing.unpairedCandidate)
       .length,
     cohensD: d,
     mde,
