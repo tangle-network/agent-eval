@@ -113,11 +113,15 @@ async function loadReceipt(p: Plan, c: Cell) {
   return r
 }
 function execute(file: string, args: string[]) {
-  return new Promise<number>((done, reject) => {
-    // Driver owns the private native logs. Its exit status is safe to record.
-    const child = spawn(file, args, { stdio: 'ignore' })
+  return new Promise<{ code: number; reason: string }>((done, reject) => {
+    // Driver owns the private native logs. Its exit status and stderr (the reason line it prints on a refusal or
+    // infrastructure failure, never a credential: it handles secret names only) are safe to record.
+    const child = spawn(file, args, { stdio: ['ignore', 'ignore', 'pipe'] })
+    let stderr = ''
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (chunk: string) => (stderr = (stderr + chunk).slice(-2000)))
     child.once('error', reject)
-    child.once('close', (code) => done(code ?? 1))
+    child.once('close', (code) => done({ code: code ?? 1, reason: stderr.trim() }))
   })
 }
 async function exists(file: string) {
@@ -137,11 +141,11 @@ async function attemptCell(p: Plan, c: Cell, driver: string, directory: string, 
     await mkdir(dir, { recursive: true, mode: 0o700 })
     const request = join(dir, 'request.json')
     await atomic(request, { cell: c, planFile: join(run, 'plan.json'), directory, attempt: id })
-    const code = await execute(driver, [request, dir])
-    await atomic(join(dir, 'exit.json'), { code })
+    const { code, reason } = await execute(driver, [request, dir])
+    await atomic(join(dir, 'exit.json'), { code, reason })
     // 75 is a retryable infrastructure failure. A policy or quota refusal halts this wave.
     if (code === 75) continue
-    if (code !== 0) throw Error('driver refused cell, exit ' + code + ', attempt ' + id)
+    if (code !== 0) throw Error('driver refused cell, exit ' + code + ', attempt ' + id + ': ' + reason.slice(-500))
     const r = admit(p, c, await json(join(dir, 'receipt.json')))
     await verifyFiles(dir, r)
     await atomic(join(slot(c), 'accepted.json'), { attempt: id, digest: seal(r) })
