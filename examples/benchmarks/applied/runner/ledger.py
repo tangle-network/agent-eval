@@ -121,9 +121,23 @@ def prior(envelope, cell):
         if row['outcome'] == 'graded' and row['cellKey'] == key and row.get('cellDigest') in digests:
             home = Path(row['artifactDir'])
             if all((home / name).exists() and sha256(home / name) == digest
-                   for name, digest in row['artifacts'].items() if name not in SKIP):
+                   for name, digest in row['artifacts'].items() if name not in SKIP) and admissible(home):
                 return row
     return None
+
+
+def admissible(home):
+    """Whether a stored receipt could pass grid's admission: graded, with a served model and model usage.
+
+    A graph that failed before 1624 was recorded graded with servedModel '' and no tokens (17 Dec proof attempt
+    31c9e1f2); restoring it would hand grid a receipt its schema refuses, so the cell runs again instead."""
+    try:
+        receipt = json.loads((home / 'receipt.json').read_text())
+    except (OSError, ValueError):
+        return False
+    tokens = receipt.get('tokens') or {}
+    return (receipt.get('status') == 'graded' and bool(receipt.get('servedModel')) and bool(receipt.get('harnessRevision'))
+            and any(isinstance(n, int) and n > 0 for n in tokens.values()))
 
 
 def restore(row, evidence, envelope):

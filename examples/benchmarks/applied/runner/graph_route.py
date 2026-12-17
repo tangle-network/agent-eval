@@ -113,7 +113,9 @@ for name in ("SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL
         blocks = [re.sub(r"\\s", "", b) for b in pem.findall(open(path).read())]
         flat = re.sub(r"\\s", "", system)
         trust[name] = {"certs": len(blocks), "inSystemBundle": sum(b in flat for b in blocks)}
-print(json.dumps({"httpsProxy": bool(raw), "refusals": codes, "envNames": names, "caTrust": trust}))
+ca = os.environ.get("SSL_CERT_FILE") or os.environ.get("NODE_EXTRA_CA_CERTS") or ""
+print(json.dumps({"httpsProxy": bool(raw), "refusals": codes, "envNames": names, "caTrust": trust,
+                  "caFile": ca if os.path.isfile(ca) else None}))
 ''')
 
 
@@ -125,6 +127,49 @@ def outer_proxy_refusals(d, sh, evidence):
         # Not transient: every box of this kind has the same proxy, and the Bridge would refuse each node.
         raise d.Refusal(f"custody proxy does not refuse private destinations with 403: {probe.get('refusals')}")
     return probe
+
+
+def jailed_ca_env(d, sh, probe):
+    """Env that makes a jailed Codex node trust the custody proxy's CA.
+
+    The proxy terminates TLS to the Router to swap the key placeholder, so its CA must be trusted. The box names
+    that CA in SSL_CERT_FILE, which is not in the system bundle (outer-proxy.json caTrust), and a jailed child gets
+    no SSL_CERT_FILE (cli-bridge OPERATOR_TRANSPORT_ENV_KEYS). Proof 17 Dec (run 28da0cb0): every Router request
+    from the jailed solver ended "Connection failed: error sending request" for 29 minutes while the relay let
+    each tunnel through. CODEX_CA_CERTIFICATE reaches the jail (cli-bridge passes CODEX_* names) and Codex reads
+    it; BRIDGE_JAIL_RO_PATHS lets the jail read the file, which must lie outside the home tree."""
+    if not probe.get('httpsProxy'):
+        return ''
+    ca = probe.get('caFile')
+    if not ca:
+        raise d.Refusal('the custody proxy box names no CA file (SSL_CERT_FILE) for jailed Codex nodes to trust')
+    if not ca.startswith('/') or ca.startswith('/home/') or any(c in ca for c in ',: \'"$'):
+        copy = '/tmp/board-graph-proxy-ca.pem'
+        sh(f'cp {shlex.quote(ca)} {copy} && chmod 0444 {copy}')
+        ca = copy
+    return f'CODEX_CA_CERTIFICATE={ca} BRIDGE_JAIL_RO_PATHS={ca} '
+
+
+# Run in the box while the graph runs: bytes the nodes have streamed, and the last error the harness reported in
+# the Bridge's native capture (Codex app-server `error` notifications, e.g. "Reconnecting... waiting for network").
+STALL_PROBE = shlex.quote('''import base64, glob, json, os
+runs = sorted(glob.glob("/home/agent/.tangle/runs/*/"), key=os.path.getmtime)
+out = {"streamed": 0, "error": ""}
+if runs:
+    run = runs[-1]
+    out["streamed"] = sum(os.path.getsize(f) for f in glob.glob(run + "streams/*.jsonl"))
+    for path in glob.glob(run + "native-capture/*.frames"):
+        for line in open(path, errors="replace"):
+            try:
+                text = base64.b64decode(json.loads(line).get("base64Bytes") or "").decode("utf8", "replace")
+            except ValueError:
+                continue
+            if '"method":"error"' in text or '"level":"ERROR"' in text:
+                out["error"] = text.strip()[-500:]
+print(json.dumps(out))
+''')
+# A graph whose nodes have streamed nothing this long while the harness reports errors is lost to infrastructure.
+STALL_SECONDS = 300
 
 
 def iso(ms):
@@ -245,7 +290,7 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
             raise d.Refusal(f'graph revision {revision!r} differs from the plan {setup["revision"]!r}')
         sh(f'mkdir -p {workdir} {GRAPH_HOME}')
         if harness == 'codex':
-            outer_proxy_refusals(d, sh, evidence)
+            node_env += jailed_ca_env(d, sh, outer_proxy_refusals(d, sh, evidence))
             # The Bridge seeds each jailed Codex node's home from this config.toml: no web search, and no
             # multi-agent tools, which the Router refuses to fund (native_route.CODEX_CONFIG).
             sh(f'mkdir -p {GRAPH_HOME}/codex && printf %s {shlex.quote(GRAPH_CODEX_CONFIG)} > {GRAPH_HOME}/codex/config.toml')
@@ -285,7 +330,9 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
                      f'/bin/sh {GRAPH_HOME}/run.sh', timeout=120)
         else:
             sh(f'setsid nohup sh {GRAPH_HOME}/run.sh > /dev/null 2>&1 < /dev/null &')
-        give_up = time.monotonic() + wall + 600
+        begun = time.monotonic()
+        give_up = begun + wall + 600
+        streaming = False
         while True:
             time.sleep(POLL_SECONDS)
             probe = sh(f'cat {GRAPH_HOME}/exit 2>/dev/null || true', check=False)
@@ -293,6 +340,18 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
                 break
             if time.monotonic() > give_up:
                 raise d.Infra('graph run passed its wall cap without exiting')
+            if not streaming and time.monotonic() - begun > STALL_SECONDS:
+                # Fail fast instead of waiting out the deadline (proof 17 Dec: 29 minutes, no model call).
+                stall = json.loads((sh(f'python3 -c {STALL_PROBE}', check=False).get('stdout') or '{}').strip() or '{}')
+                streaming = bool(stall.get('streamed'))
+                if not streaming and stall.get('error'):
+                    d.write(evidence / 'graph-stall.json', {'afterSeconds': round(time.monotonic() - begun), **stall})
+                    sh(f'pkill -TERM -f "graph ru[n] {GRAPH_HOME}/graph.yaml"; sleep 5; '
+                       f'tar -czf {GRAPH_HOME}/run.tar.gz -C /home/agent/.tangle runs', check=False, timeout=180)
+                    d.tangle('fs', 'download', box_id, f'{GRAPH_HOME}/run.tar.gz', evidence / 'graph-run.tar.gz',
+                             timeout=300, check=False)
+                    raise d.Infra(f"graph nodes made no model call in {round(time.monotonic() - begun)} s: "
+                                  + stall['error'][-300:])
         exit_code = int(probe['stdout'].strip())
         times = sh(f'cat {GRAPH_HOME}/started {GRAPH_HOME}/ended')['stdout'].split()
         started_ms, ended_ms = int(times[0]), int(times[1])
