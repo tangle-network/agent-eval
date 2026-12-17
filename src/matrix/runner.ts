@@ -11,6 +11,7 @@
  * ceiling trips or the abort signal fires; in-flight cells finish.
  */
 
+import { mapConcurrentRange } from '../concurrency'
 import { buildByAxis } from './aggregation'
 import { isAmount, readCellSpend } from './cell-spend'
 import type {
@@ -120,6 +121,7 @@ function billableResult<Output>(
   return { ...result, durationMs: 0 }
 }
 
+/** @deprecated Use runCampaign or a measurement suite for new experiments. */
 export async function runAgentMatrix<Output>(
   opts: RunAgentMatrixOptions<Output>,
 ): Promise<MatrixResult<Output>> {
@@ -158,121 +160,63 @@ export async function runAgentMatrix<Output>(
   let cumulativeCost = 0
   let costCeilingReached = false
   let runsExecuted = 0
-  let cellsUnscheduled = 0
   let costUncapturedCells = 0
   let badDurationCells = 0
 
-  const aborted = (): boolean => opts.signal?.aborted === true
-
-  // Per-run abort controller forwards the external signal so cell executors
-  // see cancellation. We don't expose it on `MatrixCell` — the signature on
-  // `runCell` per the public API is `(cell) => Promise<...>`. Executors that
-  // need cancellation use the external signal directly via closure.
-
-  let inFlight = 0
-  let cursor = 0
-  let resolveAll: (() => void) | undefined
-  const done = new Promise<void>((res) => {
-    resolveAll = res
-  })
-
-  const pump = (): void => {
-    while (inFlight < maxConcurrency && cursor < planned.length) {
-      if (aborted() || costCeilingReached) {
-        // Drain remaining as unscheduled.
-        const left = planned.length - cursor
-        cellsUnscheduled += left
-        cursor = planned.length
-        break
-      }
-      const cell = planned[cursor++] as MatrixCell
-      inFlight++
-      // Lazily allocate the record so cells appear in `cells[]` in any
-      // arrival order; we sort by ordinal at the end.
+  await mapConcurrentRange({
+    label: 'runAgentMatrix',
+    count: planned.length,
+    maxConcurrency: Math.max(1, Math.min(planned.length, Math.ceil(maxConcurrency))),
+    stopScheduling: () => opts.signal?.aborted === true || costCeilingReached,
+    async map(index) {
+      const cell = planned[index]!
       const record = { cell, runs: [] as CellResult<Output>[] }
       cellRecords.push(record)
-      const promise: Promise<CellResult<Output>> = (async () => {
-        try {
-          return await opts.runCell(cell)
-        } catch (err) {
-          return makeErrorResult<Output>(err)
-        }
-      })()
-      promise.then((settled) => {
-        const result = billableResult(settled, (reported) => {
-          badDurationCells++
-          if (badDurationCells === 1) {
-            // eslint-disable-next-line no-console
-            console.warn(
-              `[matrix] a cell reported durationMs=${String(reported)}; recorded as 0 — meanDurationMs under-reports this run`,
-            )
-          }
-        })
-        record.runs.push(result)
-        runsExecuted++
-        const uncapturedCost = result.costProvenance?.kind === 'uncaptured'
-        cumulativeCost +=
-          uncapturedCost && opts.maxCellCostUsd !== undefined
-            ? Math.max(result.costUsd, opts.maxCellCostUsd)
-            : result.costUsd
-        if (uncapturedCost) {
-          costUncapturedCells++
-          if (costUncapturedCells === 1) {
-            // eslint-disable-next-line no-console
-            console.warn(
-              "[matrix] a cell's cost is a subtotal, not a total — totalCostUsd and the cost ceiling under-count this run",
-            )
-          }
-        }
-        if (cumulativeCost >= costCeiling && !costCeilingReached) {
-          costCeilingReached = true
+      let settled: CellResult<Output>
+      try {
+        settled = await opts.runCell(cell)
+      } catch (error) {
+        settled = makeErrorResult<Output>(error)
+      }
+      const result = billableResult(settled, (reported) => {
+        badDurationCells++
+        if (badDurationCells === 1) {
           // eslint-disable-next-line no-console
-          console.warn('[matrix] cost ceiling reached')
-        }
-        try {
-          opts.onCellComplete?.(cell, result)
-        } catch {
-          // onCellComplete is observational — swallow throws so a noisy
-          // callback can't tank the run.
-        }
-        inFlight--
-        if (cursor < planned.length) {
-          pump()
-        } else if (inFlight === 0) {
-          resolveAll?.()
+          console.warn(
+            `[matrix] a cell reported durationMs=${String(reported)}; recorded as 0 — meanDurationMs under-reports this run`,
+          )
         }
       })
-    }
-    if (cursor >= planned.length && inFlight === 0) resolveAll?.()
-  }
-
-  const onAbort = (): void => {
-    // External abort: stop scheduling. In-flight cells finish; their
-    // executors observe `opts.signal.aborted` directly via closure.
-    if (cursor < planned.length) {
-      cellsUnscheduled += planned.length - cursor
-      cursor = planned.length
-    }
-    if (inFlight === 0) resolveAll?.()
-  }
-  if (opts.signal) {
-    if (opts.signal.aborted) {
-      cellsUnscheduled = planned.length
-      cursor = planned.length
-      resolveAll?.()
-    } else {
-      opts.signal.addEventListener('abort', onAbort, { once: true })
-    }
-  }
-
-  if (planned.length === 0) {
-    resolveAll?.()
-  } else {
-    pump()
-  }
-
-  await done
-  if (opts.signal) opts.signal.removeEventListener('abort', onAbort)
+      record.runs.push(result)
+      runsExecuted++
+      const uncapturedCost = result.costProvenance?.kind === 'uncaptured'
+      cumulativeCost +=
+        uncapturedCost && opts.maxCellCostUsd !== undefined
+          ? Math.max(result.costUsd, opts.maxCellCostUsd)
+          : result.costUsd
+      if (uncapturedCost) {
+        costUncapturedCells++
+        if (costUncapturedCells === 1) {
+          // eslint-disable-next-line no-console
+          console.warn(
+            "[matrix] a cell's cost is a subtotal, not a total — totalCostUsd and the cost ceiling under-count this run",
+          )
+        }
+      }
+      if (cumulativeCost >= costCeiling && !costCeilingReached) {
+        costCeilingReached = true
+        // eslint-disable-next-line no-console
+        console.warn('[matrix] cost ceiling reached')
+      }
+      try {
+        opts.onCellComplete?.(cell, result)
+      } catch {
+        // onCellComplete is observational — swallow throws so a noisy
+        // callback can't tank the run.
+      }
+    },
+  })
+  const cellsUnscheduled = planned.length - runsExecuted
 
   cellRecords.sort((a, b) => a.cell.ordinal - b.cell.ordinal)
 

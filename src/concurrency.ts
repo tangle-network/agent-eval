@@ -60,6 +60,8 @@ interface MapConcurrentRangeOptions<R> {
   maxConcurrency: number
   label: string
   signal?: AbortSignal
+  /** Stop admitting work, drain started calls and return the scheduled prefix. */
+  stopScheduling?(): boolean
   map(index: number, signal: AbortSignal): Promise<R>
 }
 
@@ -84,10 +86,9 @@ export async function mapConcurrentRange<R>(options: MapConcurrentRangeOptions<R
   const workers = Array.from(
     { length: Math.min(options.maxConcurrency, options.count) },
     async () => {
-      while (!controller.signal.aborted) {
-        const index = nextIndex
-        nextIndex += 1
-        if (index >= options.count) return
+      while (nextIndex < options.count && !controller.signal.aborted) {
+        if (options.stopScheduling?.()) return
+        const index = nextIndex++
         try {
           results[index] = await options.map(index, controller.signal)
         } catch (error) {
@@ -107,6 +108,7 @@ export async function mapConcurrentRange<R>(options: MapConcurrentRangeOptions<R
     if (options.signal?.aborted) throw abortError(options.signal, options.label)
     if (failed) throw firstFailure
     if (controller.signal.aborted) throw abortError(controller.signal, options.label)
+    results.length = nextIndex
     return results
   } finally {
     options.signal?.removeEventListener('abort', abortFromCaller)
