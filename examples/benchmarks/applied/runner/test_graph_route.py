@@ -26,7 +26,7 @@ class Refusal(Exception):
     pass
 
 
-def fake_driver(versions, models, refusals=None, out=None):
+def fake_driver(versions, models, refusals=None, out=None, stall=None, ca='/run/sidecar-agent-ca-x/ca.pem'):
     """A driver module whose platform calls are recorded and answered like a box that runs a two-node graph."""
     calls, uploads = [], {}
     run_out = out or {'runId': 'run-1', 'status': 'completed', 'text': 'reviewed'}
@@ -41,9 +41,14 @@ def fake_driver(versions, models, refusals=None, out=None):
             command = args[-1]
             if '"refusals"' in command:
                 out = json.dumps({'stdout': json.dumps({'httpsProxy': True, 'envNames': ['HTTPS_PROXY'], 'caTrust': {},
+                                                        'caFile': ca,
                                                         'refusals': refusals or {'127.0.0.1': 403, 'localhost': 403}})})
             elif '--version' in command:
                 out = json.dumps({'stdout': versions})
+            elif '"streamed"' in command:
+                out = json.dumps({'stdout': json.dumps(stall or {'streamed': 120, 'error': ''})})
+            elif command.endswith('/exit 2>/dev/null || true') and stall:
+                out = json.dumps({'stdout': ''})
             elif command.endswith('/exit 2>/dev/null || true'):
                 out = json.dumps({'stdout': '1\n' if 'error' in run_out else '0\n'})
             elif '/started' in command and '/ended' in command:
@@ -134,6 +139,7 @@ class GraphRoute(unittest.TestCase):
         self.assertIn('CODEX_TANGLE_ROUTER_URL=https://router.tangle.tools/v1 ', runner)
         self.assertIn('BRIDGE_SUBSCRIPTIONS_ONLY=0 ', runner)
         self.assertIn('BRIDGE_JAIL_OUTER_PROXY_ENFORCED=1 ', runner)
+        self.assertIn('CODEX_CA_CERTIFICATE=/run/sidecar-agent-ca-x/ca.pem BRIDGE_JAIL_RO_PATHS=/run/sidecar-agent-ca-x/ca.pem ', runner)
         self.assertIn('--seat codex/openai/gpt-6.3-astra@high ', runner)
         self.assertNotIn('CLAUDE_CODE_OAUTH_TOKEN', runner)
         config = next(c[-1] for c in calls if c[0] == 'exec' and '/codex/config.toml' in c[-1])
@@ -186,6 +192,36 @@ class GraphRoute(unittest.TestCase):
         with self.assertRaisesRegex(Infra, 'no model usage'):
             self.run_graph(self.CODEX, '0.23.550\ncodex-cli 0.169.0\n', ['openai/gpt-6.3-astra'], out=failed)
 
+    def test_a_ca_under_home_is_copied_out_of_the_hidden_home_tree(self):
+        result, calls, runner, seat = self.run_graph(self.CODEX, '0.23.550\ncodex-cli 0.169.0\n', ['openai/gpt-6.3-astra'],
+                                                     ca='/home/agent/.ca/proxy.pem')
+        self.assertIn('CODEX_CA_CERTIFICATE=/tmp/board-graph-proxy-ca.pem BRIDGE_JAIL_RO_PATHS=/tmp/board-graph-proxy-ca.pem ', runner)
+        self.assertTrue(any(c[0] == 'exec' and c[-1].startswith("cp /home/agent/.ca/proxy.pem /tmp/") for c in calls))
+
+    def test_nodes_that_make_no_model_call_end_as_infrastructure_early(self):
+        old = graph_route.STALL_SECONDS, graph_route.POLL_SECONDS
+        graph_route.STALL_SECONDS, graph_route.POLL_SECONDS = 0, 0
+        try:
+            stall = {'streamed': 0, 'error': '{"method":"error","params":{"error":{"message":"Reconnecting... waiting for network"}}}'}
+            with self.assertRaisesRegex(Infra, 'no model call.*Reconnecting'):
+                self.run_graph(self.CODEX, '0.23.550\ncodex-cli 0.169.0\n', ['openai/gpt-6.3-astra'], stall=stall)
+        finally:
+            graph_route.STALL_SECONDS, graph_route.POLL_SECONDS = old
+
+    def test_restore_skips_a_receipt_grid_would_refuse(self):
+        import ledger
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            good = {'status': 'graded', 'servedModel': 'gpt-6.3-astra', 'harnessRevision': 'r',
+                    'tokens': {'input': 1, 'cacheRead': 0, 'cacheWrite': 0, 'output': 2}}
+            (home / 'receipt.json').write_text(json.dumps(good))
+            self.assertTrue(ledger.admissible(home))
+            (home / 'receipt.json').write_text(json.dumps({**good, 'servedModel': '',
+                                                          'tokens': {'input': 0, 'cacheRead': 0, 'cacheWrite': 0, 'output': 0}}))
+            self.assertFalse(ledger.admissible(home))
+            (home / 'receipt.json').unlink()
+            self.assertFalse(ledger.admissible(home))
+
     def test_node_harness_declarations(self):
         with tempfile.TemporaryDirectory() as tmp:
             graph = Path(tmp, 'g.graph.yaml')
@@ -205,6 +241,7 @@ class GraphRoute(unittest.TestCase):
         for name in ('graph', 'native'):
             digest = hashlib.sha256((HERE / f'{name}_route.py').read_bytes()).hexdigest()
             self.assertIn(f"{name.upper()}_ROUTE_SHA256 = '{digest}'", driver)
+        self.assertIn(f"LEDGER_SHA256 = '{hashlib.sha256((HERE / 'ledger.py').read_bytes()).hexdigest()}'", driver)
 
 
 if __name__ == '__main__':

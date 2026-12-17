@@ -212,12 +212,12 @@ def session_usage(ndjson):
 
 
 # Refreshed by pin-routes.sh before a seal, so the plan's driver digest seals the route modules too.
-LEDGER_SHA256 = '5c67be1c3056abb2475e01d1493fad2e15199e79ac8e5ee8ad3f263a5d3961ec'
+LEDGER_SHA256 = '51ba6a3593a5319b04cdd24a3d4216a39a296a9b0bdcbf82950311bb20ff4993'
 FRONTIER_TASK_GRADER_SHA256 = '9d20873f2940cc9ad29788e10c33b46251746abac7f50f463657773f3be089e6'
 FRONTIER_GRADER_SHA256 = 'ac5bffd276380081f79f26742b7d457242a3cdc4fdca4b4eb62a377c71c02271'
 NATIVE_ROUTE_SHA256 = '9625c4af48c8ef3b5225c6ec3bab9701fcbc7e6cf0ab9ea1c2e90afabc66c9d8'
 HARDWARE_SHA256 = '8af3fd68dc5d6c043e4523fdfe4bece49c7bed67a0385c10f732be7b9bc2f63d'
-GRAPH_ROUTE_SHA256 = '8614fbfba3906ace3d4ee4073cc92031a7378d1664710b52b8c110819e899eef'
+GRAPH_ROUTE_SHA256 = '720c7ff25d2494128c86eab4631c3040b8d9dbd3ac8aa13af3006b6b36a7a3ef'
 
 
 def run_agent(plan, setup, task_dir, attempt, cell, evidence):
