@@ -238,6 +238,21 @@ class GraphRoute(unittest.TestCase):
         result, *_ = self.run_graph(self.CODEX, '0.23.550\ncodex-cli 0.169.0\n', [], inspect=inspect, out=out)
         self.assertEqual(result['tokens']['output'], 30270)
 
+    def test_a_plan_pins_the_tangle_release_and_the_receipt_keeps_the_served_build(self):
+        result, *_ = self.run_graph(self.CODEX, '0.23.550-src.beffa72f2604\ncodex-cli 0.169.0\n', ['openai/gpt-6.3-astra'])
+        self.assertEqual(result['harnessRevision'], self.CODEX['revision'])
+        self.assertEqual(result['servedBuild'], {'tangle': '0.23.550-src.beffa72f2604', 'codex': 'codex-cli 0.169.0'})
+        # A plan sealed with a build before release pinning pins that build's release.
+        sealed = {**self.CODEX, 'revision': self.CODEX['revision'].replace('tangle 0.23.550', 'tangle 0.23.550-src.480b6a4f5a82')}
+        result, *_ = self.run_graph(sealed, '0.23.550-src.beffa72f2604\ncodex-cli 0.169.0\n', ['openai/gpt-6.3-astra'])
+        self.assertEqual(result['harnessRevision'], sealed['revision'])
+
+    def test_a_box_outside_the_pinned_release_is_infrastructure(self):
+        for versions in ('0.23.551\ncodex-cli 0.169.0\n', '0.23.551-src.beffa72f2604\ncodex-cli 0.169.0\n',
+                         '0.23.550-src.beffa72f2604\ncodex-cli 0.170.0\n'):
+            with self.assertRaisesRegex(Infra, 'outside the plan'):
+                self.run_graph(self.CODEX, versions, ['openai/gpt-6.3-astra'])
+
     def test_node_harness_declarations(self):
         with tempfile.TemporaryDirectory() as tmp:
             graph = Path(tmp, 'g.graph.yaml')

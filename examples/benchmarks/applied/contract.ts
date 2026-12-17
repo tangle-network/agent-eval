@@ -131,6 +131,8 @@ export const completed = z
     billing: z.enum(['subscription', 'router']),
     servedModel: name,
     harnessRevision: name,
+    // The exact builds served when the revision pins a release (tangle 0.23.550 served as 0.23.550-src.<commit>).
+    servedBuild: z.record(z.string(), name).optional(),
     effort: name,
     calls: positive,
     tokens,
