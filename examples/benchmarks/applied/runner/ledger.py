@@ -26,6 +26,8 @@ from pathlib import Path
 RESULTS = Path(os.environ.get('BOARD_RESULTS', '/home/drew/lanes/applied-boards/results'))
 ARTIFACTS = Path(os.environ.get('BOARD_ARTIFACTS', '/mnt/traces/applied-boards'))
 PUSH_EVERY = 10
+# 0 keeps the ledger local (a play check's scratch results): nothing is committed or pushed.
+PUSH = os.environ.get('BOARD_RESULTS_PUSH', '1') != '0'
 # Branch and subdirectory of the results repository, so another lane (climb/) shares the writer, not the ledger.
 BRANCH = os.environ.get('BOARD_RESULTS_BRANCH', 'main')
 LEDGERS = os.environ.get('BOARD_RESULTS_SUBDIR', 'ledgers')
@@ -194,7 +196,7 @@ def record(envelope, cell, attempt, evidence, outcome, error=None):
             f.write(json.dumps(row, sort_keys=True) + '\n')
             f.flush()
             os.fsync(f.fileno())
-        if outcome == 'graded' and unpushed() >= PUSH_EVERY:
+        if PUSH and outcome == 'graded' and unpushed() >= PUSH_EVERY:
             push_locked()
     return row
 
