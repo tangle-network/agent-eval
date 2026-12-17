@@ -1,0 +1,184 @@
+"""graph_route.run_graph at the tangle CLI boundary: every `tangle` call the route makes is answered by a fake
+platform, so the test reads exactly what a real box would be created with and run.
+
+Run: python3 -I examples/benchmarks/applied/runner/test_graph_route.py
+"""
+import hashlib
+import io
+import json
+import sys
+import tarfile
+import tempfile
+import types
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import graph_route  # noqa: E402
+
+
+class Infra(Exception):
+    pass
+
+
+class Refusal(Exception):
+    pass
+
+
+def fake_driver(versions, models):
+    """A driver module whose platform calls are recorded and answered like a box that runs a two-node graph."""
+    calls, uploads = [], {}
+
+    def tangle(*args, timeout=600, check=True):
+        args = [str(a) for a in args]
+        calls.append(args)
+        out = ''
+        if args[:2] == ['sandbox', 'create']:
+            out = json.dumps({'id': 'box-1'})
+        elif args[0] == 'exec':
+            command = args[-1]
+            if '--version' in command:
+                out = json.dumps({'stdout': versions})
+            elif command.endswith('/exit 2>/dev/null || true'):
+                out = json.dumps({'stdout': '0\n'})
+            elif '/started' in command and '/ended' in command:
+                out = json.dumps({'stdout': '1000\n61000\n'})
+            else:
+                out = json.dumps({'stdout': '', 'command': command})
+        elif args[:2] == ['fs', 'upload']:
+            uploads[args[-1]] = Path(args[-2]).read_bytes() if Path(args[-2]).is_file() else b''
+        elif args[:2] == ['fs', 'download']:
+            target, remote = Path(args[-1]), args[-2]
+            if remote.endswith('/out.json'):
+                target.write_text(json.dumps({'runId': 'run-1', 'status': 'completed', 'text': 'reviewed'}))
+            elif remote.endswith('/inspect.json'):
+                nodes = [{'id': n, 'label': n, 'status': 'settled', 'model': models[0],
+                          'providerModel': {'models': models},
+                          'usage': {'freshInput': 10, 'cacheRead': 5, 'cacheWrite': 0, 'output': 7, 'tokensKnown': True}}
+                         for n in ('solver', 'reviewer')]
+                target.write_text(json.dumps({'pursuit': {'nodes': nodes, 'runs': [{'targets': {}}]}}))
+            elif remote.endswith('/run.tar.gz'):
+                stream = b'{"event":{"kind":"tool_call"}}\n'
+                with tarfile.open(target, 'w:gz') as bundle:
+                    info = tarfile.TarInfo('run-1/streams/solver.jsonl')
+                    info.size = len(stream)
+                    bundle.addfile(info, io.BytesIO(stream))
+            elif remote.endswith('/solution.cpp'):
+                target.write_text('int main() { return 0; }\n')
+            else:
+                target.write_text('')
+        return types.SimpleNamespace(stdout=out, stderr='', returncode=0)
+
+    def write(path, document):
+        Path(path).write_text(json.dumps(document))
+
+    d = types.SimpleNamespace(
+        Infra=Infra, Refusal=Refusal, LAYOUTS={}, WORKDIR='/home/agent/work', NAME_PREFIX='board',
+        ROUTES={'claude-code': {'provider': 'anthropic', 'hosts': ['api.anthropic.com', 'claude.ai']}},
+        NATIVE_ROUTE_SHA256=hashlib.sha256((HERE / 'native_route.py').read_bytes()).hexdigest(),
+        tangle=tangle, write=write, lock_egress=lambda *a, **k: None, check_box=lambda *a, **k: None,
+        record_box_end=lambda *a, **k: None,
+        resolve_seat=lambda route, model, key, deadline: {
+            'cliAuth': {'secretEnv': 'SEAT_SECRET_NAME', 'account': 'seat@example'}})
+    return d, calls, uploads
+
+
+def plan(model):
+    return {'config': {'id': 'proof', 'suite': {'id': 'frontier-cs-algorithmic'},
+                       'limits': {'wallSeconds': 1800, 'effort': 'high', 'calls': 2000}}}
+
+
+def graph_sha(name):
+    return hashlib.sha256((graph_route.GRAPHS / f'{name}.graph.yaml').read_bytes()).hexdigest()
+
+
+class GraphRoute(unittest.TestCase):
+    def run_graph(self, setup, versions, models):
+        d, calls, uploads = fake_driver(versions, models)
+        with tempfile.TemporaryDirectory() as tmp:
+            task_dir, evidence = Path(tmp, 'task'), Path(tmp, 'evidence')
+            (task_dir / 'environment').mkdir(parents=True)
+            evidence.mkdir()
+            for name in ('statement.txt', 'AGENT.md'):
+                (task_dir / 'environment' / name).write_text(name)
+            result = graph_route.run_graph(d, plan(setup['model']), setup, task_dir, 'a1', evidence)
+            seat = json.loads((evidence / 'seat.json').read_text())
+            runner = (evidence / 'graph-runner.sh').read_text()
+        return result, calls, runner, seat
+
+    def test_two_codex_nodes_run_on_the_router_with_a_custody_placeholder(self):
+        setup = {'id': 'graph-codex', 'harness': 'agent-runtime-graph', 'model': 'gpt-6.3-astra',
+                 'revision': f"solve-review-codex sha256:{graph_sha('solve-review-codex')} · tangle 0.23.550 · "
+                             'codex-cli 0.169.0 · router'}
+        result, calls, runner, seat = self.run_graph(setup, '0.23.550\ncodex-cli 0.169.0\n',
+                                                     ['openai/gpt-6.3-astra'])
+        create = next(c for c in calls if c[:2] == ['sandbox', 'create'])
+        custody = json.loads(create[create.index('--proxy-secret') + 1])
+        self.assertEqual(custody, {'envName': 'BOARD_ROUTER_KEY',
+                                   'secretRef': {'kind': 'secret-ref', 'key': 'APPLIED_BOARDS_ROUTER_KEY'},
+                                   'presentation': {'type': 'bearer'}, 'hosts': ['router.tangle.tools']})
+        self.assertEqual(create[create.index('--allow-domain') + 1:], ['router.tangle.tools'])
+        # No seat, no platform backend, no credential flag: the key reaches the box only by proxy custody.
+        for flag in ('--cli-auth', '--backend', '--backend-model'):
+            self.assertNotIn(flag, create)
+        self.assertEqual(seat, {'backend': 'codex', 'provider': 'tangle-router',
+                                'account': 'APPLIED_BOARDS_ROUTER_KEY', 'custody': 'proxy'})
+        self.assertIn('TANGLE_API_KEY="$BOARD_ROUTER_KEY" ', runner)
+        self.assertIn('CODEX_TANGLE_ROUTER_URL=https://router.tangle.tools/v1 ', runner)
+        self.assertIn('BRIDGE_SUBSCRIPTIONS_ONLY=0 ', runner)
+        self.assertIn('--seat codex/openai/gpt-6.3-astra@high ', runner)
+        self.assertNotIn('CLAUDE_CODE_OAUTH_TOKEN', runner)
+        config = next(c[-1] for c in calls if c[0] == 'exec' and '/codex/config.toml' in c[-1])
+        self.assertIn('[agents]\nenabled = false', config)
+        self.assertIn('web_search = "disabled"', config)
+        self.assertEqual(result['harnessRevision'], setup['revision'])
+        self.assertEqual(result['servedModel'], 'gpt-6.3-astra')
+        self.assertEqual(result['billing'], 'router')
+        self.assertEqual(result['tokens'], {'input': 20, 'cacheRead': 10, 'cacheWrite': 0, 'output': 14})
+
+    def test_claude_graph_keeps_its_seat_route_and_revision(self):
+        setup = {'id': 'graph-opus', 'harness': 'agent-runtime-graph', 'model': 'claude-opus-5-5',
+                 'revision': f"solve-stress-revise sha256:{graph_sha('solve-stress-revise')} · tangle 0.23.550 · "
+                             '2.1.332 (Claude Code)'}
+        result, calls, runner, seat = self.run_graph(setup, '0.23.550\n2.1.332 (Claude Code)\n', ['claude-opus-5-5'])
+        create = next(c for c in calls if c[:2] == ['sandbox', 'create'])
+        self.assertEqual(create[create.index('--cli-auth') + 1], 'SEAT_SECRET_NAME')
+        self.assertEqual(create[create.index('--backend') + 1], 'claude-code')
+        self.assertEqual(json.loads(create[create.index('--proxy-secret') + 1])['envName'], 'GRAPH_CLAUDE_TOKEN')
+        self.assertIn('CLAUDE_CODE_OAUTH_TOKEN="$GRAPH_CLAUDE_TOKEN" BRIDGE_JAIL_BACKEND=landlock ', runner)
+        self.assertIn('--seat claude-code/claude-opus-5-5@high ', runner)
+        self.assertNotIn('TANGLE_API_KEY', runner)
+        self.assertEqual(seat['backend'], 'claude-code')
+        self.assertEqual(result['harnessRevision'], setup['revision'])
+        self.assertEqual(result['billing'], 'subscription')
+
+    def test_codex_revision_differs_from_the_plan_before_any_node_starts(self):
+        setup = {'id': 'graph-codex', 'harness': 'agent-runtime-graph', 'model': 'gpt-6.3-astra',
+                 'revision': f"solve-review-codex sha256:{'0' * 64} · tangle 0.23.550 · codex-cli 0.169.0 · router"}
+        with self.assertRaises(Refusal):
+            self.run_graph(setup, '0.23.550\ncodex-cli 0.169.0\n', ['openai/gpt-6.3-astra'])
+
+    def test_node_harness_declarations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            graph = Path(tmp, 'g.graph.yaml')
+            graph.write_text('nodes:\n  - id: a\n    profile:\n      name: a\n')
+            self.assertEqual(graph_route.node_harness(graph), 'claude-code')
+            graph.write_text('nodes:\n  - id: a\n    profile:\n      harness: codex\n')
+            self.assertEqual(graph_route.node_harness(graph), 'codex')
+            for bad in ('harness: codex\n      harness: claude-code\n', 'harness: opencode\n'):
+                graph.write_text(f'nodes:\n  - id: a\n    profile:\n      {bad}')
+                with self.assertRaises(ValueError):
+                    graph_route.node_harness(graph)
+        self.assertEqual(graph_route.node_harness(graph_route.GRAPHS / 'design-check-revise.graph.yaml'), 'claude-code')
+        self.assertEqual(graph_route.node_harness(graph_route.GRAPHS / 'solve-review-codex.graph.yaml'), 'codex')
+
+    def test_driver_pins_these_route_bytes(self):
+        driver = (HERE / 'driver.py').read_text()
+        for name in ('graph', 'native'):
+            digest = hashlib.sha256((HERE / f'{name}_route.py').read_bytes()).hexdigest()
+            self.assertIn(f"{name.upper()}_ROUTE_SHA256 = '{digest}'", driver)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)
