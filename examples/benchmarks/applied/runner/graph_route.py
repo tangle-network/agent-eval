@@ -57,8 +57,8 @@ INSTALL = (f'curl -fsSL https://sandbox.tangle.tools/install.sh | TANGLE_CLI_VER
 # Router provider itself, and its `-c` flags are last-wins.
 GRAPH_CODEX_CONFIG = '''# Web search runs on the provider's side, outside the egress lock; board cells have no internet.
 web_search = "disabled"
-# Codex's subagent tools arrive as a namespace tool the Router cannot bound in cost, and it refuses
-# company-funded dispatch for the whole request (503 "spend safety check failed"); nodes run one agent each.
+# Each node is one agent: the graph is the multi-agent structure under test, and the config is not in the
+# sealed revision, so a node's own subagents stay off (Codex turns them on by default).
 [agents]
 enabled = false
 '''
@@ -318,7 +318,7 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
         if harness == 'codex':
             node_env += jailed_ca_env(d, sh, outer_proxy_refusals(d, sh, evidence))
             # The Bridge seeds each jailed Codex node's home from this config.toml: no web search, and no
-            # multi-agent tools, which the Router refuses to fund (native_route.CODEX_CONFIG).
+            # subagents of its own (GRAPH_CODEX_CONFIG).
             sh(f'mkdir -p {GRAPH_HOME}/codex && printf %s {shlex.quote(GRAPH_CODEX_CONFIG)} > {GRAPH_HOME}/codex/config.toml')
         else:
             # Web tools run on the provider's side, outside the egress lock; every Claude Code node in this box

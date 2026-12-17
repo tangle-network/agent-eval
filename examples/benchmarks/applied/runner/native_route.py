@@ -97,6 +97,16 @@ HARNESSES = {
                 '"$(cat {home}/instruction.md)"'),
         'collect': 'cat {home}/codex/sessions/*/*/*/rollout-*.jsonl > {home}/rollout.jsonl 2>/dev/null',
     },
+    # The same Codex with its own multi-agent mode on: the vendor's subagents beside our graph harness. Each
+    # subagent writes its own rollout under sessions/, so the collected file counts every agent's responses.
+    'codex-router-subagents': {
+        'router': True, 'version': 'codex --version', 'stream': 'rollout.jsonl', 'tag': ' · subagents',
+        'prepare': lambda f: (f"mkdir -p {f['home']}/codex && printf %s {shlex.quote(CODEX_SUBAGENTS_CONFIG)} > {f['home']}/codex/config.toml"),
+        'run': ('env CODEX_HOME={home}/codex codex exec --json --skip-git-repo-check '
+                '--dangerously-bypass-approvals-and-sandbox -m {model} -c model_reasoning_effort={effort} '
+                '"$(cat {home}/instruction.md)"'),
+        'collect': 'cat {home}/codex/sessions/*/*/*/rollout-*.jsonl > {home}/rollout.jsonl 2>/dev/null',
+    },
     # OpenCode on the Router through an OpenAI-compatible provider; its JSON stream has one step_finish
     # with tokens per model message. The export line after exit names the model OpenCode recorded.
     'opencode-glm': {
@@ -171,7 +181,7 @@ def open_install_egress(d, box_id, hosts):
 
 CODEX_SEAT_CONFIG = '''# Web search runs on the provider's side, outside the egress lock; board cells have no internet.
 web_search = "disabled"
-# One agent per cell, as on the Router.
+# One agent per cell, as the plain Codex setup on the Router.
 [agents]
 enabled = false
 '''
@@ -189,7 +199,7 @@ with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f
                "last_refresh": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, f)
 '''
 
-CODEX_CONFIG = f'''model_provider = "tangle"
+CODEX_ROUTER_CONFIG = f'''model_provider = "tangle"
 # Web search runs on the provider's side, outside the egress lock; board cells have no internet.
 web_search = "disabled"
 [model_providers.tangle]
@@ -197,10 +207,17 @@ name = "Tangle Router"
 base_url = "{ROUTER}"
 env_key = "{ROUTER_ENV}"
 wire_api = "responses"
-# Codex's subagent tools arrive as a namespace tool the Router cannot bound in cost, and it refuses
-# company-funded dispatch for the whole request (503 "spend safety check failed"); cells run one agent.
+'''
+# The Router serves Codex's multi-agent tools since tangle-router#1330 (17 Dec); before it refused them (503 "spend
+# safety check failed"). Codex turns them on by default, so each setup states its mode: the plain Codex setup is
+# one agent per cell (the board's baseline), and codex-router-subagents is the vendor's multi-agent mode.
+CODEX_CONFIG = CODEX_ROUTER_CONFIG + '''# One agent per cell: the plain Codex setup.
 [agents]
 enabled = false
+'''
+CODEX_SUBAGENTS_CONFIG = CODEX_ROUTER_CONFIG + '''# Codex's own subagents: the multi-agent setup.
+[agents]
+enabled = true
 '''
 
 # One line naming the models OpenCode recorded per assistant message, appended to the stream after exit.
@@ -432,7 +449,7 @@ def braid_transcript(text):
             'response': str(summary.get('response') or '')[-2000:]}
 
 
-PARSERS = {'braid': braid_transcript, 'claude-code': claude_stream, 'codex': codex_rollout, 'codex-router': codex_rollout, 'opencode-glm': opencode_stream}
+PARSERS = {'braid': braid_transcript, 'claude-code': claude_stream, 'codex': codex_rollout, 'codex-router': codex_rollout, 'codex-router-subagents': codex_rollout, 'opencode-glm': opencode_stream}
 
 
 def tool_grep(harness):

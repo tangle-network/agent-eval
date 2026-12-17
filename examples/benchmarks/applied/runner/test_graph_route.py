@@ -253,6 +253,21 @@ class GraphRoute(unittest.TestCase):
             with self.assertRaisesRegex(Infra, 'outside the plan'):
                 self.run_graph(self.CODEX, versions, ['openai/gpt-6.3-astra'])
 
+    def test_codex_setups_state_their_agent_mode(self):
+        import native_route
+        fields = {'home': '/h', 'model': 'gpt-6.3-astra', 'effort': 'high', 'wall': 1800}
+        plain = native_route.HARNESSES['codex-router']['prepare'](fields)
+        subagents = native_route.HARNESSES['codex-router-subagents']['prepare'](fields)
+        self.assertIn('[agents]\nenabled = false', plain)
+        self.assertIn('[agents]\nenabled = true', subagents)
+        for config in (plain, subagents):
+            self.assertIn('base_url = "https://router.tangle.tools/v1"', config)
+            self.assertIn('env_key = "BOARD_ROUTER_KEY"', config)
+        self.assertEqual(native_route.HARNESSES['codex-router-subagents']['tag'], ' · subagents')
+        self.assertIs(native_route.PARSERS['codex-router-subagents'], native_route.codex_rollout)
+        setup = json.loads((HERE.parent / 'configs' / 'frontier-codex-subagents-proof.json').read_text())['setups'][0]
+        self.assertTrue(setup['revision'].endswith(native_route.NATIVE + ' · router · subagents'))
+
     def test_node_harness_declarations(self):
         with tempfile.TemporaryDirectory() as tmp:
             graph = Path(tmp, 'g.graph.yaml')
