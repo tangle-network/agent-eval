@@ -55,14 +55,35 @@ def sha(path):
     return 'sha256:' + hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def retryable_create(done):
+    """A failed create the platform marks retryable (its error catalog's retry class, e.g. HOST_CLEANUP_UNCONFIRMED:
+    "Retry; the platform reconciles the earlier attempt first"). The CLI prints that as "retryable": true."""
+    try:
+        return bool(json.loads(done.stdout).get('error', {}).get('retryable'))
+    except (ValueError, AttributeError):
+        return False
+
+
+CREATE_RETRIES, CREATE_RETRY_SECONDS = 3, 60
+
+
 def tangle(*args, timeout=600, check=True):
     env = {**os.environ, 'TANGLE_PROFILE': PROFILE}
     env.pop('TANGLE_API_KEY', None)
-    try:
-        done = subprocess.run(['tangle', '--json', *map(str, args)], capture_output=True, text=True,
-                              timeout=timeout, env=env)
-    except subprocess.TimeoutExpired:
-        raise Infra(f'tangle {args[0]} {args[1] if len(args) > 1 else ""} timed out') from None
+    # A create the platform marks retryable is repeated up to three times, 60 s apart, before it counts as a failure,
+    # so the same-create-error stop in main() fires only once the platform's own retry advice is used up (lead
+    # a7c383dd, 17 Dec: braid rf-002/rf-003 stopped the hardware board on HOST_CLEANUP_UNCONFIRMED, a 500 retry).
+    for retry in range(CREATE_RETRIES + 1):
+        try:
+            done = subprocess.run(['tangle', '--json', *map(str, args)], capture_output=True, text=True,
+                                  timeout=timeout, env=env)
+        except subprocess.TimeoutExpired:
+            raise Infra(f'tangle {args[0]} {args[1] if len(args) > 1 else ""} timed out') from None
+        if done.returncode == 0 or args[:2] != ('sandbox', 'create') or retry == CREATE_RETRIES or not retryable_create(done):
+            break
+        print(f'retryable create failure, retry {retry + 1} of {CREATE_RETRIES} in {CREATE_RETRY_SECONDS} s: '
+              f'{done.stdout.strip()[-200:]}', file=sys.stderr)
+        time.sleep(CREATE_RETRY_SECONDS)
     if check and done.returncode != 0:
         # The CLI's JSON error is on stdout; stderr mostly carries its login notice.
         detail = ' '.join(part.strip()[-300:] for part in (done.stdout, done.stderr) if part.strip())
