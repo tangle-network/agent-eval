@@ -21,3 +21,9 @@ A failed judge tells the reader that measurement failed. Assigning zero would ma
 ## Maintainer docs
 
 For ownership decisions, see the [evaluation and improvement model](./design/loop-taxonomy.md). For inference, see [statistics decisions](./design/statistics-decisions.md) and the [benchmark review](./design/mlbenchmarks-book-review.md). For evidence used outside the package, see [research reporting](./research-report-methodology.md).
+
+## Measuring a host
+
+A suite assigns each treatment to every item and pairs treatments on the item's seed. A `SuiteHost` receives the item input, treatment definition and the campaign dispatch context. The host returns one output per stage, observes cancellation through the context signal and records charges through the context cost meter. A host can wrap an operator API turn, a sandbox session or a graph invocation. Reference answers stay on the evaluation side of that boundary.
+
+The fixture host reads retained stage outputs from each treatment definition and records an observed zero-dollar call. The built-in suite grader compares each output to its item's stage reference. The decision uses the paired keep rule on the declared split and requires the candidate's mean observed cost per item to meet the suite's ceiling. A passing negative control refuses admission, and missing assignments or cost evidence prevent shipment. See the [extraction example](../examples/plan-before-you-spend/README.md).

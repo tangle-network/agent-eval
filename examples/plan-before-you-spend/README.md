@@ -51,3 +51,5 @@ Both calls read the same receipts, so different values make the plan describe a 
 
 - Run the same grid across models and profiles: [`docs/eval-surface-map.md`](../../docs/eval-surface-map.md).
 - Let a candidate generator drive the grid: [`selfimprove-quickstart`](../selfimprove-quickstart/).
+
+The measurement suite uses the same invoice, order and ticket, with retained stage outputs for both treatments and both negative controls. Run `agent-eval run examples/plan-before-you-spend/suite.json --out /tmp/extraction`, then pass the printed run directory to `agent-eval replay`. Three independent items leave the ship decision at `need_more_work`.

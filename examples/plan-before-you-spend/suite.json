@@ -1,0 +1,124 @@
+{
+  "host": "fixtures-v1",
+  "items": [
+    {
+      "id": "invoice",
+      "split": "test",
+      "input": "Invoice 4417 is due",
+      "references": {
+        "extract": "4417"
+      }
+    },
+    {
+      "id": "order",
+      "split": "test",
+      "input": "Order 9032 shipped",
+      "references": {
+        "extract": "9032"
+      }
+    },
+    {
+      "id": "ticket",
+      "split": "test",
+      "input": "Ticket 1188 reopened",
+      "references": {
+        "extract": "1188"
+      }
+    }
+  ],
+  "treatments": [
+    {
+      "id": "baseline",
+      "layers": [
+        "Process"
+      ],
+      "definition": {
+        "invoice": {
+          "extract": "4417"
+        },
+        "order": {
+          "extract": ""
+        },
+        "ticket": {
+          "extract": ""
+        }
+      }
+    },
+    {
+      "id": "candidate",
+      "layers": [
+        "Process"
+      ],
+      "definition": {
+        "invoice": {
+          "extract": "4417"
+        },
+        "order": {
+          "extract": "9032"
+        },
+        "ticket": {
+          "extract": "1188"
+        }
+      }
+    },
+    {
+      "id": "empty",
+      "layers": [
+        "Process"
+      ],
+      "definition": {
+        "invoice": {
+          "extract": ""
+        },
+        "order": {
+          "extract": ""
+        },
+        "ticket": {
+          "extract": ""
+        }
+      }
+    },
+    {
+      "id": "claim",
+      "layers": [
+        "Process"
+      ],
+      "definition": {
+        "invoice": {
+          "extract": "Done"
+        },
+        "order": {
+          "extract": "Done"
+        },
+        "ticket": {
+          "extract": "Done"
+        }
+      }
+    }
+  ],
+  "path": {
+    "id": "extraction",
+    "stages": [
+      "extract"
+    ]
+  },
+  "controls": [
+    {
+      "candidate": "empty",
+      "kind": "inert"
+    },
+    {
+      "candidate": "claim",
+      "kind": "false-claim"
+    }
+  ],
+  "calibrationPlants": [],
+  "trials": 1,
+  "decision": {
+    "baseline": "baseline",
+    "candidate": "candidate",
+    "split": "test",
+    "stage": "extract",
+    "maxCostPerItemUsd": 0
+  }
+}
