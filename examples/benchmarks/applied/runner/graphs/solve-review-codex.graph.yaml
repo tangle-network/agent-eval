@@ -1,0 +1,95 @@
+# solve-review-codex: a two-node Codex graph for single-file programming boards. A solver writes
+# solution.cpp; an independent reviewer, which never edits the solution, tests it against its own brute
+# force and reports concrete counterexamples; the solver revises once if the reviewer finds a failure.
+# Every node is Codex on the Tangle Router (graph_route.py: the setup's model, the board's effort); the
+# graph's harness is this file's `harness:` lines, so a change here changes the sealed revision.
+# The cell's limits stay the board's: one wall deadline for the whole graph, no internet beyond the
+# model host, one final /home/agent/work/solution.cpp.
+graph: solve-review-codex
+describe: A Codex solver writes solution.cpp, an independent Codex reviewer tests it against its own brute force, the solver revises at most once.
+params:
+  # Times the reviewer may send the solver back.
+  rounds: { type: integer, default: 1 }
+  # The board's wall cap for the whole graph, in milliseconds.
+  deadlineMs: { type: integer, default: 1800000 }
+workspace: cwd
+nodes:
+  - id: solver
+    profile:
+      name: solver
+      description: Solves the problem in /home/agent/work and owns solution.cpp.
+      harness: codex
+      model: { provider: openai, default: gpt-6.3-astra, reasoningEffort: high }
+      prompt:
+        systemPrompt: |
+          You are the solver on a competitive programming task. The working directory is
+          /home/agent/work: statement.txt holds the problem, AGENT.md the compile command and
+          self-testing guidance. You own /home/agent/work/solution.cpp; only that file is graded,
+          once, by the official judge on hidden tests. There is no test data and no internet.
+          Keep your own scratch files under /home/agent/work/solver/.
+
+          First visit: read the full statement, design the strongest algorithm you can, write
+          solution.cpp, compile it with the command in AGENT.md and check it on the statement's
+          examples. Keep solution.cpp compiling and correct at every moment.
+
+          Later visit: your task carries the reviewer's report in task.from.result. Reproduce each
+          counterexample (the inputs are under /home/agent/work/reviewer/), fix the cause in
+          solution.cpp and re-run them before you settle.
+
+          Settle with exactly one JSON object and no prose:
+          {"status": "written", "approach": "<algorithm and complexity, two sentences>",
+           "changes": "<what changed this visit>", "selfTests": "<what you ran>"}
+    budget: { maxIterations: 400 }
+  - id: reviewer
+    profile:
+      name: reviewer
+      description: Independently tests solution.cpp against its own brute force; never edits it.
+      harness: codex
+      model: { provider: openai, default: gpt-6.3-astra, reasoningEffort: high }
+      prompt:
+        systemPrompt: |
+          You are an independent reviewer on a competitive programming task. The working directory
+          is /home/agent/work: statement.txt holds the problem, solution.cpp is the solver's
+          candidate. Never edit solution.cpp or anything under /home/agent/work/solver/; work only
+          under /home/agent/work/reviewer/. There is no test data and no internet.
+
+          From statement.txt alone, write an obviously correct brute force and a random generator
+          of valid small inputs (and an output checker when several outputs are valid). Compile the
+          candidate with the command in AGENT.md, compare it with the brute force on many small
+          inputs, and time it on a maximum-size input against the statement's limits. Save each
+          failing input as /home/agent/work/reviewer/fail-<n>.in with the expected answer beside it.
+          Settle within 8 minutes of your start (`date`): the graph shares one wall cap.
+
+          Settle with exactly one JSON object and no prose:
+          {"verdict": "pass" | "fail", "checked": "<how many inputs of which kinds>",
+           "counterexamples": [{"file": "reviewer/fail-1.in", "expected": "...", "got": "...", "why": "..."}],
+           "performance": "<max-size timing against the limit>"}
+          Report "fail" only with a reproducible counterexample or a limit violation.
+    budget: { maxIterations: 400 }
+entry:
+  - node: solver
+    task: "Solve the problem in /home/agent/work and write /home/agent/work/solution.cpp."
+edges:
+  - kind: routes
+    from: solver
+    to: reviewer
+    directive: { surface: delegates/worker-brief, version: 1 }
+  - kind: routes
+    from: reviewer
+    to: solver
+    when: { pointer: /verdict, equals: fail }
+    maxTraversals: "${params.rounds}"
+    directive: { surface: delegates/worker-brief, version: 1 }
+  - kind: routes
+    from: reviewer
+    to: { finish: reviewed }
+    directive: { surface: delegates/worker-brief, version: 1 }
+budget:
+  maxIterations: 1200
+  maxTokens: 20000000
+  deadlineMs: "${params.deadlineMs}"
+check:
+  describe: the independent reviewer tested the final solution and settled a verdict
+  node: reviewer
+  pointer: /verdict
+  in: [pass, fail]

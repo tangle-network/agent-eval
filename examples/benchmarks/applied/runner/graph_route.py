@@ -6,8 +6,15 @@ single-agent route returns. The graph file (runner/graphs/<setup.graph>.graph.ya
 node therefore shares the box's strict egress (model host only, GitHub unreachable), its working directory and
 the board's limits: one wall deadline for the whole graph, the setup's model and effort on every node.
 
-The seat's `claude setup-token` never enters the box: Sandbox proxy custody holds it at the egress proxy and
-the box sees a placeholder, which Claude Code sends as its bearer to api.anthropic.com.
+Each node declares its harness in the graph file (`profile.harness`; claude-code when no node names one), and
+every node of a graph runs the same one, under the setup's model and the board's effort (`--seat`):
+- claude-code: the seat's `claude setup-token` never enters the box. Sandbox proxy custody holds it at the
+  egress proxy and the box sees a placeholder, which Claude Code sends as its bearer to api.anthropic.com.
+- codex: Codex on the Tangle Router, the same route and key as native_route's codex-router. The Bridge's own
+  Router route (CODEX_TANGLE_ROUTER_URL, cli-bridge src/backends/codex.ts plainRouterArgs) sends the
+  provider-qualified model to the Router's responses API with TANGLE_API_KEY as its bearer; the box holds only
+  a proxy-custody placeholder for the lead's Router key, swapped at router.tangle.tools. The graph file's
+  sha256 is in the revision, so changing a node's harness changes the sealed setup.
 
 A suite with a Layout (hardware-bench) runs in its task image instead of the universal one, with the Layout's
 CPUs, memory, PATH, rebase, upload and collect. A custom image carries no `tangle`: before the egress lock the
@@ -18,6 +25,7 @@ import hashlib
 import os
 import io
 import json
+import shlex
 import tarfile
 import time
 from datetime import datetime, timezone
@@ -25,8 +33,11 @@ from pathlib import Path
 
 GRAPHS = Path(__file__).resolve().parent / 'graphs'
 GRAPH_HOME = '/home/agent/graph'
-# The graph's nodes run Claude Code on a subscription seat; the seat route is the single-agent one.
+# The node harness when the graph file names none: Claude Code on a subscription seat (the single-agent seat route).
 NODE_HARNESS = 'claude-code'
+# Node harnesses this route can provision. OpenCode is not one: the Bridge embedded in `tangle graph run` has no
+# Router route for OpenCode (cli-bridge, tangle-network/cli-bridge), and the board runs no OpenCode seat.
+NODE_HARNESSES = ('claude-code', 'codex')
 POLL_SECONDS = 20
 # The CLI a custom-image box installs from https://sandbox.tangle.tools/install.sh (npm @tangle-network/sandbox-cli),
 # and the hosts that installer reads (its script, Node.js, jq from GitHub releases, npm and cli-bridge from codeload).
@@ -35,6 +46,31 @@ INSTALL_HOSTS = ['sandbox.tangle.tools', 'nodejs.org', 'registry.npmjs.org', 'gi
                  '*.githubusercontent.com']
 INSTALL = (f'curl -fsSL https://sandbox.tangle.tools/install.sh | TANGLE_CLI_VERSION={TANGLE_CLI_VERSION} sh '
            '> /home/agent/tangle-install.log 2>&1; s=$?; tail -c 600 /home/agent/tangle-install.log; exit $s')
+
+# Codex nodes' config.toml, as native_route.CODEX_CONFIG without its provider table: the Bridge supplies the
+# Router provider itself, and its `-c` flags are last-wins.
+GRAPH_CODEX_CONFIG = '''# Web search runs on the provider's side, outside the egress lock; board cells have no internet.
+web_search = "disabled"
+# Codex's subagent tools arrive as a namespace tool the Router cannot bound in cost, and it refuses
+# company-funded dispatch for the whole request (503 "spend safety check failed"); nodes run one agent each.
+[agents]
+enabled = false
+'''
+
+
+def node_harness(graph_file):
+    """The one harness every node of the graph file declares (profile.harness), claude-code when none does.
+
+    The graph files are this route's own, flat block YAML; a node line `harness: <name>` is the declaration.
+    A mixed graph is refused: `--seat` gives every node the setup's model, which belongs to one harness."""
+    declared = {line.split(':', 1)[1].split('#', 1)[0].strip().strip('"\'')
+                for line in graph_file.read_text().splitlines() if line.strip().startswith('harness:')}
+    if len(declared) > 1:
+        raise ValueError(f'{graph_file.name}: nodes declare different harnesses {sorted(declared)}')
+    harness = declared.pop() if declared else NODE_HARNESS
+    if harness not in NODE_HARNESSES:
+        raise ValueError(f'{graph_file.name}: node harness {harness!r} is not one of {list(NODE_HARNESSES)}')
+    return harness
 
 
 def iso(ms):
@@ -55,26 +91,51 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
     graph = setup['revision'].split(' ', 1)[0]
     graph_file = GRAPHS / f"{graph}.graph.yaml"
     graph_sha = hashlib.sha256(graph_file.read_bytes()).hexdigest()
-    route = {**d.ROUTES[NODE_HARNESS], 'harness': NODE_HARNESS}
-    deadline = datetime.fromtimestamp(time.time() + wall + 1800, timezone.utc).isoformat().replace('+00:00', 'Z')
-    credential = d.resolve_seat(route, setup['model'], f"board-{plan['config']['id']}-{attempt}", deadline)
-    if 'cliAuth' not in credential:
-        raise d.Infra('seat resolution returned no subscription credential for the graph nodes')
-    secret = credential['cliAuth']['secretEnv']
-    custody = {'envName': 'GRAPH_CLAUDE_TOKEN', 'secretRef': {'kind': 'secret-ref', 'key': secret},
-               'presentation': {'type': 'bearer'}, 'hosts': ['api.anthropic.com']}
-    hosts = list(route['hosts'])
-    d.write(evidence / 'seat.json', {'backend': NODE_HARNESS, 'provider': route['provider'],
-                                     'account': credential['cliAuth']['account'], 'custody': 'proxy'})
+    try:
+        harness = node_harness(graph_file)
+    except ValueError as error:
+        raise d.Refusal(str(error)) from None
+    if harness == 'codex':
+        # Router cells: no seat and no platform backend. The lead's Router key is a Tangle secret held by proxy
+        # custody (native_route.ROUTER_SECRET); the box reads a placeholder under ROUTER_ENV.
+        # The driver's pin of native_route.py covers these constants here too.
+        if hashlib.sha256((Path(__file__).resolve().parent / 'native_route.py').read_bytes()).hexdigest() != d.NATIVE_ROUTE_SHA256:
+            raise d.Refusal('native_route.py differs from the one this driver pins')
+        from native_route import ROUTER, ROUTER_ENV, ROUTER_HOST, ROUTER_SECRET
+        # The Bridge's Router route needs a provider-qualified model (the Router's catalog id).
+        model = setup['model'] if '/' in setup['model'] else f"openai/{setup['model']}"
+        custody = {'envName': ROUTER_ENV, 'secretRef': {'kind': 'secret-ref', 'key': ROUTER_SECRET},
+                   'presentation': {'type': 'bearer'}, 'hosts': [ROUTER_HOST]}
+        hosts = [ROUTER_HOST]
+        backend_args = []
+        d.write(evidence / 'seat.json', {'backend': harness, 'provider': 'tangle-router', 'account': ROUTER_SECRET,
+                                         'custody': 'proxy'})
+        node_env = (f'CODEX_HOME={GRAPH_HOME}/codex CODEX_TANGLE_ROUTER_URL={ROUTER} TANGLE_API_KEY="${ROUTER_ENV}" '
+                    # Per-token Router routes run only with the Bridge's subscription-only admission off.
+                    'BRIDGE_SUBSCRIPTIONS_ONLY=0 ')
+    else:
+        model = setup['model']
+        route = {**d.ROUTES[harness], 'harness': harness}
+        deadline = datetime.fromtimestamp(time.time() + wall + 1800, timezone.utc).isoformat().replace('+00:00', 'Z')
+        credential = d.resolve_seat(route, setup['model'], f"board-{plan['config']['id']}-{attempt}", deadline)
+        if 'cliAuth' not in credential:
+            raise d.Infra('seat resolution returned no subscription credential for the graph nodes')
+        secret = credential['cliAuth']['secretEnv']
+        custody = {'envName': 'GRAPH_CLAUDE_TOKEN', 'secretRef': {'kind': 'secret-ref', 'key': secret},
+                   'presentation': {'type': 'bearer'}, 'hosts': ['api.anthropic.com']}
+        hosts = list(route['hosts'])
+        backend_args = ['--backend', harness, '--backend-model', f"{route['provider']}/{setup['model']}",
+                        '--reasoning-effort', limits['effort'], '--cli-auth', secret]
+        d.write(evidence / 'seat.json', {'backend': harness, 'provider': route['provider'],
+                                         'account': credential['cliAuth']['account'], 'custody': 'proxy'})
+        node_env = 'CLAUDE_CODE_OAUTH_TOKEN="$GRAPH_CLAUDE_TOKEN" '
     name = f'{d.NAME_PREFIX}-graph-{attempt}'
     box_args = [*(layout.create_args() if layout else ['--cpu', cpus, '--memory', memory, '--disk', 10]),
                 '--lifetime', f'{wall + 1200}s', '--idle-timeout', '30m', '--no-in-box-preview', '--timeout', 120000]
 
     def create(box_name):
         return json.loads(d.tangle(
-            'sandbox', 'create', '--name', box_name, '--backend', NODE_HARNESS,
-            '--backend-model', f"{route['provider']}/{setup['model']}", '--reasoning-effort', limits['effort'],
-            *box_args, '--cli-auth', secret, '--proxy-secret', json.dumps(custody),
+            'sandbox', 'create', '--name', box_name, *backend_args, *box_args, '--proxy-secret', json.dumps(custody),
             '--allow-domain', *hosts, *(INSTALL_HOSTS if layout else []), timeout=300).stdout)['id']
 
     def box_sh(box_id, command, timeout=120, check=True):
@@ -116,15 +177,22 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
         def sh(command, timeout=120, check=True):
             return box_sh(box_id, command, timeout, check)
 
-        versions = (sh(f'{cli} --version; claude --version').get('stdout') or '').strip().splitlines()
-        revision = f"{graph} sha256:{graph_sha} · tangle {versions[0]} · {versions[-1]}"
+        version = 'codex --version' if harness == 'codex' else 'claude --version'
+        versions = (sh(f'{cli} --version; {version}').get('stdout') or '').strip().splitlines()
+        revision = (f"{graph} sha256:{graph_sha} · tangle {versions[0]} · {versions[-1]}"
+                    + (' · router' if harness == 'codex' else ''))
         if revision != setup['revision']:
             raise d.Refusal(f'graph revision {revision!r} differs from the plan {setup["revision"]!r}')
         sh(f'mkdir -p {workdir} {GRAPH_HOME}')
-        # Web tools run on the provider's side, outside the egress lock; every Claude Code node in this box reads
-        # the user settings deny list, so no node can search or fetch.
-        sh('mkdir -p "$HOME/.claude" && printf %s \'{"permissions":{"deny":["WebSearch","WebFetch"]}}\' '
-           '> "$HOME/.claude/settings.json"')
+        if harness == 'codex':
+            # The Bridge seeds each jailed Codex node's home from this config.toml: no web search, and no
+            # multi-agent tools, which the Router refuses to fund (native_route.CODEX_CONFIG).
+            sh(f'mkdir -p {GRAPH_HOME}/codex && printf %s {shlex.quote(GRAPH_CODEX_CONFIG)} > {GRAPH_HOME}/codex/config.toml')
+        else:
+            # Web tools run on the provider's side, outside the egress lock; every Claude Code node in this box
+            # reads the user settings deny list, so no node can search or fetch.
+            sh('mkdir -p "$HOME/.claude" && printf %s \'{"permissions":{"deny":["WebSearch","WebFetch"]}}\' '
+               '> "$HOME/.claude/settings.json"')
         if layout:
             # The rebased instruction.md is the nodes' TASK.md, beside spec.json and design/ in the workspace.
             (evidence / 'instruction.md').write_text(layout.upload(d, box_id, sh, evidence))
@@ -142,10 +210,10 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
             # checker pass and a revision still fit (read by design-check-revise).
             *([f'printf "deadline %s\\nfirst-visit-cutoff %s\\n" "$(date -u -d @$(( $(date +%s) + {wall - 60} )) +%FT%TZ)" '
                f'"$(date -u -d @$(( $(date +%s) + {(wall - 60) // 2} )) +%FT%TZ)" > {workdir}/DEADLINE.txt'] if layout else []),
-            'CLAUDE_CODE_OAUTH_TOKEN="$GRAPH_CLAUDE_TOKEN" BRIDGE_JAIL_BACKEND=landlock BRIDGE_JAIL_HOST_EGRESS_ENFORCED=1 '
+            f'{node_env}BRIDGE_JAIL_BACKEND=landlock BRIDGE_JAIL_HOST_EGRESS_ENFORCED=1 '
             # The graph's own deadline ends nodes a minute early; timeout is the backstop inside the cap.
             f'timeout -k 15 {wall - 30} {cli} --json graph run {GRAPH_HOME}/graph.yaml '
-            f"--seat {NODE_HARNESS}/{setup['model']}@{limits['effort']} --param deadlineMs={(wall - 60) * 1000} "
+            f"--seat {harness}/{model}@{limits['effort']} --param deadlineMs={(wall - 60) * 1000} "
             f'> {GRAPH_HOME}/out.json 2> {GRAPH_HOME}/err.txt',
             f'echo $? > {GRAPH_HOME}/exit.tmp', f'now > {GRAPH_HOME}/ended', f'mv {GRAPH_HOME}/exit.tmp {GRAPH_HOME}/exit', ''])
         (evidence / 'graph-runner.sh').write_text(runner)
@@ -236,8 +304,11 @@ def run_graph(d, plan, setup, task_dir, attempt, evidence):
             'declined' if exit_code == 0 and agent_ms < wall * 1000 else 'no-submission')
         d.write(evidence / 'submission.json', {'submission': submission, 'turnStatus': out.get('status'),
                                                'response': str(out.get('text') or '')[-2000:]})
+        # A Router node reports the provider-qualified id the route sent (openai/<model>) or the bare one.
+        served = setup['model'] if models and all(m in (setup['model'], model) for m in models) else ','.join(sorted(models))
         return {
-            'sandboxId': box_id, 'servedModel': ','.join(sorted(models)), 'harnessRevision': revision,
+            'sandboxId': box_id, 'servedModel': served, 'harnessRevision': revision,
+            'billing': 'router' if harness == 'codex' else 'subscription',
             'startedAt': iso(started_ms), 'endedAt': iso(ended_ms), 'agentWallMs': max(1, agent_ms),
             'calls': calls, 'tokens': tokens,
         }
