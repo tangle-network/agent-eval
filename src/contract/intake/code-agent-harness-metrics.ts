@@ -1,6 +1,6 @@
 import { type HarnessSession, readSessionInput } from '@tangle-network/harness-sessions'
 import { clamp01 } from '../../run-score'
-import { numberField, record, stringField } from './code-agent-fields'
+import { numberField, record, stringField, timestampMs } from './code-agent-fields'
 import { emptyMetrics, penalizeErrors } from './code-agent-session-metrics'
 import type { CodeAgentSessionMetrics } from './code-agent-session-types'
 /**
@@ -38,6 +38,7 @@ export function claudeCodeMetrics(entries: Record<string, unknown>[]): CodeAgent
   metrics.toolCalls = tally('content:tool_use')
   metrics.toolOutputs = tally('content:tool_result')
   metrics.toolErrors = tally('content:tool_result:error')
+  metrics.wallMs = recordSpanMs(entries)
   metrics.processScore = claudeProcessScore(metrics)
   return metrics
 }
@@ -70,6 +71,7 @@ export function kimiCodeMetrics(entries: Record<string, unknown>[]): CodeAgentSe
   metrics.toolOutputs = tally('message:ToolResult')
   // A background task that timed out or exited nonzero failed a tool the agent started.
   metrics.toolErrors = tally('ToolResult:error') + session.tally.backgroundFailures
+  metrics.wallMs = recordSpanMs(entries)
   metrics.processScore = terminalProcessScore(metrics)
   return metrics
 }
@@ -161,6 +163,22 @@ export function piGraphMetrics(entries: Record<string, unknown>[]): CodeAgentSes
         ? 1
         : 0
   return metrics
+}
+
+/**
+ * Wall time across the entries intake was given, from each entry's own `timestamp` at the
+ * precision it was written (Kimi writes fractional seconds), and 0 when fewer than one is dated.
+ */
+function recordSpanMs(entries: Record<string, unknown>[]): number {
+  let first: number | undefined
+  let last: number | undefined
+  for (const entry of entries) {
+    const at = timestampMs(entry.timestamp)
+    if (at === undefined) continue
+    first = first === undefined ? at : Math.min(first, at)
+    last = last === undefined ? at : Math.max(last, at)
+  }
+  return first === undefined || last === undefined ? 0 : Math.max(0, last - first)
 }
 
 function claudeProcessScore(metrics: CodeAgentSessionMetrics): number {
