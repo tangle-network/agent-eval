@@ -3,6 +3,7 @@ import { clamp01 } from '../../run-score'
 import { numberField, record, stringField, timestampMs } from './code-agent-fields'
 import { emptyMetrics, penalizeErrors } from './code-agent-session-metrics'
 import type { CodeAgentSessionMetrics } from './code-agent-session-types'
+
 /**
  * A native session's metrics, from the shared reader's fold. Counts come from the session's own
  * record tally (`HarnessSession.tally.records`), keyed as each harness names its records, so a

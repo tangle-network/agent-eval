@@ -340,9 +340,7 @@ function lastAnswer(session: HarnessSession): string | null {
       (m) =>
         m.role === 'assistant' && m.actor === 'agent' && m.parts.some((p) => p.type === 'text'),
     )
-  return answer
-    ? answer.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n')
-    : null
+  return answer ? answer.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') : null
 }
 
 /** A native Pi session, folded by the shared reader: one action per tool call, the last answer, the ending. */
