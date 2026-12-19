@@ -182,8 +182,8 @@ importers:
         specifier: ^2.2.2
         version: 2.2.2
       '@tangle-network/harness-sessions':
-        specifier: ^1.0.17
-        version: 1.0.17
+        specifier: ^1.0.34
+        version: 1.0.34
       hono:
         specifier: ^4.13.14
         version: 4.13.16
@@ -769,14 +769,25 @@ packages:
       '@modelcontextprotocol/sdk':
         optional: true
 
+  '@tangle-network/agent-core@1.0.7':
+    resolution: {integrity: sha512-gtmU++oq+9I8OHGUFDa4lAA4MPd8rvEM7tbTRYR/hiuVcqRj7Co7kvaY39pM0UjR6ngMXGWDHFCpXCYqGDtUNw==}
+    peerDependencies:
+      '@modelcontextprotocol/sdk': '*'
+    peerDependenciesMeta:
+      '@modelcontextprotocol/sdk':
+        optional: true
+
   '@tangle-network/agent-interface@5.10.51':
     resolution: {integrity: sha512-48iIxG5vJhKJx1tSgao14QlL9OTK7P8vUsiZLzdvVwIu1Qau/AMupqO3/0scqzApLlMaxShaWPBJiCFwMRG/rQ==}
+
+  '@tangle-network/agent-interface@5.10.56':
+    resolution: {integrity: sha512-PaJk1TohpyJ66hmQWu5KchyBTA5xFfUquosJTiATWLjrz5NMnoh3/mj+XJdC2MMkLXPJW9SRQFVd8dHOgZMB4g==}
 
   '@tangle-network/agent-trace-contract@2.2.2':
     resolution: {integrity: sha512-46CGFTHw1E+Fvykjdf3tS0ysQugv+DdM9TptHjALVeFzO+Z4Baiw6XWJLYiP3fx/UEk3QCIiITD1qoPi8XfgkA==}
 
-  '@tangle-network/harness-sessions@1.0.17':
-    resolution: {integrity: sha512-AcqHwtr+CDXgVOBgsIcDcBiQTl1xGUcOh3kFH/eCKOSkR12X65QBpHOsptXO3GrU9aTJmX5rdDyjXuJbp9FMng==}
+  '@tangle-network/harness-sessions@1.0.34':
+    resolution: {integrity: sha512-c3Z0Kb9SmdpGRA3rjcWcGu7KUrPcX6xyBTT5VF+mvOC+Zf28He/BZd008b4ievOCcKvBCDdZKWSqpw/RWSub1A==}
     engines: {node: '>=22.13.0'}
     hasBin: true
 
@@ -1878,7 +1889,19 @@ snapshots:
       '@tangle-network/agent-trace-contract': 2.2.2
       zod: 4.6.7
 
+  '@tangle-network/agent-core@1.0.7':
+    dependencies:
+      '@tangle-network/agent-interface': 5.10.56
+      '@tangle-network/agent-trace-contract': 2.2.2
+      zod: 4.6.7
+
   '@tangle-network/agent-interface@5.10.51':
+    dependencies:
+      '@noble/hashes': 2.4.0
+      spdx-expression-parse: 5.0.0
+      zod: 4.6.7
+
+  '@tangle-network/agent-interface@5.10.56':
     dependencies:
       '@noble/hashes': 2.4.0
       spdx-expression-parse: 5.0.0
@@ -1886,9 +1909,9 @@ snapshots:
 
   '@tangle-network/agent-trace-contract@2.2.2': {}
 
-  '@tangle-network/harness-sessions@1.0.17':
+  '@tangle-network/harness-sessions@1.0.34':
     dependencies:
-      '@tangle-network/agent-core': 1.0.3
+      '@tangle-network/agent-core': 1.0.7
       '@tangle-network/agent-trace-contract': 2.2.2
     transitivePeerDependencies:
       - '@modelcontextprotocol/sdk'
