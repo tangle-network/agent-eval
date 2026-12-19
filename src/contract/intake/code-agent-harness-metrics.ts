@@ -1,186 +1,78 @@
-import { readSessionInput, summarizeSessionInput } from '@tangle-network/harness-sessions'
+import { type HarnessSession, readSessionInput } from '@tangle-network/harness-sessions'
 import { clamp01 } from '../../run-score'
 import { numberField, record, stringField, timestampMs } from './code-agent-fields'
-import {
-  addUsage,
-  addUsageTo,
-  emptyMetrics,
-  emptyTokenTotals,
-  hasTokenTotals,
-  penalizeErrors,
-} from './code-agent-session-metrics'
+import { emptyMetrics, penalizeErrors } from './code-agent-session-metrics'
 import type { CodeAgentSessionMetrics } from './code-agent-session-types'
-export function claudeCodeMetrics(entries: Record<string, unknown>[]): CodeAgentSessionMetrics {
+
+/**
+ * A native session's metrics, from the shared reader's fold. Counts come from the session's own
+ * record tally (`HarnessSession.tally.records`), keyed as each harness names its records, so a
+ * count here is the count of those native records; usage, cost and wall time come from the folded
+ * session.
+ */
+function sessionMetrics(
+  harness: string,
+  entries: Record<string, unknown>[],
+): { metrics: CodeAgentSessionMetrics; session: HarnessSession; tally: (key: string) => number } {
+  const session = readSessionInput(harness, { records: entries })
   const metrics = emptyMetrics(entries.length)
-  let startedAt: number | undefined
-  let completedAt: number | undefined
+  metrics.inputTokens = session.usage?.input ?? 0
+  metrics.outputTokens = session.usage?.output ?? 0
+  metrics.reasoningTokens = session.usage?.reasoning ?? 0
+  metrics.cachedTokens = session.usage?.cacheRead ?? 0
+  metrics.cacheWriteTokens = session.usage?.cacheWrite ?? 0
+  const costs = session.modelCalls.flatMap((c) => (c.costUsd === null ? [] : [c.costUsd]))
+  metrics.observedCostUsd = costs.reduce((a, b) => a + b, 0)
+  metrics.observedCostCaptured = costs.length > 0
+  if (session.startedAt !== null && session.endedAt !== null)
+    metrics.wallMs = Math.max(0, Date.parse(session.endedAt) - Date.parse(session.startedAt))
+  return { metrics, session, tally: (key) => session.tally.records[key] ?? 0 }
+}
 
-  for (const entry of entries) {
-    const type = stringField(entry, 'type')
-    const timestamp = timestampMs(entry.timestamp)
-    if (timestamp !== undefined) {
-      startedAt = startedAt === undefined ? timestamp : Math.min(startedAt, timestamp)
-      completedAt = completedAt === undefined ? timestamp : Math.max(completedAt, timestamp)
-    }
-
-    if (type === 'user') metrics.userMessages += 1
-    if (type === 'assistant') metrics.assistantMessages += 1
-    if (type === 'pr-link') metrics.prLinks += 1
-    if (type === 'file-history-snapshot') metrics.fileSnapshots += 1
-
-    const message = record(entry.message)
-    const content = Array.isArray(message?.content) ? message.content : []
-    for (const item of content) {
-      const part = record(item)
-      if (!part) continue
-      const partType = stringField(part, 'type')
-      if (partType === 'thinking') metrics.reasoningItems += 1
-      if (partType === 'tool_use') metrics.toolCalls += 1
-      if (partType === 'tool_result') {
-        metrics.toolOutputs += 1
-        if (part.is_error === true) metrics.toolErrors += 1
-      }
-    }
-  }
-
-  // Claude Code writes one record per content block of a response, each repeating the response's
-  // usage; the shared session reader counts each response once.
-  const usage = summarizeSessionInput('claude-code', { records: entries }).usage
-  metrics.inputTokens = usage?.input ?? 0
-  metrics.outputTokens = usage?.output ?? 0
-  metrics.reasoningTokens = usage?.reasoning ?? 0
-  metrics.cachedTokens = usage?.cacheRead ?? 0
-  metrics.cacheWriteTokens = usage?.cacheWrite ?? 0
-  if (startedAt !== undefined && completedAt !== undefined)
-    metrics.wallMs = Math.max(0, completedAt - startedAt)
+export function claudeCodeMetrics(entries: Record<string, unknown>[]): CodeAgentSessionMetrics {
+  const { metrics, tally } = sessionMetrics('claude-code', entries)
+  metrics.userMessages = tally('record:user')
+  metrics.assistantMessages = tally('record:assistant')
+  metrics.prLinks = tally('record:pr-link')
+  metrics.fileSnapshots = tally('record:file-history-snapshot')
+  metrics.reasoningItems = tally('content:thinking')
+  metrics.toolCalls = tally('content:tool_use')
+  metrics.toolOutputs = tally('content:tool_result')
+  metrics.toolErrors = tally('content:tool_result:error')
+  metrics.wallMs = recordSpanMs(entries)
   metrics.processScore = claudeProcessScore(metrics)
   return metrics
 }
 
 export function openCodeMetrics(entries: Record<string, unknown>[]): CodeAgentSessionMetrics {
-  const metrics = emptyMetrics(entries.length)
-  const messageUsage = emptyTokenTotals()
-  const partUsage = emptyTokenTotals()
-  let messageCost = 0
-  let partCost = 0
-  let messageCostCaptured = false
-  let partCostCaptured = false
-  let startedAt: number | undefined
-  let completedAt: number | undefined
-
-  for (const entry of entries) {
-    const time = record(entry.time)
-    const created = timestampMs(time?.created)
-    const completed = timestampMs(time?.completed)
-    if (created !== undefined)
-      startedAt = startedAt === undefined ? created : Math.min(startedAt, created)
-    if (completed !== undefined)
-      completedAt = completedAt === undefined ? completed : Math.max(completedAt, completed)
-
-    const role = stringField(entry, 'role')
-    if (role === 'user') metrics.userMessages += 1
-    if (role === 'assistant') {
-      metrics.assistantMessages += 1
-      const finish = stringField(entry, 'finish')
-      if (finish === 'stop') metrics.turnsCompleted += 1
-      if (finish === 'error') metrics.turnsAborted += 1
-    }
-
-    const type = stringField(entry, 'type')
-    if (type === 'reasoning') metrics.reasoningItems += 1
-    if (type === 'tool') {
-      metrics.toolCalls += 1
-      const status = stringField(record(entry.state) ?? {}, 'status')
-      if (status === 'completed') metrics.toolOutputs += 1
-      if (status === 'error') {
-        metrics.toolOutputs += 1
-        metrics.toolErrors += 1
-      }
-    }
-    if (type === 'patch') {
-      metrics.patchAttempts += 1
-      metrics.patchSuccesses += 1
-    }
-
-    const cost = numberField(entry, 'cost')
-    if (record(entry.tokens) && role) {
-      addUsageTo(messageUsage, record(entry.tokens))
-      if (cost !== undefined) {
-        messageCost += cost
-        messageCostCaptured = true
-      }
-    } else if (record(entry.tokens)) {
-      addUsageTo(partUsage, record(entry.tokens))
-      if (cost !== undefined) {
-        partCost += cost
-        partCostCaptured = true
-      }
-    }
-  }
-
-  const usage = hasTokenTotals(messageUsage) ? messageUsage : partUsage
-  metrics.inputTokens = usage.input
-  metrics.outputTokens = usage.output
-  metrics.reasoningTokens = usage.reasoning
-  metrics.cachedTokens = usage.cached
-  metrics.cacheWriteTokens = usage.cacheWrite
-  metrics.observedCostUsd = messageCostCaptured ? messageCost : partCost
-  metrics.observedCostCaptured = messageCostCaptured || partCostCaptured
-  if (metrics.wallMs === 0 && startedAt !== undefined && completedAt !== undefined)
-    metrics.wallMs = Math.max(0, completedAt - startedAt)
+  const { metrics, tally } = sessionMetrics('opencode', entries)
+  metrics.userMessages = tally('role:user')
+  metrics.assistantMessages = tally('role:assistant')
+  metrics.turnsCompleted = tally('finish:stop')
+  metrics.turnsAborted = tally('finish:error')
+  metrics.reasoningItems = tally('part:reasoning')
+  metrics.toolCalls = tally('part:tool')
+  metrics.toolOutputs = tally('part:tool:completed') + tally('part:tool:error')
+  metrics.toolErrors = tally('part:tool:error')
+  metrics.patchAttempts = tally('part:patch')
+  metrics.patchSuccesses = tally('part:patch')
   metrics.processScore = terminalProcessScore(metrics)
   return metrics
 }
 
 export function kimiCodeMetrics(entries: Record<string, unknown>[]): CodeAgentSessionMetrics {
-  const metrics = emptyMetrics(entries.length)
-  let startedAt: number | undefined
-  let completedAt: number | undefined
-
-  for (const entry of entries) {
-    const timestamp = timestampMs(entry.timestamp)
-    if (timestamp !== undefined) {
-      startedAt = startedAt === undefined ? timestamp : Math.min(startedAt, timestamp)
-      completedAt = completedAt === undefined ? timestamp : Math.max(completedAt, timestamp)
-    }
-
-    const role = stringField(entry, 'role')
-    if (role === 'user') metrics.userMessages += 1
-    if (role === 'assistant') metrics.assistantMessages += 1
-    if (role === '_usage') addUsage(metrics, entry)
-
-    const message = record(entry.message)
-    const messageType = message ? stringField(message, 'type') : undefined
-    const payload = record(message?.payload) ?? {}
-    if (messageType === 'TurnBegin') {
-      metrics.userMessages += 1
-      metrics.turnsStarted += 1
-    }
-    if (messageType === 'TurnEnd') metrics.turnsCompleted += 1
-    if (messageType === 'StepInterrupted') metrics.turnsAborted += 1
-    if (messageType === 'StepBegin') metrics.reasoningItems += 1
-    if (messageType === 'ContentPart') {
-      const payloadType = stringField(payload, 'type')
-      if (payloadType === 'think') metrics.reasoningItems += 1
-      if (payloadType === 'text') metrics.assistantMessages += 1
-    }
-    if (messageType === 'ToolCall') metrics.toolCalls += 1
-    if (messageType === 'ToolResult') {
-      metrics.toolOutputs += 1
-      if (record(payload.return_value)?.is_error === true) metrics.toolErrors += 1
-    }
-    if (messageType === 'StatusUpdate') addUsage(metrics, record(payload.token_usage))
-    if (messageType === 'Notification') {
-      const notification = record(payload.payload)
-      const exitCode = numberField(notification ?? {}, 'exit_code')
-      if (notification?.timed_out === true || (exitCode !== undefined && exitCode !== 0)) {
-        metrics.toolErrors += 1
-      }
-    }
-  }
-
-  if (startedAt !== undefined && completedAt !== undefined)
-    metrics.wallMs = Math.max(0, completedAt - startedAt)
+  const { metrics, session, tally } = sessionMetrics('kimi-code', entries)
+  metrics.userMessages = tally('role:user') + tally('message:TurnBegin')
+  metrics.assistantMessages = tally('role:assistant') + tally('content:text')
+  metrics.turnsStarted = tally('message:TurnBegin')
+  metrics.turnsCompleted = tally('message:TurnEnd')
+  metrics.turnsAborted = tally('message:StepInterrupted')
+  metrics.reasoningItems = tally('message:StepBegin') + tally('content:think')
+  metrics.toolCalls = tally('message:ToolCall')
+  metrics.toolOutputs = tally('message:ToolResult')
+  // A background task that timed out or exited nonzero failed a tool the agent started.
+  metrics.toolErrors = tally('ToolResult:error') + session.tally.backgroundFailures
+  metrics.wallMs = recordSpanMs(entries)
   metrics.processScore = terminalProcessScore(metrics)
   return metrics
 }
@@ -272,6 +164,22 @@ export function piGraphMetrics(entries: Record<string, unknown>[]): CodeAgentSes
         ? 1
         : 0
   return metrics
+}
+
+/**
+ * Wall time across the entries intake was given, from each entry's own `timestamp` at the
+ * precision it was written (Kimi writes fractional seconds), and 0 when fewer than one is dated.
+ */
+function recordSpanMs(entries: Record<string, unknown>[]): number {
+  let first: number | undefined
+  let last: number | undefined
+  for (const entry of entries) {
+    const at = timestampMs(entry.timestamp)
+    if (at === undefined) continue
+    first = first === undefined ? at : Math.min(first, at)
+    last = last === undefined ? at : Math.max(last, at)
+  }
+  return first === undefined || last === undefined ? 0 : Math.max(0, last - first)
 }
 
 function claudeProcessScore(metrics: CodeAgentSessionMetrics): number {

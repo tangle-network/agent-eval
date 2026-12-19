@@ -4,7 +4,7 @@
  * (`nodes[].ir.kind`), which is not a Pi session.
  */
 
-import { readSessionInput } from '@tangle-network/harness-sessions'
+import { type HarnessSession, readSessionInput } from '@tangle-network/harness-sessions'
 import { isRecord } from '../../llm-client/json'
 import { numberField, record, stringField, timestampMs as timestamp } from './code-agent-fields'
 import { sessionIdFromEntries } from './code-agent-identity'
@@ -105,11 +105,9 @@ function projectionFor(
     case 'codex':
       return codexProjection(entries)
     case 'claude-code':
-      return claudeProjection(entries)
     case 'opencode':
-      return openCodeProjection(entries)
     case 'kimi-code':
-      return kimiProjection(entries)
+      return sessionProjection(source, entries)
     case 'pi':
       return piSessionProjection(entries)
     case 'pi-graph':
@@ -275,258 +273,46 @@ function codexProjection(entries: Record<string, unknown>[]): SessionProjection 
   return { finalText, terminal, explicitTerminal, actions }
 }
 
-function claudeProjection(entries: Record<string, unknown>[]): SessionProjection {
-  const actions: CodeAgentSessionAction[] = []
-  const calls = new Map<string, CodeAgentSessionAction>()
-  let finalText: string | null = null
-  let resultText: string | null = null
-  let terminal: CodeAgentSessionTerminalStatus = 'unknown'
-  let explicitTerminal = false
-
-  for (const entry of entries) {
-    const entryType = stringField(entry, 'type')
-    const timestampMs = timestamp(entry.timestamp)
-    const message = record(entry.message)
-    const content = Array.isArray(message?.content) ? message.content : []
-
-    if (entryType === 'assistant') {
-      const text = textBlocks(content)
-      if (text !== null) finalText = text
-      for (const value of content) {
-        const part = record(value)
-        if (!part) continue
-        const partType = stringField(part, 'type')
-        if (partType === 'tool_use') {
-          const id = stringField(part, 'id') ?? `tool-${actions.length}`
-          const name = stringField(part, 'name') ?? 'tool'
-          const action = actionFor({
-            id,
-            stepIndex: actions.length,
-            kind: 'tool',
-            surface: surfaceForTool(name),
-            name,
-            status: 'started',
-            timestampMs,
-            metadata: compactMetadata({ sourceEventType: entryType, partType }),
-          })
-          calls.set(id, action)
-          actions.push(action)
-        }
-      }
-      completeClaudeTools(content, calls)
-      const stopReason = stringField(message ?? {}, 'stop_reason')
-      if (stopReason === 'end_turn') {
-        terminal = 'completed'
-        explicitTerminal = true
-        actions.push(terminalAction(actions.length, stopReason, true, timestampMs))
-      }
-    }
-
-    if (entryType === 'user') {
-      completeClaudeTools(content, calls)
-    }
-    if (entryType === 'tool_use') {
-      const id = stringField(entry, 'id') ?? `tool-${actions.length}`
-      const name = stringField(entry, 'name') ?? 'tool'
-      const action = actionFor({
-        id,
+/**
+ * A native session folded by the shared reader: one action per tool call, one code action per
+ * patch the session tallies, the last answer, and the ending. The ending is explicit when the
+ * session recorded one: a turn that completed or aborted, a response that ended its turn, or a
+ * result or error record.
+ */
+function sessionProjection(harness: string, entries: Record<string, unknown>[]): SessionProjection {
+  const session = readSessionInput(harness, { records: entries })
+  const actions = toolActions(session, `${harness}-tool-call`)
+  const { succeeded, failed, attempts } = session.tally.patches
+  for (let n = 0; n < attempts; n += 1) {
+    actions.push(
+      actionFor({
+        id: `patch-${actions.length}`,
         stepIndex: actions.length,
-        kind: 'tool',
-        surface: surfaceForTool(name),
-        name,
-        status: 'started',
-        timestampMs,
-        metadata: { sourceEventType: entryType },
-      })
-      calls.set(id, action)
-      actions.push(action)
-    }
-    if (entryType === 'tool_result') {
-      const id = stringField(entry, 'tool_use_id')
-      const action = id ? calls.get(id) : undefined
-      if (action) action.status = entry.is_error === true ? 'failed' : 'completed'
-    }
-
-    if (entryType === 'system') {
-      const subtype = stringField(entry, 'subtype')
-      const hookName = stringField(entry, 'hook_name') ?? stringField(entry, 'hookName')
-      if (subtype?.toLowerCase().includes('hook') || hookName) {
-        actions.push(
-          actionFor({
-            id: stringField(entry, 'uuid') ?? `hook-${actions.length}`,
-            stepIndex: actions.length,
-            kind: 'tool',
-            surface: 'hook',
-            name: hookName ?? subtype ?? 'hook',
-            status: statusFrom(entry),
-            timestampMs,
-            metadata: compactMetadata({ sourceEventType: entryType, subtype }),
-          }),
-        )
-      }
-    }
-
-    if (entryType === 'pr-link') {
-      actions.push(terminalAction(actions.length, entryType, true, timestampMs))
-    }
-
-    if (entryType === 'result') {
-      resultText = nonEmpty(stringField(entry, 'result')) ?? resultText
-      const subtype = stringField(entry, 'subtype')
-      const completed = entry.is_error !== true && !subtype?.toLowerCase().includes('error')
-      terminal = completed ? 'completed' : 'failed'
-      explicitTerminal = true
-      actions.push(terminalAction(actions.length, subtype ?? entryType, completed, timestampMs))
-    }
-    if (entryType === 'error') {
-      terminal = 'failed'
-      explicitTerminal = true
-      actions.push(terminalAction(actions.length, entryType, false, timestampMs))
-    }
+        kind: 'patch',
+        surface: 'code',
+        name: 'patch',
+        status: n < succeeded ? 'completed' : n < succeeded + failed ? 'failed' : 'unknown',
+        metadata: { sourceEventType: `${harness}-patch` },
+      }),
+    )
   }
-
+  const records = session.tally.records
+  const explicitTerminal =
+    session.tally.turns.completed + session.tally.turns.aborted > 0 ||
+    session.modelCalls.some((call) => call.stopReason === 'end_turn') ||
+    (records['record:result'] ?? 0) > 0 ||
+    (records['record:error'] ?? 0) > 0
+  const endedInFailure = session.ending.status === 'error' || session.ending.status === 'aborted'
   return {
-    finalText: resultText ?? finalText,
-    terminal,
+    finalText: lastAnswer(session),
+    terminal: explicitTerminal ? (endedInFailure ? 'failed' : 'completed') : 'unknown',
     explicitTerminal,
     actions,
   }
 }
 
-function openCodeProjection(entries: Record<string, unknown>[]): SessionProjection {
-  const actions: CodeAgentSessionAction[] = []
-  const assistantMessageIds = new Set(
-    entries
-      .filter((entry) => stringField(entry, 'role') === 'assistant')
-      .map((entry) => stringField(entry, 'id'))
-      .filter((id): id is string => id !== undefined),
-  )
-  let finalText: string | null = null
-  let terminal: CodeAgentSessionTerminalStatus = 'unknown'
-  let explicitTerminal = false
-
-  for (const entry of entries) {
-    const entryType = stringField(entry, 'type')
-    const part = record(entry.part) ?? entry
-    const partType = stringField(part, 'type')
-    const timestampMs = timestamp(entry.timestamp) ?? timestamp(record(entry.time)?.created)
-
-    if (entryType === 'text' && record(entry.part)) {
-      finalText = nonEmpty(stringField(part, 'text')) ?? finalText
-    } else if (
-      partType === 'text' &&
-      (assistantMessageIds.size === 0 ||
-        assistantMessageIds.has(stringField(part, 'messageID') ?? ''))
-    ) {
-      finalText = nonEmpty(stringField(part, 'text')) ?? finalText
-    }
-
-    if (entryType === 'tool_use' || partType === 'tool') {
-      const state = record(part.state) ?? {}
-      const name = stringField(part, 'tool') ?? 'tool'
-      actions.push(
-        actionFor({
-          id: stringField(part, 'callID') ?? stringField(part, 'id') ?? `tool-${actions.length}`,
-          stepIndex: actions.length,
-          kind: 'tool',
-          surface: surfaceForTool(name),
-          name,
-          status: statusFrom(state),
-          timestampMs,
-          metadata: compactMetadata({ sourceEventType: entryType, partType }),
-        }),
-      )
-    }
-    if (partType === 'patch') {
-      actions.push(
-        actionFor({
-          id: stringField(part, 'id') ?? `patch-${actions.length}`,
-          stepIndex: actions.length,
-          kind: 'patch',
-          surface: 'code',
-          name: 'patch',
-          status: 'completed',
-          timestampMs,
-          metadata: compactMetadata({ sourceEventType: entryType, partType }),
-        }),
-      )
-    }
-
-    if (stringField(entry, 'role') === 'assistant') {
-      const finish = stringField(entry, 'finish')
-      if (finish === 'stop' || finish === 'error') {
-        const completed = finish === 'stop'
-        terminal = completed ? 'completed' : 'failed'
-        explicitTerminal = true
-        actions.push(terminalAction(actions.length, finish, completed, timestampMs))
-      }
-    }
-    if (entryType === 'error') {
-      terminal = 'failed'
-      explicitTerminal = true
-      actions.push(terminalAction(actions.length, entryType, false, timestampMs))
-    }
-  }
-
-  return { finalText, terminal, explicitTerminal, actions }
-}
-
-function kimiProjection(entries: Record<string, unknown>[]): SessionProjection {
-  const actions: CodeAgentSessionAction[] = []
-  const calls = new Map<string, CodeAgentSessionAction>()
-  let finalText: string | null = null
-  let terminal: CodeAgentSessionTerminalStatus = 'unknown'
-  let explicitTerminal = false
-
-  for (const entry of entries) {
-    const timestampMs = timestamp(entry.timestamp)
-    const message = record(entry.message)
-    const messageType = stringField(message ?? {}, 'type')
-    const payload = record(message?.payload) ?? {}
-    if (messageType === 'ContentPart' && stringField(payload, 'type') === 'text') {
-      finalText =
-        nonEmpty(stringField(payload, 'text')) ??
-        nonEmpty(stringField(payload, 'content')) ??
-        finalText
-    }
-    if (messageType === 'ToolCall') {
-      const fn = record(payload.function) ?? {}
-      const id = stringField(payload, 'id') ?? `tool-${actions.length}`
-      const name = stringField(fn, 'name') ?? 'tool'
-      const action = actionFor({
-        id,
-        stepIndex: actions.length,
-        kind: 'tool',
-        surface: surfaceForTool(name),
-        name,
-        status: 'started',
-        timestampMs,
-        metadata: { sourceEventType: messageType },
-      })
-      calls.set(id, action)
-      actions.push(action)
-    }
-    if (messageType === 'ToolResult') {
-      const id = stringField(payload, 'tool_call_id')
-      const action = id ? calls.get(id) : undefined
-      if (action)
-        action.status = record(payload.return_value)?.is_error === true ? 'failed' : 'completed'
-    }
-    if (messageType === 'TurnEnd' || messageType === 'StepInterrupted') {
-      const completed = messageType === 'TurnEnd'
-      terminal = completed ? 'completed' : 'failed'
-      explicitTerminal = true
-      actions.push(terminalAction(actions.length, messageType, completed, timestampMs))
-    }
-  }
-
-  return { finalText, terminal, explicitTerminal, actions }
-}
-
-/** A native Pi session, folded by the shared reader: one action per tool call, the last answer, the ending. */
-function piSessionProjection(entries: Record<string, unknown>[]): SessionProjection {
-  const session = readSessionInput('pi', { records: entries })
-  const actions = session.toolCalls.map((call, index) =>
+function toolActions(session: HarnessSession, sourceEventType: string): CodeAgentSessionAction[] {
+  return session.toolCalls.map((call, index) =>
     actionFor({
       id: call.id,
       stepIndex: index,
@@ -542,21 +328,27 @@ function piSessionProjection(entries: Record<string, unknown>[]): SessionProject
               ? 'started'
               : 'unknown',
       timestampMs: timestamp(call.startedAt),
-      metadata: { sourceEventType: 'pi-tool-call' },
+      metadata: { sourceEventType },
     }),
   )
+}
+
+function lastAnswer(session: HarnessSession): string | null {
   const answer = [...session.messages]
     .reverse()
     .find(
       (m) =>
         m.role === 'assistant' && m.actor === 'agent' && m.parts.some((p) => p.type === 'text'),
     )
-  const finalText = answer
-    ? answer.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n')
-    : null
+  return answer ? answer.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') : null
+}
+
+/** A native Pi session, folded by the shared reader: one action per tool call, the last answer, the ending. */
+function piSessionProjection(entries: Record<string, unknown>[]): SessionProjection {
+  const session = readSessionInput('pi', { records: entries })
   const status = session.ending.status
   return {
-    finalText,
+    finalText: lastAnswer(session),
     terminal:
       status === 'completed'
         ? 'completed'
@@ -564,7 +356,7 @@ function piSessionProjection(entries: Record<string, unknown>[]): SessionProject
           ? 'failed'
           : 'unknown',
     explicitTerminal: status !== 'open',
-    actions,
+    actions: toolActions(session, 'pi-tool-call'),
   }
 }
 
@@ -621,16 +413,6 @@ function piGraphProjection(entries: Record<string, unknown>[]): SessionProjectio
     }
   }
   return { finalText: null, terminal, explicitTerminal, actions }
-}
-
-function completeClaudeTools(content: unknown[], calls: Map<string, CodeAgentSessionAction>): void {
-  for (const value of content) {
-    const part = record(value)
-    if (!part || stringField(part, 'type') !== 'tool_result') continue
-    const id = stringField(part, 'tool_use_id')
-    const action = id ? calls.get(id) : undefined
-    if (action) action.status = part.is_error === true ? 'failed' : 'completed'
-  }
 }
 
 interface CodexItemEvent {
