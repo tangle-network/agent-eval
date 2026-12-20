@@ -116,8 +116,8 @@ function projectionFor(
 
 /**
  * A native session folded by the shared reader: one action per tool call, one code action per
- * patch the session tallies, the last answer, and the ending, with one terminal action when the
- * ending is explicit. The ending is explicit when the session recorded one: a turn that completed
+ * patch the session tallies, one hook action per hook record it tallies, the last answer, and the
+ * ending, with one terminal action when the ending is explicit. The ending is explicit when the session recorded one: a turn that completed
  * or aborted, a response that ended its turn, or a result or error record.
  */
 function sessionProjection(harness: string, entries: Record<string, unknown>[]): SessionProjection {
@@ -138,30 +138,38 @@ function sessionProjection(harness: string, entries: Record<string, unknown>[]):
     )
   }
   const records = session.tally.records
+  // A system record a hook wrote (Claude Code's `stop_hook_summary`), tallied as `system:<subtype>`.
+  for (const [key, count] of Object.entries(records)) {
+    if (!key.startsWith('system:') || !key.includes('hook')) continue
+    for (let n = 0; n < count; n += 1) {
+      actions.push(
+        actionFor({
+          id: `hook-${actions.length}`,
+          stepIndex: actions.length,
+          kind: 'tool',
+          surface: 'hook',
+          name: key.slice('system:'.length),
+          status: 'unknown',
+          metadata: { sourceEventType: `${harness}-hook` },
+        }),
+      )
+    }
+  }
   const open = session.ending.status === 'open'
-  // A result or error record is the CLI reporting its own end (a `claude -p` stream's `result`).
-  // When the reader still leaves the conversation open at that point (a turn stopped mid-tool by
-  // `error_max_turns`), the run ended abnormally. An earlier closed turn in a session the reader
-  // leaves open is not an ending.
+  // A result or error record is the CLI reporting its own end; the reader folds a Claude Code
+  // `result` into the ending. One the reader leaves open (an `error` record a reader does not
+  // fold) is an abnormal end. An earlier closed turn in a session the reader leaves open is not an
+  // ending.
   const reportedEnd = (records['record:result'] ?? 0) + (records['record:error'] ?? 0) > 0
   const explicitTerminal =
     reportedEnd ||
     (!open &&
       (session.tally.turns.completed + session.tally.turns.aborted > 0 ||
         session.modelCalls.some((call) => call.stopReason === 'end_turn')))
-  // The reader does not fold a result record's own verdict, so a session it closes can still have
-  // ended in `is_error: true` (`error_max_turns`, `error_during_execution`). That verdict decides.
-  const reportedFailure = entries.some(
-    (entry) =>
-      entry.type === 'result' &&
-      (entry.is_error === true ||
-        (typeof entry.subtype === 'string' && entry.subtype.startsWith('error'))),
-  )
   const endedInFailure =
     session.ending.status === 'error' ||
     session.ending.status === 'aborted' ||
-    (open && reportedEnd) ||
-    reportedFailure
+    (open && reportedEnd)
   if (explicitTerminal) {
     actions.push(
       actionFor({
