@@ -116,9 +116,9 @@ function projectionFor(
 
 /**
  * A native session folded by the shared reader: one action per tool call, one code action per
- * patch the session tallies, the last answer, and the ending. The ending is explicit when the
- * session recorded one: a turn that completed or aborted, a response that ended its turn, or a
- * result or error record.
+ * patch the session tallies, the last answer, and the ending, with one terminal action when the
+ * ending is explicit. The ending is explicit when the session recorded one: a turn that completed
+ * or aborted, a response that ended its turn, or a result or error record.
  */
 function sessionProjection(harness: string, entries: Record<string, unknown>[]): SessionProjection {
   const session = readSessionInput(harness, { records: entries })
@@ -144,6 +144,20 @@ function sessionProjection(harness: string, entries: Record<string, unknown>[]):
     (records['record:result'] ?? 0) > 0 ||
     (records['record:error'] ?? 0) > 0
   const endedInFailure = session.ending.status === 'error' || session.ending.status === 'aborted'
+  if (explicitTerminal) {
+    actions.push(
+      actionFor({
+        id: `terminal-${actions.length}`,
+        stepIndex: actions.length,
+        kind: 'terminal',
+        surface: 'tool',
+        name: session.ending.status,
+        status: endedInFailure ? 'failed' : 'completed',
+        timestampMs: timestamp(session.ending.at ?? session.endedAt),
+        metadata: { sourceEventType: `${harness}-ending` },
+      }),
+    )
+  }
   return {
     finalText: lastAnswer(session),
     terminal: explicitTerminal ? (endedInFailure ? 'failed' : 'completed') : 'unknown',
