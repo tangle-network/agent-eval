@@ -138,11 +138,14 @@ function sessionProjection(harness: string, entries: Record<string, unknown>[]):
     )
   }
   const records = session.tally.records
+  // A session the reader leaves open did not end where its records show; an earlier closed turn or
+  // a result record the reader does not fold (a `claude -p` stream's) does not make it a success.
   const explicitTerminal =
-    session.tally.turns.completed + session.tally.turns.aborted > 0 ||
-    session.modelCalls.some((call) => call.stopReason === 'end_turn') ||
-    (records['record:result'] ?? 0) > 0 ||
-    (records['record:error'] ?? 0) > 0
+    session.ending.status !== 'open' &&
+    (session.tally.turns.completed + session.tally.turns.aborted > 0 ||
+      session.modelCalls.some((call) => call.stopReason === 'end_turn') ||
+      (records['record:result'] ?? 0) > 0 ||
+      (records['record:error'] ?? 0) > 0)
   const endedInFailure = session.ending.status === 'error' || session.ending.status === 'aborted'
   if (explicitTerminal) {
     actions.push(
