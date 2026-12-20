@@ -166,19 +166,10 @@ function sessionProjection(harness: string, entries: Record<string, unknown>[]):
     (!open &&
       (session.tally.turns.completed + session.tally.turns.aborted > 0 ||
         session.modelCalls.some((call) => call.stopReason === 'end_turn')))
-  // The reader does not fold a result record's own verdict, so a session it closes can still have
-  // ended in `is_error: true` (`error_max_turns`, `error_during_execution`). That verdict decides.
-  const reportedFailure = entries.some(
-    (entry) =>
-      entry.type === 'result' &&
-      (entry.is_error === true ||
-        (typeof entry.subtype === 'string' && entry.subtype.startsWith('error'))),
-  )
   const endedInFailure =
     session.ending.status === 'error' ||
     session.ending.status === 'aborted' ||
-    (open && reportedEnd) ||
-    reportedFailure
+    (open && reportedEnd)
   if (explicitTerminal) {
     actions.push(
       actionFor({
