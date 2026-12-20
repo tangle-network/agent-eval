@@ -432,4 +432,3 @@ function isCodexCollaborationTool(normalized: string): boolean {
 function fallbackSessionId(source: CodeAgentSessionSource, sourcePath: string | undefined): string {
   return `${source}:${sourcePath ?? 'unknown-session'}`
 }
-
