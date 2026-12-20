@@ -35,6 +35,11 @@
 
 import { stat } from 'node:fs/promises'
 import { join, relative } from 'node:path'
+import {
+  maybeReaderFor,
+  type NativeSessionStore,
+  storeGlob,
+} from '@tangle-network/harness-sessions'
 import { hashCanonical } from '../ledger-core/canonical'
 import type { RolloutWorkspaceCapture } from '../rollout/schema'
 import { readCoordinationLog, readFileText, readMaybe } from './coordination-reader'
@@ -469,16 +474,20 @@ function keepReceipt(fact: NodeTranscriptFacts, receipt: Record<string, unknown>
 }
 
 /**
- * The files each harness writes its conversation to. A receipt can be available and complete
- * while holding none of them: on the 2026-10-04 trace proof a Pi worker that never wrote a session
- * stored only `.pi/agent/models-store.json`, and this summary counted it as a transcript.
+ * Whether `path` is a file the harness writes its conversation to, by the native stores the
+ * shared session reader declares for it (a store root relative to HOME and the file globs under
+ * it). A receipt can be available and complete while holding none of them: on the 2026-10-04
+ * trace proof a Pi worker that never wrote a session stored only `.pi/agent/models-store.json`,
+ * and this summary counted it as a transcript.
  */
-const HARNESS_SESSION_FILE: Readonly<Record<string, RegExp>> = {
-  'claude-code': /(^|\/)\.claude\/projects\/.+\.jsonl$/u,
-  codex: /(^|\/)\.codex\/sessions\/.+\.jsonl$/u,
-  pi: /(^|\/)\.pi\/agent\/sessions\/.+\.jsonl$/u,
-  opencode:
-    /(^|\/)(\.local\/share\/opencode\/(opencode\.db|storage\/session\/.+\.json|export\/.+\.json)|\.opencode\/sessions\/.+)$/u,
+function isHarnessSessionFile(stores: readonly NativeSessionStore[], path: string): boolean {
+  return stores.some((store) => {
+    const prefix = `${store.root}/`
+    const at = path.startsWith(prefix) ? 0 : path.indexOf(`/${prefix}`) + 1
+    if (at === 0 && !path.startsWith(prefix)) return false
+    const rest = path.slice(at + prefix.length)
+    return store.files.some((glob) => storeGlob(glob).test(rest))
+  })
 }
 
 /** Session files the receipt's transcript blob lists, or undefined when it cannot say. */
@@ -494,11 +503,11 @@ async function receiptSessionFiles(
   }
   const harness = record(descriptor)?.harness
   const files = record(descriptor)?.files
-  const pattern = typeof harness === 'string' ? HARNESS_SESSION_FILE[harness] : undefined
-  if (pattern === undefined || !Array.isArray(files)) return undefined
+  const stores = typeof harness === 'string' ? maybeReaderFor(harness)?.stores : undefined
+  if (stores === undefined || !Array.isArray(files)) return undefined
   return files.filter((entry) => {
     const path = record(entry)?.path
-    return typeof path === 'string' && pattern.test(path)
+    return typeof path === 'string' && isHarnessSessionFile(stores, path)
   }).length
 }
 
