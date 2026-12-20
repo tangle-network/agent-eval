@@ -138,15 +138,21 @@ function sessionProjection(harness: string, entries: Record<string, unknown>[]):
     )
   }
   const records = session.tally.records
-  // A session the reader leaves open did not end where its records show; an earlier closed turn or
-  // a result record the reader does not fold (a `claude -p` stream's) does not make it a success.
+  const open = session.ending.status === 'open'
+  // A result or error record is the CLI reporting its own end (a `claude -p` stream's `result`).
+  // When the reader still leaves the conversation open at that point (a turn stopped mid-tool by
+  // `error_max_turns`), the run ended abnormally. An earlier closed turn in a session the reader
+  // leaves open is not an ending.
+  const reportedEnd = (records['record:result'] ?? 0) + (records['record:error'] ?? 0) > 0
   const explicitTerminal =
-    session.ending.status !== 'open' &&
-    (session.tally.turns.completed + session.tally.turns.aborted > 0 ||
-      session.modelCalls.some((call) => call.stopReason === 'end_turn') ||
-      (records['record:result'] ?? 0) > 0 ||
-      (records['record:error'] ?? 0) > 0)
-  const endedInFailure = session.ending.status === 'error' || session.ending.status === 'aborted'
+    reportedEnd ||
+    (!open &&
+      (session.tally.turns.completed + session.tally.turns.aborted > 0 ||
+        session.modelCalls.some((call) => call.stopReason === 'end_turn')))
+  const endedInFailure =
+    session.ending.status === 'error' ||
+    session.ending.status === 'aborted' ||
+    (open && reportedEnd)
   if (explicitTerminal) {
     actions.push(
       actionFor({
