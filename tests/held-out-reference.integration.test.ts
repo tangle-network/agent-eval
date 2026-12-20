@@ -319,6 +319,10 @@ beforeAll(async () => {
     const asked = schema?.properties.dimensions.required ?? []
     res.setHeader('content-type', 'application/json')
     res.setHeader('connection', 'close')
+    if (req.method !== 'POST' || req.url !== '/v1/chat/completions' || req.headers.authorization !== 'Bearer fixture-only') {
+      res.writeHead(403).end()
+      return
+    }
     let content: string
     try {
       content =
@@ -547,7 +551,16 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
     expect(asked.maxTokens).toBe(REFERENCE_EQUIVALENCE_MAX_TOKENS)
     expect(Object.keys(asked.user)).toEqual(['question', 'referenceAnswer', 'candidateAnswer'])
 
-    for (const [k, { rows }] of strict.entries()) {
+    for (const [k, { rows, results }] of strict.entries()) {
+      const model = `judge-${'ab'[k]}`
+      expect(requests.filter((r) => r.model === model)).toHaveLength(PLANTS.length)
+      expect(results).toHaveLength(PLANTS.length)
+      for (const [index, result] of results.entries()) {
+        expect(result.equivalent).toBe(PLANTS[index]!.expected === 'accept')
+        expect(result.servedModel).toBe(`${model}-2026-12-01`)
+        expect(result.usage).toMatchObject({ promptTokens: 220, completionTokens: 40, totalTokens: 260 })
+        expect(result.costUsd).toBeNull()
+      }
       const calibration = calibrate(rows, rows[0]!.judge!, first.version)
       expect(calibration.audit.verdict).toBe('admit')
       expect(calibration.judge).toBe(`judge-${'ab'[k]}-2026-12-01`)
@@ -584,6 +597,8 @@ describe('reference judge, held-out text guard and null copy: scoring an agent a
   })
 
   it('fails loud on an answer it cannot read, and refuses criteria it cannot name', async () => {
+    // Missing fixture evidence is a transport failure. It cannot become a negative verdict.
+    await expect(judge('missing-build', 0, TOPICS[0]!.paraphrase)).rejects.toThrow()
     const unreadable = [
       JSON.stringify({ dimensions: { ...all(1), same_position: 0.5 }, notes: 'mostly' }),
       JSON.stringify({ dimensions: { same_position: 1 }, notes: 'one criterion' }),
