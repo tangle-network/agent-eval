@@ -52,7 +52,7 @@ import { defineAgentEval } from '@tangle-network/agent-eval/contract'
 const evalKit = defineAgentEval({
   scenarios,
   agent: async (prompt, scenario) => yourAgent.run({ prompt: String(prompt), scenario }),
-  model: 'gpt-4.1-2025-04-14',
+  model: 'google/gemini-3.8-flash',
   judge: {
     name: 'task-quality',
     dimensions: [

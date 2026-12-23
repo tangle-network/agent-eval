@@ -18,13 +18,13 @@ From this repository:
 ```sh
 export APPWORLD_DIR=/path/to/appworld
 export OPTIMIZER_PYTHON="$PWD/clients/python/.venv-appworld/bin/python"
-export OPENAI_BASE_URL=https://api.openai.com/v1
+export OPENAI_BASE_URL=https://router.tangle.tools/v1
 export OPENAI_API_KEY="$YOUR_API_KEY"
-export BENCH_MODEL=gpt-5.6-terra
-export GEPA_PRICE_IN_PER_M=0.4
-export GEPA_PRICE_OUT_PER_M=1.6
-export SKILLOPT_PRICE_IN_PER_M=0.4
-export SKILLOPT_PRICE_OUT_PER_M=1.6
+export BENCH_MODEL=google/gemini-3.8-flash
+export GEPA_PRICE_IN_PER_M=0.75
+export GEPA_PRICE_OUT_PER_M=3.75
+export SKILLOPT_PRICE_IN_PER_M=0.75
+export SKILLOPT_PRICE_OUT_PER_M=3.75
 
 TRAIN_N=4 \
 SELECTION_N=4 \
@@ -42,7 +42,7 @@ Common settings:
 
 | Variable | Default | Purpose |
 |---|---:|---|
-| `BENCH_MODEL` | `gpt-5.6-terra` | Model that performs AppWorld tasks |
+| `BENCH_MODEL` | `google/gemini-3.8-flash` | Model that performs AppWorld tasks |
 | `OPTIMIZER_PYTHON` | `python` | Python executable containing both optimizer packages |
 | `GEPA_MODEL` | `BENCH_MODEL` | Endpoint model used by GEPA |
 | `GEPA_MAX_EVALUATIONS` | SkillOpt core plan size | Maximum GEPA candidate-task calls |
@@ -121,7 +121,7 @@ It does not mean the estimate was reconciled to a provider invoice.
 cd "$APPWORLD_DIR"
 .venv/bin/python /path/to/agent-eval/examples/benchmarks/appworld/repl_agent.py \
   --task-id 50e1ac9_1 \
-  --model gpt-5.6-terra \
+  --model google/gemini-3.8-flash \
   --max-steps 25 \
   --call-timeout 45 \
   --rate-limit-budget 120 \
@@ -144,8 +144,10 @@ They execute the loop, code extraction, span output, run-record projection, cost
 AppWorld's `simplified_react_code_agent` is an independent worker implementation for cross-checking episode behavior.
 It does not emit the trace file consumed by this example.
 
-### October 2026 model migration
+### Default model
 
-The default is GPT-5.6 Terra, listed as system-routeable with trusted pricing in Tangle Router's maintained catalog. Bare GPT-6 Sol is not yet spend-authorized on the direct company-funded route. Explicit BENCH_MODEL/optimizer overrides remain supported.
+The default is Gemini 3.8 Flash through Tangle Router. It accepts `temperature`, so episodes repeated at the default 0.7 are separate samples. Tangle Router drops `seed` for Gemini models, so a seed does not reproduce a run. Set `BENCH_MODEL`, `GEPA_MODEL` or `SKILLOPT_MODEL` to use another model.
+
+The default was GPT-5.6 Terra from October to December 2026, and GPT-4o mini before that.
 
 For direct OpenAI Terra requests, the REPL uses max_completion_tokens, reasoning_effort=none, and omits temperature. Temperature-based sampling experiments must explicitly choose a model that supports sampling; varying seeds alone does not certify independent reps. Costs remain estimates, calculated per call with the >272K input context tier. Old cost-table entries and run evidence retain their original identities. Re-run comparisons under the new model; historical outcomes do not transfer.

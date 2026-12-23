@@ -71,7 +71,7 @@ agent-eval analyst-benchmark \
   --revision aa213b84ffb6690fc37ca15766d6ca174ec36d4d \
   --split verified \
   --model-owner-module ./dist/runtime-model-owner.mjs \
-  --model deepseek-v4-flash \
+  --model deepseek/deepseek-v4.1-flash \
   --python .venv/bin/python \
   --limit 20 \
   --seed 7 \

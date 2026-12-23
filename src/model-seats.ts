@@ -67,7 +67,7 @@ type SeatName = keyof ModelSeats
 export const seatPresets: Record<'economy' | 'frontier', ModelSeats> = {
   economy: {
     worker: 'glm-5.3',
-    judges: ['deepseek/deepseek-v4.1-flash', 'glm-5.3', 'gemini-3.7-flash'],
+    judges: ['deepseek/deepseek-v4.1-flash', 'glm-5.3', 'google/gemini-3.8-flash'],
     analyst: 'glm-5.3',
     reflection: 'glm-5.3',
     verifier: 'deepseek/deepseek-v4.1-flash',

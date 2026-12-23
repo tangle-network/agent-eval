@@ -22,6 +22,13 @@ export function estimateMultishotCost(
   } else if (model.includes('gpt-5.4') || model.includes('claude-sonnet')) {
     inPer1k = 0.003
     outPer1k = 0.015
+  } else if (model.includes('gemini-3.8-flash')) {
+    // Google's price until 31 December 2026. It doubles on 1 January 2027.
+    inPer1k = 0.00075
+    outPer1k = 0.00375
+  } else if (model.includes('gemini-4-hydrogen')) {
+    inPer1k = 0.0015
+    outPer1k = 0.0075
   } else if (model.includes('kimi') || model.includes('glm') || model.includes('deepseek')) {
     inPer1k = 0.0005
     outPer1k = 0.002

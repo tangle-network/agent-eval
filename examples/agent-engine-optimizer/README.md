@@ -41,9 +41,9 @@ It runs against the loopback proxy, not against Anthropic; no Anthropic account 
 ```sh
 LLM_BASE_URL=https://router.tangle.tools/v1 \
 LLM_API_KEY="$TANGLE_API_KEY" \
-LLM_MODEL=deepseek-v4-flash \
-GEPA_PRICE_IN_PER_M=0.168 \
-GEPA_PRICE_OUT_PER_M=0.336 \
+LLM_MODEL=deepseek/deepseek-v4.1-flash \
+GEPA_PRICE_IN_PER_M=0.45 \
+GEPA_PRICE_OUT_PER_M=1.80 \
 pnpm tsx examples/agent-engine-optimizer/index.ts
 ```
 
@@ -73,7 +73,7 @@ The run prints the receipt fields that back each claim:
 
 ## Cost
 
-A measured run against `deepseek-v4-flash` at the rates above cost about $0.05 and finished in about 65 seconds.
+A measured run against `deepseek-v4-flash` at $0.168 in and $0.336 out per million tokens cost about $0.05 and finished in about 65 seconds.
 Hard limits: `MAX_TOTAL_COST_USD` (default 2) caps the whole run and `GEPA_MAX_PROPOSER_COST_USD` (default 1) caps agent-session spend.
 
 ## Caveat

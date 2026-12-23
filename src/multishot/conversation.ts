@@ -122,8 +122,8 @@ function openConversation<TPersona extends MultishotPersona>(
 } {
   const maxTurns = opts.maxTurns ?? 10
   const maxToolDispatches = opts.maxToolDispatches ?? 4
-  const agentModel = opts.agentModel ?? 'openai/gpt-5.4'
-  const driverModel = opts.driverModel ?? 'openai/gpt-6-luna'
+  const agentModel = opts.agentModel ?? 'google/gemini-3.8-flash'
+  const driverModel = opts.driverModel ?? 'google/gemini-3.8-flash'
   const driverModels = [driverModel, ...(opts.driverFallbackModels ?? [])]
   const agentMaxTokens = opts.agentMaxTokens ?? 2500
   const toolFollowupMaxTokens = opts.toolFollowupMaxTokens ?? 2000

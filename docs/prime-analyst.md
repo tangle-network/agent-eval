@@ -26,7 +26,7 @@ agent-eval analyst-benchmark \
   --out .artifacts/prime-run \
   --revision aa213b84ffb6690fc37ca15766d6ca174ec36d4d \
   --split verified \
-  --model prime/zai/glm-5.2 \
+  --model prime/zai/glm-5.3 \
   --timeout-ms 1200000 \
   --limit 20 \
   --seed 7 \
@@ -43,7 +43,7 @@ agent-eval analyst-benchmark \
   --revision aa213b84ffb6690fc37ca15766d6ca174ec36d4d \
   --split verified \
   --model-owner-module ./dist/runtime-model-owner.mjs \
-  --model opencode/zai-coding-plan/glm-5.2 \
+  --model opencode/zai-coding-plan/glm-5.3 \
   --python .venv/bin/python \
   --timeout-ms 1200000 \
   --limit 20 \

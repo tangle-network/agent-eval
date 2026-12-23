@@ -18,7 +18,7 @@
  * Optional environment:
  *   OPTIMIZER_EXECUTION_OWNER_MODULE  module exporting createOptimizerExecutionOwner(model);
  *                                     replaces the default OpenAI-compatible owner
- *   LLM_MODEL (default deepseek-v4-pro), GEPA_MODEL, SKILLOPT_MODEL, OPTIMIZER_PYTHON,
+ *   LLM_MODEL (default deepseek/deepseek-v4.1-flash), GEPA_MODEL, SKILLOPT_MODEL, OPTIMIZER_PYTHON,
  *   PRICE_CACHED_IN_PER_M, PRICE_CACHE_WRITE_IN_PER_M, CALL_TIMEOUT_MS,
  *   WORKER_MAX_TOKENS, TRAIN_N, SELECTION_N, TEST_N, REPS, SMOKE=1 (baseline smoke only),
  *   MAX_SMOKE_COST_USD, MAX_OPTIMIZER_MODEL_COST_USD, MAX_TOTAL_COST_USD,
@@ -37,8 +37,8 @@
  *
  * Run with an OpenAI-compatible endpoint:
  *   AGENT_EVAL_GSM8K_PATH=~/.cache/agent-eval/gsm8k.jsonl \
- *   LLM_BASE_URL=https://api.deepseek.com/v1 LLM_API_KEY=$DEEPSEEK_API_KEY \
- *   LLM_MODEL=deepseek-v4-pro PRICE_IN_PER_M=0.27 PRICE_OUT_PER_M=1.1 \
+ *   LLM_BASE_URL=https://router.tangle.tools/v1 LLM_API_KEY=$TANGLE_API_KEY \
+ *   LLM_MODEL=deepseek/deepseek-v4.1-flash PRICE_IN_PER_M=0.45 PRICE_OUT_PER_M=1.8 \
  *   pnpm tsx examples/benchmarks/gsm8k/compare-optimization-methods.ts
  */
 
@@ -98,7 +98,7 @@ if (!API_KEY) {
     'LLM_API_KEY (or TANGLE_API_KEY) is required: this example owns its own transport',
   )
 }
-const MODEL = process.env.LLM_MODEL || 'deepseek-v4-pro'
+const MODEL = process.env.LLM_MODEL || 'deepseek/deepseek-v4.1-flash'
 const WORKER_MAXIMUM_ATTEMPTS = 2
 const PRICE_IN_PER_M = optionalNonNegativeNumberEnv('PRICE_IN_PER_M')
 const PRICE_CACHED_IN_PER_M = optionalNonNegativeNumberEnv('PRICE_CACHED_IN_PER_M')
