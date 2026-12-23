@@ -1,5 +1,6 @@
 export const buildEntries = {
   index: 'src/index.ts',
+  errors: 'src/errors.ts',
   systemone: 'src/systemone.ts',
   'systemone-protocol': 'src/systemone-protocol.ts',
   evaluation: 'src/evaluation.ts',
