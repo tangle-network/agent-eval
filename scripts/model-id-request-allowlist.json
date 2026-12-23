@@ -18,7 +18,7 @@
     },
     {
       "file": "src/model-seats.ts",
-      "literal": "gemini-3.7-flash",
+      "literal": "google/gemini-3.8-flash",
       "reason": "seatPresets is a data table of REQUESTED ids and makes no call. Its doc requires assertModelsServed({ probe: true }) before a run, which is where the served id is proven."
     },
     {

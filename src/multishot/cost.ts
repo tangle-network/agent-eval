@@ -22,6 +22,9 @@ export function estimateMultishotCost(
   } else if (model.includes('gpt-5.4') || model.includes('claude-sonnet')) {
     inPer1k = 0.003
     outPer1k = 0.015
+  } else if (model.includes('gemini-4-hydrogen')) {
+    inPer1k = 0.0015
+    outPer1k = 0.0075
   } else if (model.includes('kimi') || model.includes('glm') || model.includes('deepseek')) {
     inPer1k = 0.0005
     outPer1k = 0.002

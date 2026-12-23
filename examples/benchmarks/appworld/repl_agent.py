@@ -20,7 +20,7 @@ recorded as a real failure (success=False), not skipped.
 
 Usage:
   export OPENAI_BASE_URL=https://router.tangle.tools/v1 OPENAI_API_KEY=$(cat /tmp/.tk)
-  python repl_agent.py --task-id 50e1ac9_1 --model gpt-4o-mini-2024-07-18 \
+  python repl_agent.py --task-id 50e1ac9_1 --model google/gemini-3.8-flash \
       --max-steps 25 --call-timeout 60 --out-dir /tmp/appworld-run
 """
 
@@ -43,6 +43,8 @@ from appworld import AppWorld
 # Per-1M-token USD estimates for the router models used by this example.
 # Unknown models remain explicitly uncaptured.
 PRICE_PER_M: dict[str, dict[str, float]] = {
+    "google/gemini-3.8-flash": {"input": 0.75, "output": 3.75},
+    "deepseek/deepseek-v4.1-flash": {"input": 0.45, "output": 1.80},
     "gpt-4o-mini-2024-07-18": {"input": 0.15, "output": 0.60},
     "gpt-4o-2024-05-13": {"input": 5.0, "output": 15.0},
     "deepseek-v4-pro": {"input": 0.27, "output": 1.10},
@@ -510,7 +512,7 @@ def run_task(
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--task-id", default=None)  # required for a run; not for --print-baseline-prompt
-    ap.add_argument("--model", default="gpt-4o-mini-2024-07-18")
+    ap.add_argument("--model", default="google/gemini-3.8-flash")
     ap.add_argument("--experiment-name", default="repl_agent_smoke")
     ap.add_argument(
         "--max-steps",
@@ -549,7 +551,7 @@ def main() -> None:
         "--max-tokens",
         type=int,
         default=1500,
-        help="Per-call completion-token cap. Raise for reasoning models (e.g. 6000 for gpt-5-mini).",
+        help="Per-call completion-token cap. Raise for reasoning models (e.g. 6000 for gpt-6-luna).",
     )
     ap.add_argument("--out-dir", default="/tmp/appworld-run")
     ap.add_argument(

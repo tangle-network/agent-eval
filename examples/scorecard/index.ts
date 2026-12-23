@@ -39,7 +39,7 @@ import {
 const flash: AgentProfile = {
   name: 'flash-v3',
   version: 'v3',
-  model: { default: 'deepseek-v4-flash' },
+  model: { default: 'deepseek/deepseek-v4.1-flash' },
   resources: {
     skills: [
       { kind: 'inline', name: 'intake', content: 'intake skill' },

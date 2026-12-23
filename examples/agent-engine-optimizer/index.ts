@@ -14,8 +14,8 @@
  * Required:
  *   LLM_BASE_URL=...                # OpenAI-compatible endpoint
  *   LLM_API_KEY=...
- *   LLM_MODEL=deepseek-v4-flash     # the model the endpoint serves
- *   GEPA_PRICE_IN_PER_M=0.168 GEPA_PRICE_OUT_PER_M=0.336  # exact rates
+ *   LLM_MODEL=deepseek/deepseek-v4.1-flash  # the model the endpoint serves
+ *   GEPA_PRICE_IN_PER_M=0.45 GEPA_PRICE_OUT_PER_M=1.80  # exact rates
  *
  * Run: pnpm tsx examples/agent-engine-optimizer/index.ts
  */

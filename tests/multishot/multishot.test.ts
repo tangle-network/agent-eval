@@ -306,8 +306,8 @@ describe('runMultishot', () => {
     })
 
     expect(agentTransport.mock.calls.map(([req]) => req.model)).toEqual([
-      'openai/gpt-5.4',
-      'openai/gpt-5.4',
+      'google/gemini-4-hydrogen',
+      'google/gemini-4-hydrogen',
     ])
     expect(driverTransport.mock.calls.map(([req]) => req.model)).toEqual([
       'primary-driver',
@@ -416,7 +416,7 @@ describe('runMultishot cost metering', () => {
     })
 
     const req = agentTransport.mock.calls[0][0]
-    expect(req.model).toBe('openai/gpt-5.4')
+    expect(req.model).toBe('google/gemini-4-hydrogen')
     expect(req.maxTokens).toBe(2500)
     expect(req.tools?.length).toBeGreaterThan(0)
     expect(req.messages[0]).toMatchObject({ role: 'system' })
@@ -437,8 +437,8 @@ describe('runMultishot cost metering', () => {
       driverTransport: unreachedTransport('driver'),
     })
 
-    // gpt-5.4 estimator: (1000 * 0.003 + 1000 * 0.015) / 1000
-    expect(result.costUsd).toBeCloseTo(0.018, 10)
+    // gemini-4-hydrogen estimator: (1000 * 0.0015 + 1000 * 0.0075) / 1000
+    expect(result.costUsd).toBeCloseTo(0.009, 10)
   })
 
   it('sums agent, tool, and driver spend into one shot cost', async () => {
@@ -464,7 +464,7 @@ describe('runMultishot cost metering', () => {
 
     expect(agentTransport).toHaveBeenCalledTimes(3)
     expect(executor).toHaveBeenCalledOnce()
-    expect(driverTransport.mock.calls[0][0].model).toBe('openai/gpt-6-luna')
+    expect(driverTransport.mock.calls[0][0].model).toBe('deepseek/deepseek-v4.1-flash')
     expect(result.artifacts).toHaveLength(1)
     expect(result.transcript.some((m) => m.content === 'driver pushback')).toBe(true)
     // 3 agent calls at 0.01, one tool executor at 0.002, one driver call at 0.005.
