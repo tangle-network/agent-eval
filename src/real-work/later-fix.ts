@@ -114,11 +114,27 @@ export function loadOrBindingFailure(merged: TakenReceipt, fixed: TakenReceipt):
 type ReceiptRequest = Parameters<typeof takeReceipt>[2]
 type AppliedChange = Pick<ReceiptRequest, 'applied' | 'appliedOnto'>
 
+/** The receipt when its three runs agree on `verdict` in an installed environment, else null. */
+export async function settledReceipt(
+  source: string,
+  workdir: string,
+  run: ReceiptRequest,
+  verdict: 'passes' | 'fails',
+): Promise<TakenReceipt | null> {
+  const taken = await takeReceipt(source, workdir, run)
+  const holds =
+    !taken.environmentError &&
+    runsAgree(taken.receipt.runs) &&
+    receiptVerdict(taken.receipt)[verdict]
+  return holds ? taken : null
+}
+
 /**
- * The receipts by which `grader` shows that the `faulty` change is wrong and
- * the `right` one is not, or null when they do not: the faulty change fails it
- * on assertions, the snapshot fails it too, so it tests something the work had
- * to add, and the right change passes it. Each receipt is three agreeing runs.
+ * The receipts by which `grader` tells the `faulty` change from the `right`
+ * one, or null when they do not: the faulty change fails it on assertions, the
+ * snapshot fails it too, and the right change passes it. Each receipt is three
+ * agreeing runs. They show a defect only as far as `grader` tests what the
+ * change was meant to do, which its author decides and the receipts do not.
  */
 export async function showsDefect(
   source: string,
@@ -126,14 +142,8 @@ export async function showsDefect(
   run: Omit<ReceiptRequest, keyof AppliedChange> & { faulty: AppliedChange; right: AppliedChange },
 ): Promise<{ faulty: TakenReceipt; snapshot: TakenReceipt; right: TakenReceipt } | null> {
   const { faulty: faultyChange, right: rightChange, ...shared } = run
-  const settled = async (change: AppliedChange, verdict: 'passes' | 'fails') => {
-    const taken = await takeReceipt(source, workdir, { ...shared, ...change })
-    const holds =
-      !taken.environmentError &&
-      runsAgree(taken.receipt.runs) &&
-      receiptVerdict(taken.receipt)[verdict]
-    return holds ? taken : null
-  }
+  const settled = (change: AppliedChange, verdict: 'passes' | 'fails') =>
+    settledReceipt(source, workdir, { ...shared, ...change }, verdict)
   const faulty = await settled(faultyChange, 'fails')
   if (faulty === null) return null
   const snapshot = await settled({ applied: null }, 'fails')
@@ -243,7 +253,7 @@ const PAIR_LIMITS = {
   lines: 60,
 } as const
 
-function cut(text: string, limit: number): string {
+export function cut(text: string, limit: number): string {
   return text.length <= limit
     ? text
     : `${text.slice(0, limit)}\n[... ${text.length - limit} more characters cut]`

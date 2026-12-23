@@ -154,10 +154,16 @@ const configSchema = z.strictObject({
    * (`grader-probe.ts`). It is invoked as the middle model is, and must follow
    * the prompt it is given: one that solves the task whatever the prompt says,
    * or replays an earlier answer by task id, proves nothing. `tasks` limits the
-   * probe to those task ids.
+   * probe to those task ids. Each is probed until this model, as its identity
+   * records it, has made `attempts` probes of it, so raising `attempts` repeats
+   * a probe and changing the model starts a separate record.
    */
   graderProbe: z
-    .strictObject({ model: modelSchema, tasks: z.array(nonEmpty).min(1).optional() })
+    .strictObject({
+      model: modelSchema,
+      tasks: z.array(nonEmpty).min(1).optional(),
+      attempts: z.number().int().positive().default(1),
+    })
     .optional(),
   audit: z
     .strictObject({

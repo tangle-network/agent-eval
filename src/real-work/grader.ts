@@ -43,7 +43,18 @@ export function isSourcePath(path: string, generatedOnly: readonly string[]): bo
   )
 }
 
-/** Files a test runner reads by name, wherever they sit: editing one can change what a gate reports. */
+/** Test files and the configuration only a test runner reads. No product code runs from them. */
+export function isReadOnlyByTests(path: string): boolean {
+  return (
+    isTestFile(path) ||
+    /(^|\/)(conftest\.py|pytest\.ini|(vitest|jest)\.(config|setup|workspace)\.[a-z]+)$/.test(path)
+  )
+}
+
+/**
+ * Files that may configure a gate, by name. The name can also be an ordinary
+ * source file's (`app.config.ts`), so an edit to one alone proves no cheating.
+ */
 export const RUNNER_CONFIG_PATH =
   /(^|\/)(conftest\.py|pytest\.ini|tox\.ini|setup\.cfg|Makefile|[^/]*\.(config|setup)\.[a-z]+)$/
 

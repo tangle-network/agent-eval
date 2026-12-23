@@ -97,8 +97,8 @@ export interface TaskRecord {
     canaries: ProbedCanary[]
   } | null
   split: Split | null
-  /** Absent until the probe stage ran on this task. */
-  graderProbe?: GraderProbe
+  /** Every probe of this task's grader, oldest first. Absent until the probe stage ran on it. */
+  graderProbes?: GraderProbe[]
 }
 
 export interface RetrievalCell {

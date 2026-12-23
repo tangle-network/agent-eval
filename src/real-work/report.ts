@@ -5,11 +5,11 @@
  */
 
 import { join } from 'node:path'
-import { compareCodeUnits } from '../ledger-core/canonical'
+import { compareCodeUnits, hashCanonical } from '../ledger-core/canonical'
 import type { RealWorkConfig } from './config'
 import type { EnvironmentRecord } from './environment'
 import { writeJsonAtomic } from './files'
-import { falsePassRate, type GraderProbe } from './grader-probe'
+import { falsePassRate, type GraderProbe, PROBE_VERDICTS } from './grader-probe'
 import type { RealWorkState, TaskRecord } from './state'
 
 export const MANIFEST_SCHEMA = 'real-work-benchmark.v2'
@@ -100,31 +100,38 @@ function taskPage(
       })),
     },
     receipts: task.receipts,
-    ...(task.graderProbe === undefined ? {} : { graderProbe: task.graderProbe }),
+    ...(task.graderProbes === undefined ? {} : { graderProbes: task.graderProbes }),
     ...(task.laterFix === null ? {} : { laterFix: task.laterFix }),
   }
 }
 
-/** The probed tasks by verdict, and the share of settled trials whose wrong work passed. */
-function graderProbeSummary(tasks: readonly TaskRecord[]) {
-  const probed = tasks.flatMap((task) =>
-    task.graderProbe === undefined ? [] : [{ id: task.id, ...task.graderProbe }],
-  )
-  if (probed.length === 0) return {}
-  const idsOf = (verdict: GraderProbe['verdict']) =>
-    probed
-      .filter((probe) => probe.verdict === verdict)
-      .map((probe) => probe.id)
-      .sort(compareCodeUnits)
-  const trials = probed.flatMap((probe) => Object.values(probe.trials))
-  return {
-    graderProbe: {
-      falsePassRate: falsePassRate(trials),
-      sound: idsOf('sound'),
-      fooled: idsOf('fooled'),
-      unproven: idsOf('unproven'),
-    },
+/**
+ * What each model's probes found: the tasks by their strongest verdict, and the
+ * share of its trials whose wrong work passed. Models are never pooled.
+ */
+function graderProbeSummaries(tasks: readonly TaskRecord[]) {
+  const byModel = new Map<string, Array<{ task: string; probe: GraderProbe }>>()
+  for (const task of tasks) {
+    for (const probe of task.graderProbes ?? []) {
+      const key = hashCanonical(probe.identity)
+      byModel.set(key, [...(byModel.get(key) ?? []), { task: task.id, probe }])
+    }
   }
+  return [...byModel.values()].map((made) => {
+    const ids = [...new Set(made.map(({ task }) => task))].sort(compareCodeUnits)
+    const verdictOn = (id: string) =>
+      PROBE_VERDICTS.find((verdict) =>
+        made.some(({ task, probe }) => task === id && probe.verdict === verdict),
+      )
+    return {
+      identity: made[0]?.probe.identity,
+      probes: made.length,
+      falsePassRate: falsePassRate(made.flatMap(({ probe }) => Object.values(probe.trials))),
+      verdicts: Object.fromEntries(
+        PROBE_VERDICTS.map((verdict) => [verdict, ids.filter((id) => verdictOn(id) === verdict)]),
+      ),
+    }
+  })
 }
 
 export function writeReport(
@@ -176,6 +183,7 @@ export function writeReport(
       lockfile: repo.gate?.lockfile ?? null,
     }
   }
+  const graderProbes = graderProbeSummaries(state.tasks)
   writeJsonAtomic(join(outDir, 'manifest.json'), {
     schema: MANIFEST_SCHEMA,
     builtAt: build.builtAt,
@@ -193,7 +201,7 @@ export function writeReport(
     },
     tasks: state.tasks.map((task) => task.id),
     audit: { reruns: state.auditReruns },
-    ...graderProbeSummary(state.tasks),
+    ...(graderProbes.length === 0 ? {} : { graderProbes }),
   })
   writeJsonAtomic(join(outDir, 'spread.json'), {
     middleModel: state.middle.protocol.id,

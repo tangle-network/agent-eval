@@ -224,7 +224,7 @@ export async function runRealWorkCommand(
           `wrote the report to ${config.outDir}: ${ctx.state.tasks.length} tasks of ${ctx.state.candidates.length} candidates\n`,
         )
       } else if (stage !== 'probe') {
-        // The probe keeps its own record per task, so a config that adds tasks to it is honoured.
+        // The probe keeps its own records per task, so a config that adds to it is honoured.
         ctx.state.stagesRun.push(stage)
         saveState(ctx)
         io.stdout(`stage ${stage} done\n`)
