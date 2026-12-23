@@ -146,7 +146,7 @@ It does not emit the trace file consumed by this example.
 
 ### Default model
 
-The default is Gemini 3.8 Flash through Tangle Router. It accepts `temperature` and `seed`, so repeated episodes are separate samples. Set `BENCH_MODEL`, `GEPA_MODEL` or `SKILLOPT_MODEL` to use another model.
+The default is Gemini 3.8 Flash through Tangle Router. It accepts `temperature`, so episodes repeated at the default 0.7 are separate samples. Tangle Router drops `seed` for Gemini models, so a seed does not reproduce a run. Set `BENCH_MODEL`, `GEPA_MODEL` or `SKILLOPT_MODEL` to use another model.
 
 The default was GPT-5.6 Terra from October to December 2026, and GPT-4o mini before that.
 

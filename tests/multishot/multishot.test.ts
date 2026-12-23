@@ -306,8 +306,8 @@ describe('runMultishot', () => {
     })
 
     expect(agentTransport.mock.calls.map(([req]) => req.model)).toEqual([
-      'google/gemini-4-hydrogen',
-      'google/gemini-4-hydrogen',
+      'google/gemini-3.8-flash',
+      'google/gemini-3.8-flash',
     ])
     expect(driverTransport.mock.calls.map(([req]) => req.model)).toEqual([
       'primary-driver',
@@ -416,7 +416,7 @@ describe('runMultishot cost metering', () => {
     })
 
     const req = agentTransport.mock.calls[0][0]
-    expect(req.model).toBe('google/gemini-4-hydrogen')
+    expect(req.model).toBe('google/gemini-3.8-flash')
     expect(req.maxTokens).toBe(2500)
     expect(req.tools?.length).toBeGreaterThan(0)
     expect(req.messages[0]).toMatchObject({ role: 'system' })
@@ -437,8 +437,8 @@ describe('runMultishot cost metering', () => {
       driverTransport: unreachedTransport('driver'),
     })
 
-    // gemini-4-hydrogen estimator: (1000 * 0.0015 + 1000 * 0.0075) / 1000
-    expect(result.costUsd).toBeCloseTo(0.009, 10)
+    // gemini-3.8-flash estimator: (1000 * 0.00075 + 1000 * 0.00375) / 1000
+    expect(result.costUsd).toBeCloseTo(0.0045, 10)
   })
 
   it('sums agent, tool, and driver spend into one shot cost', async () => {

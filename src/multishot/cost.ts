@@ -23,6 +23,7 @@ export function estimateMultishotCost(
     inPer1k = 0.003
     outPer1k = 0.015
   } else if (model.includes('gemini-3.8-flash')) {
+    // Google's price until 31 December 2026. It doubles on 1 January 2027.
     inPer1k = 0.00075
     outPer1k = 0.00375
   } else if (model.includes('gemini-4-hydrogen')) {
