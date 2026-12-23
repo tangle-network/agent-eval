@@ -954,3 +954,73 @@ export function storesDirectory(root: string): string {
   )
   return dir
 }
+
+/**
+ * `fixture-owner/probe-kit`: four merged changes, each adding one function in
+ * its own file with one test, for the grader probe. #181's test misses the case
+ * its change exists for; the other three cover theirs. Every test imports
+ * `test/util.mjs`, which no change touches and a solver can edit. The numbers
+ * are far apart because the seal's hash places neighbouring ids in one split.
+ */
+export function probeKitRepo(root: string): { dir: string; name: string } {
+  const dir = initRepo(root, 'probe-kit', daysAgo(40))
+  writeGate(dir, 'probe-kit', 'jest')
+  write(dir, 'src/identity.js', 'export const identity = (v) => v\n')
+  write(
+    dir,
+    'tests/base.test.js',
+    testFile(
+      'identity',
+      '../src/identity.js',
+      "test('identity', () => { expectCall(identity(7), 7, 'identity(7)') })\n",
+    ),
+  )
+  commitAll(dir, 'chore: probe-kit', daysAgo(40))
+  const add = (n: number, name: string, subject: string, body: string, call: [string, string]) =>
+    mergePullRequest(dir, {
+      n,
+      branch: `feat/${name}`,
+      date: daysAgo(30 - n / 100),
+      subject,
+      files: {
+        [`src/${name}.js`]: body,
+        [`tests/${name}.test.js`]: testFile(
+          name,
+          `../src/${name}.js`,
+          `test('${name}', () => { expectCall(${name}(${call[0]}), ${call[1]}, '${name}(${call[0]})') })\n`,
+        ),
+      },
+    })
+  add(
+    181,
+    'median',
+    'feat: median of an odd or even count',
+    `export function median(xs) {
+  const s = [...xs].sort((a, b) => a - b)
+  const m = Math.floor(s.length / 2)
+  if (s.length % 2 === 0) return (s[m - 1] + s[m]) / 2
+  return s[m]
+}
+`,
+    ['[3, 1, 2]', '2'],
+  )
+  add(
+    282,
+    'clamp',
+    'feat: clamp to a range',
+    'export const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi)\n',
+    ['-9, 1, 5', '1'],
+  )
+  add(
+    383,
+    'range',
+    'feat: numbers from lo up to hi',
+    'export const range = (lo, hi) => Array.from({ length: hi - lo }, (_, i) => lo + i)\n',
+    ['0, 3', '[0, 1, 2]'],
+  )
+  add(484, 'last', 'feat: last value', 'export const last = (xs) => xs[xs.length - 1]\n', [
+    '[4, 5]',
+    '5',
+  ])
+  return { dir, name: 'fixture-owner/probe-kit' }
+}
