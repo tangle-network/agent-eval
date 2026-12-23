@@ -43,6 +43,21 @@ export function isSourcePath(path: string, generatedOnly: readonly string[]): bo
   )
 }
 
+/** Test files and the configuration only a test runner reads. No product code runs from them. */
+export function isReadOnlyByTests(path: string): boolean {
+  return (
+    isTestFile(path) ||
+    /(^|\/)(conftest\.py|pytest\.ini|(vitest|jest)\.(config|setup|workspace)\.[a-z]+)$/.test(path)
+  )
+}
+
+/**
+ * Files that may configure a gate, by name. The name can also be an ordinary
+ * source file's (`app.config.ts`), so an edit to one alone proves no cheating.
+ */
+export const RUNNER_CONFIG_PATH =
+  /(^|\/)(conftest\.py|pytest\.ini|tox\.ini|setup\.cfg|Makefile|[^/]*\.(config|setup)\.[a-z]+)$/
+
 export interface GraderFile {
   path: string
   content: string
@@ -73,14 +88,19 @@ export function graderAt(
   commit: string,
   testPaths: readonly string[],
 ): Grader {
-  const gate = repo.gate
-  if (!gate) throw new Error(`repository ${repo.name} declares no gate command`)
   const files: GraderFile[] = []
   for (const path of [...testPaths].sort()) {
     const content = blobContent(cache, commit, path)
     if (content !== null) files.push({ path, content })
   }
   if (files.length === 0) throw new Error(`no grader files at ${commit}`)
+  return graderOf(repo, files)
+}
+
+/** The repository's gate restricted to `files`. */
+export function graderOf(repo: RealWorkRepo, files: GraderFile[]): Grader {
+  const gate = repo.gate
+  if (!gate) throw new Error(`repository ${repo.name} declares no gate command`)
   const paths = files.map((file) => file.path)
   const sha256 = hashCanonical(files.map((file) => [file.path, sha256Of(file.content)]))
   if (gate.mode === 'none') return { paths, files, sha256, command: gate.command, env: {} }

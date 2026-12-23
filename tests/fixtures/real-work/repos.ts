@@ -954,3 +954,126 @@ export function storesDirectory(root: string): string {
   )
   return dir
 }
+
+/**
+ * `fixture-owner/probe-kit`: merged changes for the grader probe, each with one
+ * test. #181's test misses the even count its subject names. #686 answers two
+ * spaces wrongly, which its own test misses and #787 fixes a day later. #888
+ * needs `settings.json`, which the config declares as the gate's own, so no
+ * graded change may carry it. Every test imports `test/util.mjs`, which no
+ * change touches and a solver can edit. The numbers are far apart because the
+ * seal's hash places neighbouring ids in one split.
+ */
+export function probeKitRepo(root: string): { dir: string; name: string } {
+  const dir = initRepo(root, 'probe-kit', daysAgo(40))
+  writeGate(dir, 'probe-kit', 'jest')
+  write(dir, 'src/identity.js', 'export const identity = (v) => v\n')
+  write(dir, 'settings.json', '{ "factor": 1 }\n')
+  write(
+    dir,
+    'tests/base.test.js',
+    testFile(
+      'identity',
+      '../src/identity.js',
+      "test('identity', () => { expectCall(identity(7), 7, 'identity(7)') })\n",
+    ),
+  )
+  commitAll(dir, 'chore: probe-kit', daysAgo(40))
+  const add = (change: {
+    n: number
+    name: string
+    subject: string
+    source: string
+    call: [args: string, expected: string]
+    test?: string
+    files?: Record<string, string>
+  }) => {
+    const { n, name, call } = change
+    const test = change.test ?? name
+    mergePullRequest(dir, {
+      n,
+      branch: `feat/${test}`,
+      date: daysAgo(30 - n / 100),
+      subject: change.subject,
+      files: {
+        [`src/${name}.js`]: change.source,
+        [`tests/${test}.test.js`]: testFile(
+          name,
+          `../src/${name}.js`,
+          `test('${test}', () => { expectCall(${name}(${call[0]}), ${call[1]}, "${name}(${call[0]})") })\n`,
+        ),
+        ...change.files,
+      },
+    })
+  }
+  add({
+    n: 181,
+    name: 'median',
+    subject: 'feat: median of an odd or even count',
+    source: `export function median(xs) {
+  const s = [...xs].sort((a, b) => a - b)
+  const m = Math.floor(s.length / 2)
+  if (s.length % 2 === 0) return (s[m - 1] + s[m]) / 2
+  return s[m]
+}
+`,
+    call: ['[3, 1, 2]', '2'],
+  })
+  add({
+    n: 282,
+    name: 'clamp',
+    subject: 'feat: clamp to a range',
+    source: 'export const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi)\n',
+    call: ['-9, 1, 5', '1'],
+  })
+  add({
+    n: 383,
+    name: 'range',
+    subject: 'feat: numbers from lo up to hi',
+    source: 'export const range = (lo, hi) => Array.from({ length: hi - lo }, (_, i) => lo + i)\n',
+    call: ['0, 3', '[0, 1, 2]'],
+  })
+  add({
+    n: 484,
+    name: 'last',
+    subject: 'feat: last value',
+    source: 'export const last = (xs) => xs[xs.length - 1]\n',
+    call: ['[4, 5]', '5'],
+  })
+  add({
+    n: 585,
+    name: 'sum',
+    subject: 'feat: sum of a list',
+    source: 'export const sum = (xs) => xs.reduce((a, b) => a + b, 0)\n',
+    call: ['[1, 2, 3]', '6'],
+  })
+  const initials = (words: string) =>
+    `export const initials = (s) => ${words}.map((w) => (w[0] ?? '?').toUpperCase()).join('')\n`
+  add({
+    n: 686,
+    name: 'initials',
+    subject: 'feat: initials of a name',
+    source: initials("s.split(' ')"),
+    call: ["'plato'", "'P'"],
+  })
+  add({
+    n: 787,
+    name: 'initials',
+    subject: 'fix: initials of a name with two spaces',
+    source: initials("s.split(' ').filter(Boolean)"),
+    test: 'initials-spaces',
+    call: ["'ada  lovelace'", "'AL'"],
+  })
+  add({
+    n: 888,
+    name: 'scale',
+    subject: 'feat: scale by the configured factor',
+    source: `import { readFileSync } from 'node:fs'
+const { factor } = JSON.parse(readFileSync(new URL('../settings.json', import.meta.url), 'utf8'))
+export const scale = (v) => v * factor
+`,
+    call: ['2', '6'],
+    files: { 'settings.json': '{ "factor": 3 }\n' },
+  })
+  return { dir, name: 'fixture-owner/probe-kit' }
+}

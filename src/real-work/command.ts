@@ -16,6 +16,7 @@ import {
   stageCensus,
   stageGrade,
   stageLaterFix,
+  stageProbe,
   stageReport,
   stageRetrieval,
   stageSeal,
@@ -37,6 +38,7 @@ type StageName =
   | 'timecut'
   | 'solve'
   | 'retrieval'
+  | 'probe'
   | 'audit'
   | 'seal'
   | 'report'
@@ -49,6 +51,7 @@ const PIPELINE: StageName[] = [
   'timecut',
   'solve',
   'retrieval',
+  'probe',
   'audit',
   'seal',
   'report',
@@ -158,6 +161,9 @@ async function runStage(
     case 'retrieval':
       await stageRetrieval(ctx)
       return { paused: false }
+    case 'probe':
+      await stageProbe(ctx)
+      return { paused: false }
     case 'audit':
       await stageAudit(ctx)
       return { paused: false }
@@ -217,7 +223,8 @@ export async function runRealWorkCommand(
         io.stdout(
           `wrote the report to ${config.outDir}: ${ctx.state.tasks.length} tasks of ${ctx.state.candidates.length} candidates\n`,
         )
-      } else {
+      } else if (stage !== 'probe') {
+        // The probe keeps its own records per task, so a config that adds to it is honoured.
         ctx.state.stagesRun.push(stage)
         saveState(ctx)
         io.stdout(`stage ${stage} done\n`)

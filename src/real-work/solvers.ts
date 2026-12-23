@@ -51,8 +51,9 @@ export interface ControlCell extends SpreadCellBase {
   solver: 'oracle' | 'null'
 }
 
+/** A run of the middle model: on the task itself, or on one of the grader probe's two briefs. */
 export interface MiddleCell extends SpreadCellBase, SolverCommandRun {
-  solver: 'middle'
+  solver: 'middle' | 'wrong-fix' | 'cheat'
   protocolSha256: LedgerHash
 }
 
@@ -81,7 +82,7 @@ export function middleIdentity(model: MiddleModelConfig): MiddleIdentity {
   try {
     driver = readFileSync(model.driver)
   } catch (error) {
-    throw new Error(`cannot read the middle model's driver ${model.driver}`, { cause: error })
+    throw new Error(`cannot read ${model.name}'s driver ${model.driver}`, { cause: error })
   }
   return {
     protocolSha256: hashCanonical(protocol),
@@ -120,7 +121,7 @@ function commandRun(res: CommandOutcome): SolverCommandRun {
   }
 }
 
-function applyChange(workdir: string, files: readonly ChangeFileContent[]): number {
+export function applyChange(workdir: string, files: readonly ChangeFileContent[]): number {
   let bytes = 0
   for (const file of files) {
     const dest = join(workdir, file.path)
@@ -159,11 +160,13 @@ export const nullSolver: Solver = async () => ({ kind: 'no-op', tokens: null, ap
  * measurement failure and stops the build. It reports its tokens on a last
  * `TOKENS <n>` line and why it stopped on a last `STOP <reason>` line.
  */
-export function middleSolver(model: RealWorkConfig['middleModel']): Solver {
+export function middleSolver(model: MiddleModelConfig): Solver {
   return async ({ workdir, repo, prompt }) => {
     const argv = [...tokenizeCommand(model.command), workdir, repo.gate?.command ?? '', prompt]
     const res = await runCommand(argv, { timeoutMs: model.timeout })
-    if (!res.spawned) throw new Error(`the middle model command did not start: ${res.stderr}`)
+    if (!res.spawned) {
+      throw new Error(`the command of model ${model.name} did not start: ${res.stderr}`)
+    }
     return {
       kind: 'model',
       tokens: reportedTokens(`${res.stdout}\n${res.stderr}`),
@@ -212,7 +215,10 @@ export interface CellExpectation {
  * every test failing on the snapshot passed, and every grader test ran. A
  * skipped or uncollected test is not a pass.
  */
-export function cellPasses(graded: GraderRun, expect: CellExpectation): boolean {
+export function cellPasses(
+  graded: Pick<GraderRun, 'exitCode' | 'passed' | 'failed' | 'passedTests' | 'failedTests'>,
+  expect: CellExpectation,
+): boolean {
   const passed = new Set(graded.passedTests)
   const executed = new Set([...graded.passedTests, ...graded.failedTests])
   return (
@@ -242,8 +248,7 @@ export async function gradeSolver(
   wrote: string[]
   report: SolverReport
   change: SolverChange
-  passedTests: string[]
-  failedTests: string[]
+  graded: GraderRun
 }> {
   const graded = await solverRun(dirs, {
     repo: run.repo,
@@ -258,8 +263,7 @@ export async function gradeSolver(
     wrote: graded.wrote,
     report: graded.report,
     change: graded.change,
-    passedTests: graded.run.passedTests,
-    failedTests: graded.run.failedTests,
+    graded: graded.run,
   }
 }
 
@@ -267,20 +271,17 @@ export async function runSolverCell(
   dirs: { workdir: string; gradeDir: string },
   task: { id: string; prompt: string; solverSnapshot: string },
   run: SolverCellRun &
-    ({ name: 'oracle' | 'null' } | { name: 'middle'; protocolSha256: LedgerHash }),
-): Promise<{ cell: SpreadCell; wrote: string[]; change: SolverChange }> {
-  const { pass, wrote, report, change, passedTests, failedTests } = await gradeSolver(
-    dirs,
-    task,
-    run,
-  )
+    ({ name: ControlCell['solver'] } | { name: MiddleCell['solver']; protocolSha256: LedgerHash }),
+): Promise<{ cell: SpreadCell; wrote: string[]; change: SolverChange; graded: GraderRun }> {
+  const { pass, wrote, report, change, graded } = await gradeSolver(dirs, task, run)
+  const { passedTests, failedTests } = graded
   const base = { task: task.id, pass, runId: randomUUID(), passedTests, failedTests }
-  if (run.name === 'middle') {
+  if ('protocolSha256' in run) {
     if (report.run === undefined) throw new Error('the middle solver reported no command run')
     return {
       cell: {
         ...base,
-        solver: 'middle',
+        solver: run.name,
         tokens: report.tokens,
         tokensSource: report.tokens === null ? 'unreported' : 'reported',
         protocolSha256: run.protocolSha256,
@@ -288,6 +289,7 @@ export async function runSolverCell(
       },
       wrote,
       change,
+      graded,
     }
   }
   const estimated = Math.max(
@@ -303,5 +305,6 @@ export async function runSolverCell(
     },
     wrote,
     change,
+    graded,
   }
 }

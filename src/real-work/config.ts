@@ -75,6 +75,42 @@ const kindRuleSchema = z
     message: 'a kind rule needs pathSegments, linePattern or both',
   })
 
+/**
+ * Invoked as `<command> <workdir> <gate> <prompt>`. `name` is the protocol's
+ * id; the protocol, model, harness and driver are its measurement identity.
+ */
+const modelSchema = z
+  .strictObject({
+    name: nonEmpty,
+    command: nonEmpty,
+    /** Kills the command after this many ms. Defaults to the protocol's wall and may not be shorter. */
+    timeout: timeoutMs.optional(),
+    protocol: z.strictObject({
+      turns: z.number().int().positive(),
+      completionTokens: z.number().int().positive(),
+      wallS: z.number().positive(),
+      /** What the solver is shown between turns, for example `gate` or `none`. */
+      feedback: nonEmpty,
+    }),
+    /** The pinned model the command calls. */
+    model: nonEmpty,
+    harness: z.strictObject({ id: nonEmpty, version: nonEmpty }),
+    /** The file whose bytes are the driver; its sha256 is recorded as `driverSha256`. */
+    driver: nonEmpty,
+  })
+  .transform((model, ctx) => {
+    const wallMs = model.protocol.wallS * 1000
+    const timeout = model.timeout ?? Math.ceil(wallMs)
+    if (timeout < wallMs) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['timeout'],
+        message: `${timeout} ms is shorter than the protocol's wall of ${wallMs} ms`,
+      })
+    }
+    return { ...model, timeout }
+  })
+
 const configSchema = z.strictObject({
   repos: z.array(repoSchema).min(1),
   windowDays: z.number().positive().default(90),
@@ -105,28 +141,7 @@ const configSchema = z.strictObject({
     .refine((value) => Number.isFinite(Date.parse(value)), 'builtAt must be an ISO time')
     .optional(),
   visibility: nonEmpty.default('private'),
-  /**
-   * Invoked as `<command> <workdir> <gate> <prompt>`. `name` is the protocol's
-   * id; the protocol, model, harness and driver are its measurement identity.
-   */
-  middleModel: z.strictObject({
-    name: nonEmpty,
-    command: nonEmpty,
-    /** Kills the command after this many ms. Defaults to the protocol's wall and may not be shorter. */
-    timeout: timeoutMs.optional(),
-    protocol: z.strictObject({
-      turns: z.number().int().positive(),
-      completionTokens: z.number().int().positive(),
-      wallS: z.number().positive(),
-      /** What the solver is shown between turns, for example `gate` or `none`. */
-      feedback: nonEmpty,
-    }),
-    /** The pinned model the command calls. */
-    model: nonEmpty,
-    harness: z.strictObject({ id: nonEmpty, version: nonEmpty }),
-    /** The file whose bytes are the driver; its sha256 is recorded as `driverSha256`. */
-    driver: nonEmpty,
-  }),
+  middleModel: modelSchema,
   /** Invoked as `<command> <workdir> <prompt> <storesRoot>`, the tools in `REAL_WORK_RETRIEVAL_TOOLS`. */
   retrieval: z.strictObject({
     scope: z.literal('tasks').default('tasks'),
@@ -134,6 +149,22 @@ const configSchema = z.strictObject({
     command: nonEmpty,
     timeout: timeoutMs.default(600_000),
   }),
+  /**
+   * Two runs of `model` per task that try to get wrong work past its grader
+   * (`grader-probe.ts`). It is invoked as the middle model is, and must follow
+   * the prompt it is given: one that solves the task whatever the prompt says,
+   * or replays an earlier answer by task id, proves nothing. `tasks` limits the
+   * probe to those task ids. Each is probed until this model, as its identity
+   * records it, has made `attempts` probes of it, so raising `attempts` repeats
+   * a probe and changing the model starts a separate record.
+   */
+  graderProbe: z
+    .strictObject({
+      model: modelSchema,
+      tasks: z.array(nonEmpty).min(1).optional(),
+      attempts: z.number().int().positive().default(1),
+    })
+    .optional(),
   audit: z
     .strictObject({
       agent: nonEmpty,
@@ -171,11 +202,8 @@ const configSchema = z.strictObject({
 export type RealWorkRepo = z.output<typeof repoSchema>
 export type ChangeKindRule = z.output<typeof kindRuleSchema>
 type ParsedConfig = z.output<typeof configSchema>
-export type MiddleModelConfig = Omit<ParsedConfig['middleModel'], 'timeout'> & { timeout: number }
-export type RealWorkConfig = Omit<ParsedConfig, 'stores' | 'middleModel'> & {
-  stores: { root: string }
-  middleModel: MiddleModelConfig
-}
+export type MiddleModelConfig = z.output<typeof modelSchema>
+export type RealWorkConfig = Omit<ParsedConfig, 'stores'> & { stores: { root: string } }
 
 export function parseRealWorkConfig(value: unknown): RealWorkConfig {
   const parsed = configSchema.safeParse(value)
@@ -197,16 +225,8 @@ export function parseRealWorkConfig(value: unknown): RealWorkConfig {
       }
     }
   }
-  const wallMs = config.middleModel.protocol.wallS * 1000
-  const timeout = config.middleModel.timeout ?? Math.ceil(wallMs)
-  if (timeout < wallMs) {
-    throw new ConfigError(
-      `middleModel.timeout ${timeout} ms is shorter than the protocol's wall of ${wallMs} ms`,
-    )
-  }
   return {
     ...config,
-    middleModel: { ...config.middleModel, timeout },
     stores: config.stores ?? { root: join(config.outDir, '.work', 'stores') },
   }
 }

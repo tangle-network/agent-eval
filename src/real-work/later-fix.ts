@@ -111,6 +111,48 @@ export function loadOrBindingFailure(merged: TakenReceipt, fixed: TakenReceipt):
   return null
 }
 
+type ReceiptRequest = Parameters<typeof takeReceipt>[2]
+type AppliedChange = Pick<ReceiptRequest, 'applied' | 'appliedOnto'>
+
+/** The receipt when its three runs agree on `verdict` in an installed environment, else null. */
+export async function settledReceipt(
+  source: string,
+  workdir: string,
+  run: ReceiptRequest,
+  verdict: 'passes' | 'fails',
+): Promise<TakenReceipt | null> {
+  const taken = await takeReceipt(source, workdir, run)
+  const holds =
+    !taken.environmentError &&
+    runsAgree(taken.receipt.runs) &&
+    receiptVerdict(taken.receipt)[verdict]
+  return holds ? taken : null
+}
+
+/**
+ * The receipts by which `grader` tells the `faulty` change from the `right`
+ * one, or null when they do not: the faulty change fails it on assertions, the
+ * snapshot fails it too, and the right change passes it. Each receipt is three
+ * agreeing runs. They show a defect only as far as `grader` tests what the
+ * change was meant to do, which its author decides and the receipts do not.
+ */
+export async function showsDefect(
+  source: string,
+  workdir: string,
+  run: Omit<ReceiptRequest, keyof AppliedChange> & { faulty: AppliedChange; right: AppliedChange },
+): Promise<{ faulty: TakenReceipt; snapshot: TakenReceipt; right: TakenReceipt } | null> {
+  const { faulty: faultyChange, right: rightChange, ...shared } = run
+  const settled = (change: AppliedChange, verdict: 'passes' | 'fails') =>
+    settledReceipt(source, workdir, { ...shared, ...change }, verdict)
+  const faulty = await settled(faultyChange, 'fails')
+  if (faulty === null) return null
+  const snapshot = await settled({ applied: null }, 'fails')
+  if (snapshot === null) return null
+  const right = await settled(rightChange, 'passes')
+  if (right === null || loadOrBindingFailure(faulty, right) !== null) return null
+  return { faulty, snapshot, right }
+}
+
 /**
  * The later-fix record for one candidate fix, or null when its receipts do not
  * show the snapshot and the shipped change failing the fix's tests on
@@ -130,32 +172,19 @@ export async function buildLaterFix(
   )
   if (fixOnMerged === null) return null
   const grader = graderAt(cache, repo, fix.merge.mergedCommit, fix.testPaths)
-  const receiptFor = (
-    name: string,
-    applied: string | null,
-    appliedOnto?: { base: string; result: string },
-  ) =>
-    takeReceipt(cache, join(run.workRoot, `${task.id}-${name}`), {
-      repo,
-      snapshot: task.snapshotCommit,
-      applied,
-      ...(appliedOnto === undefined ? {} : { appliedOnto }),
-      grader,
-      machine: run.machine,
-    })
-  const merged = await receiptFor('later-fix-merged', task.mergedCommit)
-  if (merged.environmentError) return null
-  if (!(runsAgree(merged.receipt.runs) && receiptVerdict(merged.receipt).fails)) return null
-  const snapshot = await receiptFor('later-fix-snapshot', null)
-  if (snapshot.environmentError) return null
-  if (!(runsAgree(snapshot.receipt.runs) && receiptVerdict(snapshot.receipt).fails)) return null
-  const fixed = await receiptFor('later-fix-fix', fix.merge.mergedCommit, {
-    base: task.mergedCommit,
-    result: fixOnMerged,
+  const shown = await showsDefect(cache, join(run.workRoot, `${task.id}-later-fix`), {
+    repo,
+    snapshot: task.snapshotCommit,
+    grader,
+    machine: run.machine,
+    faulty: { applied: task.mergedCommit },
+    right: {
+      applied: fix.merge.mergedCommit,
+      appliedOnto: { base: task.mergedCommit, result: fixOnMerged },
+    },
   })
-  if (fixed.environmentError) return null
-  if (!(runsAgree(fixed.receipt.runs) && receiptVerdict(fixed.receipt).passes)) return null
-  if (loadOrBindingFailure(merged, fixed) !== null) return null
+  if (shown === null) return null
+  const { faulty: merged, snapshot, right: fixed } = shown
   const testIds = [
     ...new Set([
       ...fixed.receipt.failedTests,
@@ -224,7 +253,7 @@ const PAIR_LIMITS = {
   lines: 60,
 } as const
 
-function cut(text: string, limit: number): string {
+export function cut(text: string, limit: number): string {
   return text.length <= limit
     ? text
     : `${text.slice(0, limit)}\n[... ${text.length - limit} more characters cut]`

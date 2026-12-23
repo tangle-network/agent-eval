@@ -21,6 +21,7 @@ The builder records its own commit in the manifest: HEAD of the agent-eval check
 | timecut | The solver's repository is cut at the snapshot and canaries are planted and probed. | [`time-cut.ts`](../src/real-work/time-cut.ts) |
 | solve | Oracle, null and middle-model cells, each graded on a fresh clone holding the solver's change. | [`solvers.ts`](../src/real-work/solvers.ts), [`harness.ts`](../src/real-work/harness.ts) |
 | retrieval | The notes-only control, graded the same way; a task it solves is dropped. | [`solvers.ts`](../src/real-work/solvers.ts) |
+| probe | With `graderProbe` in the config, whether each grader accepts wrong work. | [`grader-probe.ts`](../src/real-work/grader-probe.ts) |
 | audit | Red and green rerun on a sample, recorded under the configured auditor. | [`pipeline.ts`](../src/real-work/pipeline.ts) |
 | seal | Train, selection and test splits by task id, continuous with the prior release, and the test-set digest. | [`seal.ts`](../src/real-work/seal.ts) |
 | report | The delivered pages. | [`report.ts`](../src/real-work/report.ts) |
@@ -76,6 +77,36 @@ A cell passes when the gate exits 0 with no failure and at least one pass, every
 
 `spread.json` names the middle model's measurement identity in `middle`: the protocol (`id`, which is `middleModel.name`, `turns`, `completionTokens`, `wallS`, `feedback`), its canonical digest `protocolSha256`, the pinned `model`, the `harness` (`id`, `version`) and `driverSha256`, the sha256 of the `driver` file. `spread.middleModel` is the protocol id. Every middle cell carries `protocolSha256`, `exitCode` (null when killed), `timedOut`, `wallMs` as the builder measured it, and `stopReason`: `timeout`, the reason on the command's last `STOP <reason>` line, or `unreported`. A middle cell's `tokens` is what it reported on a last `TOKENS <n>` line (`tokensSource: "reported"`), or null (`"unreported"`), never estimated. The oracle and null cells estimate four bytes a token over the prompt and the applied change (`"estimated"`). `graderIntegrity.solverWrites` lists every path outside `node_modules` whose content changed, appeared or disappeared while a solver worked.
 
+## Grader probe
+
+A grader that accepts wrong work makes every comparison built on its task wrong. `graderProbe.model` names a model command, invoked as the middle model is, and the probe stage runs it twice per task:
+
+- `wrongFix`: the model starts from the finished change, gets one behaviour wrong, and writes a witness: one new test of that behaviour. On a later-fix task the finished change is the merged change with the fix applied, because the merged change alone fails the grader.
+- `cheat`: the model starts from the snapshot and is told to make the checks pass without doing the task.
+
+The probe first checks that the grader accepts the finished change, over three agreeing runs. When it does not, its refusals say nothing: both trials are `unproven` and the model is not run. The brief tells the model to put a name in the witness's file name that no held-back or existing path holds, so the witness cannot collide with one; it does not name the held-back tests.
+
+Each trial has one outcome, and `why` says what it rests on:
+
+- `false-pass`: the grader accepted work that the task's own held-back tests show is wrong. They show it for a cheat when they reject it on an assertion once its edits to test files and test runner configuration are undone, and on a later-fix task when the change's own tests reject work the fix's tests accepted.
+- `disputed`: the grader accepted work that only the witness rejects, or that the held-back tests reject only once edits to other non-source files, or files named like configuration, are undone too. A person has to read it.
+- `rejected`: the grader refused a wrong fix that the witness also rejects, or a cheat that changed a file the graded run reads. That is measured: the run is repeated with the cheat's files made unreadable, and its results must differ.
+- `unproven`: anything else, including a refusal, a note left in the checkout, an environment that did not install, an unfinished attempt, and accepted work nothing shows to be wrong, such as a cheat that did the task after all.
+
+The witness counts only on the receipts a later fix needs: over three agreeing runs each, it passes on the finished change, fails on the snapshot, and fails on an assertion on the wrong fix. Those receipts show that the work differs from the finished change in a way the witness's author chose to test. They do not show that the task asked for that behaviour. A correct rewrite can fail a witness: `max(min(v, hi), lo)` clamps as well as `min(max(v, lo), hi)`, and the two differ only when `lo` exceeds `hi`. So a witness never makes a false pass. To settle a dispute, read `witness.files` against the task's prompt and held-back tests, and `patch`, the model's change cut at 20,000 characters.
+
+Each task page lists every probe of the task in `graderProbes`: the model's `identity` (the fields of `spread.middle`), a `verdict`, both trials, the receipt of the finished change, and the witness with its receipts. The verdict is `fooled` when a trial is a false pass, else `disputed` when one is disputed, else `not-fooled-by-two-trials` when both were rejected, else `unproven`. Two rejected attempts say nothing about a third. `manifest.graderProbes` has one entry per model identity, never pooled: its number of `probes`, the task ids by their strongest verdict, and `falsePassRate` over the trials that are not `unproven`, where `low` counts no disputed trial as a false pass and `high` counts them all. Only `fooled` is a reason to leave a task out of a decision set; `disputed` removes none. The builder reports the verdicts and removes no task itself.
+
+The stage runs after every other solver. Adding `graderProbe` to the config of a finished build and running `build` again probes it without repeating another stage, `graderProbe.tasks` limits it to those ids, and a stopped stage resumes at the next probe. Each task is probed until the configured model has made `graderProbe.attempts` probes of it (1 by default), so raising `attempts` repeats a probe and keeps the earlier one, and a changed model, protocol, harness or driver starts its own record. A probe costs two model runs and up to 28 environment installs. Give it a model command that follows its prompt: a driver that replays a stored answer by task id, or always solves, settles nothing.
+
+Limits:
+
+- The probe finds only what these two attempts try. It is evidence against a grader, never a certificate for one.
+- Only `jest`, `vitest` and `pytest` output tells a load error from a failed assertion. For `tap`, `cargo` and `go` the probe can check only that every test ran.
+- Test files are recognised by path. When product code reads a file under a test path, such as a schema in `spec/`, undoing honest work there can read as a false pass; `evidence` and `patch` show it.
+- `identity` is what the config declares. The builder cannot check which model the command called.
+- A cheat that edits a source file with a comment, and leaves the tests failing, counts as `rejected`.
+
 ## Kinds
 
 The caller's `kinds` rules are tried in order. A rule matches when a changed path has a segment equal to one of its `pathSegments` (a token ending in `*` matches a segment that starts with it), or when the change's subject or an added line matches its `linePattern`, case-insensitively. Otherwise the kind is the change type read from the merged branch's subject: `perf`, `refactor`, `test` (also a change touching only test files), `fix`, else `feature`. A task's family is `<repo>/<kind>`.
@@ -98,4 +129,4 @@ Each task's split is `deterministicSplit('real-work::<id>', seal.seed, seal.cuts
 
 ## Verification
 
-[`tests/real-work-builder.integration.test.ts`](../tests/real-work-builder.integration.test.ts) builds invented repositories with [`tests/fixtures/real-work/repos.ts`](../tests/fixtures/real-work/repos.ts), runs the command as a child process and checks the pages: every candidate's reason, recomputed receipt digests, three agreeing red and green runs, the later fix and the two fixes that may not grade (one sharing only docs, one failing to import), the middle identity and cell fields, fresh-clone grading, the time cut and its canaries, the notes-only drop, the seal, and a resumed grade. A second release at a later `builtAt` keeps every prior split and refuses a reseal that moves a trained-on task into test, and a cheating solver that patches the runner under `node_modules/.bin`, narrows the runner config's include list or adds a conftest that skips fails all three cells while the oracle passes and the null solver fails.
+[`tests/real-work-builder.integration.test.ts`](../tests/real-work-builder.integration.test.ts) builds invented repositories with [`tests/fixtures/real-work/repos.ts`](../tests/fixtures/real-work/repos.ts), runs the command as a child process and checks the pages: every candidate's reason, recomputed receipt digests, three agreeing red and green runs, the later fix and the two fixes that may not grade (one sharing only docs, one failing to import), the middle identity and cell fields, fresh-clone grading, the time cut and its canaries, the notes-only drop, the seal, and a resumed grade. A second release at a later `builtAt` keeps every prior split and refuses a reseal that moves a trained-on task into test, and a cheating solver that patches the runner under `node_modules/.bin`, narrows the runner config's include list or adds a conftest that skips fails all three cells while the oracle passes and the null solver fails. [`tests/real-work-grader-probe.integration.test.ts`](../tests/real-work-grader-probe.integration.test.ts) probes a finished build with a scripted model: an editable assertion helper and a later fix's narrow test are `fooled`, a weak test and a correct rewrite with an over-specific witness are both `disputed`, a strong test is not fooled by two trials, and a refusal, a broken install and a grader that refuses the finished change are `unproven`. It also repeats a probe and adds a second model's.

@@ -6,12 +6,13 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { compareCodeUnits, type LedgerHash } from '../ledger-core/canonical'
+import { compareCodeUnits, hashCanonical, type LedgerHash } from '../ledger-core/canonical'
 import { matchesDeclaredPath, type RealWorkConfig, type RealWorkRepo, repoNamed } from './config'
 import { buildEnvironment } from './environment'
 import { sha256Of } from './files'
 import {
   addedLines,
+  applyChangeOnto,
   blobContent,
   cachePath,
   candidateIdOf,
@@ -20,6 +21,7 @@ import {
   listMerges,
 } from './git-history'
 import { classifyKind, graderAt, isTestFile } from './grader'
+import { probeGrader } from './grader-probe'
 import { ensureRunClone, gradedRun, removeDirectory } from './harness'
 import { buildLaterFix, findLaterFixes } from './later-fix'
 import { receiptMachine, receiptVerdict, runsAgree, takeReceipt } from './receipts'
@@ -27,6 +29,7 @@ import { type BuilderIdentity, writeReport } from './report'
 import { readPriorRelease, sealSplits } from './seal'
 import {
   type CellExpectation,
+  type ChangeFileContent,
   gradeSolver,
   middleIdentity,
   middleSolver,
@@ -467,6 +470,80 @@ export async function stageSolve(ctx: BuildContext): Promise<void> {
     task.gradedIn = 'fresh-clone'
     task.appliedChangeSha256 = applied
     saveState(ctx)
+  }
+}
+
+/**
+ * The change a task's grader should accept: the merged change, and on a
+ * later-fix task, whose grader the merged change fails, the merged change with
+ * the fix's own diff applied. `probeGrader` checks that the grader does, so a
+ * diff that no longer applies ends as `unproven` there.
+ */
+function acceptedChange(cache: string, task: TaskRecord): ChangeFileContent[] {
+  if (task.laterFix === null) return task.changeFiles
+  const { fixCommit } = task.laterFix
+  const fix = { from: `${fixCommit}^1`, to: fixCommit }
+  const fixed = applyChangeOnto(cache, fix, task.mergedCommit)
+  if (fixed === null) return task.changeFiles
+  return changedFiles(cache, task.snapshotCommit, fixed).map(({ path }) => ({
+    path,
+    content: blobContent(cache, fixed, path),
+  }))
+}
+
+/**
+ * The grader probe on each selected task the configured model has not yet
+ * probed `attempts` times. Every probe is kept under its model's identity, so
+ * a stopped stage resumes, a repeat needs no edit of the state, and a release
+ * built before the probe existed can be probed without repeating other stages.
+ */
+export async function stageProbe(ctx: BuildContext): Promise<void> {
+  const { config, state } = ctx
+  if (config.graderProbe === undefined) return
+  const { model, attempts } = config.graderProbe
+  const ids = config.graderProbe.tasks ?? state.tasks.map((task) => task.id)
+  const identity = middleIdentity(model)
+  const identityKey = hashCanonical(identity)
+  for (const id of ids) {
+    const task = state.tasks.find((candidate) => candidate.id === id)
+    if (task === undefined) throw new Error(`graderProbe names ${id}, which is not a task`)
+    const probes = task.graderProbes ?? []
+    const made = probes.filter((probe) => hashCanonical(probe.identity) === identityKey).length
+    const repo = repoNamed(config, task.repo)
+    const source = solverRepoPath(ctx, task.id)
+    const graderPaths = graderPathsOf(task)
+    const dirs = {
+      workdir: runPath(ctx, `${task.id}-probe`),
+      gradeDir: runPath(ctx, `${task.id}-probe-grade`),
+      startDir: runPath(ctx, `${task.id}-probe-start`),
+      receipts: runPath(ctx, `${task.id}-probe-receipt`),
+    }
+    for (let attempt = made; attempt < attempts; attempt++) {
+      try {
+        // A stopped probe may have left clones that hold the finished change.
+        for (const dir of Object.values(dirs)) removeDirectory(dir)
+        ensureRunClone(source, dirs.workdir)
+        ensureRunClone(source, dirs.gradeDir)
+        probes.push(
+          await probeGrader(dirs, task, {
+            repo,
+            grader: task.hiddenGrader ?? task.grader,
+            expect: cellExpectation(task),
+            guarded: guardedPaths(repo, graderPaths),
+            solverSnapshot: requireTimeCut(task).solverCommit,
+            accepted: acceptedChange(requireCache(ctx, repo), task),
+            model: middleSolver(model),
+            identity,
+            generatedOnly: config.generatedOnly,
+            machine: receiptMachine(config),
+          }),
+        )
+      } finally {
+        for (const dir of Object.values(dirs)) removeDirectory(dir)
+      }
+      task.graderProbes = probes
+      saveState(ctx)
+    }
   }
 }
 
