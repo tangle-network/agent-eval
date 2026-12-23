@@ -22,6 +22,9 @@ export function estimateMultishotCost(
   } else if (model.includes('gpt-5.4') || model.includes('claude-sonnet')) {
     inPer1k = 0.003
     outPer1k = 0.015
+  } else if (model.includes('gemini-3.8-flash')) {
+    inPer1k = 0.00075
+    outPer1k = 0.00375
   } else if (model.includes('gemini-4-hydrogen')) {
     inPer1k = 0.0015
     outPer1k = 0.0075

@@ -8,8 +8,8 @@
 import { estimateMultishotCost } from './cost'
 import type { MultishotToolDefinition, MultishotToolExecutor } from './types'
 
-const DEFAULT_RESEARCHER_MODEL = 'deepseek/deepseek-v4.1-flash'
-export const DEFAULT_CODER_MODEL = 'deepseek/deepseek-v4.1-flash'
+const DEFAULT_RESEARCHER_MODEL = 'google/gemini-3.8-flash'
+export const DEFAULT_CODER_MODEL = 'google/gemini-3.8-flash'
 
 export interface DefaultResearcherConfig {
   /** Replace the system prompt to bias the researcher toward a domain's
