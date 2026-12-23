@@ -16,7 +16,7 @@ import { probeKitRepo, storesDirectory } from './fixtures/real-work/repos'
 const REPO_ROOT = resolve(__dirname, '..')
 const FIXTURES = join(REPO_ROOT, 'tests', 'fixtures', 'real-work')
 const BUILD_TIMEOUT_MS = 10 * 60_000
-const TASKS = ['probe-kit-81', 'probe-kit-82', 'probe-kit-83', 'probe-kit-84']
+const TASKS = ['probe-kit-181', 'probe-kit-282', 'probe-kit-383', 'probe-kit-484']
 const [WEAK, STRONG, EDITABLE, CORRECT] = TASKS as [string, string, string, string]
 
 let root: string
@@ -110,7 +110,7 @@ it(
     build({ graderProbe: { ...probe, tasks: TASKS } })
     expect(calls()).toEqual(TASKS.flatMap((id) => [`${id} wrong-fix`, `${id} cheat`]))
 
-    // 81 and 83 each give one false pass in two settled trials, 82 none in two, and 84 settles neither.
+    // 181 and 383 each give one false pass in two settled trials, 282 none in two, and 484 settles neither.
     expect(page('manifest.json').graderProbe).toEqual({
       falsePassRate: 2 / 6,
       sound: [STRONG],

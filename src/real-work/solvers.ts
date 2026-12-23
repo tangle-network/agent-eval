@@ -268,10 +268,7 @@ export async function runSolverCell(
   dirs: { workdir: string; gradeDir: string },
   task: { id: string; prompt: string; solverSnapshot: string },
   run: SolverCellRun &
-    (
-      | { name: ControlCell['solver'] }
-      | { name: MiddleCell['solver']; protocolSha256: LedgerHash }
-    ),
+    ({ name: ControlCell['solver'] } | { name: MiddleCell['solver']; protocolSha256: LedgerHash }),
 ): Promise<{ cell: SpreadCell; wrote: string[]; change: SolverChange }> {
   const { pass, wrote, report, change, passedTests, failedTests } = await gradeSolver(
     dirs,
