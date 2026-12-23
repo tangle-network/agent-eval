@@ -12,6 +12,7 @@ import type { EnvironmentRecord } from './environment'
 import { readJsonFile, writeJsonAtomic } from './files'
 import type { ChangedFile } from './git-history'
 import type { Grader } from './grader'
+import type { GraderProbe } from './grader-probe'
 import type { LaterFix } from './later-fix'
 import type { Receipt } from './receipts'
 import type { PriorSeal, SealMethod, Split } from './seal'
@@ -96,6 +97,8 @@ export interface TaskRecord {
     canaries: ProbedCanary[]
   } | null
   split: Split | null
+  /** Absent until the probe stage ran on this task. */
+  graderProbe?: GraderProbe
 }
 
 export interface RetrievalCell {

@@ -51,8 +51,9 @@ export interface ControlCell extends SpreadCellBase {
   solver: 'oracle' | 'null'
 }
 
+/** A run of the middle model: on the task itself, or on one of the grader probe's two briefs. */
 export interface MiddleCell extends SpreadCellBase, SolverCommandRun {
-  solver: 'middle'
+  solver: 'middle' | 'wrong-fix' | 'cheat'
   protocolSha256: LedgerHash
 }
 
@@ -267,7 +268,10 @@ export async function runSolverCell(
   dirs: { workdir: string; gradeDir: string },
   task: { id: string; prompt: string; solverSnapshot: string },
   run: SolverCellRun &
-    ({ name: 'oracle' | 'null' } | { name: 'middle'; protocolSha256: LedgerHash }),
+    (
+      | { name: ControlCell['solver'] }
+      | { name: MiddleCell['solver']; protocolSha256: LedgerHash }
+    ),
 ): Promise<{ cell: SpreadCell; wrote: string[]; change: SolverChange }> {
   const { pass, wrote, report, change, passedTests, failedTests } = await gradeSolver(
     dirs,
@@ -275,12 +279,12 @@ export async function runSolverCell(
     run,
   )
   const base = { task: task.id, pass, runId: randomUUID(), passedTests, failedTests }
-  if (run.name === 'middle') {
+  if ('protocolSha256' in run) {
     if (report.run === undefined) throw new Error('the middle solver reported no command run')
     return {
       cell: {
         ...base,
-        solver: 'middle',
+        solver: run.name,
         tokens: report.tokens,
         tokensSource: report.tokens === null ? 'unreported' : 'reported',
         protocolSha256: run.protocolSha256,

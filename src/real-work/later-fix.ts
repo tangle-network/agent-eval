@@ -111,6 +111,38 @@ export function loadOrBindingFailure(merged: TakenReceipt, fixed: TakenReceipt):
   return null
 }
 
+type ReceiptRequest = Parameters<typeof takeReceipt>[2]
+type AppliedChange = Pick<ReceiptRequest, 'applied' | 'appliedOnto'>
+
+/**
+ * The receipts by which `grader` shows that the `faulty` change is wrong and
+ * the `right` one is not, or null when they do not: the faulty change fails it
+ * on assertions, the snapshot fails it too, so it tests something the work had
+ * to add, and the right change passes it. Each receipt is three agreeing runs.
+ */
+export async function showsDefect(
+  source: string,
+  workdir: string,
+  run: Omit<ReceiptRequest, keyof AppliedChange> & { faulty: AppliedChange; right: AppliedChange },
+): Promise<{ faulty: TakenReceipt; snapshot: TakenReceipt; right: TakenReceipt } | null> {
+  const { faulty: faultyChange, right: rightChange, ...shared } = run
+  const settled = async (change: AppliedChange, verdict: 'passes' | 'fails') => {
+    const taken = await takeReceipt(source, workdir, { ...shared, ...change })
+    const holds =
+      !taken.environmentError &&
+      runsAgree(taken.receipt.runs) &&
+      receiptVerdict(taken.receipt)[verdict]
+    return holds ? taken : null
+  }
+  const faulty = await settled(faultyChange, 'fails')
+  if (faulty === null) return null
+  const snapshot = await settled({ applied: null }, 'fails')
+  if (snapshot === null) return null
+  const right = await settled(rightChange, 'passes')
+  if (right === null || loadOrBindingFailure(faulty, right) !== null) return null
+  return { faulty, snapshot, right }
+}
+
 /**
  * The later-fix record for one candidate fix, or null when its receipts do not
  * show the snapshot and the shipped change failing the fix's tests on
@@ -130,32 +162,19 @@ export async function buildLaterFix(
   )
   if (fixOnMerged === null) return null
   const grader = graderAt(cache, repo, fix.merge.mergedCommit, fix.testPaths)
-  const receiptFor = (
-    name: string,
-    applied: string | null,
-    appliedOnto?: { base: string; result: string },
-  ) =>
-    takeReceipt(cache, join(run.workRoot, `${task.id}-${name}`), {
-      repo,
-      snapshot: task.snapshotCommit,
-      applied,
-      ...(appliedOnto === undefined ? {} : { appliedOnto }),
-      grader,
-      machine: run.machine,
-    })
-  const merged = await receiptFor('later-fix-merged', task.mergedCommit)
-  if (merged.environmentError) return null
-  if (!(runsAgree(merged.receipt.runs) && receiptVerdict(merged.receipt).fails)) return null
-  const snapshot = await receiptFor('later-fix-snapshot', null)
-  if (snapshot.environmentError) return null
-  if (!(runsAgree(snapshot.receipt.runs) && receiptVerdict(snapshot.receipt).fails)) return null
-  const fixed = await receiptFor('later-fix-fix', fix.merge.mergedCommit, {
-    base: task.mergedCommit,
-    result: fixOnMerged,
+  const shown = await showsDefect(cache, join(run.workRoot, `${task.id}-later-fix`), {
+    repo,
+    snapshot: task.snapshotCommit,
+    grader,
+    machine: run.machine,
+    faulty: { applied: task.mergedCommit },
+    right: {
+      applied: fix.merge.mergedCommit,
+      appliedOnto: { base: task.mergedCommit, result: fixOnMerged },
+    },
   })
-  if (fixed.environmentError) return null
-  if (!(runsAgree(fixed.receipt.runs) && receiptVerdict(fixed.receipt).passes)) return null
-  if (loadOrBindingFailure(merged, fixed) !== null) return null
+  if (shown === null) return null
+  const { faulty: merged, snapshot, right: fixed } = shown
   const testIds = [
     ...new Set([
       ...fixed.receipt.failedTests,

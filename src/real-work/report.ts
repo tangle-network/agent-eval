@@ -5,9 +5,11 @@
  */
 
 import { join } from 'node:path'
+import { compareCodeUnits } from '../ledger-core/canonical'
 import type { RealWorkConfig } from './config'
 import type { EnvironmentRecord } from './environment'
 import { writeJsonAtomic } from './files'
+import { falsePassRate, type GraderProbe } from './grader-probe'
 import type { RealWorkState, TaskRecord } from './state'
 
 export const MANIFEST_SCHEMA = 'real-work-benchmark.v2'
@@ -98,7 +100,30 @@ function taskPage(
       })),
     },
     receipts: task.receipts,
+    ...(task.graderProbe === undefined ? {} : { graderProbe: task.graderProbe }),
     ...(task.laterFix === null ? {} : { laterFix: task.laterFix }),
+  }
+}
+
+/** The probed tasks by verdict, and the share of settled trials whose wrong work passed. */
+function graderProbeSummary(tasks: readonly TaskRecord[]) {
+  const probed = tasks.flatMap((task) =>
+    task.graderProbe === undefined ? [] : [{ id: task.id, ...task.graderProbe }],
+  )
+  if (probed.length === 0) return {}
+  const idsOf = (verdict: GraderProbe['verdict']) =>
+    probed
+      .filter((probe) => probe.verdict === verdict)
+      .map((probe) => probe.id)
+      .sort(compareCodeUnits)
+  const trials = probed.flatMap((probe) => Object.values(probe.trials))
+  return {
+    graderProbe: {
+      falsePassRate: falsePassRate(trials),
+      sound: idsOf('sound'),
+      fooled: idsOf('fooled'),
+      unproven: idsOf('unproven'),
+    },
   }
 }
 
@@ -168,6 +193,7 @@ export function writeReport(
     },
     tasks: state.tasks.map((task) => task.id),
     audit: { reruns: state.auditReruns },
+    ...graderProbeSummary(state.tasks),
   })
   writeJsonAtomic(join(outDir, 'spread.json'), {
     middleModel: state.middle.protocol.id,

@@ -20,6 +20,7 @@ import {
   listMerges,
 } from './git-history'
 import { classifyKind, graderAt, isTestFile } from './grader'
+import { probeGrader } from './grader-probe'
 import { ensureRunClone, gradedRun, removeDirectory } from './harness'
 import { buildLaterFix, findLaterFixes } from './later-fix'
 import { receiptMachine, receiptVerdict, runsAgree, takeReceipt } from './receipts'
@@ -466,6 +467,51 @@ export async function stageSolve(ctx: BuildContext): Promise<void> {
     task.solverWrites = [...writes].sort(compareCodeUnits)
     task.gradedIn = 'fresh-clone'
     task.appliedChangeSha256 = applied
+    saveState(ctx)
+  }
+}
+
+/**
+ * The grader probe on each selected task that has no record yet, so a stopped
+ * probe resumes and a release built before the probe existed can be probed
+ * without repeating its other solver runs.
+ */
+export async function stageProbe(ctx: BuildContext): Promise<void> {
+  const { config, state } = ctx
+  if (config.graderProbe === undefined) return
+  const { model } = config.graderProbe
+  const ids = config.graderProbe.tasks ?? state.tasks.map((task) => task.id)
+  const identity = middleIdentity(model)
+  for (const id of ids) {
+    const task = state.tasks.find((candidate) => candidate.id === id)
+    if (task === undefined) throw new Error(`graderProbe names ${id}, which is not a task`)
+    if (task.graderProbe !== undefined) continue
+    const repo = repoNamed(config, task.repo)
+    const source = solverRepoPath(ctx, task.id)
+    const workdir = ensureRunClone(source, runPath(ctx, `${task.id}-probe`))
+    const gradeDir = ensureRunClone(source, runPath(ctx, `${task.id}-probe-grade`))
+    const graderPaths = graderPathsOf(task)
+    try {
+      task.graderProbe = await probeGrader(
+        { workdir, gradeDir, receipts: runPath(ctx, `${task.id}-probe-receipt`) },
+        task,
+        {
+          repo,
+          grader: task.hiddenGrader ?? task.grader,
+          expect: cellExpectation(task),
+          guarded: guardedPaths(repo, graderPaths),
+          solverSnapshot: requireTimeCut(task).solverCommit,
+          realChange: oracleSolver(task.changeFiles, graderPaths),
+          model: middleSolver(model),
+          identity,
+          generatedOnly: config.generatedOnly,
+          machine: receiptMachine(config),
+        },
+      )
+    } finally {
+      removeDirectory(workdir)
+      removeDirectory(gradeDir)
+    }
     saveState(ctx)
   }
 }

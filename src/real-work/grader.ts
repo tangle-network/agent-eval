@@ -43,6 +43,10 @@ export function isSourcePath(path: string, generatedOnly: readonly string[]): bo
   )
 }
 
+/** Files a test runner reads by name, wherever they sit: editing one can change what a gate reports. */
+export const RUNNER_CONFIG_PATH =
+  /(^|\/)(conftest\.py|pytest\.ini|tox\.ini|setup\.cfg|Makefile|[^/]*\.(config|setup)\.[a-z]+)$/
+
 export interface GraderFile {
   path: string
   content: string
@@ -73,14 +77,19 @@ export function graderAt(
   commit: string,
   testPaths: readonly string[],
 ): Grader {
-  const gate = repo.gate
-  if (!gate) throw new Error(`repository ${repo.name} declares no gate command`)
   const files: GraderFile[] = []
   for (const path of [...testPaths].sort()) {
     const content = blobContent(cache, commit, path)
     if (content !== null) files.push({ path, content })
   }
   if (files.length === 0) throw new Error(`no grader files at ${commit}`)
+  return graderOf(repo, files)
+}
+
+/** The repository's gate restricted to `files`. */
+export function graderOf(repo: RealWorkRepo, files: GraderFile[]): Grader {
+  const gate = repo.gate
+  if (!gate) throw new Error(`repository ${repo.name} declares no gate command`)
   const paths = files.map((file) => file.path)
   const sha256 = hashCanonical(files.map((file) => [file.path, sha256Of(file.content)]))
   if (gate.mode === 'none') return { paths, files, sha256, command: gate.command, env: {} }
