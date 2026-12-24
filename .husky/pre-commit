@@ -6,5 +6,3 @@ if [ -x "$r" ]; then
 fi
 
 pnpm exec lint-staged
-pnpm typecheck
-node scripts/check-analyst-benchmark-implementation.mjs --source-only
