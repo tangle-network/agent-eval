@@ -171,7 +171,7 @@ importers:
         version: 9.1.0(zod@4.6.7)
       '@hono/node-server':
         specifier: ^2.1.5
-        version: 2.1.6(hono@4.13.16)
+        version: 2.1.6(hono@4.13.26)
       '@tangle-network/agent-core':
         specifier: ^1.0.3
         version: 1.0.3
@@ -186,7 +186,7 @@ importers:
         version: 1.0.36
       hono:
         specifier: ^4.13.14
-        version: 4.13.16
+        version: 4.13.26
       linear-sum-assignment:
         specifier: 1.0.9
         version: 1.0.9
@@ -1162,8 +1162,8 @@ packages:
   highlight.js@10.7.3:
     resolution: {integrity: sha512-tzcUFauisWKNHaRkN4Wjl/ZA07gENAjFl3J/c480dprkGTg5EQstgaNFqBfUqCq54kZRIEcreTsAgF/m2quD7A==}
 
-  hono@4.13.16:
-    resolution: {integrity: sha512-AOLOEhvrV+iH92xXCnFr/5+3KjPKcI3xP63XJtX5spAnkznPdHijlIsUTpi7/9EhWqrTCekw5c5zh1K+YsVw7A==}
+  hono@4.13.26:
+    resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
     engines: {node: '>=16.9.0'}
 
   hookable@6.1.2:
@@ -1863,9 +1863,9 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@hono/node-server@2.1.6(hono@4.13.16)':
+  '@hono/node-server@2.1.6(hono@4.13.26)':
     dependencies:
-      hono: 4.13.16
+      hono: 4.13.26
 
   '@jridgewell/resolve-uri@3.1.2': {}
 
@@ -2298,7 +2298,7 @@ snapshots:
 
   highlight.js@10.7.3: {}
 
-  hono@4.13.16: {}
+  hono@4.13.26: {}
 
   hookable@6.1.2: {}
 
