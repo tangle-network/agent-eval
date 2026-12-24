@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { mannWhitneyU, wilcoxonSignedRank } from '../src/statistics'
+import { welchsTTest } from '../src/baseline'
+import { mannWhitneyU, pairedTTest, wilcoxonSignedRank } from '../src/statistics'
 
 // An independent implementation of the exact untied nulls that a maintained
 // library covers correctly. It is a devDependency and is never imported by
@@ -65,5 +66,32 @@ describe('exact rank-test nulls vs lib-r-math.js', () => {
     expect(2 * (psignrank(0, 5) as number)).toBeCloseTo(0.0625, 12)
     expect(2 * (psignrank(0, 8) as number)).toBeCloseTo(0.0078125, 12)
     expect(wilcoxonSignedRank([0, 0, 0, 0, 0], [1, 1, 1, 1, 1]).pFloor).toBeCloseTo(0.0625, 12)
+  })
+})
+
+function unitVarianceSamples(n: number, mean = 0): number[] {
+  const offset = Math.sqrt((n - 1) / n)
+  return Array.from({ length: n }, (_, index) => mean + (index < n / 2 ? offset : -offset))
+}
+
+describe('t-tests above 100 degrees of freedom read the Student-t tail, not the normal one', () => {
+  const n = 102
+
+  it('paired', () => {
+    const result = pairedTTest(
+      Array<number>(n).fill(0),
+      unitVarianceSamples(n, 1.96 / Math.sqrt(n)),
+    )
+    expect(result.df).toBe(101)
+    expect(result.p).toBeCloseTo(0.052751249508782364, 9)
+  })
+
+  it('Welch', () => {
+    const result = welchsTTest(
+      unitVarianceSamples(n),
+      unitVarianceSamples(n, 1.96 * Math.sqrt(2 / n)),
+    )
+    expect(result.df).toBeCloseTo(202, 12)
+    expect(result.p).toBeCloseTo(0.05137106281388464, 9)
   })
 })
