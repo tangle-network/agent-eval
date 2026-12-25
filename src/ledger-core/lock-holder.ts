@@ -22,7 +22,8 @@ import { hostname } from 'node:os'
  * ext4 hands a removed directory's inode to the next one at once (two
  * directories created 1.4 ms apart got the same inode on drew-gtr-pro), so dev
  * and ino alone can match a stale record to a live holder's new lock; the
- * nanosecond birthtime tells them apart.
+ * birthtime tells them apart. The kernel stamps it once per clock tick (up to
+ * 10 ms), so a lock replaced at the same inode within one tick still looks the same.
  */
 export interface LockIdentity {
   readonly dev: string
