@@ -1,88 +1,108 @@
 {
- "run": "33aa6746-254f-46b0-b7ad-1834aa83eb4e",
- "ruler": "sha256:f83b8aa5c1f0d42193e84640d3280516859d1115c810dd5e5c92a13ed948aa72",
+ "run": "e3504102-06ed-4dde-8021-d01e4b95c40f",
+ "ruler": "sha256:81c2b2aa96cce46f689c2475b993b893b9aef72a2af57e6954c43216ec3b7ba4",
  "void": [],
- "standing": [
-  "Advice only: nobody has measured these readers against the owner's choices (website first screen)."
- ],
+ "standing": "Advice only. How often these readers made the owner's choice, 70 choices, 2026-12-25: app screen 31 of 37 (69% to 92%); website section 5 of 8 (31% to 86%); website first screen 11 of 25 (27% to 63%). No winner is named for: website section, website first screen.",
+ "agreement": {
+  "at": "2026-12-25",
+  "readers": "sha256:21173866df3ad027629320ab4dd0180a576b4518e0fd83b414514b4f0aba0ec6",
+  "kinds": {
+   "app screen": {
+    "agreed": 31,
+    "of": 37
+   },
+   "website section": {
+    "agreed": 5,
+    "of": 8
+   },
+   "website first screen": {
+    "agreed": 11,
+    "of": 25
+   }
+  }
+ },
  "pages": [
   {
    "id": "what-is-tangle",
    "kind": "website first screen",
+   "known": false,
    "verdicts": [
     {
      "contestant": "new",
-     "verdict": "better than today",
+     "verdict": "cannot tell",
      "better": 8,
      "worse": 0,
-     "of": 8
+     "of": 8,
+     "byModel": [
+      "claude-opus-5-6 8 of 8"
+     ]
     }
    ],
    "faults": [],
    "ranking": [
     {
-     "contestant": "new",
-     "score": 8.658928571428573,
-     "by": {
-      "clear": 8.724999999999998,
-      "useful": 8.6125,
-      "trust": 8.7,
-      "craft": 8.600000000000001,
-      "recognisable": 9.025,
-      "readable": 8.4375,
-      "phone": 8.512500000000001
-     }
-    },
-    {
      "contestant": "live",
-     "score": 6.914285714285715,
+     "score": 7.064285714285714,
      "by": {
-      "clear": 7.5875,
-      "useful": 7.5625,
-      "trust": 7.825,
-      "craft": 6.2875,
-      "recognisable": 4.4,
-      "readable": 7.1000000000000005,
-      "phone": 7.6375
+      "clear": 7.800000000000001,
+      "useful": 7.725,
+      "trust": 8.0125,
+      "craft": 6.425000000000001,
+      "recognisable": 4.4375,
+      "readable": 7.262500000000001,
+      "phone": 7.787500000000001
      }
     },
     {
-     "contestant": "ref:linear",
-     "score": 6.889285714285714,
+     "contestant": "new",
+     "score": 8.691071428571428,
      "by": {
-      "clear": 5.25,
-      "useful": 5.3500000000000005,
-      "trust": 7.5125,
-      "craft": 8.450000000000001,
-      "recognisable": 7.337500000000001,
-      "readable": 6.45,
-      "phone": 7.875
-     }
-    },
-    {
-     "contestant": "plant:cut",
-     "score": 3.1392857142857142,
-     "by": {
-      "clear": 3.4250000000000003,
-      "useful": 3.075,
-      "trust": 5,
-      "craft": 1.4124999999999999,
-      "recognisable": 4.875,
-      "readable": 2.75,
-      "phone": 1.4375
+      "clear": 8.737499999999999,
+      "useful": 8.6625,
+      "trust": 8.775,
+      "craft": 8.6625,
+      "recognisable": 9.05,
+      "readable": 8.4,
+      "phone": 8.55
      }
     },
     {
      "contestant": "plant:blur",
-     "score": 0.9392857142857143,
+     "score": 0.95,
      "by": {
-      "clear": 1.25,
-      "useful": 0.7125,
-      "trust": 0.9374999999999999,
-      "craft": 0.8125,
-      "recognisable": 1.9625,
-      "readable": 0.3125,
-      "phone": 0.5875
+      "clear": 1.3375000000000001,
+      "useful": 0.6875,
+      "trust": 0.8749999999999999,
+      "craft": 0.7625,
+      "recognisable": 2.075,
+      "readable": 0.3375,
+      "phone": 0.575
+     }
+    },
+    {
+     "contestant": "plant:cut",
+     "score": 3.2196428571428575,
+     "by": {
+      "clear": 3.7,
+      "useful": 3.2125,
+      "trust": 4.95,
+      "craft": 1.4000000000000001,
+      "recognisable": 5.1625000000000005,
+      "readable": 2.6875000000000004,
+      "phone": 1.4250000000000003
+     }
+    },
+    {
+     "contestant": "ref:company-a",
+     "score": 6.935714285714286,
+     "by": {
+      "clear": 5.437500000000001,
+      "useful": 5.549999999999999,
+      "trust": 7.525,
+      "craft": 8.412500000000001,
+      "recognisable": 7.237500000000001,
+      "readable": 6.4750000000000005,
+      "phone": 7.9125
      }
     }
    ]
@@ -90,80 +110,84 @@
   {
    "id": "cli",
    "kind": "website first screen",
+   "known": false,
    "verdicts": [
     {
      "contestant": "new",
-     "verdict": "better than today",
+     "verdict": "cannot tell",
      "better": 8,
      "worse": 0,
-     "of": 8
+     "of": 8,
+     "byModel": [
+      "claude-opus-5-6 8 of 8"
+     ]
     }
    ],
    "faults": [],
    "ranking": [
     {
-     "contestant": "new",
-     "score": 8.582738095238096,
-     "by": {
-      "clear": 8.4,
-      "useful": 8.975,
-      "trust": 9.024999999999999,
-      "craft": 8.287500000000001,
-      "recognisable": 8.637500000000001,
-      "readable": 8.45,
-      "phone": 8.3625
-     }
-    },
-    {
      "contestant": "live",
-     "score": 7.652380952380953,
+     "score": 7.682142857142857,
      "by": {
-      "clear": 8.1875,
-      "useful": 8.4375,
+      "clear": 8.0625,
+      "useful": 8.4875,
       "trust": 8.4375,
-      "craft": 7.4125,
-      "recognisable": 5.199999999999999,
-      "readable": 7.8,
-      "phone": 8.2125
+      "craft": 7.4,
+      "recognisable": 5.4750000000000005,
+      "readable": 7.712500000000001,
+      "phone": 8.2
      }
     },
     {
-     "contestant": "ref:cursor",
-     "score": 7.230654761904762,
+     "contestant": "new",
+     "score": 8.607142857142858,
      "by": {
-      "clear": 7.6375,
-      "useful": 7.075,
-      "trust": 6.35,
-      "craft": 7.825,
-      "recognisable": 7.7625,
-      "readable": 7.05,
-      "phone": 6.762500000000001
-     }
-    },
-    {
-     "contestant": "plant:cut",
-     "score": 4.0755952380952385,
-     "by": {
-      "clear": 5.175,
-      "useful": 5.0375,
-      "trust": 4.6375,
-      "craft": 1.8250000000000002,
-      "recognisable": 5.949999999999999,
-      "readable": 4.175,
-      "phone": 1.8250000000000002
+      "clear": 8.45,
+      "useful": 9.0125,
+      "trust": 9.05,
+      "craft": 8.3125,
+      "recognisable": 8.575,
+      "readable": 8.425,
+      "phone": 8.425
      }
     },
     {
      "contestant": "plant:blur",
-     "score": 0.8422619047619049,
+     "score": 0.8821428571428571,
      "by": {
-      "clear": 1.1,
-      "useful": 0.5625,
-      "trust": 0.7428571428571429,
-      "craft": 0.7499999999999999,
-      "recognisable": 2.0375,
-      "readable": 0.2125,
-      "phone": 0.46249999999999997
+      "clear": 1.1500000000000001,
+      "useful": 0.6250000000000001,
+      "trust": 0.8374999999999999,
+      "craft": 0.825,
+      "recognisable": 1.9500000000000002,
+      "readable": 0.2625,
+      "phone": 0.525
+     }
+    },
+    {
+     "contestant": "plant:cut",
+     "score": 4.114285714285714,
+     "by": {
+      "clear": 5.15,
+      "useful": 5.0875,
+      "trust": 4.925,
+      "craft": 1.8125,
+      "recognisable": 5.874999999999999,
+      "readable": 4.1125,
+      "phone": 1.8375
+     }
+    },
+    {
+     "contestant": "ref:company-b",
+     "score": 7.2803571428571425,
+     "by": {
+      "clear": 7.6625000000000005,
+      "useful": 7.15,
+      "trust": 6.524999999999999,
+      "craft": 7.949999999999999,
+      "recognisable": 7.6875,
+      "readable": 7.1375,
+      "phone": 6.85
      }
     }
    ]

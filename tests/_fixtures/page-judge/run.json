@@ -1,8 +1,8 @@
 {
- "run": "33aa6746-254f-46b0-b7ad-1834aa83eb4e",
- "at": "2026-12-25T19:41:04.545Z",
+ "run": "e3504102-06ed-4dde-8021-d01e4b95c40f",
+ "at": "2026-12-25T20:10:10.245Z",
  "harness": "agent-eval/page-judge@3.0.14",
- "ruler": "sha256:f83b8aa5c1f0d42193e84640d3280516859d1115c810dd5e5c92a13ed948aa72",
+ "ruler": "sha256:81c2b2aa96cce46f689c2475b993b893b9aef72a2af57e6954c43216ec3b7ba4",
  "readers": {
   "newcomer": "You have never heard of this company and give it thirty seconds. You want to know what it is, why you should care and where to begin.",
   "developer": "You build software and are choosing a tool. You have four tabs open and ten minutes. You leave a page the moment it wastes your time, and you remember the one that taught you something or let you try something.",
@@ -23,10 +23,10 @@
     "whole",
     "phone"
    ],
-   "original": "ref:linear",
+   "original": "ref:company-a",
    "pictures": {
     "live": "sha256:0a6bc5716a9c0d1af40606adb36cfd69f0afb9c0aa62609b9732a444537263cc",
-    "ref:linear": "sha256:329ac8dcd43f94c9a8a0267ced69f573741c9cfeda46a1332c7d79380418ad17",
+    "ref:company-a": "sha256:329ac8dcd43f94c9a8a0267ced69f573741c9cfeda46a1332c7d79380418ad17",
     "new": "sha256:18a47db48a103fc77059067ffa47d6026042d6211e72cc28290588a3e06b0a67",
     "plant:blur": "sha256:8848170b18cebc1804cf86e8d56fb83a3e0ff6808ab4f75b664170f2f4303f02",
     "plant:cut": "sha256:ba8c448a399fd9a4e62caee80ba43cbba3e95476ce433cbe7c2cac38c286cf42"
@@ -40,13 +40,31 @@
     "whole",
     "phone"
    ],
-   "original": "ref:cursor",
+   "original": "ref:company-b",
    "pictures": {
     "live": "sha256:ea74b71d3c4c5e13871041ab75a556784b75dd943b9f5fcc2956c967644fe0e2",
-    "ref:cursor": "sha256:6ba9a1e432c21dcd2ba57c8d6d1d14b000ef0fc9b823dd2317a4cbb5a49f6113",
+    "ref:company-b": "sha256:114763429d8d5be16e52d5f1a243ba502fb17dca6d85ea8ff0489aa19e5cd054",
     "new": "sha256:c4ad256dec0401f727992763a1b4b1aa140dc175ca2fbb934a9736251a8b4af1",
-    "plant:blur": "sha256:1ab98b2706ea5365657d1e8583054e2bab8b3e56d640077a235caca528c9535a",
-    "plant:cut": "sha256:dc0db6df420b7b389db61b3937aa3633b172b28a37ec62a81d9ebfa89f5ef9df"
+    "plant:blur": "sha256:01c5f9dba0a9a132c4f721e5e225584ff70f959e230175b3eabedbbfb57d5293",
+    "plant:cut": "sha256:1496f7707f393ff11d5905284d3a61197a3ba7430b022ea32cbe12b4318e425c"
+   }
+  }
+ },
+ "agreement": {
+  "at": "2026-12-25",
+  "readers": "sha256:21173866df3ad027629320ab4dd0180a576b4518e0fd83b414514b4f0aba0ec6",
+  "kinds": {
+   "app screen": {
+    "agreed": 31,
+    "of": 37
+   },
+   "website section": {
+    "agreed": 5,
+    "of": 8
+   },
+   "website first screen": {
+    "agreed": 11,
+    "of": 25
    }
   }
  }

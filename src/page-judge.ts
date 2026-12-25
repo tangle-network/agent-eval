@@ -4,14 +4,18 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import {
+  copyFileSync,
   existsSync,
-  linkSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
@@ -92,6 +96,8 @@ const REGISTRY = defineStageRegistry({ stages: STAGES, paths: [PATH] })
 
 const text = z.string().trim().min(1)
 const agreementSchema = z.object({
+  /** The day the readers were measured. */
+  at: text,
   readers: text,
   kinds: z.record(text, z.object({ agreed: z.number().int(), of: z.number().int() })),
 })
@@ -119,6 +125,7 @@ type PageFault = z.output<typeof faultSchema> & {
   contestant: string
   reader: string
 }
+type Reply = z.infer<typeof replySchema>
 const replySchema = z.object({
   ms: z.number().optional(),
   contestants: z.array(
@@ -151,6 +158,7 @@ interface Run {
 }
 
 const sha = (bytes: string | Buffer) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`
+const isPlant = (name: string) => name.startsWith('plant:')
 const isHidden = (reader: string) => reader.startsWith('private-')
 const dimensions = (page: Page) =>
   Object.keys(DIMENSIONS).filter((d) => d !== 'phone' || page.sheets.includes(d))
@@ -236,21 +244,22 @@ function sourcesOf(id: string, page: Case, folder: string, extra: Record<string,
   return sources
 }
 
-/** One folder per reader: every contestant's pictures under that reader's own numbers, and the prompt. */
-function writePackets(dir: string, run: Run, id: string) {
-  for (const [reader, told] of Object.entries(run.readers)) {
-    const packet = join(dir, 'packets', id, reader)
-    mkdirSync(packet, { recursive: true })
-    order(run, id, reader).forEach((name, i) => {
-      for (const kind of run.pages[id]!.sheets)
-        linkSync(
-          join(dir, 'pictures', id, pictureFile(name, kind)),
-          join(packet, `${i + 1}-${kind}.jpg`),
-        )
-    })
-    const shown = isHidden(reader) ? 'Apply the private criteria you were given.' : told
-    writeFileSync(join(packet, 'prompt.md'), promptFor(run, id, shown, packet))
-  }
+/**
+ * One reader's packet: every contestant's pictures under that reader's own numbers, and the prompt. It is a copy outside
+ * the run, whose files name the contestants and hold the owner's choice.
+ */
+function writePacket(dir: string, run: Run, id: string, reader: string, told: string, to: string) {
+  mkdirSync(to, { recursive: true })
+  order(run, id, reader).forEach((name, i) => {
+    for (const kind of run.pages[id]!.sheets)
+      copyFileSync(
+        join(dir, 'pictures', id, pictureFile(name, kind)),
+        join(to, `${i + 1}-${kind}.jpg`),
+      )
+  })
+  const prompt = promptFor(run, id, told, to)
+  writeFileSync(join(to, 'prompt.md'), prompt)
+  return prompt
 }
 
 /** Takes the pictures and writes a run: `run.json`, and one shuffled packet per page and reader. */
@@ -302,7 +311,6 @@ async function prepare(
           taken.contestants.map((name) => [name, sha(Buffer.concat(bytes(name)))]),
         ),
       }
-      writePackets(dir, run, id)
     }
   } finally {
     await browser.close()
@@ -340,20 +348,19 @@ async function askReaders(dir: string, asked: string, hidden: Record<string, str
     const told = isHidden(reader) ? hidden[reader] : run.readers[reader]
     if (!told || (isHidden(reader) && sha(told) !== run.readers[reader]))
       throw new Error(`--private does not hold the criteria of ${reader}`)
-    const cwd = join(dir, 'packets', page, reader)
-    const started = Date.now()
-    const { exitCode, stdout, stderr } = await runBoundedProcess({
-      command,
-      cwd,
-      stdin: promptFor(run, page, told, cwd),
-    })
+    const cwd = mkdtempSync(join(realpathSync(tmpdir()), 'packet-'))
     try {
+      const stdin = writePacket(dir, run, page, reader, told, cwd)
+      const started = Date.now()
+      const { exitCode, stdout, stderr } = await runBoundedProcess({ command, cwd, stdin })
       if (exitCode !== 0) throw new Error(`exit ${exitCode}: ${(stderr || stdout).slice(-300)}`)
       const reply = { ...readReply(run, page, stdout), ms: Date.now() - started }
       if (isHidden(reader)) for (const c of reply.contestants) c.faults = []
       writeFileSync(replyFile(dir, page, reader, model), JSON.stringify(reply))
     } catch (error) {
       process.stderr.write(`${page}, ${reader}: ${(error as Error).message}\n`)
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
     }
   })
 }
@@ -375,20 +382,24 @@ export interface PageJudgeReport {
   ruler: string
   /** Why the run says nothing: a missing reply, or a broken copy scored as well as its original. Empty when it holds. */
   void: string[]
-  /** For each kind of page, whether these readers advise or may decide, and on what evidence. */
-  standing: string[]
+  /** How often these readers made the owner's choice, on how many choices and when. */
+  standing: string
   agreement?: Agreement
   pages: Array<{
     id: string
     kind: string
     /** The owner's recorded choice, on a page that calibrates the readers. */
     picked?: string
+    /** Whether these readers may name a winner on this kind of page. */
+    known: boolean
     verdicts: Array<{
       contestant: string
       verdict: string
       better: number
       worse: number
       of: number
+      /** How many of each model's readers score it above today's page. */
+      byModel: string[]
     }>
     faults: PageFault[]
     ranking: Array<{ contestant: string; score: number; by: Record<string, number> }>
@@ -443,21 +454,26 @@ export function pageJudgeReport(dir: string): PageJudgeReport {
               at: run.at,
             }),
           )
-        const shared = dimensions(page).filter((d) =>
-          reply.contestants.every((c) => c.scores[d] != null),
-        )
+        const scored = (...pages: Reply['contestants']) =>
+          dimensions(page).filter((d) => pages.every((c) => c.scores[d] != null))
+        const meanOver = (over: string[], c: Reply['contestants'][number]) =>
+          mean(over.map((d) => c.scores[d]!))
+        const original = reply.contestants.find((c) => names[c.n - 1] === page.original)!
+        const shared = scored(...reply.contestants.filter((c) => !isPlant(names[c.n - 1]!)))
         if (!shared.length)
           throw new Error(`${judge} scored nothing on every contestant of '${id}'`)
         const scores: Scores = {}
         for (const c of reply.contestants) {
           const contestant = names[c.n - 1]!
-          scores[contestant] = mean(shared.map((d) => c.scores[d]!))
+          // A blank on a broken copy must not take a criterion away from the real pages.
+          const own = isPlant(contestant) ? scored(c, original) : shared
+          scores[contestant] = meanOver(own, c)
+          if (isPlant(contestant))
+            row(contestant, LEVEL, Number(!(scores[contestant]! < meanOver(own, original))))
           for (const d of dimensions(page)) if (c.scores[d] != null) row(contestant, d, c.scores[d])
           faults.push(...c.faults.map((fault) => ({ page: id, contestant, reader, ...fault })))
         }
         row(page.original, LEVEL, 1)
-        for (const plant of PLANTS)
-          row(plant, LEVEL, Number(scores[plant]! >= scores[page.original]!))
         seats[id][judge] = scores
       }
   }
@@ -468,113 +484,140 @@ export function pageJudgeReport(dir: string): PageJudgeReport {
   }
 
   const kinds: Agreement['kinds'] = {}
+  const rankings = Object.fromEntries(
+    ids.map((id) => {
+      const page = run.pages[id]!
+      const all = Object.values(seats[id]!)
+      const ranking = Object.keys(page.pictures)
+        .map((contestant) => {
+          const values = (metric: string) =>
+            rows
+              .filter((r) => r.item === id && r.candidate === contestant && r.metric === metric)
+              .map((r) => r.value)
+          const by = Object.fromEntries(dimensions(page).map((d) => [d, mean(values(d))]))
+          return { contestant, score: mean(all.map((s) => s[contestant]!)), by }
+        })
+        .sort((a, b) => b.score - a.score)
+      if (page.picked && !problems.length) {
+        kinds[page.kind] ??= { agreed: 0, of: 0 }
+        kinds[page.kind]!.of += 1
+        const chosen = ranking.find((r) => !isPlant(r.contestant))!.contestant
+        kinds[page.kind]!.agreed += Number(chosen === page.picked)
+      }
+      return [id, ranking]
+    }),
+  )
+  const readers = hashCanonical([run.readers, run.prompt, models])
+  const agreement = Object.keys(kinds).length
+    ? { at: run.at.slice(0, 10), readers, kinds }
+    : run.agreement
+  const measured = agreement?.readers === readers ? agreement.kinds : {}
+
   const pages = ids.map((id) => {
     const page = run.pages[id]!
     const all = Object.values(seats[id]!)
     const hidden = Object.keys(seats[id]!)
       .filter(isHidden)
       .map((judge) => seats[id]![judge]!)
-    const ranking = Object.keys(page.pictures)
-      .map((contestant) => {
-        const values = (metric: string) =>
-          rows
-            .filter((r) => r.item === id && r.candidate === contestant && r.metric === metric)
-            .map((r) => r.value)
-        const by = Object.fromEntries(dimensions(page).map((d) => [d, mean(values(d))]))
-        return { contestant, score: mean(all.map((s) => s[contestant]!)), by }
+    const known = canCall(measured[page.kind])
+    const verdictOn = (contestant: string) => {
+      const better = prefer(all, contestant, 'live')
+      const worse = prefer(all, 'live', contestant)
+      const hiddenAgree =
+        !hidden.length || prefer(hidden, contestant, 'live').count * 2 > hidden.length
+      const byModel = models.map((model) => {
+        const own = Object.keys(seats[id]!).filter((judge) => judge.endsWith(`@${model}`))
+        const above = own.filter((j) => seats[id]![j]![contestant]! > seats[id]![j]!.live!)
+        return `${model} ${above.length} of ${own.length}`
       })
-      .sort((a, b) => b.score - a.score)
-    if (page.picked && !problems.length) {
-      kinds[page.kind] ??= { agreed: 0, of: 0 }
-      kinds[page.kind]!.of += 1
-      const chosen = ranking.find((r) => !r.contestant.startsWith('plant:'))!.contestant
-      kinds[page.kind]!.agreed += Number(chosen === page.picked)
+      const verdict = problems.length
+        ? 'void'
+        : known && better.clear && hiddenAgree
+          ? 'better than today'
+          : known && worse.clear
+            ? 'not better'
+            : 'cannot tell'
+      return {
+        contestant,
+        verdict,
+        better: better.count,
+        worse: worse.count,
+        of: all.length,
+        byModel,
+      }
     }
-    const verdicts = page.picked
-      ? []
-      : Object.keys(page.pictures)
-          .filter((name) => !/^(live$|ref:|plant:)/.test(name))
-          .map((contestant) => {
-            const better = prefer(all, contestant, 'live')
-            const worse = prefer(all, 'live', contestant)
-            const hiddenAgree =
-              !hidden.length || prefer(hidden, contestant, 'live').count * 2 > hidden.length
-            const verdict = problems.length
-              ? 'void'
-              : better.clear && hiddenAgree
-                ? 'better than today'
-                : worse.clear
-                  ? 'not better'
-                  : 'cannot tell'
-            return { contestant, verdict, better: better.count, worse: worse.count, of: all.length }
-          })
-    const picked = page.picked ? { picked: page.picked } : {}
+    const candidates = Object.keys(page.pictures).filter((n) => !/^(live$|ref:|plant:)/.test(n))
+    const ranking = rankings[id]!
     return {
       id,
       kind: page.kind,
-      ...picked,
-      verdicts,
+      ...(page.picked ? { picked: page.picked } : {}),
+      known,
+      verdicts: page.picked ? [] : candidates.map(verdictOn),
       faults: faults.filter((f) => f.page === id),
-      ranking,
+      // Without a winner there is no order to show.
+      ranking:
+        known || page.picked
+          ? ranking
+          : ranking.sort((a, b) => (a.contestant < b.contestant ? -1 : 1)),
     }
   })
-  const readers = hashCanonical([run.readers, run.prompt, models])
-  const agreement = Object.keys(kinds).length ? { readers, kinds } : run.agreement
-  const standing = [...new Set(pages.map((page) => page.kind))].map((kind) =>
-    standingOn(kind, agreement, agreement?.readers === readers),
-  )
-  const { ruler } = run
   return {
     run: run.run,
-    ruler,
+    ruler: run.ruler,
     void: problems,
-    standing,
+    standing: standingOf(agreement, agreement?.readers === readers),
     ...(agreement ? { agreement } : {}),
     pages,
     rows,
   }
 }
 
-/**
- * Whether the readers may decide on a kind of page. They must make the owner's choice 75% of the time, the lower end
- * above a coin, on every kind that was measured: readers who miss one kind of page have not learned the owner's eye.
- */
-function standingOn(kind: string, agreement: Agreement | undefined, same: boolean) {
-  const found = agreement?.kinds[kind]
-  if (!agreement || !found?.of)
-    return `Advice only: nobody has measured these readers against the owner's choices (${kind}).`
-  const passes = ({ agreed, of }: typeof found) =>
-    of > 0 && agreed / of >= 0.75 && wilson(agreed, of).lower > 0.5
-  const { lower, upper } = wilson(found.agreed, found.of)
-  const range = `${Math.round(lower * 100)}% to ${Math.round(upper * 100)}%`
-  const facts = `${same ? 'these readers' : 'other readers than these'} made the owner's choice ${found.agreed} of ${found.of} times (${kind}, ${range})`
-  const short = Object.keys(agreement.kinds).filter((k) => !passes(agreement.kinds[k]!))
-  if (same && !short.length) return `May decide: ${facts}.`
-  const missing = short.length ? ` Not there yet: ${short.join(', ')}.` : ''
-  return `Advice only: ${facts}. Deciding needs 75%, with the lower end above 50%, on every kind measured.${missing}`
+type Matched = Agreement['kinds'][string]
+/** Readers may name a winner on a kind of page where they made the owner's choice 75% of the time, the lower end above a coin. */
+const canCall = (found?: Matched) =>
+  !!found?.of && found.agreed / found.of >= 0.75 && wilson(found.agreed, found.of).lower > 0.5
+
+/** What the readers' word is worth: how often they made the owner's choice, on how many choices and when. */
+function standingOf(agreement: Agreement | undefined, same: boolean): string {
+  if (!agreement)
+    return "Advice only. Nobody has measured these readers against the owner's choices, so no winner is named."
+  const kinds = Object.entries(agreement.kinds)
+  const facts = kinds.map(([kind, found]) => {
+    const { lower, upper } = wilson(found.agreed, found.of)
+    return `${kind} ${found.agreed} of ${found.of} (${Math.round(lower * 100)}% to ${Math.round(upper * 100)}%)`
+  })
+  const cannot = kinds.filter(([, found]) => !canCall(found)).map(([kind]) => kind)
+  const limit = !same
+    ? ' These are other readers, so no winner is named.'
+    : cannot.length
+      ? ` No winner is named for: ${cannot.join(', ')}.`
+      : ''
+  return `Advice only. How often ${same ? 'these readers' : 'the readers measured'} made the owner's choice, ${sum(kinds.map(([, f]) => f.of))} choices, ${agreement.at}: ${facts.join('; ')}.${limit}`
 }
 
 function render(report: Omit<PageJudgeReport, 'rows'>): string {
-  const lines = ['# Page judge', '', ...report.standing]
+  const lines = ['# Page judge', '', report.standing]
   if (report.void.length)
     lines.push(
       '',
       '**Void: this run says nothing about any page.**',
       ...report.void.map((p) => `- ${p}`),
     )
-  for (const { id, picked, verdicts, faults, ranking } of report.pages) {
+  for (const { id, kind, picked, known, verdicts, faults, ranking } of report.pages) {
     if (picked) {
-      const order = ranking.filter((r) => !r.contestant.startsWith('plant:'))
+      const order = ranking.filter((r) => !isPlant(r.contestant))
       const read = order.map((r) => `${r.contestant} ${r.score.toFixed(1)}`).join(', ')
       lines.push('', `${id}: the owner chose ${picked}; the readers gave ${read}.`)
       continue
     }
     lines.push('', `## ${id}`)
-    for (const v of verdicts)
-      lines.push(
-        '',
-        `**${v.contestant}: ${v.verdict}.** ${v.better} of ${v.of} score it above today's page, ${v.worse} below.`,
-      )
+    for (const v of verdicts) {
+      const models = v.byModel.length > 1 ? ` (${v.byModel.join(', ')})` : ''
+      const counts = `${v.better} of ${v.of} score it above today's page, ${v.worse} below${models}.`
+      const why = `These readers have not shown that they can call this kind of page (${kind}). Use the faults, not the scores.`
+      lines.push('', `**${v.contestant}: ${v.verdict}.** ${known ? counts : why}`)
+    }
     for (const contestant of [...verdicts.map((v) => v.contestant), 'live']) {
       const own = faults.filter((f) => f.contestant === contestant)
       const main = ['blocker', 'major'].flatMap((s) => own.filter((f) => f.severity === s))
@@ -585,12 +628,12 @@ function render(report: Omit<PageJudgeReport, 'rows'>): string {
     const columns = Object.keys(ranking[0]!.by)
     lines.push(
       '',
-      `| | score | ${columns.join(' | ')} |`,
-      `|---|---:|${'---:|'.repeat(columns.length)}`,
+      `| | ${known ? 'score | ' : ''}${columns.join(' | ')} |`,
+      `|---|${'---:|'.repeat(columns.length + Number(known))}`,
     )
     for (const r of ranking)
       lines.push(
-        `| ${[r.contestant, ...[r.score, ...columns.map((c) => r.by[c]!)].map((x) => (Number.isNaN(x) ? '-' : x.toFixed(1)))].join(' | ')} |`,
+        `| ${[r.contestant, ...[...(known ? [r.score] : []), ...columns.map((c) => r.by[c]!)].map((x) => (Number.isNaN(x) ? '-' : x.toFixed(1)))].join(' | ')} |`,
       )
   }
   return `${lines.join('\n')}\n`
@@ -600,7 +643,7 @@ const HELP = `agent-eval page-judge <cases.json | run folder> [options]
   --with <name>=<where>     A contestant for every page: an address, a folder of <page>-<width>.png, or a pattern
                             with {page} and {width}. Name what you propose 'new'; 'live' here replaces the live page.
   --reader <name>=<command> Who reads: the prompt goes to stdin, JSON comes from stdout. Without it, have your own
-                            agents answer each packets/<page>/<reader>/prompt.md into replies/<page>/<reader>@<model>.json
+                            agents answer each packet's prompt.md into replies/<page>/<reader>@<model>.json in the run,
                             and run the command again on the folder.
   --private <readers.json>  Readers whose criteria stay out of the run: only their scores and a digest are kept.
   --only <page,page>        --out <folder> (default page-judge-runs)`
@@ -634,8 +677,17 @@ export async function runPageJudgeCommand(argv: string[]): Promise<number> {
   if (values.reader) await askReaders(dir, values.reader, hidden)
   const { rows, ...report } = pageJudgeReport(dir)
   if (!rows.length) {
-    process.stdout.write(`Not scored yet. The packets are in ${dir}/packets.\n${HELP}\n`)
-    return values.reader ? 1 : 0
+    if (values.reader) return 1
+    const run = readRun(dir)
+    const packets = mkdtempSync(join(realpathSync(tmpdir()), 'packets-'))
+    for (const id of Object.keys(run.pages))
+      for (const [reader, told] of Object.entries(run.readers)) {
+        const shown = isHidden(reader) ? 'Apply the private criteria you were given.' : told
+        writePacket(dir, run, id, reader, shown, join(packets, id, reader))
+      }
+    process.stdout.write(
+      `Not scored yet. The packets are in ${packets}, the run in ${dir}.\n${HELP}\n`,
+    )
   }
   writeFileSync(join(dir, 'rows.jsonl'), rows.map((row) => `${JSON.stringify(row)}\n`).join(''))
   writeFileSync(join(dir, 'report.json'), JSON.stringify(report, null, 1))
