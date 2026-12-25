@@ -4,16 +4,21 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
-## [4.0.0] — 2026-12-25
+## [4.0.0] — 2026-12-26
+
+Older Claude Code scores can't be compared with new ones: a `claude -p` run that reports an error now counts as failed, even with exit code 0.
 
 **What to change when you upgrade**
 
-1. Name `driverModel`, the simulated user's model, in every `runMultishot` and `runMultishotMatrix` call. It has no default now. The old one, `openai/gpt-6-luna` ($0.10 / $0.50 per million tokens in and out), needs your own provider key on Tangle Router; `google/gemini-3.8-flash` costs $0.75 / $3.75, 7.5 times as much.
-2. If you use the default research and code tools, name their models with `defaultDelegationTools`: their default made the same move, at the same 7.5 times. The default agent model became cheaper, from `openai/gpt-5.4` ($2.50 / $15) to `google/gemini-3.8-flash`.
-3. Don't compare Claude Code scores with those from before: a `claude -p` run that reports an error now counts as failed, even with exit code 0.
+1. In every `runMultishot` and `runMultishotMatrix` call, set `driverModel`, the model that plays the user. It has no default now.
+2. In the same calls, set `tools`: `[]` for none, or the research and code tools from `defaultDelegationTools({ research: { model }, code: { model } })`, which needs both models. Leaving `tools` out used to add those two tools quietly.
+3. Pick the models by price. The old default for all three, `openai/gpt-6-luna` ($0.10 / $0.50 per million tokens in and out), needs your own provider key on Tangle Router. `google/gemini-3.8-flash` answers there and costs $0.75 / $3.75, 7.5 times as much.
+
+A benchmark whose results are stored and compared with later ones keeps the version it was measured with; whoever raises it measures again and says so.
 
 **Everything in this release**
 
+- Make the caller name the research and code tools' models
 - Judge pages and app screens with one shared command (#1650)
 - Make the caller name the simulated user's model
 - test: split the contrast simulations across two files
