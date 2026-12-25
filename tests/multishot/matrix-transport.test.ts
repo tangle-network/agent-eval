@@ -68,6 +68,7 @@ describe('runMultishotMatrix transport seam', () => {
     try {
       const { matrix } = await runMultishotMatrix<TestPersona>({
         driverModel: 'user-model',
+        tools: [],
         profiles: [{ id: 'p1', value: PROFILE }],
         personas: [{ id: 'alice', name: 'Alice' }],
         shape: SHAPE,
@@ -248,6 +249,7 @@ describe('runMultishotMatrix transport seam', () => {
     try {
       const { matrix } = await runMultishotMatrix<TestPersona>({
         driverModel: 'user-model',
+        tools: [],
         profiles: [
           { id: 'p1', value: PROFILE },
           { id: 'p2', value: PROFILE },
