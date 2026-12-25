@@ -521,7 +521,7 @@ export function pageJudgeReport(dir: string): PageJudgeReport {
   const readers = hashCanonical([run.readers, run.prompt, models])
   const agreement = Object.keys(kinds).length ? { readers, kinds } : run.agreement
   const standing = [...new Set(pages.map((page) => page.kind))].map((kind) =>
-    standingOn(kind, agreement?.kinds[kind], agreement?.readers === readers),
+    standingOn(kind, agreement, agreement?.readers === readers),
   )
   const { ruler } = run
   return {
@@ -535,16 +535,23 @@ export function pageJudgeReport(dir: string): PageJudgeReport {
   }
 }
 
-/** Whether the judges may decide on a kind of page: 75% agreement with the owner, the lower end above a coin. */
-function standingOn(kind: string, found: Agreement['kinds'][string] | undefined, same: boolean) {
-  if (!found?.of)
+/**
+ * Whether the readers may decide on a kind of page. They must make the owner's choice 75% of the time, the lower end
+ * above a coin, on every kind that was measured: readers who miss one kind of page have not learned the owner's eye.
+ */
+function standingOn(kind: string, agreement: Agreement | undefined, same: boolean) {
+  const found = agreement?.kinds[kind]
+  if (!agreement || !found?.of)
     return `Advice only: nobody has measured these readers against the owner's choices (${kind}).`
+  const passes = ({ agreed, of }: typeof found) =>
+    of > 0 && agreed / of >= 0.75 && wilson(agreed, of).lower > 0.5
   const { lower, upper } = wilson(found.agreed, found.of)
   const range = `${Math.round(lower * 100)}% to ${Math.round(upper * 100)}%`
   const facts = `${same ? 'these readers' : 'other readers than these'} made the owner's choice ${found.agreed} of ${found.of} times (${kind}, ${range})`
-  return same && found.agreed / found.of >= 0.75 && lower > 0.5
-    ? `May decide: ${facts}.`
-    : `Advice only: ${facts}. Deciding needs 75%, with the lower end above 50%.`
+  const short = Object.keys(agreement.kinds).filter((k) => !passes(agreement.kinds[k]!))
+  if (same && !short.length) return `May decide: ${facts}.`
+  const missing = short.length ? ` Not there yet: ${short.join(', ')}.` : ''
+  return `Advice only: ${facts}. Deciding needs 75%, with the lower end above 50%, on every kind measured.${missing}`
 }
 
 function render(report: Omit<PageJudgeReport, 'rows'>): string {
