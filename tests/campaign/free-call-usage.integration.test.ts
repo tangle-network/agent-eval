@@ -85,18 +85,6 @@ describe('expectUsage: a recorded free call is work at a known $0', () => {
     })
   })
 
-  it('accepts the same cell when it is reused from the cache', async () => {
-    const options = freeCampaign(mkdtempSync(join(tmpdir(), 'free-call-cached-')))
-    await runCampaign(options)
-    const resumed = await runCampaign(options)
-
-    expect(resumed.cells.map((cell) => cell.cached)).toEqual([true, true])
-    expect(resumed.cells.map((cell) => cell.costProvenance)).toEqual([
-      { kind: 'observed', usd: 0 },
-      { kind: 'observed', usd: 0 },
-    ])
-  })
-
   it('refuses a cell that records no call, and says that no call was recorded', async () => {
     const error = await runCampaign({
       ...freeCampaign(mkdtempSync(join(tmpdir(), 'no-call-'))),

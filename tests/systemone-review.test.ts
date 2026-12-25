@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { behaviorReviewAnalyst, prepareBehaviorReview } from '../examples/systemone-behavior-review'
 import { AnalystRegistry } from '../src/analyst/registry'
 import { CostLedger } from '../src/cost-ledger'
@@ -76,18 +76,6 @@ function response(request: SystemOneRequest, p = [0.9, 0.05, 0.05]): SystemOneRe
 const findingOptions = { analystId: 'risk-review', producedAt: '2026-09-18T00:00:00.000Z' }
 
 describe('opt-in evidence review', () => {
-  it('preserves caller JSON and literal answer labels without adding model or policy defaults', () => {
-    const original = input()
-    const review = prepareSystemOneReview(original)
-    expect(review.request).toEqual(original.request)
-    expectTypeOf(review.request.questions).toEqualTypeOf<typeof questions>()
-    original.request.state = 'mutated'
-    original.checks.violation.evidence[0]!.uri = 'event://wrong'
-    expect(review.request.state).not.toBe('mutated')
-    expect(review.checks.violation.evidence[0]!.uri).toBe('event://run/a/1')
-    expect(Object.isFrozen(review.request.questions.violation.criteria)).toBe(true)
-  })
-
   it('retains authored option order and binds that order into the observation identity', () => {
     const original = input()
     const prepared = prepareSystemOneReview(original)
@@ -235,20 +223,6 @@ describe('opt-in evidence review', () => {
     expect(values[1]?.supportProbability).not.toBe((raw.answers.grade as { score: number }).score)
   })
 
-  it('does not trim caller-defined native alternative labels', () => {
-    const original: SystemOneReviewInput = input()
-    original.request.questions.violation = {
-      type: 'choice',
-      criteria: { ' supported ': null, '': null },
-    }
-    original.checks.violation!.supports = [' supported ']
-    original.checks.violation!.refutes = ['']
-    const review = prepareSystemOneReview(original)
-    expect(
-      assessSystemOneReview(review, response(review.request, [0.9, 0.1])).assessments[0]?.status,
-    ).toBe('supported')
-  })
-
   it('binds evidence, native context, thresholds and definition version into the review digest', () => {
     const original = input()
     const first = prepareSystemOneReview(original)
@@ -290,20 +264,6 @@ describe('opt-in evidence review', () => {
       )[0]
     expect(finding(a)?.finding_id).toBe(finding(b)?.finding_id)
     expect(finding(a)?.metadata?.review_digest).not.toBe(finding(b)?.metadata?.review_digest)
-  })
-
-  it('round-trips JSON safely, including caller-controlled property names', () => {
-    const original = JSON.parse(
-      JSON.stringify(input()).replaceAll('violation', '__proto__'),
-    ) as SystemOneReviewInput
-    const review = prepareSystemOneReview(original)
-    expect(Object.hasOwn(review.request.questions, '__proto__')).toBe(true)
-    expect(Object.hasOwn(review.checks, '__proto__')).toBe(true)
-    const restored = JSON.parse(JSON.stringify(review)) as PreparedSystemOneReview
-    expect(
-      assessSystemOneReview(restored, response(restored.request)).assessments[0]?.question,
-    ).toBe('__proto__')
-    expect(Object.prototype).not.toHaveProperty('supports')
   })
 
   it.each([

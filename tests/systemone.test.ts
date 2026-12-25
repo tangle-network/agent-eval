@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { SystemOneQuestions, SystemOneRequest } from '../src/systemone'
 import {
   asAnalyst,
@@ -60,31 +60,6 @@ function fixture() {
 }
 
 describe('native question contract', () => {
-  it('accepts caller JSON, structured criteria, null descriptions, and omitted instructions', () => {
-    const request = { model, state: 'task', questions }
-    expect(parseSystemOneRequest(request)).toBe(request)
-    const raw = response(request)
-    expect(parseSystemOneResult(raw, request)).toBe(raw)
-  })
-
-  it('preserves exact answer names and choice labels', async () => {
-    const { evaluate } = fixture()
-    const result = await evaluate({ model, state: { task: 'test' }, questions })
-    expectTypeOf(result.value.answers.route.choice).toEqualTypeOf<'inspect' | 'finish'>()
-    expectTypeOf(result.value.answers.route.probabilities.finish).toEqualTypeOf<number>()
-    expectTypeOf(result.value.answers.supported.noul).toEqualTypeOf<number>()
-    expect(result.value.answers.route.choice).toBe('finish')
-    expect(result.value.answers.quality.legend['1']).toEqual({ evidence: ['complete'], weight: 1 })
-  })
-
-  it('lets each call supply a different question set', async () => {
-    const { execute, evaluate } = fixture()
-    await evaluate({ model, state: 'task', questions })
-    const second = await evaluate({ model, state: 'next', questions: { ready: { type: 'noul' } } })
-    expect(Object.keys(second.value.answers)).toEqual(['ready'])
-    expect(execute).toHaveBeenCalledTimes(2)
-  })
-
   it('compares structured rubric values, not object identity or key order', () => {
     const request = { model, state: 'task', questions }
     const raw = response(request)

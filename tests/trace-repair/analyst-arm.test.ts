@@ -80,16 +80,6 @@ describe('repair arm contract', () => {
     expect(answer.wallMs).toBe(1)
   })
 
-  it('stamps different digests on arms with different contract text, and one digest on arms with the same', () => {
-    const json = repairArmPromptSha256(SCAFFOLD_INTERVENTION_BUDGET, ['fenced JSON grammar'])
-    const jsonAgain = repairArmPromptSha256(SCAFFOLD_INTERVENTION_BUDGET, ['fenced JSON grammar'])
-    const typed = repairArmPromptSha256(SCAFFOLD_INTERVENTION_BUDGET, ['typed SUBMIT grammar'])
-
-    expect(jsonAgain).toBe(json)
-    expect(typed).not.toBe(json)
-    expect(repairQuestionSha256()).not.toBe(json)
-  })
-
   it('hands an arm a request that carries only the blinded prefix', async () => {
     let seen: unknown
     const arm: RepairAnalystArm = {

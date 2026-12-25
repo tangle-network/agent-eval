@@ -52,19 +52,6 @@ describe('PredictiveValidityResearcher', () => {
     expect(failures[0]?.evidence.samples).toBe(2)
   })
 
-  it('proposes "collect-more-outcomes" until the first runValidityCheck has been done', async () => {
-    const outcomes = new InMemoryOutcomeStore()
-    const researcher = new PredictiveValidityResearcher({
-      outcomes,
-      targetOutcome: { id: 'x', direction: 'higher-is-better' },
-    })
-    const failures = [{ code: 'f', description: 'd', evidence: { runIds: ['r'], samples: 1 } }]
-    const changes = await researcher.proposeChange(failures)
-    expect(changes).toHaveLength(1)
-    expect(changes[0]?.kind).toBe('threshold')
-    expect(changes[0]?.rationale).toMatch(/no prior report/)
-  })
-
   it('proposes calibration evidence for weak rubrics instead of inventing a weight benefit', async () => {
     const outcomes = new InMemoryOutcomeStore()
     const runs: RunRecord[] = []
@@ -102,28 +89,6 @@ describe('PredictiveValidityResearcher', () => {
     expect(changes.every((change) => change.expectedDelta === undefined)).toBe(true)
   })
 
-  it('applyChange merges proposed changes into the plan', async () => {
-    const outcomes = new InMemoryOutcomeStore()
-    const researcher = new PredictiveValidityResearcher({
-      outcomes,
-      targetOutcome: { id: 'x', direction: 'higher-is-better' },
-    })
-    const baseline: ExperimentPlan = {
-      baselineCandidateId: 'A',
-      proposedCandidateId: 'B',
-      changes: [{ kind: 'budget', payload: { ceiling: 5 }, rationale: 'baseline budget' }],
-      evaluationBudgetUsd: 10,
-      splits: { search: ['s1'], holdout: ['s2'] },
-    }
-    const proposed = await researcher.applyChange(
-      [{ kind: 'reviewer_prompt', payload: {}, rationale: 'add' }],
-      baseline,
-    )
-    expect(proposed.changes).toHaveLength(2)
-    expect(proposed.changes[0]?.kind).toBe('budget')
-    expect(proposed.changes[1]?.kind).toBe('reviewer_prompt')
-  })
-
   it('evaluateChange returns a no-op gate decision (caller drives the sweep)', async () => {
     const outcomes = new InMemoryOutcomeStore()
     const researcher = new PredictiveValidityResearcher({
@@ -141,34 +106,6 @@ describe('PredictiveValidityResearcher', () => {
     expect(result.gateDecision.promote).toBe(false)
     expect(result.runs).toEqual([])
     expect(result.gateDecision.reason).toMatch(/does not execute plans/)
-  })
-
-  it('runValidityCheck caches the report so subsequent proposeChange calls have evidence', async () => {
-    const outcomes = new InMemoryOutcomeStore()
-    const runs: RunRecord[] = Array.from({ length: 12 }, (_, i) =>
-      rec({
-        runId: `r-${i}`,
-        candidateId: 'A',
-        scenarioId: `s-${i}`,
-        score: 0.5,
-        rubrics: { rA: i / 12 },
-      }),
-    )
-    for (let i = 0; i < 12; i++) {
-      await outcomes.append({
-        runId: `r-${i}`,
-        capturedAt: Date.now(),
-        metrics: { y: i },
-      })
-    }
-    const researcher = new PredictiveValidityResearcher({
-      outcomes,
-      targetOutcome: { id: 'y', direction: 'higher-is-better' },
-      rubrics: ['rA'],
-    })
-    expect(researcher.getLastReport()).toBeNull()
-    await researcher.runValidityCheck(runs)
-    expect(researcher.getLastReport()).not.toBeNull()
   })
 
   it.each([

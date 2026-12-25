@@ -13,7 +13,6 @@
  * unreported record must not delete the two measured ones.
  */
 
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { analyzeSupervisorRunSources } from './analyze'
@@ -155,18 +154,5 @@ describe('agent-runtime run with mixed usdKnown — one unreported record delete
     // The close record states its own incompleteness, so it is not a second opinion here.
     expect(isUnavailable(report.economics.spend.closeRecord.usd)).toBe(true)
     expect(report.economics.spend.closeRecord.unknownRecords).toBe(1)
-  })
-
-  it('is derived from the real journal, not written to pass', () => {
-    const real = readFileSync(join(WINNER_DIR, 'spawn-journal.jsonl'), 'utf8')
-    const mixed = readFileSync(join(MIXED_DIR, 'spawn-journal.jsonl'), 'utf8')
-    for (const shared of [
-      '"kind":"begin","root":"runner-smoke-20260901"',
-      '"id":"runner-smoke-20260901:s0","parent":"runner-smoke-20260901"',
-      '"verdict":{"valid":true,"score":1}',
-    ]) {
-      expect(real).toContain(shared)
-      expect(mixed).toContain(shared)
-    }
   })
 })

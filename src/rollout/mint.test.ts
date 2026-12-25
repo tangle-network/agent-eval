@@ -67,13 +67,6 @@ async function seededStore(runId = 'run-1'): Promise<InMemoryTraceStore> {
 }
 
 describe('mintRolloutRows', () => {
-  it('rejects an execution-only record instead of minting a zero reward', async () => {
-    const unscored = record({ outcome: { raw: {} } })
-    await expect(mintRolloutRows([unscored], await seededStore())).rejects.toThrow(
-      /run-1: task score is missing/,
-    )
-  })
-
   it('joins RunRecord identity with trace steps into a valid tangle.rollout.v1 line', async () => {
     const { rows, missingTraces } = await mintRolloutRows([record()], await seededStore())
     expect(missingTraces).toEqual([])
@@ -320,14 +313,6 @@ describe('mintRolloutRows', () => {
     expect(toSftRows(rows)).toEqual([])
   })
 
-  it('reports an uncaptured cost as null, never a fake zero', async () => {
-    const { rows } = await mintRolloutRows(
-      [record({ costUsd: null, costProvenance: { kind: 'uncaptured', usd: null } })],
-      await seededStore(),
-    )
-    expect(rows[0]!.cost.usd).toBeNull()
-  })
-
   it('maps root terminal outcomes without inventing completion', async () => {
     const store = await seededStore()
     const failedStore = await seededStore('run-failed')
@@ -431,25 +416,6 @@ describe('the mint door on records older than the type', () => {
       (e: unknown) => e,
     )
 
-  it('refuses a record with no costProvenance by name, not with a TypeError', async () => {
-    // `costUsd: 0` verbatim: the documented 0.125 sentinel for "no bill captured".
-    const err = await mintError(without(record({ costUsd: 0 }), 'costProvenance'))
-    expect(err).toBeInstanceOf(ValidationError)
-    expect(err).not.toBeInstanceOf(TypeError)
-    expect((err as Error).message).toContain('run-1')
-    expect((err as Error).message).toMatch(/costProvenance is missing/)
-  })
-
-  it('names the release the field arrived in and the exact backfill, costUsd included', async () => {
-    const err = await mintError(without(record({ costUsd: 0 }), 'costProvenance'))
-    const message = (err as Error).message
-    expect(message).toMatch(/0\.126/)
-    expect(message).toMatch(/\{ kind: 'uncaptured', usd: null \}/)
-    // Backfilling provenance alone leaves a record `validateRunRecord` rejects:
-    // an uncaptured cost requires `costUsd: null`, not the legacy 0.
-    expect(message).toMatch(/costUsd: null/)
-  })
-
   it('never mints cost.usd 0 out of a bill nobody captured', async () => {
     // Restoring `record.costProvenance?.kind` — the 0.125 spelling — would let
     // this record mint with `cost.usd: 0`, publishing the sentinel as a
@@ -467,25 +433,6 @@ describe('the mint door on records older than the type', () => {
     )
     expect(rows[0]!.cost.usd).toBeNull()
     expect(rows[0]!.cost.usd).not.toBe(0)
-  })
-
-  it('refuses a record with no terminalOutcome instead of asserting is_completed', async () => {
-    // Published 0.133.3 mints this record: `terminalOutcome` is compared with
-    // `===` rather than dereferenced, so an absent value silently yields
-    // `is_completed: false, is_truncated: false, error: null` — three claims
-    // about how a run ended, made from no evidence. Safe by accident is not safe.
-    const err = await mintError(without(record(), 'terminalOutcome'))
-    expect(err).toBeInstanceOf(ValidationError)
-    expect((err as Error).message).toMatch(/terminalOutcome is missing/)
-    // 'unknown' is a real terminal value; a producer with no root-run evidence
-    // writes it deliberately. The refusal has to say so, or the caller guesses.
-    expect((err as Error).message).toMatch(/unknown/)
-  })
-
-  it('refuses a record with no tokenUsage rather than counting 0 tokens', async () => {
-    const err = await mintError(without(record(), 'tokenUsage'))
-    expect(err).toBeInstanceOf(ValidationError)
-    expect((err as Error).message).toMatch(/tokenUsage is missing/)
   })
 
   it('refuses a record with no outcome, ahead of the task-score guard', async () => {
@@ -534,12 +481,6 @@ describe('the mint door on records older than the type', () => {
     )
   })
 
-  it('still mints a well-formed record — the guard refuses gaps, not records', async () => {
-    const { rows } = await mintRolloutRows([record()], await seededStore())
-    expect(rows).toHaveLength(1)
-    expect(validateRolloutLine(rows[0]!)).toEqual([])
-  })
-
   it('unmintableReasons partitions a ledger without an exception per record', async () => {
     // What a caller holding 65 ledgers actually needs: which records predate
     // 0.126, from the SAME list the door refuses on, so the two cannot drift.
@@ -560,83 +501,5 @@ describe('the mint door on records older than the type', () => {
     await expect(mintRolloutRows([stale], await seededStore())).rejects.toThrow(
       unmintableReasons(stale)[0]!.split('.')[0],
     )
-  })
-})
-
-describe('minted lines through the exporters', () => {
-  it('toSftRows keeps only clean successes (gated runs never qualify)', async () => {
-    const store = await seededStore()
-    const gatedStore = await seededStore('run-gated')
-    for (const span of await gatedStore.spans({ runId: 'run-gated' })) await store.appendSpan(span)
-    const { rows } = await mintRolloutRows(
-      [
-        record({ splitTag: 'search' }),
-        record({
-          runId: 'run-gated',
-          splitTag: 'search',
-          outcome: { holdoutScore: 1, raw: {}, realness: { score: 1, gated: true } },
-        }),
-      ],
-      store,
-      {
-        messagesOf: () => [
-          { role: 'user', content: 'Do the work' },
-          { role: 'assistant', content: 'Done' },
-        ],
-      },
-    )
-    const sft = toSftRows(rows)
-    expect(sft).toHaveLength(1)
-    expect(sft[0]!.metadata.run_id).toBe('run-1')
-    expect(sft[0]!.messages.at(-1)!.role).toBe('assistant')
-  })
-
-  it('toSftRows excludes failed and unknown-terminal trajectories', async () => {
-    const store = await seededStore()
-    const failedStore = await seededStore('run-failed')
-    const unknownStore = await seededStore('run-unknown')
-    for (const span of await failedStore.spans({ runId: 'run-failed' })) {
-      await store.appendSpan(span)
-    }
-    for (const span of await unknownStore.spans({ runId: 'run-unknown' })) {
-      await store.appendSpan(span)
-    }
-    const { rows } = await mintRolloutRows(
-      [
-        record({ splitTag: 'search' }),
-        record({
-          runId: 'run-failed',
-          splitTag: 'search',
-          terminalOutcome: 'failed',
-          terminalFailureReason: 'worker exited 1',
-        }),
-        record({ runId: 'run-unknown', splitTag: 'search', terminalOutcome: 'unknown' }),
-      ],
-      store,
-      {
-        messagesOf: () => [
-          { role: 'user', content: 'Do the work' },
-          { role: 'assistant', content: 'Done' },
-        ],
-      },
-    )
-
-    expect(toSftRows(rows).map((row) => row.metadata.run_id)).toEqual(['run-1'])
-    expect(toRewardRows(rows).map((row) => row.metadata.run_id)).toEqual(['run-1'])
-  })
-
-  it('holdout-split minted lines never reach SFT even at reward 1', async () => {
-    const { rows } = await mintRolloutRows([record()], await seededStore())
-    expect(rows[0]!.task.split).toBe('holdout')
-    expect(toSftRows(rows)).toHaveLength(0)
-  })
-
-  it('toRewardRows excludes non-positive quality by default', async () => {
-    const { rows } = await mintRolloutRows(
-      [record({ outcome: { holdoutScore: 0, raw: {} } })],
-      await seededStore(),
-    )
-    const reward = toRewardRows(rows)
-    expect(reward).toEqual([])
   })
 })

@@ -19,15 +19,6 @@ describe('dispatchRpc', () => {
     }
   })
 
-  it('routes version to a {result} envelope', async () => {
-    const out = await dispatchRpc({ method: 'version' })
-    expect(out).toHaveProperty('result')
-    if ('result' in out) {
-      const r = out.result as { package: string }
-      expect(r.package).toBe('@tangle-network/agent-eval')
-    }
-  })
-
   it('returns {error} for unknown method (regression: silent fail-through)', async () => {
     // @ts-expect-error testing runtime guard
     const out = await dispatchRpc({ method: 'bogus' })

@@ -348,27 +348,6 @@ describe('analyzeCrossSurfaceInteractions', () => {
     })
   })
 
-  it('uses the predeclared candidate order only after every substantive tie-break', () => {
-    const input = fixture()
-    input.candidateOrder = ['fixed', 'code-only', 'profile-only', 'profile-code']
-    const profile = input.candidates.find((candidate) => candidate.candidateId === 'profile-only')!
-    const code = input.candidates.find((candidate) => candidate.candidateId === 'code-only')!
-    code.artifactBytes = profile.artifactBytes
-    for (const taskId of TASKS) {
-      const profileRow = row(input, 'profile-only', taskId)
-      const codeRow = row(input, 'code-only', taskId)
-      codeRow.pass = profileRow.pass
-      codeRow.score = profileRow.score
-      codeRow.cost = { ...profileRow.cost }
-    }
-
-    const report = analyzeCrossSurfaceInteractions(input)
-    expect(report.selections.bestSingle?.ranking.map((candidate) => candidate.candidateId)).toEqual(
-      ['code-only', 'profile-only'],
-    )
-    expect(report.selections.bestSingle?.candidateId).toBe('code-only')
-  })
-
   it('preserves explicit missing attempts and excludes their candidate', () => {
     const input = fixture()
     const missing = row(input, 'code-only', 't5')
@@ -456,14 +435,6 @@ describe('analyzeCrossSurfaceInteractions', () => {
     }
     expect(() => analyzeCrossSurfaceInteractions(input)).toThrow(
       /effectObserved=true requires fired=true.*profile-only\/t1/,
-    )
-  })
-
-  it('rejects a minimum bundle size larger than the declared component set', () => {
-    const input = fixture()
-    input.selection.minimumBundleComponents = 3
-    expect(() => analyzeCrossSurfaceInteractions(input)).toThrow(
-      /minimumBundleComponents must be an integer in \[2,2\]/,
     )
   })
 

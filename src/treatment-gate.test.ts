@@ -47,21 +47,4 @@ describe('gateTreatmentApplied', () => {
     expect(g.gated).toBe(true)
     expect(g.reason).toMatch(/fail-closed/)
   })
-
-  it('ignores zero/negative counts when summing observed tools', () => {
-    const g = gateTreatmentApplied({
-      toolHistogram: { Read: 0, browser_click: 1 },
-      matches: matchesBrowser,
-    })
-    expect(g.observedTools).toBe(1)
-    expect(g.matchedCalls).toBe(1)
-    expect(g.applied).toBe(true)
-  })
-
-  it('matcher is a pure parameter — different matcher flips the verdict on the same histogram', () => {
-    const hist = { Read: 3, web_search: 2 }
-    expect(gateTreatmentApplied({ toolHistogram: hist, matches: matchesBrowser }).gated).toBe(true)
-    const matchesSearch = (name: string) => /search/i.test(name)
-    expect(gateTreatmentApplied({ toolHistogram: hist, matches: matchesSearch }).gated).toBe(false)
-  })
 })

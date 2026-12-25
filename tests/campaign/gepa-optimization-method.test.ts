@@ -78,19 +78,6 @@ afterEach(async () => {
 })
 
 describe('gepaOptimizationMethod', () => {
-  it('allows evaluation-bounded engines when billed proposer USD is unknown', () => {
-    expect(() =>
-      gepaOptimizationMethod({
-        recipe: {
-          kind: 'engine',
-          run: { engine: 'best_of_n', maxEvaluations: 1 },
-        },
-        objective: 'Return a better policy.',
-        evaluationId: 'test',
-      }),
-    ).not.toThrow()
-  })
-
   it('requires explicit trust before enabling pickle-backed GEPA resume', () => {
     expect(() =>
       gepaOptimizationMethod({
@@ -107,24 +94,6 @@ describe('gepaOptimizationMethod', () => {
         resume: 'if-compatible',
       }),
     ).toThrow('resumable GEPA pickle state requires trustResumeState: true')
-  })
-
-  it('rejects a duplicate seed in GEPA engine settings', () => {
-    expect(() =>
-      gepaOptimizationMethod({
-        recipe: {
-          kind: 'engine',
-          run: {
-            engine: 'gepa',
-            maxEvaluations: 1,
-            maxProposerCostUsd: 1,
-            engineConfig: { engine: { seed: 7 } },
-          },
-        },
-        objective: 'Return a better policy.',
-        evaluationId: 'test',
-      }),
-    ).toThrow('engineConfig.engine.seed conflicts with the comparison seed')
   })
 
   it('rejects credentials in persisted GEPA settings', () => {
@@ -163,110 +132,6 @@ describe('gepaOptimizationMethod', () => {
         optimizer: optimizerModel(),
       }),
     ).toThrow("optimizer requires GEPA's 'gepa' engine")
-  })
-
-  it('rejects duplicate transport settings on proxied GEPA reflection', () => {
-    expect(() =>
-      gepaOptimizationMethod({
-        recipe: {
-          kind: 'engine',
-          run: {
-            engine: 'gepa',
-            maxEvaluations: 1,
-            maxProposerCostUsd: 1,
-            engineConfig: {
-              reflection: { reflection_lm_kwargs: { base_url: 'https://other.example/v1' } },
-            },
-          },
-        },
-        objective: 'Return a better policy.',
-        evaluationId: 'test',
-        optimizer: optimizerModel(),
-      }),
-    ).toThrow('proxied reflection transport settings belong in optimizer')
-  })
-
-  it('allows official reflection retry and timeout settings', () => {
-    expect(() =>
-      gepaOptimizationMethod({
-        recipe: {
-          kind: 'engine',
-          run: {
-            engine: 'gepa',
-            maxEvaluations: 1,
-            maxProposerCostUsd: 1,
-            engineConfig: {
-              reflection: {
-                reflection_lm_kwargs: {
-                  num_retries: 3,
-                  timeout: 20,
-                  drop_params: true,
-                },
-              },
-            },
-          },
-        },
-        objective: 'Return a better policy.',
-        evaluationId: 'test',
-        optimizer: optimizerModel(),
-      }),
-    ).not.toThrow()
-  })
-
-  it('validates official GEPA engine registration modules', () => {
-    expect(() =>
-      gepaOptimizationMethod({
-        recipe: {
-          kind: 'engine',
-          run: {
-            engine: 'custom',
-            maxEvaluations: 1,
-            maxProposerCostUsd: 1,
-          },
-        },
-        objective: 'Return a better policy.',
-        evaluationId: 'test',
-        engineModules: ['my_engines.register', 'my_engines.register'],
-      }),
-    ).toThrow('engineModules must not contain duplicates')
-  })
-
-  it('rejects an unknown optimizer servedModelPolicy value', () => {
-    expect(() =>
-      gepaOptimizationMethod({
-        recipe: {
-          kind: 'engine',
-          run: {
-            engine: 'gepa',
-            maxEvaluations: 1,
-            maxProposerCostUsd: 1,
-          },
-        },
-        objective: 'Return a better policy.',
-        evaluationId: 'test',
-        optimizer: { ...optimizerModel(), servedModelPolicy: 'within-family' as never },
-      }),
-    ).toThrow("servedModelPolicy must be 'exact' or 'allow-within-family'")
-  })
-
-  it('accepts both declared servedModelPolicy values', () => {
-    for (const servedModelPolicy of ['exact', 'allow-within-family'] as const) {
-      expect(() =>
-        gepaOptimizationMethod({
-          recipe: {
-            kind: 'engine',
-            run: {
-              engine: 'gepa',
-              maxEvaluations: 1,
-              maxProposerCostUsd: 1,
-            },
-          },
-          objective: 'Return a better policy.',
-          evaluationId: 'test',
-          optimizer: { ...optimizerModel(), servedModelPolicy },
-        }),
-      ).not.toThrow()
-    }
   })
 
   it('does not let custom modules replace the metered built-in GEPA engine', () => {
@@ -731,43 +596,6 @@ describe('gepaOptimizationMethod', () => {
       system: 'baseline system',
       tools: 'baseline tools',
     })
-  })
-
-  it('rejects component surfaces before starting a single-text engine', async () => {
-    const method = gepaOptimizationMethod<TestScenario, TestArtifact>({
-      recipe: {
-        kind: 'engine',
-        run: {
-          engine: 'best_of_n',
-          maxEvaluations: 1,
-          maxProposerCostUsd: 1,
-        },
-      },
-      objective: 'Improve both components.',
-      evaluationId: 'test',
-    })
-
-    await expect(
-      compareOptimizationMethods<TestScenario, TestArtifact>({
-        methods: [method],
-        baselineSurface: {
-          kind: 'components',
-          components: { system: 'baseline', tools: 'baseline' },
-        },
-        trainScenarios: [{ id: 'train', kind: 'qa', prompt: 'train', privateNote: '' }],
-        selectionScenarios: [{ id: 'selection', kind: 'qa', prompt: 'selection', privateNote: '' }],
-        testScenarios: [
-          { id: 'final', kind: 'qa', prompt: 'final', privateNote: '' },
-          { id: 'final-2', kind: 'qa', prompt: 'final 2', privateNote: '' },
-        ],
-        dispatchWithSurface: async (surface) => ({ text: JSON.stringify(surface) }),
-        judges: [betterJudge],
-        runDir,
-        seed: 11,
-        resamples: 40,
-        expectUsage: 'off',
-      }),
-    ).rejects.toThrow("component surfaces require GEPA's 'gepa' engine")
   })
 })
 

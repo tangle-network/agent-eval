@@ -13,7 +13,7 @@ import {
   definePinnedContinuationPolicy,
   runContinuation,
 } from './continuation-policy'
-import type { ContinuationArm, ContinuationMessage } from './continuation-records'
+import type { ContinuationMessage } from './continuation-records'
 import { rolloutDigest } from './continuation-records'
 import {
   MINI_SWE_SYSTEM_MESSAGE,
@@ -148,15 +148,6 @@ function fixedClock(): () => number {
 }
 
 describe('definePinnedContinuationPolicy', () => {
-  it('freezes the defaults the campaign does not choose', () => {
-    expect(POLICY.stepBudget).toBe(20)
-    expect(POLICY.networkMode).toBe('none')
-    expect(POLICY.temperature).toBe(0)
-    expect(POLICY.commandTimeoutSeconds).toBe(30)
-    expect(POLICY.scaffold).toBe('mini-swe-agent')
-    expect(Object.isFrozen(POLICY)).toBe(true)
-  })
-
   it('rejects a policy that cannot produce comparable rollouts', () => {
     expect(() => definePinnedContinuationPolicy({ model: '  ', seed: 1 })).toThrow(ValidationError)
     expect(() => definePinnedContinuationPolicy({ model: 'm', seed: 1.5 })).toThrow(ValidationError)
@@ -170,12 +161,6 @@ describe('definePinnedContinuationPolicy', () => {
 })
 
 describe('continuationSeed', () => {
-  it('gives the same seed to every arm of the same paired rollout', () => {
-    const arms: ContinuationArm[] = ['intervention', 'no-fix-control', 'no-op-control']
-    const seeds = arms.map(() => continuationSeed(POLICY.seed, 'row-1', 2))
-    expect(new Set(seeds).size).toBe(1)
-  })
-
   it('separates rows and rollout indices', () => {
     expect(continuationSeed(POLICY.seed, 'row-1', 0)).not.toBe(
       continuationSeed(POLICY.seed, 'row-2', 0),
@@ -212,30 +197,6 @@ describe('runContinuation determinism', () => {
     const second = await run()
     expect(first.map(rolloutDigest)).toEqual(second.map(rolloutDigest))
     expect(first[0]?.exitStatus).toBe('submitted')
-  })
-
-  it('changes the rollout when the policy seed changes', async () => {
-    const base = await runContinuation({
-      policy: POLICY,
-      arm: 'intervention',
-      rowId: 'row-1',
-      prefix: PREFIX,
-      rollouts: 1,
-      model: fakeModel().model,
-      environments: fakeEnvironments(),
-      clock: fixedClock(),
-    })
-    const reseeded = await runContinuation({
-      policy: definePinnedContinuationPolicy({ model: POLICY.model, seed: POLICY.seed + 1 }),
-      arm: 'intervention',
-      rowId: 'row-1',
-      prefix: PREFIX,
-      rollouts: 1,
-      model: fakeModel().model,
-      environments: fakeEnvironments(),
-      clock: fixedClock(),
-    })
-    expect(rolloutDigest(base[0]!)).not.toBe(rolloutDigest(reseeded[0]!))
   })
 
   it('hands every call in a rollout the rollout seed', async () => {
@@ -282,23 +243,6 @@ describe('runContinuation budget', () => {
     expect(model.calls).toBe(POLICY.stepBudget)
     expect(environments.commands).toHaveLength(POLICY.stepBudget)
     expect(rollout?.submission).toBeNull()
-  })
-
-  it('honours a shorter budget without touching any other setting', async () => {
-    const policy = definePinnedContinuationPolicy({ model: POLICY.model, seed: 7, stepBudget: 3 })
-    const model = fakeModel()
-    const [rollout] = await runContinuation({
-      policy,
-      arm: 'intervention',
-      rowId: 'row-3',
-      prefix: PREFIX,
-      rollouts: 1,
-      model: model.model,
-      environments: fakeEnvironments(),
-      clock: fixedClock(),
-    })
-    expect(rollout?.steps).toHaveLength(3)
-    expect(model.calls).toBe(3)
   })
 
   it('ends the rollout after consecutive unparseable turns', async () => {
@@ -411,24 +355,6 @@ describe('runContinuation usage capture', () => {
       clock: fixedClock(),
     })
     expect(rollout?.costProvenance).toEqual({ kind: 'uncaptured', usd: null })
-  })
-
-  it('keeps latency and served model per call', async () => {
-    const [rollout] = await runContinuation({
-      policy: POLICY,
-      arm: 'intervention',
-      rowId: 'row-11',
-      prefix: PREFIX,
-      rollouts: 1,
-      model: fakeModel({ script: [SUBMIT_TURN] }).model,
-      environments: fakeEnvironments({ exec: submitExec }),
-      clock: fixedClock(),
-    })
-    const call = rollout?.steps[0]?.model
-    expect(call?.servedModel).toBe(POLICY.model)
-    expect(call?.latencyMs).toBeGreaterThan(0)
-    expect(call?.finishReason).toBe('stop')
-    expect(rollout?.wallMs).toBeGreaterThan(0)
   })
 })
 

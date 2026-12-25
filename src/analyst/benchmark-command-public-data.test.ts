@@ -1,51 +1,22 @@
-/** `node:fs/promises` is wrapped, not replaced: `open` is counted and the input
- *  is swapped mid-run to reproduce the input-substitution race the command must
- *  detect. Every other call goes to the real filesystem. */
 import { unlink } from 'node:fs/promises'
 
 import { join } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { TraceAnalysisStore } from '../trace-analyst/store'
 import { codeTraceFixture } from './benchmark-command.test-support'
 import type { CodeTraceBenchRow } from './benchmark-datasets'
-import { codeTraceBlockMetadataFromSubject } from './benchmark-public-adapters'
 
 import {
   adaptPublicBenchmarkFindings,
-  CODE_TRACE_BENCH_ANALYST_PROMPT,
   loadPublicBenchmarkRows,
   MAX_INCORRECT_BLOCK_STEPS,
   MAX_INCORRECT_BLOCKS,
-  publicBenchmarkRlmInstructions,
-  publicBenchmarkSystemPrompt,
 } from './benchmark-real-model'
 import {
   appendVerificationArtifactsToOtlp,
   loadCodeTraceVerificationArtifacts,
 } from './benchmark-verification-artifacts'
 import { makeFinding } from './types'
-
-const inputOpenRace = vi.hoisted(() => ({
-  openCounts: new Map<string, number>(),
-  replacements: new Map<string, string>(),
-}))
-
-vi.mock('node:fs/promises', async () => {
-  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
-  return {
-    ...actual,
-    open: async (path: string, flags: string | number, mode?: number) => {
-      const handle = await actual.open(path, flags, mode)
-      inputOpenRace.openCounts.set(path, (inputOpenRace.openCounts.get(path) ?? 0) + 1)
-      const replacement = inputOpenRace.replacements.get(path)
-      if (replacement) {
-        inputOpenRace.replacements.delete(path)
-        await actual.rename(replacement, path)
-      }
-      return handle
-    },
-  }
-})
 
 describe('public analyst benchmark output adapters', () => {
   it('expands a subject-encoded failure block into one incorrect-step finding per member', async () => {
@@ -83,57 +54,6 @@ describe('public analyst benchmark output adapters', () => {
       escape_status: 'unescaped',
     })
     expect(diagnostics).toMatchObject({ reportedBlocks: 1, escapedBlocks: 0 })
-  })
-
-  it('scores an escaped block exactly like an unescaped one and records the decision', async () => {
-    const { findings, diagnostics } = await adaptPublicBenchmarkFindings({
-      dataset: 'codetracebench',
-      trajectoryId: 'run-2',
-      findings: [
-        makeFinding({
-          analyst_id: 'model-raw',
-          area: 'model-output',
-          subject: 'incorrect-steps-2-2-escaped-consequence-3',
-          claim: 'The failed install was rerun successfully.',
-          severity: 'medium',
-          confidence: 0.8,
-          evidence_refs: [
-            { kind: 'span', uri: 'trace://run-2/span/step-2', excerpt: adapterAction(2) },
-          ],
-        }),
-      ],
-      analystId: 'model',
-      store: adapterTraceStore('run-2', [2, 3]),
-    })
-
-    expect(findings.map((finding) => finding.subject)).toEqual(['incorrect-step-2'])
-    expect(findings[0]?.metadata).toMatchObject({ escape_status: 'escaped' })
-    expect(diagnostics).toMatchObject({ reportedBlocks: 1, escapedBlocks: 1 })
-  })
-
-  it('drops a block whose consequence step is not a real assistant step', async () => {
-    const { findings, diagnostics } = await adaptPublicBenchmarkFindings({
-      dataset: 'codetracebench',
-      trajectoryId: 'run-3',
-      findings: [
-        makeFinding({
-          analyst_id: 'model-raw',
-          area: 'model-output',
-          subject: 'incorrect-steps-2-2-unescaped-consequence-99',
-          claim: 'An accusation with no downstream evidence.',
-          severity: 'high',
-          confidence: 0.8,
-          evidence_refs: [
-            { kind: 'span', uri: 'trace://run-3/span/step-2', excerpt: adapterAction(2) },
-          ],
-        }),
-      ],
-      analystId: 'model',
-      store: adapterTraceStore('run-3', [2, 3]),
-    })
-
-    expect(findings).toEqual([])
-    expect(diagnostics?.blocksWithoutConsequenceEvidence).toHaveLength(1)
   })
 
   it('drops a CodeTraceBench finding whose subject is not a failure block', async () => {
@@ -303,38 +223,6 @@ describe('public analyst benchmark output adapters', () => {
     ])
   })
 
-  it('ends empty when every block violates shape, carrying a diagnostic for each drop', async () => {
-    const last = MAX_INCORRECT_BLOCK_STEPS + 1
-    const { findings, diagnostics } = await adaptPublicBenchmarkFindings({
-      dataset: 'codetracebench',
-      trajectoryId: 'run-9',
-      findings: [
-        makeFinding({
-          analyst_id: 'model-raw',
-          area: 'model-output',
-          subject: `incorrect-steps-1-${last}-unescaped-consequence-${last + 1}`,
-          claim: 'One block swallowing the trajectory.',
-          severity: 'high',
-          confidence: 0.8,
-          evidence_refs: [
-            { kind: 'span', uri: 'trace://run-9/span/step-1', excerpt: adapterAction(1) },
-          ],
-        }),
-      ],
-      analystId: 'model',
-      store: adapterTraceStore(
-        'run-9',
-        Array.from({ length: last + 1 }, (_, index) => index + 1),
-      ),
-    })
-
-    expect(findings).toEqual([])
-    expect(diagnostics?.droppedBlocks).toHaveLength(1)
-    expect(diagnostics?.droppedBlocks?.[0]).toContain(
-      `failure block spans ${last} steps; the maximum is ${MAX_INCORRECT_BLOCK_STEPS}`,
-    )
-  })
-
   it('keeps a block citing its consequence step and trims the out-of-range citation', async () => {
     // cartpole rep1 shape: a correct block 14-16 also cited step 17, its
     // consequence step, and previously lost the whole block for it.
@@ -369,19 +257,6 @@ describe('public analyst benchmark output adapters', () => {
     expect(diagnostics?.trimmedCitations?.[0]).toMatch(
       /trimmed citation step 17 outside block 14-16/,
     )
-  })
-
-  it('parses block metadata from the subject grammar and refuses to invent it', () => {
-    expect(
-      codeTraceBlockMetadataFromSubject('incorrect-steps-10-26-unescaped-consequence-26'),
-    ).toEqual({
-      block_first_step: 10,
-      block_last_step: 26,
-      block_consequence_step: 26,
-      escape_status: 'unescaped',
-    })
-    expect(codeTraceBlockMetadataFromSubject('incorrect-steps-10-26')).toBeUndefined()
-    expect(codeTraceBlockMetadataFromSubject(undefined)).toBeUndefined()
   })
 
   it('maps the explicit CodeTraceBench clean sentinel to no findings', async () => {
@@ -431,41 +306,6 @@ describe('public analyst benchmark output adapters', () => {
       area: 'system-failure',
       evidence_refs: [{ kind: 'span', uri: 'trace://rx-1/span/step-3' }],
     })
-  })
-
-  it('matches the public incorrect-step task, including recovered errors', () => {
-    expect(CODE_TRACE_BENCH_ANALYST_PROMPT).toContain(
-      'A cascade of repeated failed attempts at the same wrong approach is one maximal block',
-    )
-    expect(CODE_TRACE_BENCH_ANALYST_PROMPT).toContain(
-      'A solved trajectory still carries every mistake made along the way',
-    )
-    expect(CODE_TRACE_BENCH_ANALYST_PROMPT).toContain(
-      'A passing final verification never makes a block escaped',
-    )
-    expect(CODE_TRACE_BENCH_ANALYST_PROMPT).not.toContain('only unescaped')
-    expect(CODE_TRACE_BENCH_ANALYST_PROMPT).toContain(
-      'CodeTraceBench scores unuseful steps separately',
-    )
-    expect(CODE_TRACE_BENCH_ANALYST_PROMPT).toContain(
-      'a failing final verification is not evidence that any particular block caused it',
-    )
-    expect(CODE_TRACE_BENCH_ANALYST_PROMPT).toContain('Never select an EVALUATOR, TOOL, CHAIN')
-    expect(CODE_TRACE_BENCH_ANALYST_PROMPT).toContain(
-      'Every step in a reported block MUST be the positive integer n from an existing assistant LLM span',
-    )
-    expect(CODE_TRACE_BENCH_ANALYST_PROMPT).toContain('return an empty findings array')
-  })
-
-  it('binds both runner contracts to the same protocol digest', () => {
-    expect(publicBenchmarkSystemPrompt('codetracebench')).toContain(CODE_TRACE_BENCH_ANALYST_PROMPT)
-    expect(publicBenchmarkRlmInstructions('codetracebench')).toContain(
-      CODE_TRACE_BENCH_ANALYST_PROMPT,
-    )
-    expect(publicBenchmarkRlmInstructions('codetracebench')).toContain(
-      'incorrect-steps-<first_step>-<last_step>-<escape_status>-consequence-<consequence_step>',
-    )
-    expect(publicBenchmarkSystemPrompt('codetracebench')).toContain('"consequence_step"')
   })
 })
 

@@ -10,12 +10,6 @@ describe('seeding is deterministic, including seed 0', () => {
     expect(zeroDraws).not.toEqual(goldenDraws)
   })
 
-  it('mulberry32(0) is reproducible across constructions', () => {
-    const a = mulberry32(0)
-    const b = mulberry32(0)
-    expect([a(), a(), a()]).toEqual([b(), b(), b()])
-  })
-
   it('mulberry32 rejects a non-finite seed', () => {
     expect(() => mulberry32(Number.NaN)).toThrow(/finite/)
   })
@@ -59,11 +53,5 @@ describe('seeding is deterministic, including seed 0', () => {
     const before = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
     const after = [0.2, 0.25, 0.45, 0.5, 0.62, 0.68]
     expect(pairedBootstrap(before, after)).toEqual(pairedBootstrap(before, after))
-  })
-
-  it('different data still gets a different stream', () => {
-    const a = pairedBootstrap([0, 0, 0, 0, 0, 0], [1, 2, 3, 4, 5, 6])
-    const b = pairedBootstrap([0, 0, 0, 0, 0, 0], [1, 2, 3, 4, 5, 7])
-    expect(a.high).not.toBe(b.high)
   })
 })

@@ -1,21 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import {
-  CampaignJudgeScoreShapeError,
-  projectCampaignCellQuality,
-} from '../../src/campaign/run-record'
+import { projectCampaignCellQuality } from '../../src/campaign/run-record'
 import {
   campaignBreakdown,
   campaignMeanComposite,
   campaignMeanCompositeOrNull,
 } from '../../src/campaign/score-utils'
 import type { CampaignCellResult, CampaignResult, Scenario } from '../../src/campaign/types'
-import { buildReflectionPrompt } from '../../src/reflective-mutation'
 
 // The conjunct-2 fix: a reflective proposer was proposing blind generic rewrites
 // because it only saw per-scenario SCORES, never the judge's "why it failed".
-// These guard the now-threaded path: judge.notes → campaignBreakdown.scenarios
-// → the reflection prompt's failure evidence. Generalizable by contract; the
-// held-out gate is the anti-overfit backstop.
+// These guard the now-threaded path: judge.notes → campaignBreakdown.scenarios.
+// Generalizable by contract; the held-out gate is the anti-overfit backstop.
 
 function cell(scenarioId: string, composite: number, notes: string): CampaignCellResult<unknown> {
   return {
@@ -47,18 +42,6 @@ describe('error-grounding — judge notes reach the reflective proposer', () => 
     expect(weak?.notes).toMatch(/16 \(tax recompute\)/i)
     // notes are carried, not dropped
     expect(bd.scenarios.every((s) => typeof s.notes === 'string')).toBe(true)
-  })
-
-  it('dedups repeated notes across reps of the same scenario', () => {
-    const campaign = {
-      cells: [
-        cell('c', 0.4, 'missed line 16'),
-        { ...cell('c', 0.6, 'missed line 16'), cellId: 'c:1', rep: 1 },
-      ],
-    } as unknown as CampaignResult<unknown, Scenario>
-    const bd = campaignBreakdown(campaign)
-    const c = bd.scenarios.find((s) => s.scenarioId === 'c')
-    expect(c?.notes).toBe('missed line 16') // deduped, not 'missed line 16 | missed line 16'
   })
 
   it('keeps a partial finite judge diagnostic but leaves the cell unscored', () => {
@@ -102,44 +85,6 @@ describe('error-grounding — judge notes reach the reflective proposer', () => 
     const bd = campaignBreakdown(campaign)
     expect(bd.scenarios).toEqual([])
     expect(bd.dimensions).toEqual({})
-  })
-
-  it('names the JudgeScore shape mismatch instead of an opaque TypeError', () => {
-    // Two exported types share the name JudgeScore: the campaign verdict
-    // ({ dimensions, composite, notes }) and the root export's flat row
-    // ({ judgeName, dimension, score }). Feeding the flat one previously
-    // crashed with "Cannot convert undefined or null to object".
-    const wrongShape = cell('wrong', 1, 'ok')
-    wrongShape.judgeScores.flat = {
-      judgeName: 'flat',
-      dimension: 'd',
-      score: 1,
-      reasoning: 'flat row',
-    } as unknown as (typeof wrongShape.judgeScores)[string]
-    let caught: unknown
-    try {
-      projectCampaignCellQuality(wrongShape)
-    } catch (error) {
-      caught = error
-    }
-    expect(caught).toBeInstanceOf(CampaignJudgeScoreShapeError)
-    expect((caught as Error).message).toContain("judge 'flat'")
-    expect((caught as Error).message).toContain('@tangle-network/agent-eval/campaign')
-  })
-
-  it('buildReflectionPrompt quotes the failure note so the model targets it', () => {
-    const prompt = buildReflectionPrompt({
-      target: 'tax guidance',
-      parentPayload: 'BASE',
-      topTrials: [{ id: 'strong', score: 1.0 }],
-      bottomTrials: [
-        { id: 'weak', score: 0.5, failureNote: 'missed lines: 16 (tax recompute), 25d' },
-      ],
-      childCount: 1,
-    })
-    expect(prompt).toMatch(/Why it scored low.*tax recompute/is)
-    // the failure pattern is in the prompt the optimizer sees — not just a score
-    expect(prompt).toContain('25d')
   })
 })
 

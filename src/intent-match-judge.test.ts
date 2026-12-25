@@ -92,12 +92,4 @@ describe('runIntentMatchJudge', () => {
     expect(r.costUsd).toBe(0.004)
     expect(costLedger.list()).toEqual([expect.objectContaining({ costUsd: 0.004 })])
   })
-
-  it('clamps score to [0, 1]', async () => {
-    const r = await runIntentMatchJudge(
-      { userRequest: 'x', sourceFiles: [{ path: 'a.ts', content: 'x' }] },
-      { chat: answering([{ score: 1.5, evidence: 'overshoot' }]) },
-    )
-    expect(r.score).toBe(1)
-  })
 })

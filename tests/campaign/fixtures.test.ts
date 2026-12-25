@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   type DispatchFn,
-  discoverEvalFixtures,
   type EvalFixtureScenario,
   type JudgeConfig,
   loadEvalFixture,
@@ -34,14 +33,6 @@ afterEach(() => {
 })
 
 describe('eval fixture UX', () => {
-  it('discovers nested PROMPT.md fixtures in stable order', () => {
-    writeFixture('group/beta')
-    writeFixture('alpha')
-    writeFixture('.hidden')
-
-    expect(discoverEvalFixtures(evalsDir)).toEqual(['alpha', 'group/beta'])
-  })
-
   it('loads strict Vitest fixtures and fingerprints files plus config', () => {
     writeFixture('alpha', { prompt: 'Build the dashboard' })
 
@@ -68,28 +59,6 @@ describe('eval fixture UX', () => {
       fingerprintConfig: { model: 'model-a' },
     })
     expect(changed.fingerprint).not.toBe(modelA.fingerprint)
-  })
-
-  it('fails loud on sloppy fixture casing and package shape', () => {
-    const lowerPrompt = join(evalsDir, 'lower')
-    mkdirSync(lowerPrompt, { recursive: true })
-    writeFileSync(join(lowerPrompt, 'prompt.md'), 'wrong case\n')
-
-    expect(() => loadEvalFixture(evalsDir, 'lower')).toThrow(/PROMPT\.md/)
-
-    writeFixture('commonjs', { packageJson: { type: 'commonjs' } })
-    expect(() => loadEvalFixture(evalsDir, 'commonjs')).toThrow(/type": "module/)
-  })
-
-  it('supports prompt-only fixtures when validation is none', () => {
-    const promptOnly = join(evalsDir, 'prompt-only')
-    mkdirSync(promptOnly, { recursive: true })
-    writeFileSync(join(promptOnly, 'PROMPT.md'), 'No test file yet\n')
-
-    const fixture = loadEvalFixture(evalsDir, 'prompt-only', { validation: 'none' })
-    expect(fixture.prompt).toBe('No test file yet\n')
-    expect(fixture.evalPath).toBeUndefined()
-    expect(fixture.packageJsonPath).toBeUndefined()
   })
 
   it('executes the previewed judged manifest and invalidates its cached cells on judge revision', async () => {

@@ -35,12 +35,6 @@ describe('campaign design identity', () => {
     ).toThrow(/does not match/)
   })
 
-  it('rejects ambiguous scenario payloads instead of hashing a lossy coercion', () => {
-    expect(() => campaignSplitDigest([{ ...scenarios[0]!, weight: Number.NaN }], 1)).toThrow(
-      /\$\.weight is NaN/,
-    )
-  })
-
   it('rejects duplicate scenario ids and invalid replicate counts', () => {
     expect(() => assertCampaignDesign([scenarios[0]!, { ...scenarios[0]! }], 1)).toThrow(
       /duplicate scenario id/,

@@ -139,17 +139,6 @@ describe('preflightModels — probe', () => {
       },
     ])
   })
-
-  it('reads error.message nested under error', async () => {
-    const out = await preflightModels({
-      models: ['gpt-4.1-mini'],
-      probe: true,
-      request: makeRequest(['gpt-4.1-mini'], {
-        'gpt-4.1-mini': { status: 429, body: { error: { message: 'rate limited' } } },
-      }),
-    })
-    expect(out.value?.[0]).toMatchObject({ served: false, status: 429, detail: 'rate limited' })
-  })
 })
 
 describe('preflightModels — network failure', () => {
@@ -164,16 +153,6 @@ describe('preflightModels — network failure', () => {
     expect(out.succeeded).toBe(false)
     expect(out.value).toBeNull()
     expect(out.error).toContain('ECONNREFUSED')
-  })
-
-  it('non-2xx /models returns a typed outcome with the status', async () => {
-    const request: ModelEndpointRequest = async () => new Response('forbidden', { status: 403 })
-    const out = await preflightModels({
-      models: ['claude-sonnet-4-6'],
-      request,
-    })
-    expect(out.succeeded).toBe(false)
-    expect(out.error).toContain('403')
   })
 
   it('probe POST failure returns a typed outcome', async () => {

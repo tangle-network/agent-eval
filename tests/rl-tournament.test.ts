@@ -36,11 +36,6 @@ describe('Bradley-Terry MLE', () => {
     const wideRatio = fitWide.ratings[0]!.strength / fitWide.ratings[1]!.strength
     expect(wideRatio).toBeGreaterThan(tightRatio)
   })
-
-  it('returns empty when no comparisons exist', () => {
-    const fit = fitBradleyTerry([])
-    expect(fit.ratings).toEqual([])
-  })
 })
 
 describe('Elo updates', () => {

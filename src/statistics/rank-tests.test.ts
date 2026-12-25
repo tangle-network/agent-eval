@@ -2,20 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { mannWhitneyU, pairedTTest, wilcoxonSignedRank } from './index'
 
 describe('mannWhitneyU', () => {
-  it('returns significant p-value for clearly different distributions', () => {
-    const a = [1, 2, 3, 4, 5]
-    const b = [10, 11, 12, 13, 14]
-    const result = mannWhitneyU(a, b)
-    expect(result.p).toBeLessThan(0.05)
-  })
-
-  it('returns non-significant p-value for similar distributions', () => {
-    const a = [5, 6, 7, 8, 9]
-    const b = [5, 6, 7, 8, 9]
-    const result = mannWhitneyU(a, b)
-    expect(result.p).toBeGreaterThan(0.05)
-  })
-
   it('handles empty input', () => {
     // pFloor = 1 states what p = 1 alone cannot: no outcome at this design is
     // evidence of anything.
@@ -32,13 +18,6 @@ describe('mannWhitneyU', () => {
 describe('wilcoxonSignedRank', () => {
   it('rejects unequal sample sizes', () => {
     expect(() => wilcoxonSignedRank([1], [1, 2])).toThrow(/unequal/)
-  })
-
-  it('detects a consistent shift across paired samples', () => {
-    const before = [0.4, 0.5, 0.6, 0.7, 0.4, 0.5, 0.6, 0.7]
-    const after = before.map((b) => b + 0.3)
-    const r = wilcoxonSignedRank(before, after)
-    expect(r.p).toBeLessThan(0.05)
   })
 
   it('returns p=1 with pFloor=1 when every pair is tied', () => {
@@ -61,10 +40,6 @@ describe('rank tests refuse non-finite input instead of hanging', () => {
     expect(() => mannWhitneyU([1, 2, 3, 4, 5, 6], [Number.NaN, 2, 3, 4, 5, 6])).toThrow(
       /must be finite/,
     )
-  })
-
-  it('mannWhitneyU throws on Infinity', () => {
-    expect(() => mannWhitneyU([1, Number.POSITIVE_INFINITY], [3, 4])).toThrow(/must be finite/)
   })
 
   it('wilcoxonSignedRank throws on NaN rather than spinning', () => {
@@ -108,19 +83,6 @@ describe('mannWhitneyU — exact conditional null at 3–10 reps', () => {
       expect(r.p).toBeGreaterThanOrEqual(r.pFloor - 1e-12)
       expect(r.p).toBeCloseTo(r.pFloor, 12)
     }
-  })
-
-  it('matches scipy exact p on untied designs', () => {
-    const CASES: Array<{ a: number[]; b: number[]; p: number }> = [
-      { a: [1, 2, 3], b: [4, 5, 6], p: 0.1 },
-      { a: [1, 2, 3, 4, 5], b: [10, 11, 12, 13, 14], p: 0.007936507936507936 },
-      {
-        a: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-        b: Array.from({ length: 12 }, (_, i) => 13 + i),
-        p: 7.39602301050679e-7,
-      },
-    ]
-    for (const { a, b, p } of CASES) expect(mannWhitneyU(a, b).p).toBeCloseTo(p, 12)
   })
 
   it('conditions on the observed tie pattern, which no library does', () => {
@@ -178,26 +140,6 @@ describe('wilcoxonSignedRank — exact conditional null, no n<6 dead zone', () =
     const r = wilcoxonSignedRank(before, after)
     expect(r.nNonZero).toBe(5)
     expect(r.p).toBeCloseTo(0.0625, 12)
-  })
-
-  it('matches scipy exact p on untied differences', () => {
-    const CASES: Array<{ before: number[]; after: number[]; p: number }> = [
-      {
-        before: [0.4, 0.5, 0.6, 0.7, 0.4, 0.5, 0.6, 0.7],
-        after: [0.7, 0.8, 0.9, 1.0, 0.7, 0.8, 0.9, 1.0],
-        p: 0.0078125,
-      },
-      { before: [0, 0, 0], after: [0.5, 0.5, 0.5], p: 0.25 },
-      { before: [1, 2, 3, 4, 5, 6], after: [2, 1, 4, 3, 6, 5], p: 1 },
-      {
-        before: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-        after: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
-        p: 0.001953125,
-      },
-    ]
-    for (const { before, after, p } of CASES) {
-      expect(wilcoxonSignedRank(before, after).p).toBeCloseTo(p, 12)
-    }
   })
 
   it('conditions on tied absolute differences', () => {

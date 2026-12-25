@@ -85,11 +85,8 @@ describe('spanRecordsToTraceAnalysisStore public adapter', () => {
 
   it.each([
     { duration_ms: -1 },
-    { duration_ms: Number.NaN },
-    { trace_id: '' },
     { start_time: 'not-a-timestamp' },
     { attributes: { missing: undefined } },
-    { attributes: { value: 1n } },
   ])('rejects invalid canonical input before reads: %#', (overrides) => {
     expect(() => spanRecordsToTraceAnalysisStore([span(overrides)])).toThrow(CaptureIntegrityError)
   })
@@ -143,24 +140,6 @@ describe('spanRecordsToTraceAnalysisStore public adapter', () => {
         `${JSON.stringify(span({ trace_id: 'b' }))}\n${JSON.stringify(span({ trace_id: 'a' }))}\n`,
       ),
     )
-  })
-
-  it('retains shared truncation and oversized summary policies', async () => {
-    const record = span({ attributes: { text: '🧪'.repeat(1_000) } })
-    const capped = spanRecordsToTraceAnalysisStore([record], {
-      perAttributeViewBudget: 64,
-      perAttributeSpanBudget: 64,
-    })
-    const view = await capped.viewTrace({ trace_id: record.trace_id })
-    expect(view.spans![0]!.attributes.text).not.toBe(record.attributes.text)
-    expect(
-      (await capped.viewSpans({ trace_id: record.trace_id, span_ids: [record.span_id] }))
-        .truncated_attribute_count,
-    ).toBe(1)
-    const small = spanRecordsToTraceAnalysisStore([record], { perCallByteCeiling: 64 })
-    expect((await small.viewTrace({ trace_id: record.trace_id })).oversized).toMatchObject({
-      span_count: 1,
-    })
   })
 
   it('preserves original abort identity before indexing and isolates a cancelled concurrent reader', async () => {

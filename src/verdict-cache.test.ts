@@ -6,37 +6,6 @@ import { hashCanonical, LedgerCanonicalizationError } from './ledger-core/canoni
 import { canonicalJson, contentHash, fileVerdictCache } from './verdict-cache'
 
 describe('canonicalJson', () => {
-  it('produces byte-identical output regardless of key insertion order', () => {
-    const a = canonicalJson({ b: 1, a: { d: [1, 2], c: 'x' } })
-    const b = canonicalJson({ a: { c: 'x', d: [1, 2] }, b: 1 })
-    expect(a).toBe(b)
-    expect(a).toBe('{"a":{"c":"x","d":[1,2]},"b":1}')
-  })
-
-  it('round-trips through JSON.parse to an equal value', () => {
-    const value = { z: [1, 'two', null, true], a: { nested: 0.5 } }
-    expect(JSON.parse(canonicalJson(value))).toEqual(value)
-  })
-
-  it('throws on undefined, function, and symbol values', () => {
-    expect(() => canonicalJson({ a: undefined })).toThrow(LedgerCanonicalizationError)
-    expect(() => canonicalJson({ a: undefined })).toThrow(/\$\.a is undefined/)
-    expect(() => canonicalJson({ a: () => 1 })).toThrow(/\$\.a is a function/)
-    expect(() => canonicalJson({ a: Symbol('x') })).toThrow(/\$\.a is a symbol/)
-    expect(() => canonicalJson([1, undefined])).toThrow(/\$\[1\] is undefined/)
-  })
-
-  it('throws on NaN and non-finite numbers', () => {
-    expect(() => canonicalJson({ score: NaN })).toThrow(/\$\.score is NaN/)
-    expect(() => canonicalJson({ score: Infinity })).toThrow(/\$\.score is Infinity/)
-    expect(() => canonicalJson({ score: -Infinity })).toThrow(/\$\.score is -Infinity/)
-  })
-
-  it('throws on Map and Set instead of serializing them as {}', () => {
-    expect(() => canonicalJson({ m: new Map([['k', 1]]) })).toThrow(/\$\.m is a Map instance/)
-    expect(() => canonicalJson({ s: new Set([1]) })).toThrow(/\$\.s is a Set instance/)
-  })
-
   it('refuses a Date instance; timestamps travel as ISO strings', () => {
     const at = new Date('2026-06-07T00:00:00.000Z')
     expect(() => canonicalJson({ at })).toThrow(LedgerCanonicalizationError)

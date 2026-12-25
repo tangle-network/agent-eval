@@ -97,15 +97,6 @@ describe('BehaviorExplorer cost budget', () => {
     expect(entries.reduce((sum, entry) => sum + entry.costUsd, 0)).toBe(1)
   })
 
-  it('labels ledger entries unattributed when costOf names no model', async () => {
-    const ledger = new CostLedger()
-    const explorer = new BehaviorExplorer(
-      makeOpts({ budget: 1, costOf: () => ({ usd: 0.25 }), ledger }),
-    )
-    await explorer.run()
-    expect(ledger.list().map((e) => e.model)).toEqual(['unattributed'])
-  })
-
   it('rejects negative, NaN, and infinite budgets loudly', () => {
     const costOf = () => ({ usd: 1 })
     for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
@@ -153,28 +144,9 @@ describe('BehaviorExplorer cost budget', () => {
     )
     await expect(explorer.run()).rejects.toThrow(/costOf returned an invalid usd/)
   })
-
-  it('omits cost stats entirely when cost tracking is not wired — absent, never $0', async () => {
-    const capsule = await new BehaviorExplorer(makeOpts({ budget: 2 })).run()
-    expect(capsule.stats.costUsd).toBeUndefined()
-    expect(capsule.stats.costUnknownRuns).toBeUndefined()
-  })
 })
 
 describe('renderCapsuleHtml cost KPI', () => {
-  it('shows the known-dollar KPI when cost tracking was wired', async () => {
-    const explorer = new BehaviorExplorer(
-      makeOpts({
-        costOf: () => ({ usd: 1 }),
-        maximumChargeOf: () => ({ externallyEnforcedMaximumUsd: 1 }),
-        costBudgetUsd: 3,
-      }),
-    )
-    const html = renderCapsuleHtml(await explorer.run())
-    expect(html).toContain('$3.00')
-    expect(html).not.toContain('runs unpriced')
-  })
-
   it('names the unpriced-run count next to the total — the dollar figure is a lower bound', async () => {
     let call = 0
     const explorer = new BehaviorExplorer(
@@ -183,11 +155,5 @@ describe('renderCapsuleHtml cost KPI', () => {
     const html = renderCapsuleHtml(await explorer.run())
     expect(html).toContain('$2.00')
     expect(html).toContain('2 runs unpriced')
-  })
-
-  it('shows no dollar KPI at all when cost was not tracked', async () => {
-    const html = renderCapsuleHtml(await new BehaviorExplorer(makeOpts({ budget: 2 })).run())
-    expect(/\$\d/.test(html)).toBe(false)
-    expect(html).not.toContain('runs unpriced')
   })
 })

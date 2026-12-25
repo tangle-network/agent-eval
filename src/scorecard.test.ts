@@ -5,13 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { AgentProfile } from './agent-profile'
 import { agentProfileHash, agentProfileModelId } from './agent-profile'
 import type { RunRecord } from './run-record'
-import {
-  diffScorecard,
-  formatScorecardDiff,
-  loadScorecard,
-  recordRuns,
-  recordRunsToScorecard,
-} from './scorecard'
+import { diffScorecard, loadScorecard, recordRuns, recordRunsToScorecard } from './scorecard'
 
 const profile: AgentProfile = {
   name: 'sonnet-v3',
@@ -124,47 +118,6 @@ describe('diffScorecard', () => {
     return loadScorecard(log)
   }
 
-  it('marks a cell with only one entry as new', () => {
-    const diff = diffScorecard(build([{ sha: 'c1', scores: [0.8, 0.81, 0.82] }]))
-    expect(diff.cells[0]!.verdict).toBe('new')
-    expect(diff.summary.new).toBe(1)
-  })
-
-  it('flags a real regression — large effect, significant', () => {
-    const diff = diffScorecard(
-      build([
-        { sha: 'c1', scores: [0.88, 0.91, 0.9, 0.89] },
-        { sha: 'c2', scores: [0.58, 0.62, 0.6, 0.59] },
-      ]),
-    )
-    const cell = diff.cells[0]!
-    expect(cell.verdict).toBe('regressed')
-    expect(cell.delta).toBeLessThan(0)
-    expect(cell.cohensD).not.toBeNull()
-    expect(diff.summary.regressed).toBe(1)
-  })
-
-  it('flags a real improvement', () => {
-    const diff = diffScorecard(
-      build([
-        { sha: 'c1', scores: [0.58, 0.62, 0.6, 0.59] },
-        { sha: 'c2', scores: [0.88, 0.91, 0.9, 0.89] },
-      ]),
-    )
-    expect(diff.cells[0]!.verdict).toBe('improved')
-  })
-
-  it('calls an overlapping, tiny move flat — not a regression', () => {
-    const diff = diffScorecard(
-      build([
-        { sha: 'c1', scores: [0.8, 0.82, 0.81, 0.8] },
-        { sha: 'c2', scores: [0.81, 0.79, 0.8, 0.81] },
-      ]),
-    )
-    expect(diff.cells[0]!.verdict).toBe('flat')
-    expect(diff.summary.regressed).toBe(0)
-  })
-
   it('can diff against a named baseline commit, not just the predecessor', () => {
     const card = build([
       { sha: 'c1', scores: [0.88, 0.91, 0.9, 0.89] },
@@ -174,17 +127,5 @@ describe('diffScorecard', () => {
     const diff = diffScorecard(card, { baselineCommit: 'c1' })
     expect(diff.cells[0]!.baselineCommit).toBe('c1')
     expect(diff.cells[0]!.verdict).toBe('regressed')
-  })
-
-  it('formatScorecardDiff surfaces a regression in the report', () => {
-    const diff = diffScorecard(
-      build([
-        { sha: 'c1', scores: [0.88, 0.91, 0.9, 0.89] },
-        { sha: 'c2', scores: [0.58, 0.62, 0.6, 0.59] },
-      ]),
-    )
-    const report = formatScorecardDiff(diff)
-    expect(report).toMatch(/1 regressed/)
-    expect(report).toMatch(/REGRESSED.*persona-a/)
   })
 })

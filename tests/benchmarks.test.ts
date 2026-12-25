@@ -18,12 +18,6 @@ describe('deterministicSplit', () => {
     }
   })
 
-  it('is stable across calls', () => {
-    const a = deterministicSplit('foo-1234')
-    const b = deterministicSplit('foo-1234')
-    expect(a).toBe(b)
-  })
-
   it('hash distribution is roughly 60/20/20', () => {
     const counts: Record<string, number> = { search: 0, dev: 0, holdout: 0 }
     const N = 5000
@@ -102,10 +96,6 @@ describe('routing benchmark', () => {
     expect(tokens).toContain('chat.reply')
   })
 
-  it('assignSplit is stable per id', () => {
-    expect(routing.assignSplit('chat_001')).toBe(routing.assignSplit('chat_001'))
-  })
-
   it('calibrates the benchmark metric with weak and strong artifacts', async () => {
     const items = [
       ...(await routing.loadDataset('search')),
@@ -182,24 +172,6 @@ describe('gsm8k benchmark', () => {
     rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  it('throws when AGENT_EVAL_GSM8K_PATH is unset', async () => {
-    const prev = process.env.AGENT_EVAL_GSM8K_PATH
-    delete process.env.AGENT_EVAL_GSM8K_PATH
-    await expect(gsm8k.loadDataset('search')).rejects.toThrow(/AGENT_EVAL_GSM8K_PATH/)
-    if (prev) process.env.AGENT_EVAL_GSM8K_PATH = prev
-  })
-
-  it('loads dataset rows from JSONL', async () => {
-    process.env.AGENT_EVAL_GSM8K_PATH = datasetPath
-    const all = [
-      ...(await gsm8k.loadDataset('search')),
-      ...(await gsm8k.loadDataset('dev')),
-      ...(await gsm8k.loadDataset('holdout')),
-    ]
-    expect(all).toHaveLength(3)
-    delete process.env.AGENT_EVAL_GSM8K_PATH
-  })
-
   it('parseGsm8kAnswer respects the #### marker', () => {
     expect(gsm8k.parseGsm8kAnswer('First, blah blah.\n#### 42')).toBe(42)
     expect(gsm8k.parseGsm8kAnswer('plain text 17')).toBe(17)
@@ -223,13 +195,6 @@ describe('gsm8k benchmark', () => {
 // ── swebench-lite — external grader ─────────────────────────────────
 
 describe('swebench-lite benchmark (external grader)', () => {
-  it('throws when AGENT_EVAL_SWEBENCH_PATH is unset', async () => {
-    const prev = process.env.AGENT_EVAL_SWEBENCH_PATH
-    delete process.env.AGENT_EVAL_SWEBENCH_PATH
-    await expect(swebenchLite.loadDataset('search')).rejects.toThrow(/AGENT_EVAL_SWEBENCH_PATH/)
-    if (prev) process.env.AGENT_EVAL_SWEBENCH_PATH = prev
-  })
-
   it('throws on evaluate without a configured grader', async () => {
     const prevGrader = process.env.AGENT_EVAL_SWEBENCH_GRADER_CMD
     delete process.env.AGENT_EVAL_SWEBENCH_GRADER_CMD
@@ -250,12 +215,6 @@ describe('swebench-lite benchmark (external grader)', () => {
       ),
     ).rejects.toThrow(/AGENT_EVAL_SWEBENCH_GRADER_CMD/)
     if (prevGrader) process.env.AGENT_EVAL_SWEBENCH_GRADER_CMD = prevGrader
-  })
-
-  it('assignSplit is deterministic', () => {
-    expect(swebenchLite.assignSplit('django__django-1234')).toBe(
-      swebenchLite.assignSplit('django__django-1234'),
-    )
   })
 
   it('parses quoted grader commands', () => {

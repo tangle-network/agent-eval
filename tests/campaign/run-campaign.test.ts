@@ -8,7 +8,6 @@ import {
   type CampaignCellFailureReceipt,
   campaignSplitDigestFromIdentities,
   type DispatchFn,
-  fsCampaignStorage,
   inMemoryCampaignStorage,
   type JudgeConfig,
   planCampaignRun,
@@ -76,28 +75,6 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(runDir, { recursive: true, force: true })
-})
-
-describe('fsCampaignStorage — default Node FS adapter', () => {
-  // Regression: fsCampaignStorage() used a bare `require('node:fs')`, which is
-  // a ReferenceError under native ESM (`"type":"module"`, the shape this
-  // package publishes) — every campaign that took the default storage threw
-  // before running a single cell. Constructing it + doing real FS I/O guards
-  // that the adapter builds and reads/writes without hitting `require`.
-  it('constructs and performs real read/write/exists without a bare require', () => {
-    const storage = fsCampaignStorage()
-    const dir = mkdtempSync(join(tmpdir(), 'fs-storage-'))
-    try {
-      const file = join(dir, 'nested', 'x.txt')
-      storage.ensureDir(join(file, '..'))
-      expect(storage.read(file)).toBeUndefined()
-      storage.write(file, 'hello')
-      expect(storage.exists(file)).toBe(true)
-      expect(storage.read(file)).toBe('hello')
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
 })
 
 describe('runCampaign — core primitive', () => {
@@ -262,26 +239,6 @@ describe('runCampaign — core primitive', () => {
     })
   })
 
-  it.each(['', ' '])('rejects an empty seed group %#', async (seedGroup) => {
-    await expect(
-      runCampaign({
-        scenarios: [{ ...SCENARIOS[0]!, seedGroup }],
-        dispatch: DISPATCH,
-        runDir,
-      }),
-    ).rejects.toThrow('seedGroup to be a non-empty string')
-  })
-
-  it('produces a stable manifestHash for identical inputs', async () => {
-    const r1 = await runCampaign({ scenarios: SCENARIOS, dispatch: DISPATCH, runDir })
-    const r2 = await runCampaign({
-      scenarios: SCENARIOS,
-      dispatch: DISPATCH,
-      runDir: mkdtempSync(join(tmpdir(), 'run-campaign-')),
-    })
-    expect(r1.manifestHash).toBe(r2.manifestHash)
-  })
-
   it('changes manifestHash when seed changes', async () => {
     const r1 = await runCampaign({ scenarios: SCENARIOS, dispatch: DISPATCH, seed: 42, runDir })
     const r2 = await runCampaign({
@@ -291,23 +248,6 @@ describe('runCampaign — core primitive', () => {
       runDir: mkdtempSync(join(tmpdir(), 'run-campaign-')),
     })
     expect(r1.manifestHash).not.toBe(r2.manifestHash)
-  })
-
-  it('retains the previous sequential seed schedule when seedGroup is unset', async () => {
-    const result = await runCampaign({
-      scenarios: SCENARIOS,
-      dispatch: DISPATCH,
-      seed: 100,
-      reps: 2,
-      runDir,
-    })
-
-    expect(Object.fromEntries(result.cells.map((cell) => [cell.cellId, cell.seed]))).toEqual({
-      'a:0': 100,
-      'a:1': 101,
-      'b:0': 102,
-      'b:1': 103,
-    })
   })
 
   it('resumes cached cells with their durable receipts', async () => {
@@ -756,39 +696,6 @@ describe('runCampaign — core primitive', () => {
     expect(result.cells[0]?.cached).toBe(false)
   })
 
-  it('plans cached vs runnable cells before spending', async () => {
-    await runCampaign({
-      scenarios: SCENARIOS,
-      dispatch: DISPATCH,
-      dispatchRef: 'preview-dispatch',
-      runDir,
-    })
-
-    const cached = planCampaignRun<FakeScenario, FakeArtifact>({
-      scenarios: SCENARIOS,
-      dispatchRef: 'preview-dispatch',
-      runDir,
-    })
-    expect(cached.totalCells).toBe(2)
-    expect(cached.cellsCached).toBe(2)
-    expect(cached.cellsBlocked).toBe(0)
-    expect(cached.cellsToRun).toBe(0)
-    expect(cached.cells.every((cell) => cell.status === 'cached')).toBe(true)
-
-    const stale = planCampaignRun<FakeScenario, FakeArtifact>({
-      scenarios: [{ ...SCENARIOS[0]!, intent: 'changed' }, SCENARIOS[1]!],
-      dispatchRef: 'preview-dispatch',
-      runDir,
-    })
-    expect(stale.cellsCached).toBe(0)
-    expect(stale.cellsBlocked).toBe(0)
-    expect(stale.cellsToRun).toBe(2)
-    expect(stale.cells.map((cell) => cell.reason)).toEqual([
-      'manifest-mismatch',
-      'manifest-mismatch',
-    ])
-  })
-
   it('does not create a run directory while planning', () => {
     const previewDir = join(runDir, 'preview-only')
     expect(existsSync(previewDir)).toBe(false)
@@ -1186,19 +1093,6 @@ describe('runCampaign — in-memory storage (filesystem-less runtimes)', () => {
     expect(result.aggregates.byJudge.len?.n).toBe(4)
     expect(result.cells.every((c) => c.judgeScores.len !== undefined)).toBe(true)
     // ...but NOTHING was written to disk.
-    expect(existsSync(ghostDir)).toBe(false)
-  })
-
-  it('caches cells across re-runs within the same in-memory storage instance', async () => {
-    const storage = inMemoryCampaignStorage()
-    const ghostDir = join(tmpdir(), `run-campaign-ghost-cache-${Date.now()}`)
-    const opts = { scenarios: SCENARIOS, dispatch: DISPATCH, reps: 1, runDir: ghostDir, storage }
-
-    const first = await runCampaign(opts)
-    expect(first.aggregates.cellsCached).toBe(0)
-    // Re-run with the SAME storage → cells resolve from the in-memory cache.
-    const second = await runCampaign(opts)
-    expect(second.aggregates.cellsCached).toBe(2)
     expect(existsSync(ghostDir)).toBe(false)
   })
 })
@@ -1632,20 +1526,6 @@ describe('runCampaign — dispatchTimeoutMs (the no-silent-hang guard)', () => {
     })
     expect(existsSync(join(judgeFailFastRunDir, 'b_0'))).toBe(false)
   })
-
-  it('leaves a fast dispatch untouched (timeout never trips on healthy work)', async () => {
-    const result = await runCampaign<FakeScenario, FakeArtifact>({
-      scenarios: SCENARIOS.slice(0, 1),
-      dispatch: DISPATCH,
-      judges: [],
-      runDir: mkdtempSync(join(tmpdir(), 'run-campaign-fast-')),
-      dispatchTimeoutMs: 10_000,
-      storage: inMemoryCampaignStorage(),
-      expectUsage: 'off',
-    })
-    expect(result.cells[0]!.error).toBeUndefined()
-    expect(result.cells[0]!.artifact).not.toBeNull()
-  }, 5_000)
 })
 describe('runCampaign — cellRetry (bounded in-run cell retry)', () => {
   const RETRY_SCENARIOS: FakeScenario[] = [

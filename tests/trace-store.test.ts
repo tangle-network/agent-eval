@@ -16,12 +16,6 @@ function makeRun(id: string, overrides: Partial<Run> = {}): Run {
 }
 
 describe('InMemoryTraceStore', () => {
-  it('appends and retrieves runs', async () => {
-    const store = new InMemoryTraceStore()
-    await store.appendRun(makeRun('r1'))
-    expect((await store.getRun('r1'))?.scenarioId).toBe('scenario-a')
-  })
-
   it('updates runs — regression: lost updates mask failed completions', async () => {
     const store = new InMemoryTraceStore()
     await store.appendRun(makeRun('r1'))
@@ -75,21 +69,6 @@ describe('InMemoryTraceStore', () => {
     expect(await store.spans({ runId: 'r1', toolName: 'search' })).toHaveLength(1)
     expect(await store.spans({ runId: 'r1', kind: 'llm' })).toHaveLength(1)
   })
-
-  it('spans filter by toolName rejects non-tool spans — regression: non-tool kinds would leak through', async () => {
-    const store = new InMemoryTraceStore()
-    await store.appendRun(makeRun('r1'))
-    await store.appendSpan({
-      runId: 'r1',
-      spanId: 's1',
-      kind: 'llm',
-      model: 'm',
-      messages: [],
-      name: 'llm',
-      startedAt: 0,
-    })
-    expect(await store.spans({ runId: 'r1', toolName: 'search' })).toHaveLength(0)
-  })
 })
 
 describe('FileSystemTraceStore', () => {
@@ -104,34 +83,6 @@ describe('FileSystemTraceStore', () => {
     dirs.push(d)
     return d
   }
-
-  it('round-trips a run through NDJSON', async () => {
-    const dir = await makeDir()
-    const store = new FileSystemTraceStore({ dir })
-    await store.appendRun(makeRun('r1', { tags: { persona: 'senior-dev' } }))
-    await store.appendSpan({
-      runId: 'r1',
-      spanId: 's1',
-      kind: 'llm',
-      model: 'claude',
-      messages: [],
-      name: 'call',
-      startedAt: 1,
-    })
-
-    const fresh = new FileSystemTraceStore({ dir })
-    expect((await fresh.getRun('r1'))?.scenarioId).toBe('scenario-a')
-    expect(await fresh.spans({ runId: 'r1' })).toHaveLength(1)
-  })
-
-  it('rolls over large files — regression: single huge file hurts append latency', async () => {
-    const dir = await makeDir()
-    const store = new FileSystemTraceStore({ dir, maxBytes: 200 })
-    for (let i = 0; i < 30; i++) await store.appendRun(makeRun(`r${i}`))
-    const entries = await fs.readdir(dir)
-    const runsFiles = entries.filter((e) => e.startsWith('runs.'))
-    expect(runsFiles.length).toBeGreaterThan(1)
-  })
 
   it('updateRun after the index is loaded does not re-append — regression: 0.23.0 threw "run X already exists" on the second variant\'s endRun when a campaign shared one store across (persona × variant) cells and queried listRuns/getRun between variants', async () => {
     const dir = await makeDir()

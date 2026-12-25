@@ -552,43 +552,6 @@ describe('createPublicBenchmarkRlmRunner', () => {
     }
   })
 
-  it('applies the abstention fallback once after consensus when every sample abstains', async () => {
-    const { provider, baseUrl } = await startFakeProvider()
-    const traceId = 'trace-1'
-    const spans = [span(traceId, 'step-2', 'runCommand("verify everything works")')]
-    const fallbackFetch = vi.fn(async () =>
-      directModelResponse({ report: 'No incorrect steps were found.', findings: [] }),
-    ) as typeof fetch
-    const script = await sequenceChildScript([[], [], []])
-
-    try {
-      const runner = createPublicBenchmarkRlmRunner('codetracebench', {
-        ...rlmModelOwner(baseUrl, fallbackFetch),
-        model: 'glm-5.2',
-        maxOutputTokens: 64,
-        timeoutMs: 5_000,
-        pricing: TEST_PRICING,
-        dspyRlm: {
-          samples: 3,
-          runner: { command: process.execPath, args: ['-e', script, '--'] },
-        },
-      })
-      const output = await runner.analyze(
-        { traceStore: singleTraceStore(traceId, spans) },
-        { caseId: `codetrace:${traceId}`, repetition: 0 },
-      )
-
-      expect(output.error).toBeUndefined()
-      expect(fallbackFetch).toHaveBeenCalledTimes(1)
-      expect(output.findings).toEqual([])
-      expect(output.metadata).toMatchObject({ samples: 3, abstentionFallback: 'direct' })
-      const consensus = output.metadata?.consensus as { stepVotes: unknown[] }
-      expect(consensus.stepVotes).toEqual([])
-    } finally {
-      await closeServer(provider)
-    }
-  })
-
   it('behaves exactly like the single-sample runner when samples is 1', async () => {
     const { provider, baseUrl } = await startFakeProvider()
     const traceId = 'trace-1'

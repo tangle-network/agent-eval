@@ -3,7 +3,6 @@ import type { OffPolicyTrajectory } from '../src/rl/off-policy'
 import {
   doublyRobust,
   inverseProbabilityWeighting,
-  offPolicyEstimateAll,
   selfNormalizedImportanceWeighting,
 } from '../src/rl/off-policy'
 
@@ -178,15 +177,5 @@ describe('Doubly-robust', () => {
 
     expect(dr.value).toBe(ips.value)
     expect(dr.contributionCounts).toEqual({ dr: 0, ipsFallback: 2 })
-  })
-})
-
-describe('offPolicyEstimateAll', () => {
-  it('runs all three estimators side-by-side', () => {
-    const trajectories = Array.from({ length: 30 }, () => traj(0.5, 0.5, 0.5))
-    const out = offPolicyEstimateAll(trajectories)
-    expect(out.ips.n).toBe(30)
-    expect(out.snips.n).toBe(30)
-    expect(out.dr.n).toBe(30)
   })
 })

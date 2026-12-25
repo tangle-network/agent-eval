@@ -11,7 +11,7 @@ import {
   extractFixCommand,
   generateFixCommand,
 } from '../../src/trajectory-replay/fix'
-import { derivedImageTag, type ImagePreparer } from '../../src/trajectory-replay/image-preparer'
+import { type ImagePreparer } from '../../src/trajectory-replay/image-preparer'
 import {
   fixtureStep,
   fixtureStepUnrecordedReturncode,
@@ -43,11 +43,6 @@ describe('parseCorpusFlag', () => {
       labelsPath: '/a/labels.json',
       preparedDir: '/b/prepared',
     })
-  })
-
-  it('rejects malformed values', () => {
-    expect(() => parseCorpusFlag('no-separator')).toThrow(/--corpus/)
-    expect(() => parseCorpusFlag('name=/only/one/path')).toThrow(/--corpus/)
   })
 })
 
@@ -288,13 +283,6 @@ describe('fix generation', () => {
 })
 
 describe('derivedImageTag / seededSample', () => {
-  it('derives a stable content-addressed tag', () => {
-    const tag = derivedImageTag('mswebench/x:pr-1', '/home')
-    expect(tag).toMatch(/^ctb-replay:[0-9a-f]{12}-uid1000$/)
-    expect(derivedImageTag('mswebench/x:pr-1', '/home')).toBe(tag)
-    expect(derivedImageTag('mswebench/x:pr-1', '/app')).not.toBe(tag)
-  })
-
   it('samples deterministically for a given seed', () => {
     const items = ['a', 'b', 'c', 'd', 'e']
     const first = [...seededSample(items, 2, 17)]

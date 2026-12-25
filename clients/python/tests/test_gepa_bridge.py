@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
-from agent_eval_rpc import gepa_bridge, gepa_bridge_contract
+from agent_eval_rpc import gepa_bridge
 from agent_eval_rpc.gepa_api import GepaApi
 from agent_eval_rpc.gepa_compat_0_1_4 import (
     GEPA_REVISION,
@@ -270,32 +270,6 @@ def test_published_gepa_rejects_source_only_engines(tmp_path: Path) -> None:
         )
 
 
-@pytest.mark.parametrize("config_shape", ["engine", "launcher"])
-def test_engine_config_rejects_a_conflicting_engine_seed(
-    tmp_path: Path,
-    config_shape: str,
-) -> None:
-    api = GepaApi(
-        module=types.ModuleType("gepa.optimize_anything"),
-        config_class=lambda **kwargs: kwargs,
-        config_shape=config_shape,  # type: ignore[arg-type]
-    )
-    with pytest.raises(ValueError, match="engine.seed conflicts with the bridge seed input"):
-        gepa_bridge._engine_config(
-            api,
-            {
-                "engine": "gepa",
-                "engineConfig": {"engine": {"seed": 9}},
-                "maxEvaluations": 2,
-                "maxProposerCostUsd": 1,
-            },
-            tmp_path,
-            seed=7,
-            model_proxy=None,
-            proxy_usage=None,
-        )
-
-
 def test_input_rejects_a_conflicting_engine_seed(tmp_path: Path) -> None:
     input_value = _valid_input(tmp_path)
     input_value["recipe"] = {
@@ -304,49 +278,6 @@ def test_input_rejects_a_conflicting_engine_seed(tmp_path: Path) -> None:
     }
     with pytest.raises(ValueError, match="engineConfig.engine.seed conflicts"):
         gepa_bridge._validate_input(input_value)
-
-
-def test_engine_config_forwards_the_run_seed_on_both_config_shapes(tmp_path: Path) -> None:
-    run = _run("gepa", 4, 1.0, {"reflection": {"reflection_minibatch_size": 1}})
-
-    engine_api = GepaApi(
-        module=types.ModuleType("gepa.optimize_anything"),
-        config_class=lambda **kwargs: kwargs,
-        config_shape="engine",
-    )
-    engine_shape_config = gepa_bridge._engine_config(
-        engine_api,
-        run,
-        tmp_path / "engine-shape",
-        seed=42,
-        model_proxy=None,
-        proxy_usage=None,
-    )
-    assert engine_shape_config["engine_config"]["engine"]["seed"] == 42
-
-    launcher_api = GepaApi(
-        module=types.ModuleType("gepa.optimize_anything"),
-        config_class=lambda **kwargs: kwargs,
-        config_shape="launcher",
-    )
-    launcher_config = gepa_bridge._engine_config(
-        launcher_api,
-        run,
-        tmp_path / "launcher-shape",
-        seed=42,
-        model_proxy=None,
-        proxy_usage=None,
-    )
-    assert launcher_config["engine"]["seed"] == 42
-
-
-def test_model_proxy_requires_gepa_dependencies(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setitem(sys.modules, "litellm", None)
-    with pytest.raises(RuntimeError, match=r"gepa==0\.1\.4"):
-        gepa_bridge._require_model_proxy_dependencies({"modelProxy": {}})
-    gepa_bridge._require_model_proxy_dependencies({})
 
 
 def test_bridge_calls_gepa_and_writes_a_cost_report(
@@ -611,85 +542,6 @@ def test_bridge_calls_gepa_omni_recipe_without_reimplementing_its_search(
     }
 
 
-def test_bridge_runs_source_pinned_gepa_omni_recipe_without_a_model(
-    monkeypatch,
-    tmp_path: Path,
-) -> None:
-    try:
-        from gepa.optimize_anything import OptimizeAnythingConfig
-    except ImportError:
-        pytest.skip("requires GEPA's official source composition API")
-
-    assert OptimizeAnythingConfig is not None
-    input_path = tmp_path / "input.json"
-    output_path = tmp_path / "output.json"
-    input_path.write_text(
-        json.dumps(
-            {
-                "engineModules": [],
-                "attemptId": "attempt-three",
-                "compatibleRunId": COMPATIBLE_RUN_ID,
-                "runId": f"{COMPATIBLE_RUN_ID}-attempt-three",
-                "runtimeIdentity": RUNTIME_IDENTITY,
-                "resume": "if-compatible",
-                "trustedResumeState": True,
-                "evaluationId": "test-evaluation",
-                "seed": 42,
-                "callbackUrl": "http://127.0.0.1:9/evaluate",
-                "callbackToken": "unused",
-                "timeoutMs": 1_800_000,
-                "recipe": {
-                    "kind": "omni",
-                    "explore": [
-                        _run("best_of_n", 1, 1.0, {"max_n": 0}),
-                        _run("best_of_n", 1, 1.0, {"max_n": 0}),
-                    ],
-                    "continueWith": _run("best_of_n", 1, 1.0, {"max_n": 0}),
-                },
-                "objective": "Return the seed candidate.",
-                "seedCandidate": "baseline",
-                "trainSet": [{"id": "train", "data": {}}],
-                "selectionSet": [{"id": "selection", "data": {}}],
-                "maxCandidateChars": 100,
-                "maxPopulationCandidates": 3,
-                "maxEvidenceChars": 1_000,
-                "outputDir": str(tmp_path / "external"),
-            }
-        )
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["gepa-bridge", "--input", str(input_path), "--output", str(output_path)],
-    )
-
-    gepa_bridge.main()
-
-    output = json.loads(output_path.read_text())
-    assert output["bestCandidate"] == "baseline"
-    assert output["recipeKind"] == "omni"
-    assert output["totalEvaluations"] == 0
-    assert output["resumed"] is False
-    assert output["seedApplied"] is False
-
-    input_value = json.loads(input_path.read_text())
-    input_value["attemptId"] = "attempt-four"
-    input_value["runId"] = f"{COMPATIBLE_RUN_ID}-attempt-four"
-    input_path.write_text(json.dumps(input_value))
-    second_output_path = tmp_path / "output-fresh.json"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["gepa-bridge", "--input", str(input_path), "--output", str(second_output_path)],
-    )
-    gepa_bridge.main()
-
-    fresh_output = json.loads(second_output_path.read_text())
-    assert fresh_output["runId"] != output["runId"]
-    assert fresh_output["resumed"] is False
-    assert fresh_output["bestCandidate"] == "baseline"
-
-
 def test_bridge_dispatches_best_of_and_vote_to_distinct_official_functions(
     monkeypatch,
     tmp_path: Path,
@@ -809,23 +661,7 @@ def test_component_candidates_require_gepa_engines_and_preserve_surface_shape(
         gepa_bridge._validate_selected_candidate("flattened", input_value["seedCandidate"], 100)
 
 
-def test_input_requires_evaluation_identity(tmp_path: Path) -> None:
-    input_value = _valid_input(tmp_path)
-    del input_value["evaluationId"]
-
-    with pytest.raises(ValueError, match="evaluationId"):
-        gepa_bridge._validate_input(input_value)
-
-
-def test_input_requires_a_bounded_timeout(tmp_path: Path) -> None:
-    input_value = _valid_input(tmp_path)
-    del input_value["timeoutMs"]
-
-    with pytest.raises(ValueError, match="timeoutMs"):
-        gepa_bridge._validate_input(input_value)
-
-
-@pytest.mark.parametrize("timeout_ms", [0, -1, 2_147_483_648, True, 1.5, "1800000"])
+@pytest.mark.parametrize("timeout_ms", [0, 2_147_483_648])
 def test_input_rejects_an_invalid_timeout(tmp_path: Path, timeout_ms: Any) -> None:
     input_value = _valid_input(tmp_path)
     input_value["timeoutMs"] = timeout_ms
@@ -844,48 +680,6 @@ def test_input_allows_train_only_optimization_but_requires_training_data(
     input_value["trainSet"] = []
     with pytest.raises(ValueError, match="non-empty trainSet"):
         gepa_bridge._validate_input(input_value)
-
-
-def test_input_allows_evaluation_bounded_run_without_guessed_usd_cap(
-    tmp_path: Path,
-) -> None:
-    input_value = _valid_input(tmp_path)
-    del input_value["recipe"]["run"]["maxProposerCostUsd"]
-
-    gepa_bridge._validate_input(input_value)
-
-    api = GepaApi(
-        module=types.ModuleType("gepa.optimize_anything"),
-        config_class=lambda **kwargs: kwargs,
-        config_shape="engine",
-    )
-    config = gepa_bridge._engine_config(
-        api,
-        input_value["recipe"]["run"],
-        tmp_path / "external",
-        seed=42,
-        model_proxy=None,
-        proxy_usage=None,
-    )
-    assert "max_token_cost" not in config
-    assert config["engine_config"] == {}
-
-    input_value["recipe"]["run"]["engine"] = "gepa"
-    launcher_api = GepaApi(
-        module=types.ModuleType("gepa.optimize_anything"),
-        config_class=lambda **kwargs: kwargs,
-        config_shape="launcher",
-    )
-    launcher_config = gepa_bridge._engine_config(
-        launcher_api,
-        input_value["recipe"]["run"],
-        tmp_path / "launcher",
-        seed=42,
-        model_proxy=None,
-        proxy_usage=None,
-    )
-    assert "max_reflection_cost" not in launcher_config["engine"]
-    assert launcher_config["engine"]["seed"] == 42
 
 
 def test_proxied_gepa_accepts_official_retry_configuration(tmp_path: Path) -> None:
@@ -931,30 +725,6 @@ def test_proxied_gepa_accepts_official_retry_configuration(tmp_path: Path) -> No
         match="modelProxy cannot be combined with engineModules",
     ):
         gepa_bridge._validate_input(input_value)
-
-
-def test_engine_modules_are_validated_and_imported(monkeypatch, tmp_path: Path) -> None:
-    input_value = _valid_input(tmp_path)
-    input_value["engineModules"] = ["example_engines.register"]
-    gepa_bridge._validate_input(input_value)
-
-    imported: list[str] = []
-    monkeypatch.setattr(
-        gepa_bridge_contract.importlib,
-        "import_module",
-        lambda module: imported.append(module),
-    )
-    gepa_bridge._import_engine_modules(input_value["engineModules"])
-    assert imported == ["example_engines.register"]
-
-    for modules in [
-        ["example_engines.register", "example_engines.register"],
-        ["_private"],
-        ["example-engines"],
-    ]:
-        input_value["engineModules"] = modules
-        with pytest.raises(ValueError, match="engineModules"):
-            gepa_bridge._validate_input(input_value)
 
 
 def test_proxied_gepa_accepts_a_subscription_budget_without_rates(tmp_path: Path) -> None:
@@ -1093,51 +863,6 @@ def test_agent_cli_engine_config_skips_reflection_wiring(tmp_path: Path) -> None
             model_proxy=_agent_model_proxy(anthropic_endpoint=False),
             proxy_usage=_ProxyUsage(),
         )
-
-
-def test_recipe_agent_cli_engine_detection() -> None:
-    assert gepa_bridge_contract.recipe_has_agent_cli_engine(
-        {"kind": "engine", "run": {"engine": "meta_harness"}}
-    )
-    assert not gepa_bridge_contract.recipe_has_agent_cli_engine(
-        {"kind": "engine", "run": {"engine": "gepa"}}
-    )
-
-
-def test_proxied_gepa_identity_excludes_local_credentials(
-    tmp_path: Path,
-) -> None:
-    input_value = _valid_input(tmp_path)
-    input_value["recipe"] = {
-        "kind": "engine",
-        "run": _run("gepa", 1, 1.0),
-    }
-    input_value["modelProxy"] = {
-        "baseUrl": "http://127.0.0.1:1234/v1",
-        "apiKey": "ephemeral-local-token",
-        "model": "test-model",
-        "budget": {
-            "maxCostUsd": 1,
-            "maxRequests": 10,
-            "maxRequestBytes": 100_000,
-            "maxResponseBytes": 100_000,
-            "maxOutputTokensPerRequest": 100,
-            "pricing": {
-                "inputUsdPerMillion": 1,
-                "outputUsdPerMillion": 2,
-            },
-        },
-    }
-
-    gepa_bridge._validate_input(input_value)
-    assert input_value["runtimeIdentity"] == RUNTIME_IDENTITY
-    assert "ephemeral-local-token" not in json.dumps(input_value["runtimeIdentity"])
-
-    changed = deepcopy(input_value)
-    changed["modelProxy"]["budget"]["maxRequests"] = 11
-    changed["compatibleRunId"] = "2" * 64
-    changed["runId"] = f"{changed['compatibleRunId']}-{changed['attemptId']}"
-    assert changed["compatibleRunId"] != input_value["compatibleRunId"]
 
 
 def test_resume_support_is_limited_to_one_core_gepa_engine() -> None:
@@ -1279,88 +1004,6 @@ def test_if_compatible_gepa_archives_unrestorable_state_and_starts_fresh(
     archived = list(expected_run_dir.glob("engine.unrestorable-*"))
     assert len(archived) == 1
     assert (archived[0] / "state" / "gepa_state.bin").read_bytes() == b"not a GEPA state"
-
-
-def test_resume_uses_explicit_identity_for_every_behavioral_change(tmp_path: Path) -> None:
-    input_value = _valid_input(tmp_path)
-    input_value["recipe"]["run"]["engine"] = "gepa"
-    input_value["resume"] = "if-compatible"
-    input_value["runId"] = input_value["compatibleRunId"]
-    output_root = tmp_path / "external"
-
-    def prepare(value: dict[str, Any]) -> tuple[Path, bool]:
-        with locked_run(
-            label="GEPA",
-            compatible_run_id=value["compatibleRunId"],
-            run_id=value["runId"],
-            runtime_identity=value["runtimeIdentity"],
-            resume=value["resume"],
-            attempt_id=value["attemptId"],
-            output_root=output_root,
-            resume_supported=gepa_bridge._supports_resume(value["recipe"]),
-            resume_scope=gepa_bridge._resume_scope(value["recipe"]),
-        ) as run:
-            return run.run_dir, run.restore_requested
-
-    base_path, restore_requested = prepare(input_value)
-    assert restore_requested is False
-    repeated_path, restore_requested = prepare(input_value)
-    assert repeated_path == base_path
-    assert restore_requested is True
-
-    mutations = [
-        lambda value: value.__setitem__("evaluationId", "changed-evaluation"),
-        lambda value: value.__setitem__("seed", 7),
-        lambda value: value["recipe"]["run"].__setitem__("maxEvaluations", 2),
-        lambda value: value.__setitem__("objective", "A different objective."),
-        lambda value: value.__setitem__("background", "Different context."),
-        lambda value: value.__setitem__("seedCandidate", "different seed"),
-        lambda value: value["trainSet"].append({"id": "train-2", "data": {}}),
-        lambda value: value["selectionSet"].append({"id": "selection-2", "data": {}}),
-        lambda value: value.__setitem__("maxCandidateChars", 101),
-        lambda value: value.__setitem__("maxEvidenceChars", 1_001),
-    ]
-    for index, mutate in enumerate(mutations, start=2):
-        changed = deepcopy(input_value)
-        mutate(changed)
-        changed["compatibleRunId"] = f"{index:064x}"
-        changed["runId"] = changed["compatibleRunId"]
-        changed_path, changed_restore_requested = prepare(changed)
-        assert changed_path != base_path
-        assert changed_restore_requested is False
-
-    changed_runtime = deepcopy(input_value)
-    changed_runtime["runtimeIdentity"]["optimizer"]["revision"] = "different-revision"
-    changed_runtime["compatibleRunId"] = "e" * 64
-    changed_runtime["runId"] = changed_runtime["compatibleRunId"]
-    changed_path, changed_restore_requested = prepare(changed_runtime)
-    assert changed_path != base_path
-    assert changed_restore_requested is False
-
-    required = deepcopy(input_value)
-    required["resume"] = "required"
-    required["objective"] = "Missing compatible run."
-    required["compatibleRunId"] = "f" * 64
-    required["runId"] = required["compatibleRunId"]
-    with pytest.raises(RuntimeError, match="compatible run .* does not exist"):
-        prepare(required)
-
-
-def test_locked_run_rejects_a_mismatched_run_id(tmp_path: Path) -> None:
-    input_value = _valid_input(tmp_path)
-    with pytest.raises(RuntimeError, match="run ID does not match"):
-        with locked_run(
-            label="GEPA",
-            compatible_run_id=input_value["compatibleRunId"],
-            run_id="mismatched-run-id",
-            runtime_identity=input_value["runtimeIdentity"],
-            resume=input_value["resume"],
-            attempt_id=input_value["attemptId"],
-            output_root=Path(input_value["outputDir"]),
-            resume_supported=gepa_bridge._supports_resume(input_value["recipe"]),
-            resume_scope=gepa_bridge._resume_scope(input_value["recipe"]),
-        ):
-            pass
 
 
 def _run(

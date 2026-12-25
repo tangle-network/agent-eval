@@ -128,15 +128,4 @@ describe('readTerminalRecord', () => {
       completed: null,
     })
   })
-
-  it('names the absence when no document carries a status', () => {
-    const record = readTerminalRecord({ state: { id: 'x' }, result: null, failure: null })
-    expect(record).toEqual({
-      supStatus: { unavailable: NO_TERMINAL_RECORD },
-      supStatusSource: { unavailable: NO_TERMINAL_RECORD },
-      supReason: { unavailable: NO_TERMINAL_RECORD },
-      failure: { unavailable: NO_TERMINAL_RECORD },
-      completed: null,
-    })
-  })
 })

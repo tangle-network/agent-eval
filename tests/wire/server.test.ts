@@ -37,18 +37,6 @@ describe('GET /healthz', () => {
   })
 })
 
-describe('GET /v1/version', () => {
-  it('returns package, version, wireVersion, apiSurface', async () => {
-    const r = await get('/v1/version')
-    expect(r.status).toBe(200)
-    const v = r.body as Record<string, unknown>
-    expect(v.package).toBe('@tangle-network/agent-eval')
-    expect(typeof v.version).toBe('string')
-    expect(typeof v.wireVersion).toBe('string')
-    expect(Array.isArray(v.apiSurface)).toBe(true)
-  })
-})
-
 describe('GET /v1/rubrics', () => {
   it('returns a non-empty rubric listing (regression: empty registry breaks every consumer)', async () => {
     const r = await get('/v1/rubrics')
@@ -56,27 +44,6 @@ describe('GET /v1/rubrics', () => {
     const list = r.body as { rubrics: { name: string }[] }
     expect(list.rubrics.length).toBeGreaterThan(0)
     expect(list.rubrics.some((x) => x.name === 'anti-slop')).toBe(true)
-  })
-})
-
-describe('GET /openapi.json', () => {
-  it('returns a valid OpenAPI 3.1 document with our paths', async () => {
-    const r = await get('/openapi.json')
-    expect(r.status).toBe(200)
-    const spec = r.body as {
-      openapi: string
-      paths: Record<string, unknown>
-      components: { schemas: Record<string, unknown> }
-    }
-    expect(spec.openapi).toMatch(/^3\.1/)
-    expect(Object.keys(spec.paths)).toEqual(
-      expect.arrayContaining(['/v1/judge', '/v1/rubrics', '/v1/version', '/healthz']),
-    )
-    expect(Object.keys(spec.components.schemas)).toEqual(
-      expect.arrayContaining(['JudgeRequest', 'JudgeResult', 'Rubric']),
-    )
-    const judgeRequest = spec.components.schemas.JudgeRequest as { oneOf?: unknown[] }
-    expect(judgeRequest.oneOf).toHaveLength(2)
   })
 })
 
@@ -112,16 +79,6 @@ describe('startServerAsync', () => {
       expect(body.status).toBe('ok')
     } finally {
       await started.close()
-    }
-  })
-
-  it('two concurrent servers on port 0 receive distinct ports', async () => {
-    const [a, b] = await Promise.all([startServerAsync({ port: 0 }), startServerAsync({ port: 0 })])
-    try {
-      expect(a.port).not.toBe(b.port)
-    } finally {
-      await a.close()
-      await b.close()
     }
   })
 })

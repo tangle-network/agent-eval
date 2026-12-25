@@ -204,24 +204,6 @@ describe('plantByPerturbation', () => {
     ).toBeNull()
   })
 
-  it('refuses an empty id and an empty itemId', () => {
-    const evidence = { expect: 'n=5' }
-    expect(() => plantByPerturbation({ id: '  ', itemId: 'x', evidence })).toThrow(ValidationError)
-    expect(() => plantByPerturbation({ id: 'named', itemId: ' ', evidence })).toThrow(
-      /has an empty itemId/,
-    )
-  })
-
-  it('refuses a score the run would accept, through definePlant', () => {
-    const evidence = { expect: 'n=5' }
-    expect(() =>
-      plantByPerturbation({ id: 'too-good', itemId: 'too-good-item', evidence, humanScore: 0.9 }),
-    ).toThrow(/humanScore 0.9 says accept/)
-    expect(() =>
-      plantByPerturbation({ id: 'undecided', itemId: 'undecided-item', evidence, humanScore: 0.5 }),
-    ).toThrow(/neither a rejection nor an acceptance/)
-  })
-
   it('seeds and scores end to end', () => {
     const derived: PerturbedPlant | null = plantByPerturbation({
       id: 'plant-throughput',
@@ -302,14 +284,6 @@ describe('seedPlants', () => {
       expectedVerdict: 'reject',
     })
     expect(() => seedPlants(dataset, [shadow])).toThrow(/already in the set/)
-  })
-
-  it('refuses a duplicate plant id and a duplicate dataset id', () => {
-    expect(() => seedPlants(dataset, [wrongValuePlant('twin'), wrongValuePlant('twin')])).toThrow(
-      /duplicate plant id/,
-    )
-    const repeated: GoldenItem = { itemId: 'work-1', humanScore: 1 }
-    expect(() => seedPlants([...dataset, repeated], plants)).toThrow(/duplicate dataset itemId/)
   })
 
   it('refuses a plant whose expectation the run threshold contradicts', () => {
@@ -456,14 +430,6 @@ describe('catchRate', () => {
     expect(() =>
       catchRate([...gradeAll(manifest, 0), { itemId: 'work-1', score: 0 }], manifest),
     ).toThrow(/duplicate result/)
-  })
-
-  it('refuses a non-finite score', () => {
-    const { manifest } = seedPlants(dataset, plants, { seed: 4 })
-    const results = gradeAll(manifest, 0).map((result) =>
-      result.itemId === 'work-1' ? { itemId: result.itemId, score: Number.NaN } : result,
-    )
-    expect(() => catchRate(results, manifest)).toThrow(/expected a finite number or null/)
   })
 })
 

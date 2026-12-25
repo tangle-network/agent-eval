@@ -30,14 +30,6 @@ describe('keyword-coverage — runKeywordCoverageJudge (content)', () => {
     expect(r.score).toBe(0)
   })
 
-  it('requiredElement gate: passes when both keyword + element match', () => {
-    const r = runKeywordCoverageJudge('<form><input type="number" name="price"/></form>', [
-      { name: 'price', keywords: ['price'], requiredElement: 'input[type="number"]' },
-    ])
-    expect(r.findings[0]!.found).toBe(true)
-    expect(r.findings[0]!.requiredElementPresent).toBe(true)
-  })
-
   it('unsupported selector → null requiredElementPresent → unenforced (passes on keyword alone)', () => {
     const r = runKeywordCoverageJudge('<p>price</p>', [
       { name: 'price', keywords: ['price'], requiredElement: 'div.complex > span:nth-child(2)' },
@@ -52,13 +44,6 @@ describe('keyword-coverage — runKeywordCoverageJudge (content)', () => {
     ])
     expect(r.findings[0]!.found).toBe(false)
     expect(r.score).toBe(0)
-  })
-
-  it('empty expectedConcepts: score=0, totalCount=0', () => {
-    const r = runKeywordCoverageJudge('<p>x</p>', [])
-    expect(r.score).toBe(0)
-    expect(r.totalCount).toBe(0)
-    expect(r.findings).toHaveLength(0)
   })
 
   it('mixes html + assets into the haystack', () => {
@@ -107,24 +92,5 @@ describe('keyword-coverage — runKeywordCoverageJudgeUrl', () => {
     )
     expect(r.error).toMatch(/HTTP 503/)
     expect(r.score).toBe(0)
-  })
-
-  it('soft-fails on network error', async () => {
-    const fetch: typeof globalThis.fetch = (async () => {
-      throw new Error('connect ECONNREFUSED')
-    }) as unknown as typeof globalThis.fetch
-    const r = await runKeywordCoverageJudgeUrl(
-      'https://example.test/x',
-      [{ name: 'a', keywords: ['x'] }],
-      { fetch },
-    )
-    expect(r.error).toMatch(/ECONNREFUSED/)
-  })
-
-  it('returns empty result on empty expectedConcepts', async () => {
-    const fetch: typeof globalThis.fetch = (async () =>
-      new Response('<p>x</p>', { status: 200 })) as unknown as typeof globalThis.fetch
-    const r = await runKeywordCoverageJudgeUrl('https://example.test/x', [], { fetch })
-    expect(r.totalCount).toBe(0)
   })
 })

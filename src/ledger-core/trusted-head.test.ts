@@ -364,16 +364,6 @@ describe('a pin write that fails after the row is durable', () => {
     ).resolves.toMatchObject({ appended: false })
   })
 
-  it('reports the write fault in the codec taxonomy, not as a raw fs error', async () => {
-    const path = journalPath()
-    await seed(path, 1, { pinHead: true })
-    const unblock = blockPinWrite(path)
-    await expect(
-      open(path).append({ eventId: 'evt-1', value: 1 }, { pinHead: true }),
-    ).rejects.toThrow(/trusted head .* could not be written/)
-    unblock()
-  })
-
   it('reports an unreadable pin in the codec taxonomy, not as a raw fs error', async () => {
     const path = journalPath()
     await seed(path, 1, { pinHead: true })

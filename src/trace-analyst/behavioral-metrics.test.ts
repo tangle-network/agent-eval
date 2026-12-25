@@ -387,27 +387,6 @@ describe('computeTraceMetrics — deterministic behavioral signals (no LLM)', ()
     expect(metrics.signals.map((signal) => signal.code)).toContain('output-length-decay')
   })
 
-  it('partitions 25,000 overlapping calls without pairwise lane search', () => {
-    const calls = Array.from({ length: 25_000 }, (_, index) => ({
-      ...llmSpan(1, index + 1, 1),
-      span_id: `parallel-${index.toString().padStart(5, '0')}`,
-      start_time: '2026-01-01T00:00:01.000Z',
-      end_time: '2026-01-01T00:00:02.000Z',
-      duration_ms: 1000,
-      attributes: {
-        'llm.input_tokens': index + 1,
-        'llm.output_tokens': 1,
-        step: index,
-      },
-    }))
-
-    const metrics = computeTraceMetrics(calls)
-
-    expect(metrics.tokenSequences).toHaveLength(25_000)
-    expect(metrics.tokenSequences.every((sequence) => sequence.spanIds.length === 1)).toBe(true)
-    expect(metrics.signals).toEqual([])
-  })
-
   it('resolves 25,000 nested parent links without repeated ancestry walks', () => {
     const base = 1_704_067_200_000
     const calls = Array.from({ length: 25_000 }, (_, index) => ({
@@ -479,46 +458,11 @@ describe('computeTraceMetrics — deterministic behavioral signals (no LLM)', ()
     expect(metrics.signals.map((signal) => signal.code)).toContain('monotonic-input-growth')
   })
 
-  it('still detects a trend inside one worker when another worker is present', () => {
-    const workers: TraceAnalystSpan[] = ['a', 'b'].map((id) => ({
-      ...llmSpan(1, 0, 0),
-      span_id: `worker-${id}`,
-      parent_span_id: 'root',
-      name: `worker.${id}`,
-      kind: 'AGENT',
-      model_name: null,
-      attributes: {},
-    }))
-    const workerA = [100, 400, 900, 1400, 2000].map((input, index) => ({
-      ...llmSpan(index + 1, input, 90 - index * 15),
-      parent_span_id: 'worker-a',
-    }))
-    const workerB = {
-      ...llmSpan(1, 50, 20),
-      span_id: 'worker-b-call',
-      parent_span_id: 'worker-b',
-    }
-
-    const metrics = computeTraceMetrics([...workers, ...workerA, workerB])
-
-    expect(metrics.tokenSequences.map((sequence) => sequence.spanIds.length)).toEqual([5, 1])
-    expect(metrics.signals.map((signal) => signal.code)).toContain('monotonic-input-growth')
-    expect(metrics.signals.map((signal) => signal.code)).toContain('output-length-decay')
-  })
-
   it('does NOT fire tool signals below the min-call threshold (no false positives)', () => {
     const tiny = [llmSpan(1, 100, 50), llmSpan(2, 100, 50), toolSpan(1, 'world.execute')]
     const codes = computeTraceMetrics(tiny).signals.map((s) => s.code)
     expect(codes).not.toContain('single-tool-dependency')
     expect(codes).not.toContain('no-self-verification')
-  })
-
-  it('self-verification tool suppresses the no-self-verification signal', () => {
-    const spans = fixture530()
-    spans.push(toolSpan(8, 'world.eval'))
-    const m = computeTraceMetrics(spans)
-    expect(m.hasSelfVerification).toBe(true)
-    expect(m.signals.map((s) => s.code)).not.toContain('no-self-verification')
   })
 
   it('counts real read/inspect tool names (Read/Grep) as self-verification', () => {

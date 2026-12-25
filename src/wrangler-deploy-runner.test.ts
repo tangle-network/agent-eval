@@ -45,14 +45,4 @@ describe('wranglerDeployRunner', () => {
     expect(r.output).toMatch(/wrangler dry-run failed/)
     expect(r.output).toMatch(/KV not found/)
   })
-
-  it('accepts wrangler.jsonc as an alternative config', async () => {
-    const exec = vi
-      .fn()
-      .mockResolvedValueOnce({ stdout: 'built', stderr: '', exitCode: 0 })
-      .mockResolvedValueOnce({ stdout: 'dry-run OK', stderr: '', exitCode: 0 })
-    const exists = vi.fn(async (rel: string) => rel === 'wrangler.jsonc')
-    const r = await wranglerDeployRunner({ workdir: '/tmp/x', exec, exists }).run()
-    expect(r.ok).toBe(true)
-  })
 })

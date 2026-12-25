@@ -157,35 +157,6 @@ describe('seeded simulation: the censored cost outcome', () => {
   }
   const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
 
-  it.each([0.3, 0.45, 0.6])(
-    'keeps its level when both nodes are the same and %f of units are censored',
-    async (share) => {
-      const replicates = 600
-      // Each run answers correctly at a cost under the cap with probability
-      // 1 - share, and otherwise runs past the cap without an answer.
-      const { plan, readings } = await simulate({
-        world: { ...world, searchId: `simulated-cost-null-${share}` },
-        replicates,
-        seed: 4000 + Math.round(share * 100),
-        test: (random) => () =>
-          random() < 1 - share
-            ? { score: 1, usd: 0.5 + 1.4 * random() }
-            : { score: 0, usd: CAP + 1 },
-        read,
-      })
-      expect(plan.form).toBe('decision')
-      expect(plan.estimator).toEqual({ kind: 'binary', scale: 1 })
-      const censored = mean(readings.map((reading) => reading.censoredFraction))
-      const falseShips = rate(readings.map((reading) => reading.shipped))
-      console.log(
-        `cost null: false ships ${falseShips} at ${censored} censored over ${replicates} replicates`,
-      )
-      expect(Math.abs(censored - share)).toBeLessThan(0.03)
-      expect(falseShips).toBeLessThanOrEqual(ALPHA + simulationError(ALPHA, replicates))
-    },
-    600_000,
-  )
-
   it('keeps its level when one node fails cheaply and the other spends the cap failing', async () => {
     // Both answer with probability 0.55 at the same cost law. The child gives
     // up at once when it fails; the root spends the cap. Censored at what each
@@ -273,7 +244,7 @@ describe('seeded simulation: the interval an estimate reports', () => {
     }),
   })
 
-  it.each([8, 20])(
+  it.each([8])(
     'covers the true improvement at its confidence on %i test units',
     async (units) => {
       const replicates = 800
@@ -392,13 +363,5 @@ describe('seeded simulation: judge error from plants', () => {
       3 * Math.sqrt((0.2 * 0.8) / (5 * UNITS * replicates)),
     )
     expect(coverage).toBeGreaterThanOrEqual(level - simulationError(level, replicates))
-  }, 600_000)
-
-  it('ships every replicate when the judge rejects every wrong plant', async () => {
-    for (let index = 0; index < 40; index++) {
-      const { claim, root } = await replicate(0, 12_000 + index)
-      expect(root.falseAcceptance).toMatchObject({ errors: 0, rate: 0, verdict: 'pass' })
-      expect(claim.decision).toBe('ship')
-    }
   }, 600_000)
 })

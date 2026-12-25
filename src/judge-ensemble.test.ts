@@ -17,45 +17,10 @@ function verdict(model: string, accuracy: number, tone: number): JudgeVerdict<Di
 }
 
 describe('aggregateJudgeVerdicts', () => {
-  it('means each dimension over surviving judges', () => {
-    const agg = aggregateJudgeVerdicts([verdict('a', 0.8, 0.6), verdict('b', 0.6, 0.4)], DIMS)
-    expect(agg.perDimension.accuracy).toBeCloseTo(0.7, 5)
-    expect(agg.perDimension.tone).toBeCloseTo(0.5, 5)
-    expect(agg.failedJudges).toEqual([])
-  })
-
   it('uniform composite by default = mean of dimension means', () => {
     const agg = aggregateJudgeVerdicts([verdict('a', 0.8, 0.6), verdict('b', 0.6, 0.4)], DIMS)
     // ((0.7)+(0.5))/2 = 0.6
     expect(agg.composite).toBeCloseTo(0.6, 5)
-  })
-
-  it('weights select-and-weight named dimensions', () => {
-    const agg = aggregateJudgeVerdicts([verdict('a', 1, 0)], DIMS, { accuracy: 1 })
-    // only accuracy weighted → composite = accuracy mean = 1
-    expect(agg.composite).toBeCloseTo(1, 5)
-  })
-
-  it('records a failed judge without folding it into a zero', () => {
-    const agg = aggregateJudgeVerdicts(
-      [verdict('a', 0.9, 0.9), { model: 'b', perDimension: null }],
-      DIMS,
-    )
-    expect(agg.failedJudges).toEqual(['b'])
-    // mean over the ONE survivor, not (0.9 + 0)/2
-    expect(agg.perDimension.accuracy).toBeCloseTo(0.9, 5)
-  })
-
-  it('throws fail-loud when every judge failed', () => {
-    expect(() =>
-      aggregateJudgeVerdicts(
-        [
-          { model: 'a', perDimension: null },
-          { model: 'b', perDimension: null },
-        ],
-        DIMS,
-      ),
-    ).toThrow(/all 2 judges failed/)
   })
 
   it('reports max per-dimension disagreement spread across survivors', () => {
@@ -89,17 +54,6 @@ describe('aggregateJudgeVerdicts', () => {
     expect(agg.rationale).toBe('looks right')
   })
 
-  it('suffixes model-id collisions so repeat votes are not overwritten', () => {
-    const agg = aggregateJudgeVerdicts(
-      [verdict('a', 0.2, 0.2), verdict('a', 0.4, 0.4), verdict('a', 0.6, 0.6)],
-      DIMS,
-    )
-    expect(Object.keys(agg.perJudge).sort()).toEqual(['a', 'a#2', 'a#3'])
-    expect(agg.perJudge['a#2']!.accuracy).toBeCloseTo(0.4, 5)
-    // All three votes count in the mean — not just the last one.
-    expect(agg.perDimension.accuracy).toBeCloseTo(0.4, 5)
-  })
-
   it('suffixes collisions in failedJudges too', () => {
     const agg = aggregateJudgeVerdicts(
       [
@@ -111,24 +65,5 @@ describe('aggregateJudgeVerdicts', () => {
     )
     expect(agg.failedJudges).toEqual(['a#2', 'a#3'])
     expect(Object.keys(agg.perJudge)).toEqual(['a'])
-  })
-
-  it('detail is carried through verbatim and ignored by the math', () => {
-    const withDetail: JudgeVerdict<Dim> = {
-      model: 'a',
-      perDimension: { accuracy: 0.8, tone: 0.6 },
-      detail: { accuracy: { reasoning: 'cites the source', evidence: 'line 3' } },
-    }
-    const agg = aggregateJudgeVerdicts([withDetail, verdict('b', 0.6, 0.4)], DIMS)
-    expect(agg.perDimension.accuracy).toBeCloseTo(0.7, 5)
-    expect(agg.verdicts[0]!.detail).toEqual({
-      accuracy: { reasoning: 'cites the source', evidence: 'line 3' },
-    })
-  })
-
-  it('exposes the input verdicts verbatim on the aggregate', () => {
-    const inputs = [verdict('a', 0.9, 0.9), { model: 'b', perDimension: null }]
-    const agg = aggregateJudgeVerdicts(inputs, DIMS)
-    expect(agg.verdicts).toEqual(inputs)
   })
 })

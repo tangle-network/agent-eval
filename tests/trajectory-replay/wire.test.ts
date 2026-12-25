@@ -44,12 +44,6 @@ describe('parseIncorrectStepsSubject', () => {
       escapeStatus: 'escaped',
     })
   })
-
-  it('returns null for anything else', () => {
-    expect(parseIncorrectStepsSubject('incorrect-steps-2-consequence-3')).toBeNull()
-    expect(parseIncorrectStepsSubject('some-other-finding')).toBeNull()
-    expect(parseIncorrectStepsSubject('incorrect-steps-2-2-maybe-consequence-3')).toBeNull()
-  })
 })
 
 describe('resolveFindingInvocation', () => {

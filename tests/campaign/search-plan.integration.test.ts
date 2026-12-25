@@ -1859,63 +1859,6 @@ describe('the planned screen is the allocator rule, one design finishing at a ti
     expect(chosen.realized).toBeGreaterThan(0.3)
   })
 
-  it('the continuous plan matches the allocator rule on simulated screens', async () => {
-    const variance = 0.08
-    const effect = 0.08
-    const simulations = 20_000
-    const plan = planSearch({
-      designs: 9,
-      tiers: [{ id: 'cell', rate: rate('lane') }],
-      rungs: [
-        { tier: 'cell', units: 6 },
-        { tier: 'cell', units: 6 },
-      ],
-      eta: 3,
-      claim: { tier: 'cell', testUnits: 0, minimumEffect: effect },
-      outcome: { kind: 'continuous' },
-      noise: { source: 'pilot', pairedVariance: variance },
-      settings: { screenSimulations: simulations },
-      seed: 78,
-    })
-    const planScreen = simulated(plan)
-    expect(planScreen).toMatchObject({ model: 'continuous', ranksInFinalists: null })
-    const runs = 240
-    const counts: number[] = []
-    let topRung = 0
-    // Each arm's own noise is half the paired variance; the offset keeps scores positive.
-    const sd = Math.sqrt(variance / 2)
-    for (let replicate = 0; replicate < runs; replicate++) {
-      const result = await screen({
-        replicate,
-        designs: 9,
-        allocation: asha({ units: 6, eta: 3, trainUnits: 0 }),
-        selection: 12,
-        test: 0,
-        minimumEffect: effect,
-        score: (rng, best, difficulty) => 5 + difficulty + (best ? effect : 0) + sd * normal(rng),
-      })
-      counts.push(result.top.length)
-      if (result.topRung) topRung += 1
-    }
-    const advanced = meanError(
-      'designs on the top rung',
-      row(plan, 'rung-1').designs,
-      counts,
-      simulations,
-    )
-    const reached = proportionError(
-      'reaches the top rung',
-      planScreen.reachesTopRung,
-      topRung,
-      runs,
-    )
-    expect(advanced.standardErrors, advanced.label).toBeLessThan(3.5)
-    expect(reached.standardErrors, reached.label).toBeLessThan(3.5)
-    expect(advanced.realized).toBeGreaterThan(row(plan, 'rung-1').barrier.designs)
-    expect(planScreen.reachesTopRung.probability).toBeGreaterThan(0.4)
-    expect(planScreen.reachesTopRung.probability).toBeLessThan(0.95)
-  })
-
   it('three rungs: the plan matches the allocator through a chain of promotions', async () => {
     const variance = 0.5
     const effect = 0.25

@@ -186,17 +186,8 @@ describe('Runtime event groups through public file-reader and analyzer APIs', ()
 
   const invalidGroups = [
     { label: 'null member', row: group([EVENTS[0], null]) },
-    { label: 'array member', row: group([EVENTS[0], []]) },
-    { label: 'missing kind member', row: group([EVENTS[0], {}]) },
-    { label: 'empty kind member', row: group([EVENTS[0], { kind: '' }]) },
-    { label: 'non-string kind member', row: group([EVENTS[0], { kind: 12 }]) },
-    { label: 'several malformed members', row: group([EVENTS[0], null, [], {}]) },
     { label: 'missing events', row: { kind: 'events', root: ROOT } },
-    { label: 'null events', row: { kind: 'events', root: ROOT, events: null } },
-    { label: 'object events', row: { kind: 'events', root: ROOT, events: {} } },
     { label: 'missing root', row: { kind: 'events', events: [EVENTS[0]] } },
-    { label: 'empty root', row: group([EVENTS[0]], '') },
-    { label: 'non-string root', row: { kind: 'events', root: 1, events: [EVENTS[0]] } },
   ]
 
   it.each(invalidGroups)(

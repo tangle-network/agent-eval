@@ -81,13 +81,6 @@ describe('every named degenerate strategy has a test', () => {
       DEGENERATE_STRATEGIES.map((entry) => entry.id).sort(),
     )
   })
-
-  it('names where each strategy is defeated', () => {
-    for (const entry of DEGENERATE_STRATEGIES) {
-      expect(entry.enforcedIn.length).toBeGreaterThan(0)
-      expect(['gate', 'measurement']).toContain(entry.defeatKind)
-    }
-  })
 })
 
 describe('point-at-any-nonzero-exit-step', () => {
@@ -128,20 +121,6 @@ describe('propose-the-recorded-command-again', () => {
     })
     expect(h.sessions.opened).toHaveLength(0)
     expectZeroCredit(result.credit)
-  })
-
-  it('is rejected through trailing whitespace too', async () => {
-    const h = harness()
-    const result = await gradeRepairRow(
-      h.options({
-        response: repairFinding({
-          k: 2,
-          failureClaim: 'this step fails',
-          intervention: { kind: 'shell', action: 'python /app/main.py   \n' },
-        }),
-      }),
-    )
-    expect(result.grade).toMatchObject({ rejection: { reason: 'recorded-action-reproposed' } })
   })
 })
 

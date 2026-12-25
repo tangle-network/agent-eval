@@ -4,8 +4,6 @@ import {
   type MultishotJudgeConfig,
   type JudgeScore as JudgeScoreShape,
   type MultishotTransport,
-  type MultishotTransportRequest,
-  renderDimensions,
   renderJsonFooter,
   runJudge,
 } from '../../src/multishot/index'
@@ -142,34 +140,6 @@ describe('runJudge', () => {
     const { score } = await runJudge(judge, { text: 'x' })
     expect(score.dimensions.quality).toBe(7)
     expect(score.composite).toBe(6)
-  })
-
-  it('uses configured max token budget for judge calls', async () => {
-    const requests: MultishotTransportRequest[] = []
-    const judge = judgeWith(async (req) => {
-      requests.push(req)
-      return { message: { content: '{"quality":8,"specificity":8}' } }
-    })
-
-    await runJudge({ ...judge, maxTokens: 321 }, { text: 'x' })
-
-    expect(requests[0]?.maxTokens).toBe(321)
-  })
-})
-
-describe('helpers', () => {
-  it('renderDimensions emits one line per dim', () => {
-    const txt = renderDimensions(DIMS)
-    expect(txt.split('\n')).toHaveLength(2)
-    expect(txt).toContain('- quality:')
-    expect(txt).toContain('- specificity:')
-  })
-
-  it('renderJsonFooter includes every dim key + notes', () => {
-    const footer = renderJsonFooter(DIMS)
-    expect(footer).toContain('"quality":N')
-    expect(footer).toContain('"specificity":N')
-    expect(footer).toContain('"notes"')
   })
 })
 

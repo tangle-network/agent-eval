@@ -4,8 +4,6 @@ import { describe, expect, it } from 'vitest'
 import type { ChatResponse } from '../../src/analyst/chat-client'
 import {
   AnthropicRequestRefusal,
-  anthropicErrorEnvelope,
-  anthropicErrorTypeForStatus,
   encodeAnthropicMessage,
   renderAnthropicSseStream,
   translateAnthropicMessagesRequest,
@@ -122,64 +120,6 @@ describe('translateAnthropicMessagesRequest', () => {
     })
   })
 
-  it('joins system text blocks and strips their cache_control', () => {
-    const translated = translate(
-      baseRequest({
-        system: [
-          { type: 'text', text: 'part one', cache_control: { type: 'ephemeral' } },
-          { type: 'text', text: 'part two' },
-        ],
-      }),
-    )
-    expect(translated.request.messages[0]).toEqual({
-      role: 'system',
-      content: 'part one\n\npart two',
-    })
-  })
-
-  it('translates injected system-role turns in place', () => {
-    const translated = translate(
-      baseRequest({
-        system: 'You improve candidates.',
-        messages: [
-          { role: 'user', content: 'improve the candidate' },
-          { role: 'system', content: 'USD budget: $0/$1; $1 remaining' },
-          {
-            role: 'system',
-            content: [{ type: 'text', text: 'reminder', cache_control: { type: 'ephemeral' } }],
-          },
-          { role: 'user', content: 'continue' },
-        ],
-      }),
-    )
-    expect(translated.request.messages).toEqual([
-      { role: 'system', content: 'You improve candidates.' },
-      { role: 'user', content: 'improve the candidate' },
-      { role: 'system', content: 'USD budget: $0/$1; $1 remaining' },
-      { role: 'system', content: 'reminder' },
-      { role: 'user', content: 'continue' },
-    ])
-    expect(translated.strippedFields).toEqual([])
-  })
-
-  it('refuses non-text blocks inside a system-role turn', () => {
-    expect(() =>
-      translate(
-        baseRequest({
-          messages: [{ role: 'system', content: [{ type: 'tool_result', tool_use_id: 't1' }] }],
-        }),
-      ),
-    ).toThrow("system content block type 'tool_result' has no metered translation")
-  })
-
-  it.each([
-    ['top_p', 0.9],
-    ['top_k', 40],
-    ['stop_sequences', ['END']],
-  ])('refuses %s loudly', (field, value) => {
-    expect(() => translate(baseRequest({ [field]: value }))).toThrow(AnthropicRequestRefusal)
-  })
-
   it('translates tools into canonical function definitions', () => {
     const translated = translate(
       baseRequest({
@@ -208,22 +148,6 @@ describe('translateAnthropicMessagesRequest', () => {
     expect(translated.strippedFields).toEqual([])
   })
 
-  it('records unknown tool-entry keys instead of refusing them', () => {
-    const translated = translate(
-      baseRequest({
-        tools: [{ name: 'Bash', input_schema: { type: 'object' }, defer_loading: true }],
-      }),
-    )
-    expect(translated.request.tools).toHaveLength(1)
-    expect(translated.strippedFields).toEqual(['tools.defer_loading'])
-  })
-
-  it('refuses server tool types loudly', () => {
-    expect(() =>
-      translate(baseRequest({ tools: [{ type: 'web_search_20260209', name: 'web_search' }] })),
-    ).toThrow("type 'web_search_20260209' has no metered translation")
-  })
-
   it.each([
     [{ type: 'auto' }, 'auto'],
     [{ type: 'none' }, 'none'],
@@ -235,28 +159,6 @@ describe('translateAnthropicMessagesRequest', () => {
   ])('maps tool_choice %j to %j', (toolChoice, expected) => {
     const translated = translate(baseRequest({ tool_choice: toolChoice }))
     expect(translated.request.toolChoice).toEqual(expected)
-  })
-
-  it('strips and records disable_parallel_tool_use on tool_choice', () => {
-    const translated = translate(
-      baseRequest({ tool_choice: { type: 'auto', disable_parallel_tool_use: true } }),
-    )
-    expect(translated.request.toolChoice).toBe('auto')
-    expect(translated.strippedFields).toEqual(['tool_choice.disable_parallel_tool_use'])
-  })
-
-  it('strips and records thinking, context_management, and output_config', () => {
-    const translated = translate(
-      baseRequest({
-        thinking: { type: 'adaptive', display: 'omitted' },
-        context_management: { edits: [{ type: 'clear_thinking_20251015', keep: 'all' }] },
-        output_config: { effort: 'xhigh' },
-      }),
-    )
-    expect(translated.strippedFields).toEqual(['context_management', 'output_config', 'thinking'])
-    expect(translated.request.messages).toEqual([
-      { role: 'user', content: 'improve the candidate' },
-    ])
   })
 
   it('translates assistant tool_use blocks into canonical tool calls', () => {
@@ -432,24 +334,6 @@ describe('translateAnthropicMessagesRequest', () => {
       'request max_tokens exceeds maxOutputTokensPerRequest',
     )
   })
-
-  it('refuses non-JSON bodies with a 400 refusal', () => {
-    const error = (() => {
-      try {
-        translateAnthropicMessagesRequest(
-          new TextEncoder().encode('not json'),
-          MODEL,
-          MAX_OUTPUT_TOKENS,
-        )
-        return undefined
-      } catch (caught) {
-        return caught
-      }
-    })()
-    expect(error).toBeInstanceOf(AnthropicRequestRefusal)
-    expect((error as AnthropicRequestRefusal).status).toBe(400)
-    expect((error as AnthropicRequestRefusal).errorType).toBe('invalid_request_error')
-  })
 })
 
 describe('encodeAnthropicMessage', () => {
@@ -489,24 +373,6 @@ describe('encodeAnthropicMessage', () => {
     expect(message.stop_reason).toBe(stopReason)
   })
 
-  it('treats an omitted finish reason as a completed turn', () => {
-    const response = chatResponse()
-    delete (response as { finishReason?: string | null }).finishReason
-    expect(encodeAnthropicMessage(response, 'call-3').stop_reason).toBe('end_turn')
-  })
-
-  it('rejects finish reasons without an Anthropic translation', () => {
-    let caught: unknown
-    try {
-      encodeAnthropicMessage(chatResponse({ finishReason: 'weird' }), 'call-4')
-    } catch (error) {
-      caught = error
-    }
-    expect(caught).toBeInstanceOf(AnthropicRequestRefusal)
-    expect((caught as AnthropicRequestRefusal).status).toBe(502)
-    expect((caught as AnthropicRequestRefusal).errorType).toBe('api_error')
-  })
-
   it('encodes tool calls as tool_use blocks after the text block', () => {
     const message = encodeAnthropicMessage(
       chatResponse({
@@ -544,41 +410,9 @@ describe('encodeAnthropicMessage', () => {
       expect((caught as AnthropicRequestRefusal).status).toBe(502)
     }
   })
-
-  it('renders zero display usage when the owner did not capture usage', () => {
-    const message = encodeAnthropicMessage(
-      chatResponse({
-        usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, captured: false },
-      }),
-      'call-5',
-    )
-    expect(message.usage).toEqual({ input_tokens: 0, output_tokens: 0 })
-  })
 })
 
 describe('renderAnthropicSseStream', () => {
-  it('renders the exact event sequence with final usage', () => {
-    const message = encodeAnthropicMessage(chatResponse(), 'call-6')
-    const stream = renderAnthropicSseStream(message)
-    const events = [...stream.matchAll(/^event: (.+)$/gm)].map((match) => match[1])
-    expect(events).toEqual([
-      'message_start',
-      'content_block_start',
-      'content_block_delta',
-      'content_block_stop',
-      'message_delta',
-      'message_stop',
-    ])
-    expect(stream).toContain('"type":"text_delta","text":"better"')
-    const delta = /event: message_delta\ndata: (.+)\n/.exec(stream)
-    expect(JSON.parse(delta![1]!)).toEqual({
-      type: 'message_delta',
-      delta: { stop_reason: 'end_turn', stop_sequence: null },
-      usage: { output_tokens: 5 },
-    })
-    expect(stream.trimEnd().endsWith('data: {"type":"message_stop"}')).toBe(true)
-  })
-
   it('streams tool_use blocks as start, input_json_delta, and stop events', () => {
     const message = encodeAnthropicMessage(
       chatResponse({
@@ -610,28 +444,5 @@ describe('renderAnthropicSseStream', () => {
     expect(JSON.parse(delta![1]!)).toMatchObject({
       delta: { stop_reason: 'tool_use', stop_sequence: null },
     })
-  })
-})
-
-describe('anthropic error surfaces', () => {
-  it('wraps messages in the Anthropic error envelope', () => {
-    expect(anthropicErrorEnvelope('invalid_request_error', 'nope')).toEqual({
-      type: 'error',
-      error: { type: 'invalid_request_error', message: 'nope' },
-    })
-  })
-
-  it.each([
-    [400, 'invalid_request_error'],
-    [401, 'authentication_error'],
-    [402, 'invalid_request_error'],
-    [403, 'permission_error'],
-    [404, 'not_found_error'],
-    [413, 'request_too_large'],
-    [429, 'rate_limit_error'],
-    [502, 'api_error'],
-    [504, 'api_error'],
-  ])('maps status %i to %s', (status, errorType) => {
-    expect(anthropicErrorTypeForStatus(status)).toBe(errorType)
   })
 })

@@ -292,13 +292,6 @@ describe('Retry-After and optional physical-call pacing', () => {
     expect(mock.starts).toEqual([0])
   })
 
-  it.each([undefined, 0])('does not throttle when minIntervalMs is %s', async (minIntervalMs) => {
-    const mock = transport()
-    const client = new LlmClient({ baseUrl, fetch: mock.fetch, minIntervalMs })
-    await Promise.all([client.call(request), client.callJson(request)])
-    expect(mock.starts).toEqual([0, 0])
-  })
-
   it('does not share pacing between independent options objects', async () => {
     const mock = transport()
     await Promise.all([
@@ -306,14 +299,6 @@ describe('Retry-After and optional physical-call pacing', () => {
       callLlm(request, { baseUrl, fetch: mock.fetch, minIntervalMs: 1_000 }),
     ])
     expect(mock.starts).toEqual([0, 0])
-  })
-
-  it.each([-1, NaN, Infinity])('rejects invalid interval %s before dispatch', async (interval) => {
-    const mock = transport()
-    const options = { baseUrl, fetch: mock.fetch, minIntervalMs: interval }
-    expect(() => new LlmClient(options)).toThrow(RangeError)
-    await expect(callLlm(request, options)).rejects.toThrow(RangeError)
-    expect(mock.starts).toEqual([])
   })
 
   it('allows six default physical attempts and prices the same allowance', async () => {

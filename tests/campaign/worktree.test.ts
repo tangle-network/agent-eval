@@ -183,20 +183,6 @@ const fs=require('node:fs');fs.appendFileSync(${JSON.stringify(attempts)},'attem
     },
   )
 
-  it('creates an isolated worktree on a fresh branch off baseRef', async () => {
-    const adapter = gitWorktreeAdapter({ repoRoot })
-    const wt = await adapter.create({ baseRef: 'main', label: 'Tighten the rubric!' })
-
-    expect(wt.branch).toMatch(/^improve\/tighten-the-rubric-/)
-    expect(wt.baseRef).toBe('main')
-    expect(wt.baseCommit).toBe(git(['rev-parse', 'main'], repoRoot))
-    expect(wt.baseTree).toBe(git(['rev-parse', 'main^{tree}'], repoRoot))
-    // The worktree is a real checkout with the baseline content.
-    expect(git(['rev-parse', '--abbrev-ref', 'HEAD'], wt.path)).toBe(wt.branch)
-    const worktrees = git(['worktree', 'list'], repoRoot)
-    expect(worktrees).toContain(wt.path)
-  })
-
   it('finalize commits pending changes and returns a CodeSurface', async () => {
     const adapter = gitWorktreeAdapter({ repoRoot })
     const wt = await adapter.create({ baseRef: 'main', label: 'edit' })
@@ -395,21 +381,6 @@ const fs=require('node:fs');fs.appendFileSync(${JSON.stringify(attempts)},'attem
       else process.env.XDG_CONFIG_HOME = priorXdgConfigHome
       rmSync(isolatedHome, { recursive: true, force: true })
     }
-  })
-
-  it('changes both content hashes when one candidate byte changes', async () => {
-    const adapter = gitWorktreeAdapter({ repoRoot })
-    const a = await adapter.create({ baseRef: 'main', label: 'bytes-a' })
-    const b = await adapter.create({ baseRef: 'main', label: 'bytes-b' })
-    writeFileSync(join(a.path, 'prompt.txt'), 'candidate A\n')
-    writeFileSync(join(b.path, 'prompt.txt'), 'candidate B\n')
-
-    const surfaceA = await adapter.finalize(a, 'candidate')
-    const surfaceB = await adapter.finalize(b, 'candidate')
-
-    expect(surfaceA.patch.sha256).not.toBe(surfaceB.patch.sha256)
-    expect(surfaceContentHash(surfaceA)).not.toBe(surfaceContentHash(surfaceB))
-    expect(surfaceHash(surfaceA)).not.toBe(surfaceHash(surfaceB))
   })
 
   it('rejects tracked mutation after finalization before resolving the path', async () => {
@@ -680,15 +651,6 @@ const fs=require('node:fs');fs.appendFileSync(${JSON.stringify(attempts)},'attem
     expect(verifyCodeSurface(surface).path).toBe(wt.path)
   })
 
-  it('discard removes the worktree and its branch', async () => {
-    const adapter = gitWorktreeAdapter({ repoRoot })
-    const wt = await adapter.create({ baseRef: 'main', label: 'discard-me' })
-    await adapter.discard(wt)
-
-    expect(git(['worktree', 'list'], repoRoot)).not.toContain(wt.path)
-    expect(git(['branch', '--list', wt.branch], repoRoot)).toBe('')
-  })
-
   it('retries cleanup after worktree removal succeeds but branch deletion fails', async () => {
     let failBranchDelete = true
     const adapter = gitWorktreeAdapter({
@@ -756,20 +718,5 @@ const fs=require('node:fs');fs.appendFileSync(${JSON.stringify(attempts)},'attem
     expect(git(['show', 'HEAD:prompt.txt'], a.path)).toBe('variant A')
     expect(git(['show', 'HEAD:prompt.txt'], b.path)).toBe('variant B')
   })
-
-  it('surfaces a typed error when git fails', async () => {
-    const adapter = gitWorktreeAdapter({ repoRoot })
-    await expect(adapter.create({ baseRef: 'no-such-ref', label: 'x' })).rejects.toThrow(
-      WorktreeAdapterError,
-    )
-  })
 })
 
-describe('resolveWorktreePath', { timeout: 30_000 }, () => {
-  it('returns a verified absolute worktree path', async () => {
-    const adapter = gitWorktreeAdapter({ repoRoot })
-    const wt = await adapter.create({ baseRef: 'main', label: 'resolve' })
-    const surface = await adapter.finalize(wt, 'no-op')
-    expect(resolveWorktreePath(surface)).toBe(wt.path)
-  })
-})

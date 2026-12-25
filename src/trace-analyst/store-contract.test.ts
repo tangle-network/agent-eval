@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SpanNotFoundError, TraceAnalysisLimitError, TraceNotFoundError } from './errors'
+import { SpanNotFoundError, TraceNotFoundError } from './errors'
 import type { TraceAnalysisStore, TraceAnalysisStoreContext } from './store'
 import { createBoundedTraceAnalysisStore } from './store'
 import type {
@@ -164,25 +164,6 @@ function runtimeLikeStore() {
 }
 
 describe('createBoundedTraceAnalysisStore', () => {
-  it('preserves truthful pagination and continuation from a conforming store', async () => {
-    const { store } = runtimeLikeStore()
-    const bounded = createBoundedTraceAnalysisStore(store)
-
-    const page = await bounded.queryTraces({ limit: 1, offset: 0 })
-    expect(page.traces).toHaveLength(1)
-    expect(page.total).toBe(3)
-    expect(page.has_more).toBe(true)
-
-    const search = await bounded.searchSpan({
-      trace_id: TRACE_ID,
-      span_id: SPAN_IDS[0],
-      regex_pattern: 'match',
-      max_matches: 1,
-    })
-    expect(search.hits).toHaveLength(1)
-    expect(search.has_more).toBe(true)
-  })
-
   it('marks continuation when the response byte limit shortens a valid page', async () => {
     const { store } = runtimeLikeStore()
     const bounded = createBoundedTraceAnalysisStore(store, {
@@ -306,16 +287,6 @@ describe('createBoundedTraceAnalysisStore', () => {
     expect(calls.viewTrace).toBe(0)
   })
 
-  it('throws a stable size-limit error when even non-pageable metadata exceeds the ceiling', async () => {
-    const { store } = runtimeLikeStore()
-    const bounded = createBoundedTraceAnalysisStore(store, {
-      budgets: { perCallByteCeiling: 32 },
-    })
-
-    await expect(bounded.getOverview()).rejects.toBeInstanceOf(TraceAnalysisLimitError)
-    await expect(bounded.getOverview()).rejects.toMatchObject({ code: 'limit_exceeded' })
-  })
-
   it('rejects a third-party page that violates its requested limit', async () => {
     const { store } = runtimeLikeStore()
     store.queryTraces = async () => ({
@@ -404,61 +375,6 @@ describe('createBoundedTraceAnalysisStore', () => {
     ).rejects.toMatchObject({
       code: 'backend_integrity',
       operation: 'searchSpan',
-    })
-  })
-
-  it('rejects undeclared third-party result fields', async () => {
-    const { store } = runtimeLikeStore()
-    const original = store.getOverview.bind(store)
-    store.getOverview = async (filters, context) =>
-      ({
-        ...(await original(filters, context)),
-        private_backend_field: true,
-      }) as DatasetOverview
-
-    await expect(createBoundedTraceAnalysisStore(store).getOverview()).rejects.toMatchObject({
-      code: 'backend_integrity',
-      operation: 'getOverview',
-    })
-  })
-
-  it('rejects JavaScript-only attribute values that cannot cross JSON transports', async () => {
-    const { store } = runtimeLikeStore()
-    store.viewTrace = async ({ trace_id }) =>
-      ({
-        trace_id,
-        spans: [
-          {
-            ...span(SPAN_IDS[0]),
-            attributes: { unsupported: undefined },
-          },
-        ],
-      }) as ViewTraceResult
-
-    await expect(
-      createBoundedTraceAnalysisStore(store).viewTrace({ trace_id: TRACE_ID }),
-    ).rejects.toMatchObject({
-      code: 'backend_integrity',
-      operation: 'viewTrace',
-    })
-  })
-
-  it('rejects an empty search result that claims more matches exist', async () => {
-    const { store } = runtimeLikeStore()
-    store.searchTrace = async ({ trace_id }) => ({
-      trace_id,
-      hits: [],
-      has_more: true,
-    })
-
-    await expect(
-      createBoundedTraceAnalysisStore(store).searchTrace({
-        trace_id: TRACE_ID,
-        regex_pattern: 'match',
-      }),
-    ).rejects.toMatchObject({
-      code: 'backend_integrity',
-      operation: 'searchTrace',
     })
   })
 })

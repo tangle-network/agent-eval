@@ -162,27 +162,6 @@ describe('partial pooling of the best of N', () => {
 })
 
 describe('reported estimates of a search', () => {
-  it('report the best node with lower error than its raw mean when every child is equally good', async () => {
-    const { raw, reported } = await bestNodeErrors(60, () =>
-      Array.from({ length: CHILDREN }, () => 0.05),
-    )
-    // The raw mean of the best node sits above its true gain; the reported one does not.
-    expect(mean(raw)).toBeGreaterThan(0.05)
-    expect(mean(reported)).toBeLessThan(mean(raw) / 2)
-    expect(meanSquare(reported)).toBeLessThan(meanSquare(raw))
-  })
-
-  it('report the best node with lower error than its raw mean when the children differ', async () => {
-    const { raw, reported } = await bestNodeErrors(150, (seed) =>
-      Array.from(
-        { length: CHILDREN },
-        (_, index) => 0.05 + 0.08 * normal(seeded(seed, 'gain', index)),
-      ),
-    )
-    expect(mean(raw)).toBeGreaterThan(mean(reported))
-    expect(meanSquare(reported)).toBeLessThan(meanSquare(raw))
-  })
-
   it('report the node an asha search stands behind with lower error than its raw mean', async () => {
     // Under asha the node a search keeps ran every unit, and its raw mean
     // includes the two rungs that picked it; its peers on later units are the

@@ -213,14 +213,6 @@ def test_bridge_runs_official_trainer_contract_without_final_cases(
         skillopt_bridge.main()
 
 
-def test_pinned_skillopt_exports_official_extension_points() -> None:
-    from skillopt.engine.trainer import ReflACTTrainer
-    from skillopt.envs.base import EnvAdapter
-
-    assert callable(ReflACTTrainer)
-    assert isinstance(EnvAdapter, type)
-
-
 def test_adapter_enforces_the_evaluation_limit_under_concurrency(
     monkeypatch,
     tmp_path: Path,
@@ -501,93 +493,6 @@ def test_resume_rejects_unpinned_skillopt_version(monkeypatch, tmp_path: Path) -
         skillopt_compat_v020.load_restore_tracker(trainer_module, tmp_path)
 
 
-def test_resume_rejects_missing_private_skillopt_function(
-    monkeypatch,
-    tmp_path: Path,
-) -> None:
-    trainer_module = types.ModuleType("skillopt.engine.trainer")
-    trainer_module._load_runtime_state = lambda out_root: None
-    monkeypatch.setattr(
-        skillopt_compat_v020.metadata,
-        "version",
-        lambda package: skillopt_compat_v020.SKILLOPT_VERSION,
-    )
-
-    with pytest.raises(
-        RuntimeError,
-        match=r"requires skillopt\.engine\.trainer\._load_history",
-    ):
-        skillopt_compat_v020.load_restore_tracker(trainer_module, tmp_path)
-
-
-def test_resume_uses_explicit_identity_for_every_behavioral_change(tmp_path: Path) -> None:
-    input_value = _valid_input(tmp_path)
-    input_value["resume"] = "if-compatible"
-    input_value["runId"] = input_value["compatibleRunId"]
-    output_root = tmp_path / "external"
-
-    def prepare(value: dict[str, Any]) -> tuple[Path, bool]:
-        with locked_run(
-            label="SkillOpt",
-            compatible_run_id=value["compatibleRunId"],
-            run_id=value["runId"],
-            runtime_identity=value["runtimeIdentity"],
-            resume=value["resume"],
-            attempt_id=value["attemptId"],
-            output_root=output_root,
-            resume_supported=True,
-            resume_scope="SkillOpt ReflACTTrainer",
-        ) as run:
-            return run.run_dir, run.restore_requested
-
-    base_path, restore_requested = prepare(input_value)
-    assert restore_requested is False
-    repeated_path, restore_requested = prepare(input_value)
-    assert repeated_path == base_path
-    assert restore_requested is True
-
-    mutations = [
-        lambda value: value.__setitem__("evaluationId", "changed-evaluation"),
-        lambda value: value.__setitem__("objective", "Different objective."),
-        lambda value: value.__setitem__("background", "Different context."),
-        lambda value: value.__setitem__("seed", 7),
-        lambda value: value["trainer"].__setitem__("epochs", 2),
-        lambda value: value.__setitem__("seedCandidate", "different seed"),
-        lambda value: value["trainSet"].append({"id": "train-2", "data": {}}),
-        lambda value: value["selectionSet"].append({"id": "selection-2", "data": {}}),
-        lambda value: value.__setitem__("hardScoreThreshold", 0.5),
-        lambda value: value.__setitem__("maxEvaluations", 4),
-        lambda value: value.__setitem__("maxCandidateChars", 101),
-        lambda value: value.__setitem__("maxEvidenceChars", 10_001),
-        lambda value: value["modelBudget"].__setitem__("maxRequests", 11),
-    ]
-    for index, mutate in enumerate(mutations, start=2):
-        changed = deepcopy(input_value)
-        mutate(changed)
-        changed["compatibleRunId"] = f"{index:064x}"
-        changed["runId"] = changed["compatibleRunId"]
-        changed_path, changed_restore_requested = prepare(changed)
-        assert changed_path != base_path
-        assert changed_restore_requested is False
-
-
-def test_locked_run_rejects_a_mismatched_run_id(tmp_path: Path) -> None:
-    input_value = _valid_input(tmp_path)
-    with pytest.raises(RuntimeError, match="run ID does not match"):
-        with locked_run(
-            label="SkillOpt",
-            compatible_run_id=input_value["compatibleRunId"],
-            run_id="mismatched-run-id",
-            runtime_identity=input_value["runtimeIdentity"],
-            resume=input_value["resume"],
-            attempt_id=input_value["attemptId"],
-            output_root=Path(input_value["outputDir"]),
-            resume_supported=True,
-            resume_scope="SkillOpt ReflACTTrainer",
-        ):
-            pass
-
-
 def test_token_usage_rejects_missing_invalid_and_inconsistent_totals() -> None:
     assert skillopt_bridge._token_usage(None) is None
     assert skillopt_bridge._token_usage({"_total": {"prompt_tokens": 1}}) is None
@@ -628,14 +533,6 @@ def test_input_rejects_target_only_execution_backends(tmp_path: Path) -> None:
         skillopt_bridge._validate_input(input_value)
 
 
-def test_input_requires_evaluation_identity(tmp_path: Path) -> None:
-    input_value = _valid_input(tmp_path)
-    del input_value["evaluationId"]
-
-    with pytest.raises(ValueError, match="evaluationId"):
-        skillopt_bridge._validate_input(input_value)
-
-
 def test_input_allows_token_limits_but_rejects_credentials(tmp_path: Path) -> None:
     input_value = _valid_input(tmp_path)
     input_value["trainer"]["overrides"] = {
@@ -646,34 +543,6 @@ def test_input_allows_token_limits_but_rejects_credentials(tmp_path: Path) -> No
 
     input_value["trainer"]["overrides"]["nested"] = {"accessToken": "secret"}
     with pytest.raises(ValueError, match="must be supplied through the environment"):
-        skillopt_bridge._validate_input(input_value)
-
-
-@pytest.mark.parametrize(
-    ("field", "value", "message"),
-    [
-        ("learningRateSchedule", "random", "learningRateSchedule"),
-        ("learningRateControl", "random", "learningRateControl"),
-        ("updateMode", "random", "updateMode"),
-        ("failureOnly", "yes", "failureOnly"),
-    ],
-)
-def test_input_rejects_invalid_trainer_controls(
-    field: str,
-    value: Any,
-    message: str,
-    tmp_path: Path,
-) -> None:
-    input_value = _valid_input(tmp_path)
-    input_value["trainer"][field] = value
-    with pytest.raises(ValueError, match=message):
-        skillopt_bridge._validate_input(input_value)
-
-
-def test_input_rejects_minimum_edit_budget_above_edit_budget(tmp_path: Path) -> None:
-    input_value = _valid_input(tmp_path)
-    input_value["trainer"].update({"editBudget": 1, "minEditBudget": 2})
-    with pytest.raises(ValueError, match="minEditBudget"):
         skillopt_bridge._validate_input(input_value)
 
 

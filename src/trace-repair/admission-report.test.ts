@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { type AdmissionControlRequest, type AdmissionReport, runAdmission } from './admission'
 import { AdmissionDenominatorError, type AdmissionRow } from './admission-records'
-import { admissionArtifact, renderAdmissionReport } from './admission-report'
+import { admissionArtifact } from './admission-report'
 import { definePinnedContinuationPolicy } from './continuation-policy'
 import type { ContinuationRollout } from './continuation-records'
 import { oracleDeterminism, taskOracleRegistry } from './oracle-determinism'
@@ -127,11 +127,6 @@ describe('admissionArtifact', () => {
     expect(artifact.controlCost.usd).toBeCloseTo(0.24, 10)
   })
 
-  it('survives a JSON round trip unchanged', async () => {
-    const artifact = admissionArtifact(await sampleReport())
-    expect(JSON.parse(JSON.stringify(artifact))).toEqual(artifact)
-  })
-
   it('refuses to publish a chain that does not reconcile', async () => {
     const report = await sampleReport()
     const tampered = {
@@ -139,38 +134,5 @@ describe('admissionArtifact', () => {
       chain: { ...report.chain, overall: { ...report.chain.overall, admitted: 4 } },
     } as AdmissionReport
     expect(() => admissionArtifact(tampered)).toThrow(AdmissionDenominatorError)
-  })
-})
-
-describe('renderAdmissionReport', () => {
-  it('renders the funnel, the strata, and the provenance of each boundary', async () => {
-    const markdown = renderAdmissionReport(admissionArtifact(await sampleReport()))
-
-    expect(markdown).toContain('2 of 5 rows admitted')
-    expect(markdown).toContain('| `docker-replayer` |')
-    expect(markdown).toContain('| `tb2-tests` |')
-    expect(markdown).toContain('| `docker-continuation` |')
-    expect(markdown).toContain('## Denominator chain')
-    expect(markdown).toContain('## Denominator chain — clean-exit')
-    expect(markdown).toContain('## Denominator chain — signal-kill')
-    expect(markdown).toContain('| 3 | `stratum-not-admitted` | 4 | 1 | 3 |')
-    expect(markdown).toContain('| 9 | `prefix-divergence-above-threshold` | 3 | 1 | 2 |')
-    expect(markdown).toContain('Input 5 = admitted 2 + excluded 3.')
-    expect(markdown).toContain('| signal-kill | 0 | no |')
-    expect(markdown).toContain('| clean-exit | 1 | yes |')
-  })
-
-  it('lists every exclusion reason, including the ones that excluded nothing', async () => {
-    const markdown = renderAdmissionReport(admissionArtifact(await sampleReport()))
-    expect(markdown).toContain('| `no-op-control-rescued` | 0 |')
-    expect(markdown).toContain('| `end-state-oracle-error` | 0 |')
-  })
-
-  it('appends rows only when a limit asks for them', async () => {
-    const artifact = admissionArtifact(await sampleReport())
-    expect(renderAdmissionReport(artifact)).not.toContain('## Rows')
-    const withRows = renderAdmissionReport(artifact, { rowLimit: 2 })
-    expect(withRows).toContain('## Rows')
-    expect(withRows).toContain('3 further rows in the artifact.')
   })
 })

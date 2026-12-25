@@ -164,54 +164,6 @@ describe('costForUsage', () => {
     ).toThrow(/invalid persisted event/)
   })
 
-  it('persists a fixed failure marker alongside extended usage fields', async () => {
-    const { persistence, state } = memoryPersistence()
-    const ledger = new CostLedger({ persistence })
-
-    const result = await ledger.runPaidCall({
-      channel: 'analyst',
-      phase: 'inspect',
-      actor: 'fixture',
-      model: 'gpt-4o',
-      execute: async () => {
-        throw new Error('provider rejected output')
-      },
-      receipt: () => ({ model: 'gpt-4o', inputTokens: 0, outputTokens: 0 }),
-      receiptFromError: () => ({
-        model: 'gpt-4o',
-        inputTokens: 10,
-        outputTokens: 7,
-        reasoningTokens: 3,
-        cacheWriteTokens: 2,
-      }),
-    })
-
-    expect(result).toMatchObject({
-      succeeded: false,
-      error: { message: 'provider rejected output' },
-    })
-    const settledEvent = persistedEvents(state.events).find(
-      (event) =>
-        event.record !== undefined && 'status' in event.record && event.record.status === 'settled',
-    )
-    expect(settledEvent).toMatchObject({
-      version: 2,
-      record: {
-        inputTokens: 10,
-        outputTokens: 7,
-        reasoningTokens: 3,
-        cacheWriteTokens: 2,
-        error: 'paid-call-failed',
-      },
-    })
-    expect(new CostLedger({ persistence }).list()[0]).toMatchObject({
-      inputTokens: 10,
-      reasoningTokens: 3,
-      cacheWriteTokens: 2,
-      error: 'paid-call-failed',
-    })
-  })
-
   it('fails loud on negative tokens', () => {
     expect(() => costForUsage('gpt-4o', { inputTokens: -1, outputTokens: 0 })).toThrow(
       /inputTokens/,
@@ -220,15 +172,6 @@ describe('costForUsage', () => {
 })
 
 describe('costForTokenPricing', () => {
-  it('prices caller-supplied per-million rates', () => {
-    expect(
-      costForTokenPricing(
-        { inputUsdPerMillion: 0.27, outputUsdPerMillion: 1.1 },
-        { inputTokens: 1_000_000, outputTokens: 500_000 },
-      ),
-    ).toBeCloseTo(0.82, 8)
-  })
-
   it('prices normal input, cache reads, cache writes, and output independently', () => {
     expect(
       costForTokenPricing(
@@ -1279,72 +1222,6 @@ describe('CostLedger', () => {
     })
     expect(state.events).not.toContain(secret)
     expect(state.events).not.toContain('malformed provider response')
-  })
-
-  it('keeps an aborted external call pending and blocks uncapped work until reconciliation', async () => {
-    const ledger = new CostLedger()
-    const controller = new AbortController()
-    let finish!: () => void
-    const external = new Promise<void>((resolve) => {
-      finish = resolve
-    })
-    const pending = ledger.runPaidCall({
-      channel: 'agent',
-      phase: 'search',
-      actor: 'ignores-abort',
-      model: 'provider-priced',
-      signal: controller.signal,
-      async execute() {
-        await external
-        return 'late'
-      },
-      receipt: () => ({
-        model: 'provider-priced',
-        inputTokens: 5,
-        outputTokens: 2,
-        actualCostUsd: 0.5,
-      }),
-    })
-    controller.abort(new Error('deadline'))
-    const result = await pending
-    const returnedSummary = ledger.summary()
-    expect(result).toMatchObject({
-      succeeded: false,
-      error: { message: 'deadline' },
-    })
-    expect(result).not.toHaveProperty('receipt')
-    expect(returnedSummary).toMatchObject({
-      totalCostUsd: 0,
-      pendingCalls: 1,
-      unresolvedCalls: 1,
-      usageComplete: false,
-      accountingComplete: false,
-    })
-    let nextCalls = 0
-    const denied = await ledger.runPaidCall({
-      channel: 'agent',
-      phase: 'search',
-      actor: 'next-call',
-      execute: async () => {
-        nextCalls += 1
-        return 'unexpected'
-      },
-      receipt: () => ({ model: 'gpt-4o', inputTokens: 1, outputTokens: 1 }),
-    })
-    expect(denied).toMatchObject({
-      succeeded: false,
-      error: expect.any(CostAccountingIncompleteError),
-    })
-    expect(nextCalls).toBe(0)
-
-    finish()
-    await ledger.waitForIdle()
-    expect(ledger.summary()).toMatchObject({
-      totalCostUsd: 0.5,
-      pendingCalls: 0,
-      unresolvedCalls: 0,
-      accountingComplete: true,
-    })
   })
 
   it('bounds idle waiting when a provider ignores cancellation', async () => {

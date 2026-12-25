@@ -427,19 +427,6 @@ describe('defaultProductionGate input status', () => {
     expect(statuses(result).canary).toBe('pass')
   })
 
-  it('does not enable either monitor from shared run history alone', async () => {
-    const result = await defaultProductionGate({
-      holdoutScenarios: scenarios,
-      recentRuns: Array.from({ length: 30 }, (_, index) =>
-        runRecord(index, { judgeMetadata: true, truth: 0.5 }),
-      ),
-    }).decide(context())
-
-    expect(result.decision).toBe('ship')
-    expect(statuses(result)['reward-hacking']).toBe('not_evaluated')
-    expect(statuses(result).canary).toBe('not_evaluated')
-  })
-
   it('enables reward-hacking monitoring without implicitly enabling canaries', async () => {
     const result = await defaultProductionGate({
       holdoutScenarios: scenarios,

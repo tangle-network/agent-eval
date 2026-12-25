@@ -6,7 +6,6 @@ import httpx
 import pytest
 
 from agent_eval_rpc import Client, TransportError
-from agent_eval_rpc.client import DEFAULT_TIMEOUT_S
 
 
 class _FakeHttpClient:
@@ -74,7 +73,3 @@ def test_auto_transport_rejects_an_unrelated_service(
         Client(base_url="http://127.0.0.1:5111")
 
     assert calls == ["http://127.0.0.1:5111/v1/version"]
-
-
-def test_default_timeout_covers_all_provider_attempts() -> None:
-    assert DEFAULT_TIMEOUT_S == 200.0

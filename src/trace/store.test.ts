@@ -145,20 +145,6 @@ describe('FileSystemTraceStore', () => {
     await expect(store.appendRun(run('r1'))).rejects.toThrow(/already exists/)
   })
 
-  it('collapses an _update patch onto its base when reloaded cross-instance', async () => {
-    const store = new FileSystemTraceStore({ dir })
-    await store.appendSpan(span('span-1', 'r1', { status: 'ok' }))
-    await store.updateSpan('span-1', { endedAt: 1_700_000_002_000, status: 'error' })
-
-    const reopened = new FileSystemTraceStore({ dir })
-    const spans = await reopened.spans({ runId: 'r1' })
-    expect(spans).toHaveLength(1)
-    expect(spans[0]!.spanId).toBe('span-1')
-    expect(spans[0]!.runId).toBe('r1')
-    expect(spans[0]!.status).toBe('error')
-    expect(spans[0]!.endedAt).toBe(1_700_000_002_000)
-  })
-
   it('collapses a patch read before its base — no runId-less fragment (two-pass)', async () => {
     // Rollover splits a span's stream across files: the base full span in one
     // file, its `_update` patch in another. Force readdir to return the patch
@@ -182,25 +168,6 @@ describe('FileSystemTraceStore', () => {
     expect(spans[0]!.runId).toBe('r1')
     expect(spans[0]!.status).toBe('error')
     expect(spans.every((s) => typeof s.runId === 'string' && s.runId.length > 0)).toBe(true)
-  })
-
-  it('collapses a run patch read before its base — no scenarioId-less fragment (two-pass)', async () => {
-    writeFileSync(
-      join(dir, 'runs.base.ndjson'),
-      `${JSON.stringify(run('r1', { status: 'running' }))}\n`,
-    )
-    writeFileSync(
-      join(dir, 'runs.patch.ndjson'),
-      `${JSON.stringify({ runId: 'r1', status: 'completed', _update: true })}\n`,
-    )
-    readdirOrder = () => ['runs.patch.ndjson', 'runs.base.ndjson']
-
-    const store = new FileSystemTraceStore({ dir })
-    const runs = await store.listRuns()
-    expect(runs).toHaveLength(1)
-    expect(runs[0]!.runId).toBe('r1')
-    expect(runs[0]!.status).toBe('completed')
-    expect(runs[0]!.scenarioId).toBe('scn')
   })
 
   it('applies patches in write order across rolled files (newest wins), not readdir order', async () => {

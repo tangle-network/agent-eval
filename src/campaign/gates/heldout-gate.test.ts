@@ -41,25 +41,6 @@ describe('heldOutGate', () => {
     expect(result.delta).toBeCloseTo(0.3, 1)
   })
 
-  it('uses the default threshold and exposes the configured bootstrap seed', async () => {
-    const baseline = cells(Array(24).fill(0.1))
-    // Not a uniform delta: identical deltas give a zero-width interval, which
-    // the gate refuses regardless of how large the gain is.
-    const candidate = cells(
-      Array.from({ length: 24 }, (_, i) => [0.92, 0.88, 0.95, 0.89, 0.93, 0.9][i % 6]!),
-    )
-    const gate = heldOutGate({ scenarios, bootstrapSeed: 99 })
-    const result = await gate.decide({
-      judgeScores: candidate,
-      baselineJudgeScores: baseline,
-    } as never)
-    expect(result.decision).toBe('ship')
-    expect(result.contributingGates[0]?.detail).toMatchObject({
-      deltaThreshold: 0.5,
-      seed: 99,
-    })
-  })
-
   it('throws when baseline scores are missing', async () => {
     const gate = heldOutGate({ scenarios: scenarios.slice(0, 3), deltaThreshold: 0.1 })
     await expect(

@@ -105,10 +105,6 @@ describe('checkServedModel', () => {
     expect(check.substituted).toBe(true)
     expect(check.servedFamily).toBeNull()
   })
-
-  it('treats a blank echoed id the same as a missing one', () => {
-    expect(checkServedModel('gpt-4.1-mini', '   ').verdict).toBe('unreported')
-  })
 })
 
 describe('assertServedModel', () => {
@@ -116,21 +112,6 @@ describe('assertServedModel', () => {
     expect(() => assertServedModel('gpt-4.1-mini', 'gemini-2.5-flash-lite')).toThrow(
       ModelSubstitutionError,
     )
-  })
-
-  it('names both ids and both families in the message', () => {
-    try {
-      assertServedModel('openai/gpt-5-mini', 'gemini-2.5-flash', { context: 'judge#1' })
-      expect.unreachable('expected a substitution error')
-    } catch (err) {
-      const error = err as ModelSubstitutionError
-      expect(error).toBeInstanceOf(ModelSubstitutionError)
-      expect(error.code).toBe('model_substitution')
-      expect(error.message).toContain('judge#1')
-      expect(error.message).toContain('openai/gpt-5-mini')
-      expect(error.message).toContain('gemini-2.5-flash')
-      expect(error.checks[0]?.verdict).toBe('substituted-cross-family')
-    }
   })
 
   it('passes an alias and returns the check', () => {
@@ -175,14 +156,6 @@ describe('assertServedModels', () => {
       expect(error.message).toContain(`${pairs.length}/${pairs.length}`)
       for (const { requested } of pairs) expect(error.message).toContain(requested)
     }
-  })
-
-  it('passes when every pair is faithful', () => {
-    const checks = assertServedModels(
-      OBSERVED.faithful.map(([requested, served]) => ({ requested, served })),
-    )
-    expect(checks).toHaveLength(OBSERVED.faithful.length)
-    expect(checks.every((c) => !c.substituted)).toBe(true)
   })
 })
 

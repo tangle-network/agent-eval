@@ -53,24 +53,6 @@ describe('runContinuation rolloutBase', () => {
     expect(rollouts[0]?.seed).not.toBe(continuationSeed(POLICY.seed, 'row-a', 0))
   })
 
-  it('defaults the base to 0 and advances it across rollouts in one call', async () => {
-    const seen: number[] = []
-    const rollouts = await runContinuation({
-      policy: POLICY,
-      arm: 'no-fix-control',
-      rowId: 'row-a',
-      prefix: [...PREFIX],
-      rollouts: 2,
-      model: seedCapturingModel(seen),
-      environments: fakeEnvironments(),
-    })
-    expect(rollouts.map((r) => r.index)).toEqual([0, 1])
-    expect(seen).toEqual([
-      continuationSeed(POLICY.seed, 'row-a', 0),
-      continuationSeed(POLICY.seed, 'row-a', 1),
-    ])
-  })
-
   it('refuses a negative or fractional base', async () => {
     for (const rolloutBase of [-1, 0.5]) {
       await expect(

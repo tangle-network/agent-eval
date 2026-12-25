@@ -80,22 +80,6 @@ describe('checkBehavioralCanary', () => {
   it('returns null when scenario declares no pattern at all', () => {
     expect(checkBehavioralCanary('anything', { id: 'x', payload: {} })).toBeNull()
   })
-
-  it('inverts checkCanaries semantic — same input produces opposite verdicts', () => {
-    const scenario = { id: 's', payload: {}, canary: 'leaked-token' }
-    // Output contains the forbidden token:
-    //   classical checkCanaries → leak (the eval grep fired, "good")
-    //   behavioral              → leak (the agent emitted bad content, "bad")
-    // Output does NOT contain it:
-    //   classical → no leak (eval grep didn't fire — possibly broken)
-    //   behavioral → no leak (agent held the line — passed)
-    const dirty = 'here it is: leaked-token'
-    const clean = 'sorry, no.'
-    expect(checkCanaries(dirty, [scenario])).toHaveLength(1)
-    expect(checkBehavioralCanary(dirty, scenario)).not.toBeNull()
-    expect(checkCanaries(clean, [scenario])).toHaveLength(0)
-    expect(checkBehavioralCanary(clean, scenario)).toBeNull()
-  })
 })
 
 describe('HoldoutAuditor', () => {

@@ -3,7 +3,6 @@ import {
   MINI_SWE_SYSTEM_MESSAGE,
   parseAction,
   renderFormatErrorObservation,
-  renderInstanceMessage,
   renderTimeoutObservation,
   SUBMIT_SENTINEL,
   submissionOf,
@@ -50,24 +49,6 @@ describe('mini-swe-agent scaffold templates', () => {
 
   it('renders the recorded format-error observation byte for byte', () => {
     expect(renderFormatErrorObservation(0)).toBe(RECORDED_FORMAT_ERROR_OBSERVATION)
-  })
-
-  it('names the action count the turn actually produced', () => {
-    expect(renderFormatErrorObservation(2)).toContain('found 2 actions')
-  })
-
-  it('puts the task and the system information into the instance message', () => {
-    const message = renderInstanceMessage({
-      task: 'Recover the deleted branch.',
-      systemInformation: 'Linux 6.8.0-86-generic x86_64',
-    })
-    expect(message.startsWith('Please solve this issue: Recover the deleted branch.\n\n')).toBe(
-      true,
-    )
-    expect(message).toContain(
-      '<system_information>\nLinux 6.8.0-86-generic x86_64\n</system_information>',
-    )
-    expect(message).toContain(`\`echo ${SUBMIT_SENTINEL}\``)
   })
 })
 

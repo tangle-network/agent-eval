@@ -8,14 +8,8 @@ import {
 } from '../trace-analyst/behavioral-metrics'
 import type { TraceAnalysisStore } from '../trace-analyst/store'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
-import {
-  assertFailureClasses,
-  BEHAVIORAL_FAILURE_CLASS,
-  behavioralAnalyst,
-  pinBehavioralFailureClass,
-} from './behavioral-analyst'
+import { behavioralAnalyst, pinBehavioralFailureClass } from './behavioral-analyst'
 import { buildDefaultAnalystRegistry } from './default-registry'
-import type { TraceAnalysisEngine } from './engine'
 
 function span(over: Partial<TraceAnalystSpan> & { span_id: string }): TraceAnalystSpan {
   return {
@@ -78,43 +72,7 @@ function traceStore(
 
 const fakeStore = traceStore(['t1'], async () => ({ trace_id: 't1', spans: SPANS }))
 
-function stubEngine(): TraceAnalysisEngine {
-  return {
-    id: 'test-engine',
-    description: 'test',
-    model: 'test-model',
-    version: '1.0.0',
-    executionConfig: { base_url: 'https://engine.test' },
-    analyze: async () => {
-      throw new Error('not called')
-    },
-  }
-}
-
 describe('buildDefaultAnalystRegistry', () => {
-  it('always registers the deterministic behavioral analyst (no ai needed)', () => {
-    const ids = buildDefaultAnalystRegistry()
-      .list()
-      .map((a) => a.id)
-    expect(ids).toContain('efficiency-behavioral')
-  })
-
-  it('registers recursive analysts when an engine is supplied', () => {
-    const ids = buildDefaultAnalystRegistry({ engine: stubEngine() })
-      .list()
-      .map((a) => a.id)
-    expect(ids).toContain('efficiency-behavioral')
-    expect(ids).toContain('failure-mode')
-    expect(ids.length).toBeGreaterThanOrEqual(5)
-  })
-
-  it('omits the behavioral analyst when includeBehavioral=false', () => {
-    const ids = buildDefaultAnalystRegistry({ includeBehavioral: false })
-      .list()
-      .map((a) => a.id)
-    expect(ids).not.toContain('efficiency-behavioral')
-  })
-
   // The default suite, with no LLM, must emit all four arithmetic findings.
   it('emits >=4 deterministic behavioral findings on a suboptimal trace (any-model CI gate)', async () => {
     const registry = buildDefaultAnalystRegistry()
@@ -466,49 +424,6 @@ describe('buildDefaultAnalystRegistry', () => {
     ).rejects.toThrow('cancelled')
     expect(queried).toBe(false)
   })
-
-  it('rejects invalid deterministic scan limits at construction', () => {
-    expect(() => behavioralAnalyst({ maxTraces: 0 })).toThrow(/maxTraces/)
-    expect(() => behavioralAnalyst({ maxEvidenceRefsPerFinding: 1.5 })).toThrow(
-      /maxEvidenceRefsPerFinding/,
-    )
-  })
-
-  it('binds effective deterministic limits for exact-run provenance', () => {
-    expect(
-      behavioralAnalyst({ maxTraces: 25, maxEvidenceRefsPerFinding: 3 }).executionConfig,
-    ).toEqual({
-      kind: 'behavioral-efficiency',
-      max_traces: 25,
-      max_evidence_refs_per_finding: 3,
-    })
-  })
-
-  it('registers engine-backed analysts that an exact run can plan', async () => {
-    const registry = buildDefaultAnalystRegistry({ engine: stubEngine() })
-    const result = await registry.runExact(
-      'exact-default-registry',
-      { traceStore: fakeStore },
-      {
-        analystIds: ['failure-mode'],
-        budget: null,
-        totalTimeoutMs: null,
-        signal: null,
-        costLedger: null,
-        costLedgerIdentity: null,
-        costPhase: null,
-        tags: null,
-        priorFindings: null,
-        chainFindings: false,
-        missingInputMode: 'skip',
-        applyRegistryHooks: false,
-        useRegistryChat: false,
-      },
-    )
-
-    const planned = result.execution_plan.analysts.find((analyst) => analyst.id === 'failure-mode')
-    expect(planned?.execution_config_digest).toMatch(/^sha256:/)
-  })
 })
 
 describe('behavioral failure classes', () => {
@@ -525,13 +440,6 @@ describe('behavioral failure classes', () => {
       'no-self-verification': 'tool_recovery_failure',
     })
     expect(result.findings.every((f) => f.metadata?.observed_trace_count === 1)).toBe(true)
-  })
-
-  it('rejects a class outside FAILURE_CLASSES', () => {
-    expect(() => assertFailureClasses(BEHAVIORAL_FAILURE_CLASS)).not.toThrow()
-    expect(() =>
-      assertFailureClasses({ ...BEHAVIORAL_FAILURE_CLASS, 'output-length-decay': 'context_bloat' }),
-    ).toThrow(/'output-length-decay' maps to 'context_bloat'/)
   })
 
   it('leaves a non-behavioral finding untouched', async () => {

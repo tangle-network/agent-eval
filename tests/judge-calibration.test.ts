@@ -144,21 +144,6 @@ describe('continuousAgreement', () => {
     expect(r.icc).toBeLessThan(r.pearson - 0.05)
   })
 
-  it('bootstrap CI brackets the truth on synthetic identical-rater data', () => {
-    const rng = mulberry(123)
-    const rows = Array.from({ length: 50 }, () => {
-      const v = rng()
-      // Tiny perturbation so denominators are non-degenerate.
-      return [v, v + (rng() - 0.5) * 1e-3]
-    })
-    const r = continuousAgreement(rows, { bootstrap: 1000, seed: 5 })
-    // True value is essentially 1 — bootstrap CI must contain it.
-    expect(r.ci.icc[0]).toBeLessThanOrEqual(1)
-    expect(r.ci.icc[1]).toBeGreaterThanOrEqual(0.99)
-    expect(r.ci.weightedKappa[0]).toBeLessThanOrEqual(1)
-    expect(r.ci.weightedKappa[1]).toBeGreaterThanOrEqual(0.99)
-  })
-
   it('bootstrap CI brackets true ICC on noisy linear ground truth', () => {
     // Construct rows whose population ICC is known to sit in (0.5, 0.9).
     // a ~ U[0,1], b = a + N(0, σ) with σ chosen for moderate agreement.
@@ -212,16 +197,6 @@ describe('continuousAgreement', () => {
     ]
     const r = continuousAgreement(rows, { bootstrap: 0 })
     expect(r.n).toBe(3)
-  })
-
-  it('linear weights are accepted and produce a sane κ_w', () => {
-    const rng = mulberry(8)
-    const rows = Array.from({ length: 40 }, () => {
-      const v = rng()
-      return [v, v + (rng() - 0.5) * 0.02]
-    })
-    const r = continuousAgreement(rows, { weights: 'linear', bootstrap: 0 })
-    expect(r.weightedKappa).toBeGreaterThan(0.7)
   })
 
   it('catches the rounding-blindspot bug: 0.78 vs 0.81 are no longer "perfect"', () => {

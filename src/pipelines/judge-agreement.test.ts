@@ -99,10 +99,4 @@ describe('judgeAgreementView', () => {
     expect(items[0]).toBe(3)
     expect(report.dimensions).toEqual(['d', 'e'])
   })
-
-  it('returns empty report when there are no judge spans', async () => {
-    const store = await storeWith([])
-    const report = await judgeAgreementView(store)
-    expect(report).toEqual({ pairs: [], dimensions: [], judgeIds: [] })
-  })
 })

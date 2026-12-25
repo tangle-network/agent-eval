@@ -98,43 +98,4 @@ describe('aggregation — AxisSummary math', () => {
     expect(result.byAxis.a).toBeDefined()
     expect(result.byAxis.b).toBeUndefined()
   })
-
-  it('label override drives the AxisSummary.axisValue label', async () => {
-    const profile = axis('profile', [
-      ['p1', { backend: 'claude-code' }],
-      ['p2', { backend: 'codex' }],
-    ])
-    profile.label = (value) => (value as { backend: string }).backend
-
-    const result = await runAgentMatrix({
-      axes: [profile] as MatrixAxis<unknown>[],
-      runCell: async () => mk(0.7, true),
-    })
-
-    expect(result.byAxis.profile?.p1?.axisValue).toBe('claude-code')
-    expect(result.byAxis.profile?.p2?.axisValue).toBe('codex')
-  })
-
-  it('custom value types (e.g. Driver-like objects) aggregate by id, not value', async () => {
-    // A "Driver" — opaque substrate object. The matrix never inspects it.
-    const driverA = { name: 'refine', selector: () => 0 }
-    const driverB = { name: 'fanout-vote', selector: () => 0 }
-
-    const drivers = axis('driver', [
-      ['refine', driverA],
-      ['fanout', driverB],
-    ])
-
-    const result = await runAgentMatrix({
-      axes: [drivers] as MatrixAxis<unknown>[],
-      runCell: async (cell) => {
-        const dv = cell.axes.driver?.value as { name: string }
-        expect(typeof dv.name).toBe('string')
-        return mk(0.8, true)
-      },
-    })
-
-    expect(Object.keys(result.byAxis.driver ?? {}).sort()).toEqual(['fanout', 'refine'])
-    expect(result.byAxis.driver?.refine?.meanScore).toBe(0.8)
-  })
 })

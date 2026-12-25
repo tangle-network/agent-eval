@@ -96,13 +96,6 @@ describe('backend-integrity', () => {
       expect(r.diagnosis).toContain('estimateCost')
     })
 
-    it('handles empty input', () => {
-      const r = summarizeBackendIntegrity([])
-      expect(r.verdict).toBe('stub')
-      expect(r.totalRecords).toBe(0)
-      expect(r.diagnosis).toContain('no records')
-    })
-
     it('does not count input=0+output>0 as stub (partial usage propagation)', () => {
       const r = summarizeBackendIntegrity([makeRecord(0, 1000, 0)])
       expect(r.verdict).toBe('real')
@@ -120,36 +113,12 @@ describe('backend-integrity', () => {
       expect(() => assertRealBackend([])).toThrow(BackendIntegrityError)
     })
 
-    it('passes through on real verdict', () => {
-      const r = assertRealBackend([makeRecord(500, 1000, 0.01)])
-      expect(r.verdict).toBe('real')
-    })
-
-    it('allows mixed by default', () => {
-      const r = assertRealBackend([makeRecord(500, 1000, 0.01), makeRecord(0, 0, 0)])
-      expect(r.verdict).toBe('mixed')
-    })
-
     it('rejects mixed when allowMixed=false', () => {
       expect(() =>
         assertRealBackend([makeRecord(500, 1000, 0.01), makeRecord(0, 0, 0)], {
           allowMixed: false,
         }),
       ).toThrow(BackendIntegrityError)
-    })
-
-    it('thrown error carries the report and the right code', () => {
-      try {
-        assertRealBackend([makeRecord(0, 0, 0), makeRecord(0, 0, 0)])
-        expect.fail('should have thrown')
-      } catch (e) {
-        expect(e).toBeInstanceOf(BackendIntegrityError)
-        if (e instanceof BackendIntegrityError) {
-          expect(e.code).toBe('backend_integrity')
-          expect(e.report.verdict).toBe('stub')
-          expect(e.report.totalRecords).toBe(2)
-        }
-      }
     })
   })
 

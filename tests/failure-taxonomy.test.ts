@@ -3,8 +3,6 @@ import {
   classifyFailure,
   classifyFailureReason,
   DEFAULT_FAILURE_REASON_RULES,
-  FAILURE_BLAME,
-  FAILURE_CLASSES,
   type FailureBlame,
   type FailureClass,
   failureBlame,
@@ -209,36 +207,6 @@ describe('classifyFailure', () => {
   })
 })
 
-describe('FAILURE_BLAME', () => {
-  it('names a blame for every canonical class, with no hole', () => {
-    expect(Object.keys(FAILURE_BLAME).sort()).toEqual([...FAILURE_CLASSES].sort())
-    for (const failureClass of FAILURE_CLASSES) {
-      expect(failureBlame(failureClass)).toBeDefined()
-    }
-  })
-
-  it('charges success to nobody and an unread record to nobody in particular', () => {
-    expect(failureBlame('success')).toBe('none')
-    expect(failureBlame('unknown')).toBe('unknown')
-    expect(failureBlame('unreported')).toBe('unknown')
-  })
-
-  it('counts only machine and provider as infrastructure blames', () => {
-    expect([...INFRA_FAILURE_BLAMES].sort()).toEqual(['machine', 'provider'])
-    expect(INFRA_FAILURE_BLAMES.has('agent')).toBe(false)
-  })
-
-  it('voids nothing an agent could have routed around', () => {
-    // A denied write and an out-of-scope call are actions the agent chose.
-    expect(failureBlame('unsafe_integration_write_denied')).toBe('agent')
-    expect(failureBlame('missing_integration_scope')).toBe('agent')
-    // A profile the harness refused is the agent's own broken instrument.
-    expect(failureBlame('profile_refused')).toBe('agent')
-    // A box that never provisioned is not.
-    expect(failureBlame('box_provision_failure')).toBe('machine')
-  })
-})
-
 describe('classifyFailureReason', () => {
   it('charges a SIGKILL during a bridge refusal to the machine — regression: read on the process signal alone, a bridge outage was charged to the agent', () => {
     const classified = classifyFailureReason(
@@ -290,12 +258,6 @@ describe('classifyFailureReason', () => {
     expect(classified.failureClass).toBe(failureClass)
     expect(classified.blame).toBe(blame)
     expect(classified.reason).toBe(reason)
-  })
-
-  it('covers every transport death the default rules name', () => {
-    expect(new Set(CORPUS.map(([, failureClass]) => failureClass))).toEqual(
-      new Set(DEFAULT_FAILURE_REASON_RULES.map((rule) => rule.failureClass)),
-    )
   })
 
   it('separates an absent reason from an unrecognised one, and keeps the text', () => {

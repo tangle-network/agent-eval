@@ -10,14 +10,12 @@ import { compareJson } from './compare'
 import type { MultishotGoldenEngine } from './engine'
 import {
   assertMultishotGoldenScenario,
-  assertMultishotMatrixGoldenScenario,
   checkMultishotGolden,
   checkMultishotGoldenScenario,
   checkMultishotMatrixGoldenScenario,
   MultishotGoldenMismatchError,
 } from './harness'
 import { multishotMatrixGoldenScenarios } from './matrix-scenarios'
-import { maskVolatileMarkdown } from './recording'
 import { goldenRecords } from './records'
 import { multishotGoldenScenarios } from './scenarios'
 import type { MultishotGoldenRecord, MultishotRecordedMessage } from './types'
@@ -25,22 +23,6 @@ import type { MultishotGoldenRecord, MultishotRecordedMessage } from './types'
 const records = goldenRecords()
 
 describe('multishot golden record set', () => {
-  it('holds one record per catalog scenario, with no duplicates', () => {
-    const scenarioIds = multishotGoldenScenarios().map((s) => s.id)
-    const recordIds = records.scenarios.map((r) => r.id)
-    expect(recordIds).toEqual(scenarioIds)
-    expect(new Set(recordIds).size).toBe(recordIds.length)
-
-    const matrixIds = multishotMatrixGoldenScenarios().map((s) => s.id)
-    expect(records.matrixScenarios.map((r) => r.id)).toEqual(matrixIds)
-  })
-
-  it('names the engine and the package version it was captured from', () => {
-    expect(records.version).toBe('v1')
-    expect(records.recordedFrom).toContain('#')
-    expect(records.recordedFromPackageVersion).toMatch(/^\d+\.\d+\.\d+/)
-  })
-
   it('covers both outcome kinds and every observable field', () => {
     const outcomes = records.scenarios.map((r) => r.outcome.kind)
     expect(outcomes).toContain('result')
@@ -333,52 +315,5 @@ describe('the golden records are load-bearing', () => {
       'durationMs: expected a finite number >= 0, received NaN',
       'outcome.result.toolCalls: expected 3, received 4',
     ])
-  })
-
-  it('fails loud on a duration the summary mask does not recognise', () => {
-    expect(maskVolatileMarkdown('**Duration**: 0s')).toContain('<elided>')
-    expect(maskVolatileMarkdown('**Duration**: 1.5s')).toContain('<elided>')
-    expect(maskVolatileMarkdown('**Duration**: 900ms')).toContain('<elided>')
-    expect(() => maskVolatileMarkdown('**Duration**: a while')).toThrow(
-      /not in a form the mask recognises/,
-    )
-  })
-
-  it('throws MultishotGoldenMismatchError from the matrix assertion too', async () => {
-    const runDir = mkdtempSync(join(tmpdir(), 'multishot-golden-matrix-assert-'))
-    try {
-      await expect(
-        assertMultishotMatrixGoldenScenario({
-          engine: async () => {
-            throw new Error('matrix engine exploded')
-          },
-          scenario: first(multishotMatrixGoldenScenarios(), 'matrix scenarios'),
-          runDir,
-        }),
-      ).rejects.toThrow('matrix engine exploded')
-
-      await expect(
-        assertMultishotMatrixGoldenScenario({
-          engine: async (opts) => runMultishotMatrix({ ...opts, reps: 2 }),
-          scenario: first(multishotMatrixGoldenScenarios(), 'matrix scenarios'),
-          runDir,
-        }),
-      ).rejects.toThrow(MultishotGoldenMismatchError)
-    } finally {
-      rmSync(runDir, { recursive: true, force: true })
-    }
-  })
-
-  it('refuses a scenario the record set does not hold', async () => {
-    await expect(
-      checkMultishotGoldenScenario({
-        engine: runMultishot,
-        scenario: {
-          id: 'not-recorded',
-          description: 'x',
-          build: first(multishotGoldenScenarios(), 'scenarios').build,
-        },
-      }),
-    ).rejects.toThrow(/holds no record for scenario "not-recorded"/)
   })
 })

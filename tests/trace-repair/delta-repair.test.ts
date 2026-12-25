@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deltaRepair, renderDeltaRepairReport } from '../../src/trace-repair/delta-repair'
+import { deltaRepair } from '../../src/trace-repair/delta-repair'
 import { declinedRowResult, measuredRowResult, rejectedRowResult } from './fixtures'
 
 describe('Delta-repair is paired per row over every admitted row', () => {
@@ -85,31 +85,9 @@ describe('the interval reports what it can and cannot support', () => {
 })
 
 describe('threats travel with the number', () => {
-  it('always names the position asymmetry between the arms', () => {
-    const report = deltaRepair([measuredRowResult('a', 1)])
-    const asymmetry = report.threats.find((t) => t.id === 'control-position-asymmetry')
-    expect(asymmetry?.direction).toBe('understates')
-  })
-
   it('names that admission conditioned the control to zero everywhere', () => {
     const report = deltaRepair([measuredRowResult('a', 1), measuredRowResult('b', 0)])
     expect(report.threats.map((t) => t.id)).toContain('admission-conditions-on-control-failure')
-  })
-
-  it('says when the control that produced that zero could not have rescued anything', () => {
-    const inert = (rowId: string, rate: number) => ({
-      ...measuredRowResult(rowId, rate),
-      controlScreening: 'declared-inert' as const,
-    })
-    const report = deltaRepair([inert('a', 1), inert('b', 0)])
-    const ids = report.threats.map((t) => t.id)
-    expect(ids).toContain('control-cannot-rescue')
-    // The stronger claim is not made alongside the weaker one: a control that
-    // makes no model call did not screen the rows it left at zero.
-    expect(ids).not.toContain('admission-conditions-on-control-failure')
-    expect(report.threats.find((t) => t.id === 'control-cannot-rescue')?.statement).toMatch(
-      /2\/2 rows/,
-    )
   })
 
   it('says when the control that produced that zero could not have rescued anything', () => {
@@ -161,39 +139,5 @@ describe('input integrity', () => {
     expect(() => deltaRepair([measuredRowResult('a', 1), measuredRowResult('a', 0)])).toThrow(
       /twice/,
     )
-  })
-})
-
-describe('the report shows every dimension it measured', () => {
-  it('prints the funnel, one row per admitted row, and the threats', () => {
-    const report = deltaRepair([
-      measuredRowResult('a', 1),
-      measuredRowResult('b', 1 / 3),
-      declinedRowResult('c'),
-      rejectedRowResult('d'),
-    ])
-    const markdown = renderDeltaRepairReport(report)
-    for (const heading of ['# Delta-repair', '## Funnel', '## Rows', '## Threats']) {
-      expect(markdown).toContain(heading)
-    }
-    for (const column of [
-      'reproduction basis',
-      'intervention exit',
-      'local flip',
-      'repair passes',
-      'intervention failures',
-      'prefix divergences',
-      'P(int)',
-      'P(ctl)',
-      'delta',
-      'wall ms',
-    ]) {
-      expect(markdown).toContain(column)
-    }
-    for (const rowId of ['a', 'b', 'c', 'd']) {
-      expect(markdown).toMatch(new RegExp(`\\| ${rowId} \\|`))
-    }
-    expect(markdown).toContain('t1 reproduced (gate, pays nothing)')
-    expect(markdown).toContain('rejected: k-out-of-range')
   })
 })

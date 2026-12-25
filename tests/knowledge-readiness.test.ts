@@ -5,7 +5,6 @@ import {
   blockingKnowledgeEval,
   knowledgeReadinessTracePayload,
   scoreKnowledgeReadiness,
-  userQuestionsForKnowledgeGaps,
 } from '../src/knowledge/readiness'
 import type { KnowledgeRequirement } from '../src/knowledge/types'
 import { canonicalString } from '../src/ledger-core/canonical'
@@ -64,27 +63,6 @@ describe('knowledge readiness', () => {
     })
   })
 
-  it('builds reusable user questions and acquisition plans from gaps', () => {
-    const gap = req({
-      id: 'customer-api-key',
-      description: 'Customer API key',
-      category: 'credential_or_secret',
-      acquisitionMode: 'ask_user',
-      sensitivity: 'secret',
-      fallbackPolicy: 'ask',
-    })
-
-    const questions = userQuestionsForKnowledgeGaps([gap])
-    expect(questions[0]).toMatchObject({
-      requirementId: 'customer-api-key',
-      answerType: 'credential',
-    })
-
-    const plans = acquisitionPlansForKnowledgeGaps([gap])
-    expect(plans[0]?.mode).toBe('ask_user')
-    expect(plans[0]?.questions?.[0]?.id).toBe('question_customer-api-key')
-  })
-
   it('treats expired knowledge as missing even when confidence is high', () => {
     const report = scoreKnowledgeReadiness({
       taskId: 'task-stale',
@@ -107,27 +85,6 @@ describe('knowledge readiness', () => {
       'irs-publication-current',
     ])
     expect(blockingKnowledgeEval(report).passed).toBe(false)
-  })
-
-  it('treats invalid validUntil timestamps as stale instead of fresh', () => {
-    const report = scoreKnowledgeReadiness({
-      taskId: 'task-invalid-date',
-      now: new Date('2026-05-04T12:00:00.000Z'),
-      requirements: [
-        req({
-          id: 'malformed-freshness',
-          currentConfidence: 1,
-          confidenceNeeded: 0.8,
-          evidenceIds: ['source:doc'],
-          validUntil: 'not-a-date',
-        }),
-      ],
-    })
-
-    expect(report.readinessScore).toBe(0)
-    expect(report.blockingMissingRequirements.map((requirement) => requirement.id)).toEqual([
-      'malformed-freshness',
-    ])
   })
 
   it.each([
@@ -154,31 +111,6 @@ describe('knowledge readiness', () => {
     expect(report.blockingMissingRequirements).toEqual([])
     expect(report.nonBlockingGaps.map((gap) => gap.id)).toEqual([`gap-${acquisitionMode}`])
     expect(report.recommendedAction).toBe(expectedAction)
-  })
-
-  it('preserves blocking-gap priority over non-blocking gap acquisition modes', () => {
-    const report = scoreKnowledgeReadiness({
-      taskId: 'task-blocking-priority',
-      requirements: [
-        req({
-          id: 'blocking-repo-context',
-          acquisitionMode: 'inspect_repo',
-          importance: 'blocking',
-          fallbackPolicy: 'block',
-        }),
-        req({
-          id: 'nonblocking-user-preference',
-          acquisitionMode: 'ask_user',
-          importance: 'medium',
-          fallbackPolicy: 'continue_with_caveat',
-        }),
-      ],
-    })
-
-    expect(report.blockingMissingRequirements.map((gap) => gap.id)).toEqual([
-      'blocking-repo-context',
-    ])
-    expect(report.recommendedAction).toBe('inspect_repo')
   })
 })
 

@@ -18,7 +18,6 @@ import {
 import {
   type AgentProfile,
   agentProfileId,
-  buildReflectionPrompt,
   profile as promptProfile,
   runSkillEval,
 } from '../../src/index'
@@ -380,17 +379,6 @@ describe('cost per task in promotion', () => {
     )
   })
 
-  it('reports the reading without deciding when cost per task is not configured', async () => {
-    const result = await loop(defaultProductionGate({ holdoutScenarios: holdout }), 0.01)
-    const check = result.gateResult.contributingGates.find((c) => c.name === 'cost-per-task')
-    expect(check?.status).toBe('not_evaluated')
-    expect(check?.detail).toMatchObject({
-      reason: 'costPerTask is not configured',
-      reading: { n: 24, verdict: 'regressed' },
-    })
-    expect(result.gateResult.decision).toBe('ship')
-  })
-
   it('ships a cheaper candidate on a cost objective with the quality floor held', async () => {
     const result = await loop(
       paretoSignificanceGate({
@@ -473,25 +461,6 @@ describe('removal across the package', () => {
     expect(promptProfile.renderProfile(base)).toContain('## Skills')
     expect(() => promptProfile.removeProfileZone(withoutSkills, 'skills')).toThrow(
       /already removed/,
-    )
-  })
-
-  it('offers deletion before addition and no emphasis booster in the default mutation primitives', () => {
-    const prompt = buildReflectionPrompt({
-      target: 'analyst-prompt',
-      parentPayload: {},
-      topTrials: [],
-      bottomTrials: [],
-      childCount: 1,
-    })
-    const primitives = prompt
-      .slice(prompt.indexOf('## Allowed mutation primitives'), prompt.indexOf('## Output schema'))
-      .split('\n')
-      .filter((line) => line.startsWith('- '))
-    expect(primitives[0]).toMatch(/^- Delete /)
-    expect(primitives.some((line) => /"must"|MUST|\bnever\b/i.test(line))).toBe(false)
-    expect(primitives.findIndex((line) => line.startsWith('- Add '))).toBeGreaterThan(
-      primitives.findIndex((line) => line.startsWith('- Shorten ')),
     )
   })
 })

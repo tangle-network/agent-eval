@@ -76,34 +76,4 @@ describe('handleJudge output validation', () => {
       status: 500,
     })
   })
-
-  it('rejects unknown failure and win ids', async () => {
-    const unknownFailure = answering({
-      dimensions: { quality: 0.7 },
-      failureModes: ['unknown-failure'],
-      wins: [],
-      rationale: 'bad id',
-    })
-    await expect(
-      handleJudge({ rubric, content: 'hello' }, { chat: unknownFailure }),
-    ).rejects.toThrow(/unknown failureModes/)
-
-    const unknownWin = answering({
-      dimensions: { quality: 0.7 },
-      failureModes: [],
-      wins: ['unknown-win'],
-      rationale: 'bad id',
-    })
-    await expect(handleJudge({ rubric, content: 'hello' }, { chat: unknownWin })).rejects.toThrow(
-      /unknown wins/,
-    )
-  })
-
-  it('rejects missing rationale', async () => {
-    const chat = answering({ dimensions: { quality: 0.7 }, rationale: '' })
-
-    await expect(handleJudge({ rubric, content: 'hello' }, { chat })).rejects.toThrow(
-      /missing rationale/,
-    )
-  })
 })

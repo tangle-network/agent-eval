@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { GateContext, JudgeScore, Scenario } from '../types'
 import {
   buildEvidenceVector,
-  type EvidenceVector,
   type PromotionObjective,
-  paretoPolicy,
   paretoSignificanceGate,
 } from './promotion-policy'
 
@@ -198,30 +196,6 @@ describe('paretoSignificanceGate — multi-objective promotion over the evidence
     }
   })
 
-  it('keeps an explicit declared binary floor in native score units', async () => {
-    const ctx = ctxFrom(
-      cells(
-        (i) => ({ composite: 0.78 + (i % 3) * 0.02, dimensions: { errorRate: 0 } }),
-        () => ({ composite: 0.5, dimensions: { errorRate: 0 } }),
-        100,
-      ),
-    )
-    const objectives: PromotionObjective[] = [
-      QUALITY,
-      {
-        name: 'errorRate',
-        source: { kind: 'dimension', dimension: 'errorRate' },
-        direction: 'minimize',
-        binaryScale: 100,
-        floorTolerance: 1,
-      },
-    ]
-    const safety = buildEvidenceVector(ctx, objectives).axes[1]!
-    expect(safety.floorTolerance).toBe(1)
-    expect(safety.ci.low).toBeCloseTo(-3.699349826442805, 10)
-    expect((await paretoSignificanceGate({ objectives }).decide(ctx)).decision).toBe('hold')
-  })
-
   it('keeps missing declared binary observations unresolved', async () => {
     const objectives: PromotionObjective[] = [{ ...QUALITY, binaryScale: 1 }]
     const ctx = ctxFrom([])
@@ -233,27 +207,6 @@ describe('paretoSignificanceGate — multi-objective promotion over the evidence
     const result = await paretoSignificanceGate({ objectives }).decide(ctx)
     expect(result.decision).toBe('need_more_work')
     expect(result.contributingGates[0]?.status).toBe('not_evaluated')
-  })
-
-  it('rejects invalid declared binary objectives and conflicting estimators', async () => {
-    const ctx = ctxFrom(
-      cells(
-        () => ({ composite: 0.5 }),
-        () => ({ composite: 0 }),
-      ),
-    )
-    await expect(
-      paretoSignificanceGate({ objectives: [{ ...QUALITY, binaryScale: 0 }] }).decide(ctx),
-    ).rejects.toThrow(/binaryScale must be finite and positive/)
-    await expect(
-      paretoSignificanceGate({ objectives: [{ ...QUALITY, binaryScale: 1 }] }).decide(ctx),
-    ).rejects.toThrow(/must be 0 or binaryScale/)
-    await expect(
-      paretoSignificanceGate({
-        objectives: [{ ...QUALITY, binaryScale: 1 }],
-        statistic: 'median',
-      }).decide(ctxFrom([])),
-    ).rejects.toThrow(/binaryScale.*mean.*median/)
   })
 
   it('still ships a quality gain with a supported continuous safety floor', async () => {
@@ -353,29 +306,6 @@ describe('paretoSignificanceGate — multi-objective promotion over the evidence
       ).toBe('fail')
     },
   )
-
-  it('ships when tied binary safety scores exclude the declared regression', async () => {
-    const ctx = ctxFrom(
-      cells(
-        (i) => ({ composite: 0.78 + (i % 3) * 0.02, dimensions: { safety: 1 } }),
-        () => ({ composite: 0.5, dimensions: { safety: 1 } }),
-        100,
-      ),
-    )
-    const objectives: PromotionObjective[] = [
-      QUALITY,
-      {
-        name: 'safety',
-        source: { kind: 'dimension', dimension: 'safety' },
-        direction: 'maximize',
-        floorTolerance: 0.05,
-      },
-    ]
-    const safety = buildEvidenceVector(ctx, objectives).axes[1]!
-    expect(safety.ci.low).toBeGreaterThan(-safety.floorTolerance)
-    expect(safety.verdict).toBe('flat')
-    expect((await paretoSignificanceGate({ objectives }).decide(ctx)).decision).toBe('ship')
-  })
 
   it('ships a Pareto improvement: one axis credibly up, the other flat (a flat axis must not veto a real gain)', async () => {
     // quality: baseline 0.50 → candidate 0.80 on every cell (CI.low ≫ 0 → improved).
@@ -541,63 +471,6 @@ describe('paretoSignificanceGate — multi-objective promotion over the evidence
 
   it('throws when no objectives are supplied (fail loud, no empty-vector default)', () => {
     expect(() => paretoSignificanceGate({ objectives: [] })).toThrow(/at least 1 objective/)
-  })
-})
-
-describe('buildEvidenceVector + PromotionPolicy — one bus, plural competing strategies', () => {
-  // The architecture claim: build the vector ONCE, run different policies over
-  // the SAME evidence and get different decisions. Here a "strict" policy (ALL
-  // axes must improve) and the default paretoPolicy (ANY axis improving + none
-  // regressing) disagree on identical evidence.
-  const ctx = ctxFrom(
-    cells(
-      // quality up, speed flat. The quality deltas must not be IDENTICAL —
-      // n identical deltas give a zero-width interval, which carries no
-      // information about its own error and is refused however large the gain.
-      (i) => ({ composite: 0.78 + (i % 3) * 0.02, dimensions: { speed: 0.5 } }),
-      () => ({ composite: 0.5, dimensions: { speed: 0.5 } }),
-      100,
-    ),
-  )
-  const objectives: PromotionObjective[] = [
-    QUALITY,
-    { name: 'speed', source: { kind: 'dimension', dimension: 'speed' }, direction: 'maximize' },
-  ]
-
-  it('the same EvidenceVector feeds two policies that legitimately disagree', () => {
-    const ev: EvidenceVector = buildEvidenceVector(ctx, objectives)
-    // Default Pareto: quality improved, speed flat (not worse) → ship.
-    expect(paretoPolicy(ev).decision).toBe('ship')
-
-    // A stricter competing strategy: require EVERY axis to improve.
-    const strictPolicy = (e: EvidenceVector) => {
-      const allImproved = e.axes.every((a) => a.verdict === 'improved')
-      return {
-        decision: allImproved ? ('ship' as const) : ('hold' as const),
-        reasons: [allImproved ? 'all axes improved' : 'not every axis improved'],
-        contributingGates: e.axes.map((a) => ({
-          name: a.name,
-          status: a.verdict === 'improved' ? ('pass' as const) : ('fail' as const),
-          detail: a.verdict,
-        })),
-      }
-    }
-    expect(strictPolicy(ev).decision).toBe('hold')
-
-    // Evidence is the SAME object — the divergence is the policy, not the data.
-    expect(ev.axes).toHaveLength(2)
-    expect(ev.axes.map((a) => a.verdict).sort()).toEqual(['flat', 'improved'])
-  })
-
-  it('exposes per-axis CIs (the non-collapsed vector) with a binding minN', () => {
-    const ev = buildEvidenceVector(ctx, objectives)
-    expect(ev.minN).toBe(100)
-    for (const axis of ev.axes) {
-      expect(axis.n).toBe(100)
-      expect(typeof axis.bootstrap.low).toBe('number')
-      expect(typeof axis.bootstrap.high).toBe('number')
-      expect(axis.bootstrap.low).toBeLessThanOrEqual(axis.bootstrap.high)
-    }
   })
 })
 

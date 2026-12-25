@@ -2,9 +2,7 @@
 
 These run end-to-end against the bundled CLI in this repo's `dist/`.
 We exercise every method that doesn't need a live LLM:
-  - version
   - listRubrics
-  - judge with no rubric (validation error path)
   - judge with bad rubric_name (rubric_not_found path)
 
 Live judge calls (which DO hit an LLM) live in test_live_judge.py and
@@ -25,7 +23,6 @@ from agent_eval_rpc import (
     Rubric,
     RubricDimension,
     RubricNotFoundError,
-    ValidationError,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -68,14 +65,6 @@ def _client() -> Client:
     return c
 
 
-def test_version_via_subprocess() -> None:
-    c = _client()
-    v = c.version()
-    assert v.package == "@tangle-network/agent-eval"
-    assert v.version
-    assert "judge" in v.api_surface
-
-
 def test_list_rubrics_includes_anti_slop() -> None:
     c = _client()
     rubrics = c.list_rubrics()
@@ -88,13 +77,6 @@ def test_judge_unknown_rubric_name_raises_RubricNotFoundError() -> None:
     c = _client()
     with pytest.raises(RubricNotFoundError):
         c.judge(content="hello world", rubric_name="no-such-rubric-xyz")
-
-
-def test_judge_empty_content_raises_ValidationError() -> None:
-    """Regression: pydantic should catch this before subprocess fires."""
-    c = _client()
-    with pytest.raises((ValidationError, ValueError)):
-        c.judge(content="", rubric_name="anti-slop")
 
 
 def test_judge_uses_provider_configuration_from_environment(

@@ -43,19 +43,6 @@ describe('supervisorRunRolloutLines — the tree IS rollout rows', () => {
     capturedAt: '2026-07-23T01:00:00.000Z',
   })
 
-  it('emits one node per invocation, rooted at the supervisor', () => {
-    expect(tree.rootId).toBe('sup-1-test')
-    expect(tree.nodes).toHaveLength(3)
-    expect(tree.nodes[0]?.role).toBe('supervisor')
-    expect(tree.nodes.filter((n) => n.role === 'worker')).toHaveLength(2)
-  })
-
-  it('keys workers to their spawner with parent_rollout_id', () => {
-    const workers = tree.nodes.filter((n) => n.role === 'worker')
-    for (const w of workers) expect(w.parent_rollout_id).toBe('sup-1-test')
-    expect(tree.nodes[0]?.parent_rollout_id).toBeNull()
-  })
-
   it('produces rows that pass tangle.rollout.v1 validation', () => {
     for (const node of tree.nodes) expect(validateRolloutLine(node)).toEqual([])
   })

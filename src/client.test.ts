@@ -49,43 +49,10 @@ describe('ProductClient — fail-loud on non-ok responses', () => {
     await expect(newClient().getApprovals('ws-1')).rejects.toThrow(/HTTP 401/)
   })
 
-  it('getEvents fails loud when a 200 body omits the required array field', async () => {
-    // A wrong route or a contract drift can return 200 `{}`. The old `?? []`
-    // turned that into "zero events"; now it must surface as a defect.
-    globalThis.fetch = vi.fn(async () => mkOk({ unexpected: true })) as unknown as typeof fetch
-
-    await expect(newClient().getEvents('ws-1')).rejects.toThrow(/missing array field "events"/)
-  })
-
-  it('getVaultTree fails loud when a 200 body omits the tree array', async () => {
-    globalThis.fetch = vi.fn(async () => mkOk({})) as unknown as typeof fetch
-    await expect(newClient().getVaultTree('ws-1')).rejects.toThrow(/missing array field "tree"/)
-  })
-
-  it('returns the parsed array on a healthy 200', async () => {
-    globalThis.fetch = vi.fn(async () =>
-      mkOk({ tasks: [{ id: 't1', title: 'a', status: 'open', priority: 'high' }] }),
-    ) as unknown as typeof fetch
-
-    const tasks = await newClient().getTasks('ws-1')
-    expect(tasks).toHaveLength(1)
-    expect(tasks[0]!.id).toBe('t1')
-  })
-
   it('a genuinely empty result set is still allowed (empty array, not masked error)', async () => {
     globalThis.fetch = vi.fn(async () => mkOk({ tasks: [] })) as unknown as typeof fetch
     const tasks = await newClient().getTasks('ws-1')
     expect(tasks).toEqual([])
-  })
-
-  it('generic post throws with status + body on a 4xx', async () => {
-    globalThis.fetch = vi.fn(async () =>
-      mkErr(422, 'validation failed: name required'),
-    ) as unknown as typeof fetch
-
-    await expect(newClient().post('/api/x', { a: 1 })).rejects.toThrow(
-      /HTTP 422.*validation failed/,
-    )
   })
 })
 

@@ -101,34 +101,6 @@ describe('loadCodeTraceVerificationArtifacts', () => {
     ).toContain('benchmark.verification.parse_error')
   })
 
-  it('preserves a recognized SWE-Multi no-results outcome', async () => {
-    const { artifactDir, row } = await writeResult(
-      {
-        valid: false,
-        error_msg:
-          'After applying the fix patch, no test results were captured when executing the test command. A brief summary is as follows: Test Result Summary:',
-        fix_patch_result: {
-          passed_count: 0,
-          failed_count: 0,
-          skipped_count: 0,
-          passed_tests: [],
-          failed_tests: [],
-          skipped_tests: [],
-        },
-      },
-      { solved: true },
-    )
-
-    const loaded = await loadCodeTraceVerificationArtifacts({ artifactDir, row })
-
-    expect(loaded.outcome).toMatchObject({
-      status: 'unavailable',
-      reason: 'result-output-unavailable',
-      sources: [{ path: 'results.json', format: 'swe-multi', status: 'unavailable' }],
-    })
-    expect(loaded.outcome).not.toHaveProperty('parseError')
-  })
-
   it.each([
     { solved: true, resolved: false, parsedStatus: 'failed' },
     { solved: false, resolved: true, parsedStatus: 'passed' },

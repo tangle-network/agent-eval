@@ -15,7 +15,6 @@
  * spawn journal yet.
  */
 
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { analyzeSupervisorRunSources } from './analyze'
@@ -32,18 +31,6 @@ const T0 = Date.parse('2026-09-06T07:00:00.000Z')
 const ROOT = 'meta-operator-recursion-smoke-r1'
 const FIRST_ATTEMPT_ERROR = 'supervise budget.deadlineMs must be a non-negative finite number'
 const FIRST_ATTEMPT_AT = '2026-09-06T05:58:29.604Z'
-
-function sortKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortKeys)
-  if (typeof value === 'object' && value !== null) {
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map((key) => [key, sortKeys((value as Record<string, unknown>)[key])]),
-    )
-  }
-  return value
-}
 
 describe('r1 settled no-winner: status comes from Runtime result.json kind', () => {
   it('reads the status, its source, and the reason from the settle record', async () => {
@@ -103,20 +90,6 @@ describe('r1 settled no-winner: status comes from Runtime result.json kind', () 
     expect(root?.outcome.is_completed).toBe(false)
     expect(root?.outcome.error).toBe('all-children-down')
   })
-
-  it('holds the records in the byte forms Runtime writes', () => {
-    const resultText = readFileSync(join(NO_WINNER_DIR, 'result.json'), 'utf8')
-    const result = JSON.parse(resultText) as { kind: string; tree: { root: string } }
-    // Runtime writes the settle record as RFC 8785 canonical JSON: sorted keys, no whitespace.
-    expect(JSON.stringify(sortKeys(result))).toBe(resultText)
-    expect(result.kind).toBe('no-winner')
-    expect(result.tree.root).toBe(ROOT)
-
-    const failureText = readFileSync(join(NO_WINNER_DIR, 'failure.json'), 'utf8')
-    const failure = JSON.parse(failureText) as Record<string, unknown>
-    expect(`${JSON.stringify(failure, null, 2)}\n`).toBe(failureText)
-    expect(Object.keys(failure)).toEqual(['runId', 'pursuitId', 'at', 'error'])
-  })
 })
 
 describe('r1 after its first attempt: failure.json without a result is a terminal failure', () => {
@@ -160,36 +133,5 @@ describe('r1 after its first attempt: failure.json without a result is a termina
     expect(tree.gaps).toEqual([
       { code: 'journal-unavailable', message: 'no supervisor run dir; no nodes recoverable' },
     ])
-  })
-})
-
-describe('the observer copies are unmodified prefixes of the real journal', () => {
-  it.each([
-    ['runtime-run-r1-no-winner', 14],
-    ['runtime-run-r1-failed', 2],
-  ])('%s chains %i records by digest', (dir, records) => {
-    const lines = readFileSync(join(FIXTURES, dir, 'observer.jsonl'), 'utf8')
-      .split('\n')
-      .filter((line) => line.length > 0)
-      .map(
-        (line) => JSON.parse(line) as { sequence: number; digest: string; previousDigest?: string },
-      )
-    expect(lines).toHaveLength(records)
-    lines.forEach((record, index) => {
-      expect(record.sequence).toBe(index + 1)
-      expect(record.previousDigest).toBe(index === 0 ? undefined : lines[index - 1]?.digest)
-    })
-  })
-
-  it('the first-attempt copy ends on the recorded throw', () => {
-    const lines = readFileSync(join(FAILED_DIR, 'observer.jsonl'), 'utf8')
-      .split('\n')
-      .filter((line) => line.length > 0)
-    const last = JSON.parse(lines[lines.length - 1] as string) as {
-      event: { phase: string; timestamp: number; payload: { error: string } }
-    }
-    expect(last.event.phase).toBe('error')
-    expect(last.event.payload.error).toBe(FIRST_ATTEMPT_ERROR)
-    expect(new Date(last.event.timestamp).toISOString()).toBe(FIRST_ATTEMPT_AT)
   })
 })

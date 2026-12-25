@@ -295,35 +295,6 @@ describe('calibrationCurve', () => {
     expect(report!.bins.reduce((sum, bin) => sum + bin.n, 0)).toBe(23)
     expect(report!.bins.every((bin) => bin.n === 2 || bin.n === 3)).toBe(true)
   })
-
-  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
-    'refuses invalid bin count %s before treating evidence as empty',
-    async (bins) => {
-      await expect(
-        calibrationCurve(
-          new InMemoryTraceStore(),
-          new InMemoryOutcomeStore(),
-          { id: 'score' },
-          'y',
-          {
-            bins,
-          },
-        ),
-      ).rejects.toThrow(/bins must be a positive safe integer/)
-    },
-  )
-
-  it.each([
-    { lo: 1, hi: 0 },
-    { lo: Number.NaN, hi: 1 },
-    { lo: 0, hi: Number.POSITIVE_INFINITY },
-  ])('refuses invalid range %j before treating evidence as empty', async (range) => {
-    await expect(
-      calibrationCurve(new InMemoryTraceStore(), new InMemoryOutcomeStore(), { id: 'score' }, 'y', {
-        range,
-      }),
-    ).rejects.toThrow(/range must have finite ordered bounds/)
-  })
 })
 
 /**

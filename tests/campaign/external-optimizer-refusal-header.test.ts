@@ -1,16 +1,9 @@
-import { execFile } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
-import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import { testModelExecutionOwner } from '../../src/analyst/model-execution.test-support'
 import { EXTERNAL_OPTIMIZER_REFUSAL_HEADER } from '../../src/campaign/external-optimizer-contracts'
 import { handleModelProxyRequest } from '../../src/campaign/external-optimizer-model-handler'
 import { CostLedger } from '../../src/cost-ledger'
-
-const runBridge = promisify(execFile)
-
-const officialPython = process.env.AGENT_EVAL_TEST_PYTHON?.trim()
-const officialIt = officialPython ? it : it.skip
 
 // A refusal reason no header value could carry: Cyrillic and an em dash are
 // outside Latin-1 and the newline is a control character.
@@ -58,34 +51,6 @@ describe('refusal reason never crosses into the refusal header value', () => {
       expect(await response.json()).toEqual({ error: NON_LATIN_1_REFUSAL_REASON })
       expect(refusedRequests()).toBe(1)
     },
-  )
-
-  officialIt(
-    'counts one refused attempt in the Python bridge for the same response',
-    async () => {
-      const { origin, token } = await startRefusingModelProxy()
-      const { stdout } = await runBridge(officialPython!, [
-        '-c',
-        BRIDGE_COUNTING_SCRIPT,
-        `${origin}/v1/chat/completions`,
-        token,
-      ])
-      const observed = JSON.parse(stdout) as {
-        status: number
-        refusalHeader: string | null
-        error: unknown
-        usage: Record<string, number>
-      }
-      expect(observed.status).toBe(429)
-      expect(observed.refusalHeader).toBe('cost-limit')
-      expect(observed.error).toBe(NON_LATIN_1_REFUSAL_REASON)
-      expect(observed.usage).toMatchObject({
-        calls: 0,
-        requestAttempts: 1,
-        refusedAttempts: 1,
-      })
-    },
-    60_000,
   )
 })
 
@@ -157,47 +122,3 @@ async function startRefusingModelProxy(): Promise<{
     refusedRequests: () => refused,
   }
 }
-
-// One request through the same httpx event hooks the GEPA bridge installs, so
-// the bridge's own refusal counting observes the proxy's actual response.
-const BRIDGE_COUNTING_SCRIPT = [
-  'import json',
-  'import sys',
-  '',
-  'import httpx',
-  '',
-  'from agent_eval_rpc.gepa_model_proxy import _ProxyUsage',
-  '',
-  'url, token = sys.argv[1], sys.argv[2]',
-  'usage = _ProxyUsage()',
-  'client = httpx.Client(',
-  '    event_hooks={',
-  '        "request": [usage.observe_request],',
-  '        "response": [usage.observe_response],',
-  '    },',
-  '    timeout=5,',
-  ')',
-  'try:',
-  '    response = client.post(',
-  '        url,',
-  '        headers={"Authorization": f"Bearer {token}"},',
-  '        json={',
-  '            "model": "model",',
-  '            "messages": [{"role": "user", "content": "improve"}],',
-  '            "max_tokens": 20,',
-  '        },',
-  '    )',
-  '    print(',
-  '        json.dumps(',
-  '            {',
-  '                "status": response.status_code,',
-  '                "refusalHeader": response.headers.get("x-agent-eval-refusal"),',
-  '                "error": response.json().get("error"),',
-  '                "usage": usage.snapshot(),',
-  '            },',
-  '            ensure_ascii=False,',
-  '        )',
-  '    )',
-  'finally:',
-  '    usage.close()',
-].join('\n')

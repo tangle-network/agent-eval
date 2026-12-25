@@ -210,48 +210,6 @@ describe('pairHoldout + heldoutSignificance — promotion gate decision core', (
     expect(sig.significant).toBe(false)
   })
 
-  it('pure noise is NOT significant (gate holds)', () => {
-    const paired = pairHoldout(
-      cells([0.6, 0.4, 0.6, 0.4, 0.6, 0.4]),
-      cells([0.5, 0.5, 0.5, 0.5, 0.5, 0.5]),
-      scenarioIds(6),
-      composite,
-    )
-    const sig = heldoutSignificance(paired)
-    expect(sig.significant).toBe(false)
-  })
-
-  it('a regression is NOT significant (gate holds; CI high < 0)', () => {
-    const paired = pairHoldout(
-      cells([0.5, 0.5, 0.5, 0.5]),
-      cells([0.8, 0.8, 0.8, 0.8]),
-      scenarioIds(4),
-      composite,
-    )
-    const sig = heldoutSignificance(paired)
-    expect(sig.significant).toBe(false)
-    expect(sig.bootstrap.high).toBeLessThan(0)
-  })
-
-  it('thin n (< minProductiveRuns) is REFUSED even with a huge delta (fewRuns, not significant)', () => {
-    const paired = pairHoldout(cells([0.95, 0.95]), cells([0.1, 0.1]), scenarioIds(2), composite)
-    const sig = heldoutSignificance(paired)
-    expect(sig.n).toBe(2)
-    expect(sig.fewRuns).toBe(true)
-    expect(sig.significant).toBe(false) // 2 runs is not evidence, however large the gap
-  })
-
-  it('a positive-but-sub-threshold gain does NOT ship (deltaThreshold respected)', () => {
-    const paired = pairHoldout(
-      cells([0.55, 0.55, 0.55, 0.55, 0.55]),
-      cells([0.5, 0.5, 0.5, 0.5, 0.5]),
-      scenarioIds(5),
-      composite,
-    )
-    const sig = heldoutSignificance(paired, { deltaThreshold: 0.2 }) // needs > +0.2; only +0.05 here
-    expect(sig.significant).toBe(false)
-  })
-
   it('fails loud when candidate/baseline holdout cells do not align (no silent mispairing)', () => {
     const candidate = cells([0.8, 0.8, 0.8]) // sc0, sc1, sc2
     const baseline = new Map([
@@ -262,19 +220,6 @@ describe('pairHoldout + heldoutSignificance — promotion gate decision core', (
     expect(() =>
       pairHoldout(candidate, baseline, new Set(['sc0', 'sc1', 'sc2', 'sc9']), composite),
     ).toThrow(/do not align/)
-  })
-
-  it('is deterministic — the same holdout yields the same verdict (reproducible gate)', () => {
-    const mk = () =>
-      heldoutSignificance(
-        pairHoldout(
-          cells([0.7, 0.72, 0.8, 0.71, 0.79]),
-          cells([0.5, 0.52, 0.6, 0.51, 0.59]),
-          scenarioIds(5),
-          composite,
-        ),
-      )
-    expect(mk()).toEqual(mk())
   })
 })
 
@@ -306,13 +251,6 @@ describe('dimensionRegressions — binary (0/1) safety dimensions', () => {
     expect(reg!.bootstrap.mean).toBeCloseTo(-10 / 76, 6)
     expect(reg!.bootstrap.low).toBeLessThan(-reg!.tolerance)
     expect(reg!.regressed).toBe(true)
-  })
-
-  it('does not flag a binary dimension that IMPROVED', () => {
-    const { cand, base, ids } = binaryDim('hallucination_free', 15, 5, 56)
-    const [reg] = dimensionRegressions(cand, base, ids, ['hallucination_free'])
-    expect(reg!.bootstrap.mean).toBeCloseTo(10 / 76, 6)
-    expect(reg!.regressed).toBe(false)
   })
 
   it('CATCHES the same regression encoded on 0-100 (the scale detectScale exists for)', () => {

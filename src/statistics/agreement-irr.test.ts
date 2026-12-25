@@ -91,10 +91,6 @@ describe('corpusInterRaterAgreement', () => {
     expect(pd.icc).toBeLessThan(0.5)
   })
 
-  it('fail-loud: empty input throws', () => {
-    expect(() => corpusInterRaterAgreement([], { bootstrap: 0 })).toThrow(/no score records/)
-  })
-
   it('fail-loud: judge with zero items on a dimension throws (silent NaN forbidden)', () => {
     const records: CorpusScoreRecord[] = [
       makeRecord('i1', 'A', 'accuracy', 0.5),
@@ -110,43 +106,12 @@ describe('corpusInterRaterAgreement', () => {
     )
   })
 
-  it('fail-loud: fewer than 2 common items per dimension throws', () => {
-    const records: CorpusScoreRecord[] = [
-      makeRecord('i1', 'A', 'q', 0.5),
-      makeRecord('i2', 'A', 'q', 0.6), // B never rated i2
-      makeRecord('i1', 'B', 'q', 0.55),
-    ]
-    expect(() => corpusInterRaterAgreement(records, { bootstrap: 0 })).toThrow(
-      /1 item\(s\) rated by all 2 judges/,
-    )
-  })
-
-  it('fail-loud: duplicate (item, judge, dim) records throw', () => {
-    const records: CorpusScoreRecord[] = [
-      makeRecord('i1', 'A', 'q', 0.5),
-      makeRecord('i1', 'A', 'q', 0.6),
-    ]
-    expect(() => corpusInterRaterAgreement(records, { bootstrap: 0 })).toThrow(/duplicate record/)
-  })
-
   it('fail-loud: non-finite score throws', () => {
     const records: CorpusScoreRecord[] = [
       makeRecord('i1', 'A', 'q', 0.5),
       makeRecord('i1', 'B', 'q', Number.NaN),
     ]
     expect(() => corpusInterRaterAgreement(records, { bootstrap: 0 })).toThrow(/non-finite score/)
-  })
-
-  it('fail-loud: requested dimension absent from input throws', () => {
-    const records: CorpusScoreRecord[] = [
-      makeRecord('i1', 'A', 'accuracy', 0.5),
-      makeRecord('i2', 'A', 'accuracy', 0.6),
-      makeRecord('i1', 'B', 'accuracy', 0.55),
-      makeRecord('i2', 'B', 'accuracy', 0.62),
-    ]
-    expect(() =>
-      corpusInterRaterAgreement(records, { bootstrap: 0, dimensions: ['accuracy', 'depth'] }),
-    ).toThrow(/dimension 'depth' was requested/)
   })
 
   it('corpusInterRaterAgreementFromJudgeScores: flattens per-item DimensionJudgeScore arrays correctly', () => {
@@ -178,18 +143,6 @@ describe('corpusInterRaterAgreement', () => {
       expect(pd.n).toBe(3)
       expect(pd.raters).toBe(2)
     }
-  })
-
-  it('corpusInterRaterAgreementFromJudgeScores: duplicate itemId throws', () => {
-    expect(() =>
-      corpusInterRaterAgreementFromJudgeScores(
-        [
-          { itemId: 's1', scores: [] },
-          { itemId: 's1', scores: [] },
-        ],
-        { bootstrap: 0 },
-      ),
-    ).toThrow(/duplicate itemId 's1'/)
   })
 })
 

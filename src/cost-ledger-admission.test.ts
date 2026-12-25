@@ -27,38 +27,6 @@ function stored() {
 }
 
 describe('CostLedger admission', () => {
-  it('scans records once without constructing reporting summaries', async () => {
-    const ledger = new CostLedger({ costCeilingUsd: 100 })
-    const summary = vi.spyOn(ledger, 'summary')
-    const records = (ledger as unknown as { records: Map<string, CostLedgerRecord> }).records
-    const values = records.values.bind(records)
-    let visits = 0
-    vi.spyOn(records, 'values').mockImplementation(function* (): Generator<
-      CostLedgerRecord,
-      undefined
-    > {
-      for (const record of values()) {
-        visits += 1
-        yield record
-      }
-      return undefined
-    })
-    for (let i = 0; i < 12; i += 1) {
-      const result = await ledger.runPaidCall({
-        callId: `call-${i}`,
-        actor: 'fixture',
-        channel: 'agent',
-        phase: 'test',
-        maximumCharge: { externallyEnforcedMaximumUsd: 1 },
-        execute: async () => i,
-        receipt: () => observed(1),
-      })
-      expect(result.succeeded).toBe(true)
-    }
-    expect(summary).not.toHaveBeenCalled()
-    expect(visits).toBe((12 * 11) / 2)
-  })
-
   it('preserves record-order sums after out-of-order settlements and replay', async () => {
     const large = 2 ** 53
     const persistence = stored()

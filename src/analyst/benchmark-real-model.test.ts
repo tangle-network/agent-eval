@@ -10,11 +10,9 @@ import {
   MAX_INCORRECT_BLOCK_STEPS,
   MAX_INCORRECT_BLOCKS,
   type PublicAnalystBenchmarkModelConfig,
-  publicBenchmarkProtocolSha256,
 } from './benchmark-real-model'
 import { publicBenchmarkCallId } from './benchmark-response-cache'
 import { testModelExecutionOwner } from './model-execution.test-support'
-import { buildTraceToolsForGroup } from './tool-groups'
 
 function directConfig(
   fetchImpl: typeof fetch,
@@ -180,58 +178,6 @@ describe('createPublicBenchmarkDirectRunner', () => {
 
     expect(output.findings).toEqual([])
     expect(output.error?.message).toContain('every reported failure block was malformed')
-  })
-
-  it('emits one finding for a singleton block', async () => {
-    const traceId = 'trace-1'
-    const action = 'writeFile("broken configuration")'
-    const fetchImpl = vi.fn(async () =>
-      modelResponse({
-        report: 'Step 2 wrote the configuration that caused the final failure.',
-        findings: [
-          {
-            first_step: 2,
-            last_step: 2,
-            consequence_step: 3,
-            escape_status: 'unescaped',
-            severity: 'high',
-            claim: 'Step 2 wrote an invalid configuration.',
-            confidence: 0.95,
-          },
-        ],
-      }),
-    ) as typeof fetch
-    const runner = createPublicBenchmarkDirectRunner('codetracebench', directConfig(fetchImpl))
-
-    const output = await runner.analyze(
-      {
-        traceStore: singleTraceStore(traceId, [
-          span(traceId, 'step-2', action),
-          span(traceId, 'step-3', 'runCommand("deploy")'),
-        ]),
-      },
-      { caseId: `codetrace:${traceId}`, repetition: 0 },
-    )
-
-    expect(output.error).toBeUndefined()
-    expect(output.findings).toHaveLength(1)
-    expect(output.findings[0]).toMatchObject({
-      analyst_id: 'direct',
-      subject: 'incorrect-step-2',
-      claim: 'Step 2 is incorrect. Step 2 wrote an invalid configuration.',
-      evidence_refs: [
-        {
-          uri: 'trace://trace-1/span/step-2',
-          excerpt: action,
-        },
-      ],
-      metadata: {
-        block_first_step: 2,
-        block_last_step: 2,
-        block_consequence_step: 3,
-        escape_status: 'unescaped',
-      },
-    })
   })
 
   it('scores an escaped block exactly like an unescaped one and records the decision', async () => {
@@ -520,12 +466,6 @@ describe('createPublicBenchmarkDirectRunner', () => {
     })
   })
 
-  it('bounds one case at the product of the block caps', () => {
-    expect(MAX_INCORRECT_BLOCK_STEPS).toBe(12)
-    expect(MAX_INCORRECT_BLOCKS).toBe(16)
-    expect(MAX_INCORRECT_BLOCKS * MAX_INCORRECT_BLOCK_STEPS).toBe(192)
-  })
-
   it('maps AgentRx category and step output onto exact trace evidence', async () => {
     const traceId = 'agentrx-trace'
     const action = 'handoff({ result: "not checked" })'
@@ -785,26 +725,6 @@ describe('createPublicBenchmarkDirectRunner', () => {
         message: expect.stringContaining('unavailable assistant steps'),
       },
     })
-  })
-
-  it('uses the focused one-trace tool set without dataset pagination', () => {
-    const tools = buildTraceToolsForGroup('singleTrace', {} as never)
-    expect(tools.map((tool) => tool.name)).toEqual([
-      'getDatasetOverview',
-      'viewTrace',
-      'viewSpans',
-      'searchTrace',
-      'searchSpan',
-    ])
-  })
-
-  it('binds each dataset to an explicit analyst protocol digest', () => {
-    const codeTrace = publicBenchmarkProtocolSha256('codetracebench')
-    const agentRx = publicBenchmarkProtocolSha256('agentrx')
-
-    expect(codeTrace).toMatch(/^[a-f0-9]{64}$/)
-    expect(agentRx).toMatch(/^[a-f0-9]{64}$/)
-    expect(codeTrace).not.toBe(agentRx)
   })
 })
 

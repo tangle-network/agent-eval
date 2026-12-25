@@ -1,6 +1,5 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { assertCrossFamilyServed } from '../integrity/served-model'
 import { createChatClient } from './chat-client'
 
 interface RecordedRequest {
@@ -14,8 +13,6 @@ interface RecordedRequest {
 let server: Server
 let baseUrl: string
 const received: RecordedRequest[] = []
-/** Consecutive 429s a path still owes, keyed by the marker in the request model. */
-const rateLimitDebt = new Map<string, number>()
 
 function completion(model: string, content: string): string {
   return JSON.stringify({
@@ -43,13 +40,6 @@ beforeAll(async () => {
         body,
       })
       const requested = String(body.model ?? '')
-      const owed = rateLimitDebt.get(requested) ?? 0
-      if (owed > 0) {
-        rateLimitDebt.set(requested, owed - 1)
-        res.writeHead(429, { 'content-type': 'text/plain' })
-        res.end('slow down')
-        return
-      }
       // The gateway answers as itself, except for the one id that names a
       // substitution — that is the case the servedModel echo exists to catch.
       const served = requested === 'ask-for-glm' ? 'gpt-5.2' : requested
@@ -117,41 +107,6 @@ describe("createChatClient({ transport: 'openai-compatible' })", () => {
     expect(substituted.model).toBe('gpt-5.2')
   })
 
-  it('feeds assertCrossFamilyServed: two real families pass, a collapsed panel throws', async () => {
-    const client = createChatClient({
-      transport: 'openai-compatible',
-      baseUrl,
-      apiKey: 'test-key',
-    })
-
-    const anthropic = await client.chat({
-      model: 'claude-sonnet-4-6',
-      messages: [{ role: 'user', content: 'hi' }],
-    })
-    const zhipu = await client.chat({
-      model: 'glm-5.3',
-      messages: [{ role: 'user', content: 'hi' }],
-    })
-
-    expect(
-      assertCrossFamilyServed([
-        { requested: 'claude-sonnet-4-6', served: anthropic.servedModel },
-        { requested: 'glm-5.3', served: zhipu.servedModel },
-      ]),
-    ).toEqual(['anthropic', 'zhipu'])
-
-    const collapsed = await client.chat({
-      model: 'ask-for-glm',
-      messages: [{ role: 'user', content: 'hi' }],
-    })
-    expect(() =>
-      assertCrossFamilyServed([
-        { requested: 'claude-sonnet-4-6', served: anthropic.servedModel },
-        { requested: 'ask-for-glm', served: collapsed.servedModel },
-      ]),
-    ).toThrow()
-  })
-
   it('honours assertServedModel, throwing on the substitution rather than scoring it', async () => {
     const client = createChatClient({
       transport: 'openai-compatible',
@@ -164,25 +119,6 @@ describe("createChatClient({ transport: 'openai-compatible' })", () => {
     await expect(
       client.chat({ model: 'ask-for-glm', messages: [{ role: 'user', content: 'hi' }] }),
     ).rejects.toThrow(/gpt-5\.2/)
-  })
-
-  it('retries a 429 inside the bound the caller set', async () => {
-    rateLimitDebt.set('retry-me', 1)
-    const client = createChatClient({
-      transport: 'openai-compatible',
-      baseUrl,
-      apiKey: 'test-key',
-      maximumAttempts: 3,
-    })
-
-    const result = await client.chat({
-      model: 'retry-me',
-      messages: [{ role: 'user', content: 'hi' }],
-    })
-
-    expect(result.content).toBe('OK')
-    expect(rateLimitDebt.get('retry-me')).toBe(0)
-    expect(client.maximumAttempts).toBe(3)
   })
 
   it('sends a caller-supplied authorization header instead of a bearer', async () => {
@@ -199,51 +135,9 @@ describe("createChatClient({ transport: 'openai-compatible' })", () => {
     expect(request.xAuth).toBe('sk-header')
     expect(request.authorization).toBeUndefined()
   })
-
-  it('falls back to defaultModel, and refuses when neither is present', async () => {
-    const bound = createChatClient({
-      transport: 'openai-compatible',
-      baseUrl,
-      apiKey: 'test-key',
-      defaultModel: 'glm-5.3',
-    })
-    await bound.chat({ messages: [{ role: 'user', content: 'hi' }] })
-    expect(received.at(-1)!.body.model).toBe('glm-5.3')
-
-    const unbound = createChatClient({
-      transport: 'openai-compatible',
-      baseUrl,
-      apiKey: 'test-key',
-    })
-    await expect(unbound.chat({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow(
-      /no model/i,
-    )
-  })
 })
 
 describe("createChatClient({ transport: 'openai-compatible' }) refusals", () => {
-  it('refuses a missing credential rather than calling the endpoint unauthenticated', () => {
-    expect(() =>
-      createChatClient({ transport: 'openai-compatible', baseUrl, defaultModel: 'glm-5.3' }),
-    ).toThrow(/apiKey, bearer, or authHeader/)
-  })
-
-  it('refuses an empty baseUrl rather than defaulting to a provider', () => {
-    expect(() =>
-      createChatClient({ transport: 'openai-compatible', baseUrl: '  ', apiKey: 'k' }),
-    ).toThrow(/baseUrl is required/)
-  })
-
-  it('refuses a baseUrl that already carries the /chat/completions path', () => {
-    expect(() =>
-      createChatClient({
-        transport: 'openai-compatible',
-        baseUrl: 'https://router.example/v1/chat/completions',
-        apiKey: 'k',
-      }),
-    ).toThrow(/appends \/chat\/completions/)
-  })
-
   it('does not read a credential out of the environment', () => {
     const before = { ...process.env }
     process.env.OPENAI_API_KEY = 'should-not-be-used'

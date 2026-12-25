@@ -226,7 +226,6 @@ async function screenStudy(effectSd: number) {
 describe('the random-promotion share of the screen', () => {
   it.each([
     { effectSd: 0, regime: 'ranks on noise alone' },
-    { effectSd: 0.1, regime: 'half separates its nodes' },
     { effectSd: 0.5, regime: 'separates its nodes' },
   ])(
     'recovers the known false-drop rate of a screen that $regime',

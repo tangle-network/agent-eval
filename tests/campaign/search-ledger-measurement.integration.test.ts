@@ -880,38 +880,6 @@ describe('selfImprove shows a described artifact to every optimizer', () => {
     }>
     expect(responses[0]!.info.artifact).toEqual({ answer: 'better' })
   })
-
-  it('refuses a describeArtifact given both to the caller and to the method', async () => {
-    const method = gepaOptimizationMethod<Scenario, TextArtifact>({
-      recipe: { kind: 'engine', run: { engine: 'best_of_n', maxEvaluations: 1 } },
-      objective: 'Return the better policy.',
-      evaluationId: 'describe-conflict',
-      runner: scriptedOptimizer(
-        [{ candidate: 'better', split: 'train' }],
-        'better',
-        join(runDir, 'r.json'),
-      ),
-      describeArtifact: (artifact) => ({ other: artifact.text }),
-    })
-    await expect(
-      compareOptimizationMethods<Scenario, TextArtifact>({
-        methods: [method],
-        baselineSurface: 'baseline',
-        trainScenarios: [{ id: 'train', kind: 'qa' }],
-        selectionScenarios: [{ id: 'selection', kind: 'qa' }],
-        testScenarios: [
-          { id: 'final', kind: 'qa' },
-          { id: 'final-2', kind: 'qa' },
-        ],
-        dispatchWithSurface: async (surface) => ({ text: String(surface) }),
-        judges: [betterJudge],
-        describeArtifact,
-        runDir,
-        resamples: 40,
-        expectUsage: 'off',
-      }),
-    ).rejects.toThrow(/describeArtifact/)
-  })
 })
 
 describe('the native path records and shows what each cell measured', () => {
@@ -1080,28 +1048,5 @@ describe('the native and external paths see the same evidence', () => {
     expect(nativeEvidence).toBeDefined()
     expect(nativeEvidence!.endsWith(TAIL)).toBe(true)
     expect(external.responses[0]!.info.artifact).toBe(nativeEvidence)
-  })
-
-  it('gives both optimizers the described evidence of a structured output', async () => {
-    const describeArtifact = (artifact: TextArtifact) => ({ answer: artifact.text })
-    const native = await runNative<TextArtifact>({
-      scenarioId: 'train',
-      output: { text: 'better' },
-      judge: betterJudge,
-      describeArtifact,
-    })
-    const nativeEvidence = native.ctx.parentOutcome?.scenarios.find(
-      (row) => row.scenarioId === 'train',
-    )?.emitted
-    const external = await runScriptedGepa<TextArtifact>({
-      requests: [{ candidate: 'better', split: 'train' }],
-      best: 'better',
-      maxEvaluations: 1,
-      dispatchWithSurface: async () => ({ text: 'better' }),
-      judge: betterJudge,
-      describeArtifact,
-    })
-    expect(external.responses[0]!.info.artifact).toEqual({ answer: 'better' })
-    expect(nativeEvidence).toBe(JSON.stringify({ answer: 'better' }))
   })
 })

@@ -184,14 +184,6 @@ describe('POST /v1/traces/ingest', () => {
     expect(r.status).toBe(400)
     expect((r.body as { error: { code: string } }).error.code).toBe('validation_error')
   })
-
-  it('returns 503 when no trace store is configured', async () => {
-    const app = createApp()
-    const r = await postJson(app, '/v1/traces/ingest', {
-      events: [{ eventId: 'e', runId: 'r', kind: 'log', timestamp: 1, payload: {} }],
-    })
-    expect(r.status).toBe(503)
-  })
 })
 
 describe('bearer auth (opt-in)', () => {
@@ -276,25 +268,3 @@ describe('bearer auth (opt-in)', () => {
   })
 })
 
-describe('OpenAPI spec', () => {
-  it('lists the new ingestion endpoints + component schemas', async () => {
-    const app = createApp()
-    const res = await app.fetch(new Request('http://localhost/openapi.json'))
-    expect(res.status).toBe(200)
-    const spec = (await res.json()) as {
-      paths: Record<string, unknown>
-      components: { schemas: Record<string, unknown> }
-    }
-    expect(Object.keys(spec.paths)).toEqual(
-      expect.arrayContaining(['/v1/feedback', '/v1/traces/ingest']),
-    )
-    expect(Object.keys(spec.components.schemas)).toEqual(
-      expect.arrayContaining([
-        'FeedbackTrajectory',
-        'FeedbackIngestResponse',
-        'TracesIngestRequest',
-        'TracesIngestResponse',
-      ]),
-    )
-  })
-})

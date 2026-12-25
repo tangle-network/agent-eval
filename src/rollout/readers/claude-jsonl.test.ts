@@ -4,24 +4,15 @@
  * final answer, 100 input and 20 output tokens per response, each response written as one record
  * per content block.
  */
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { parseClaudeTranscript, readClaudeTranscript } from './claude-jsonl'
 
 const FIXTURE = join(
   import.meta.dirname,
   '../../../tests/fixtures/harness-sessions/claude-code.jsonl',
 )
-
-let dir: string
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'claude-reader-'))
-})
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true })
-})
 
 describe('readClaudeTranscript', () => {
   it('reads a real transcript: one message per response, usage counted once per response', async () => {
