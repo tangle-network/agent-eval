@@ -29,6 +29,8 @@ const SHAPE: MultishotShape<TestPersona> = {
 
 const PERSONA: TestPersona = { id: 'alice', name: 'Alice' }
 
+/** The simulated user's model, which every caller names. */
+const MODEL = 'user-model'
 const USAGE = { prompt_tokens: 10, completion_tokens: 20 }
 
 const CUSTOM_TOOL: MultishotToolDefinition = {
@@ -89,6 +91,7 @@ describe('runMultishot', () => {
           appendSystemPrompt: 'Always cite the research artifact in your answer.',
         },
       },
+      driverModel: MODEL,
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 1,
@@ -128,6 +131,7 @@ describe('runMultishot', () => {
 
     const result = await runMultishot({
       profile: PROFILE,
+      driverModel: MODEL,
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 2,
@@ -154,6 +158,7 @@ describe('runMultishot', () => {
     await expect(
       runMultishot({
         profile: PROFILE,
+        driverModel: MODEL,
         persona: PERSONA,
         shape: SHAPE,
         maxTurns: 2,
@@ -175,6 +180,7 @@ describe('runMultishot', () => {
 
     const result = await runMultishot({
       profile: PROFILE,
+      driverModel: MODEL,
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 2,
@@ -191,6 +197,7 @@ describe('runMultishot', () => {
     await expect(
       runMultishot({
         profile: PROFILE,
+        driverModel: MODEL,
         persona: PERSONA,
         shape: SHAPE,
         maxTurns: 2,
@@ -210,6 +217,7 @@ describe('runMultishot', () => {
 
     const result = await runMultishot({
       profile: PROFILE,
+      driverModel: MODEL,
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 1,
@@ -236,6 +244,7 @@ describe('runMultishot', () => {
 
     const result = await runMultishot({
       profile: PROFILE,
+      driverModel: MODEL,
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 1,
@@ -265,6 +274,7 @@ describe('runMultishot', () => {
 
     await runMultishot({
       profile: PROFILE,
+      driverModel: MODEL,
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 2,
@@ -331,6 +341,7 @@ describe('runMultishot', () => {
 
     await runMultishot({
       profile: PROFILE,
+      driverModel: MODEL,
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 2,
@@ -360,6 +371,7 @@ describe('runMultishot', () => {
     await expect(
       runMultishot({
         profile: PROFILE,
+        driverModel: MODEL,
         persona: PERSONA,
         shape: SHAPE,
         maxTurns: 1,
@@ -382,6 +394,7 @@ describe('runMultishot', () => {
     await expect(
       runMultishot({
         profile: PROFILE,
+        driverModel: MODEL,
         persona: PERSONA,
         shape: SHAPE,
         maxTurns: 1,
@@ -408,6 +421,7 @@ describe('runMultishot cost metering', () => {
     ])
     const result = await runMultishot({
       profile: PROFILE,
+      driverModel: MODEL,
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 1,
@@ -430,6 +444,7 @@ describe('runMultishot cost metering', () => {
     ])
     const result = await runMultishot({
       profile: PROFILE,
+      driverModel: MODEL,
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 1,
@@ -452,6 +467,7 @@ describe('runMultishot cost metering', () => {
 
     const result = await runMultishot({
       profile: PROFILE,
+      driverModel: MODEL,
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 2,
@@ -464,7 +480,7 @@ describe('runMultishot cost metering', () => {
 
     expect(agentTransport).toHaveBeenCalledTimes(3)
     expect(executor).toHaveBeenCalledOnce()
-    expect(driverTransport.mock.calls[0][0].model).toBe('google/gemini-3.8-flash')
+    expect(driverTransport.mock.calls[0][0].model).toBe(MODEL)
     expect(result.artifacts).toHaveLength(1)
     expect(result.transcript.some((m) => m.content === 'driver pushback')).toBe(true)
     // 3 agent calls at 0.01, one tool executor at 0.002, one driver call at 0.005.

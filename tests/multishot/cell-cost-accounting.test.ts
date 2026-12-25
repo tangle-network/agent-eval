@@ -90,6 +90,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
       }) as unknown as MultishotResult
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
+      driverModel: 'user-model',
       profiles: [{ id: 'p1', value: PROFILE }],
       personas: [PERSONA],
       shape: SHAPE,
@@ -120,6 +121,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
       }) as unknown as MultishotResult
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
+      driverModel: 'user-model',
       profiles: [{ id: 'p1', value: PROFILE }],
       personas: [PERSONA],
       shape: SHAPE,
@@ -153,6 +155,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
     }
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
+      driverModel: 'user-model',
       profiles: [
         { id: 'p1', value: PROFILE },
         { id: 'p2', value: PROFILE },
@@ -187,6 +190,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
     }))
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
+      driverModel: 'user-model',
       profiles: [{ id: 'p1', value: PROFILE }],
       personas: [PERSONA],
       shape: SHAPE,
@@ -211,6 +215,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
     }))
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
+      driverModel: 'user-model',
       profiles: [{ id: 'p1', value: PROFILE }],
       personas: [PERSONA],
       shape: SHAPE,
@@ -239,6 +244,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
       }) as unknown as MultishotResult
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
+      driverModel: 'user-model',
       profiles: [{ id: 'p1', value: PROFILE }],
       personas: [PERSONA],
       shape: SHAPE,
@@ -268,6 +274,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
     })
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
+      driverModel: 'user-model',
       profiles: [{ id: 'p1', value: PROFILE }],
       personas: [PERSONA],
       // An unpriced model leaves the judge call with no reportable cost.

@@ -36,7 +36,8 @@ export interface RunMultishotOptions<TPersona extends MultishotPersona> {
   artifactTypeFor?: (toolName: string) => string | undefined
   maxTurns?: number
   agentModel?: string
-  driverModel?: string
+  /** Model of the simulated user, billed on every turn. It has no default. */
+  driverModel: string
   /** Fallback driver models tried when the primary simulated-user model returns empty twice. */
   driverFallbackModels?: string[]
   /** Maximum output tokens for the first agent call in each assistant turn. */
