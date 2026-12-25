@@ -142,15 +142,14 @@ describe('bounded original span source field reads', () => {
     })
   })
 
-  it.each([
-    { offset: -1 },
-    { limit: 16_385 },
-    { path: '/private/file' },
-  ])('rejects invalid windows before the source provider: %j', async (change) => {
-    const reader = vi.fn(async (request: ReadSpanSourceInput) => available(request))
-    await expect(tool(reader).handler({ ...input, ...change })).rejects.toThrow()
-    expect(reader).not.toHaveBeenCalled()
-  })
+  it.each([{ offset: -1 }, { limit: 16_385 }, { path: '/private/file' }])(
+    'rejects invalid windows before the source provider: %j',
+    async (change) => {
+      const reader = vi.fn(async (request: ReadSpanSourceInput) => available(request))
+      await expect(tool(reader).handler({ ...input, ...change })).rejects.toThrow()
+      expect(reader).not.toHaveBeenCalled()
+    },
+  )
 
   it.each([{ trace_id: 'missing' }, { trace_id: 't000000000002' }, { span_id: 's101' }])(
     'checks trace/span scope before resolving source identities: %j',

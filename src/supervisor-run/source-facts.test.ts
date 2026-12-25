@@ -50,8 +50,6 @@ const enveloped = jsonl([
   ...flatEvents.map((event) => ({ kind: 'event', root: ROOT, event })),
 ])
 
-const unwrapped = jsonl(flatEvents)
-
 /** Every non-empty line lands in exactly one bucket — the invariant that makes the
  *  counts trustworthy rather than merely present. `journalMeteredRows` is the bucket, not
  *  `brain.meteredCount`: the brain sums only root-attributed metered rows. */
