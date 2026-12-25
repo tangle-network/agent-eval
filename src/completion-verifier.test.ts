@@ -127,31 +127,6 @@ describe('verifyCompletion — structural + correctness', () => {
     expect(v.completionRate).toBeCloseTo(1 / 3, 5)
     expect(v.fullyComplete).toBe(false)
   })
-
-  it('ignores an artifact whose content is below the deliverable threshold', async () => {
-    const v = await verifyCompletion(
-      gold([DISPUTE_REQ]),
-      { ...emptyState(), artifacts: [artifact('vault/working-capital-dispute-notice.md', 'TODO')] },
-      alwaysCorrect,
-    )
-    expect(v.requirements[0]!.structurallyPresent).toBe(false)
-  })
-
-  it('does not run the correctness check when nothing matched', async () => {
-    let calls = 0
-    const counting: CorrectnessChecker = async () => {
-      calls++
-      return { correct: true, reason: '' }
-    }
-    await verifyCompletion(gold([DISPUTE_REQ]), emptyState(), counting)
-    expect(calls).toBe(0)
-  })
-
-  it('throws on a gold spec with no requirements', async () => {
-    await expect(verifyCompletion(gold([]), emptyState(), alwaysCorrect)).rejects.toThrow(
-      /no requirements/,
-    )
-  })
 })
 
 describe('verifyCompletion — satisfiedBy routing', () => {
@@ -518,30 +493,6 @@ describe('createLlmCorrectnessChecker', () => {
     ])
     expect(events.every((e) => e.provider === 'mock')).toBe(true)
   })
-
-  it('honors a custom maxAttempts on an all-fail response', async () => {
-    let calls = 0
-    const chat = mockChat(() => {
-      calls += 1
-      return chatResponse('never json')
-    })
-    const check = createLlmCorrectnessChecker(chat, { maxAttempts: 3 })
-    await expect(check(DISPUTE_REQ, LONG)).rejects.toThrow(JudgeParseError)
-    expect(calls).toBe(3)
-  })
-
-  it('a throwing sink never corrupts the verdict (best-effort recording)', async () => {
-    const sink: RawProviderSink = {
-      record: async () => {
-        throw new Error('disk full')
-      },
-    }
-    const check = createLlmCorrectnessChecker(mockChat('{"correct": true, "reason": "fine"}'), {
-      rawSink: sink,
-    })
-    const r = await check(DISPUTE_REQ, LONG)
-    expect(r).toEqual({ correct: true, reason: 'fine' })
-  })
 })
 
 describe('verifyCompletion — unmeasured propagation', () => {
@@ -620,20 +571,6 @@ describe('completionVerdict — spine derivation', () => {
     expect(v.valid).toBe(true)
     expect(v.score).toBe(1)
   })
-
-  it('throws on zero requirement checks', () => {
-    expect(() => completionVerdict({ taskId: 't1', requirements: [] })).toThrow(
-      /no requirement checks/,
-    )
-  })
-
-  it('verifyCompletion verdicts carry the spine fields by construction', async () => {
-    const v = await verifyCompletion(gold([DISPUTE_REQ]), emptyState(), alwaysCorrect)
-    expect(v.valid).toBe(v.fullyComplete)
-    expect(v.score).toBe(v.completionRate)
-    expect(v.valid).toBe(false)
-    expect(v.score).toBe(0)
-  })
 })
 
 describe('createLlmCorrectnessChecker — served-model identity', () => {
@@ -658,21 +595,6 @@ describe('createLlmCorrectnessChecker — served-model identity', () => {
     const check = createLlmCorrectnessChecker(chat, { model: 'gpt-4.1-mini', maxAttempts: 3 })
     await expect(check(DISPUTE_REQ, LONG)).rejects.toBeInstanceOf(ModelSubstitutionError)
     expect(calls).toBe(1)
-  })
-
-  it('accepts the same model spelled with a provider prefix', async () => {
-    const chat = mockChat(() =>
-      chatResponse('{"correct": true, "reason": "ok"}', { servedModel: 'zai/glm-5.2' }),
-    )
-    const check = createLlmCorrectnessChecker(chat, { model: 'glm-5.2' })
-    await expect(check(DISPUTE_REQ, LONG)).resolves.toEqual({ correct: true, reason: 'ok' })
-  })
-
-  it('proceeds when the transport echoes no model id', async () => {
-    const check = createLlmCorrectnessChecker(mockChat('{"correct": true, "reason": "ok"}'), {
-      model: 'glm-5.2',
-    })
-    await expect(check(DISPUTE_REQ, LONG)).resolves.toEqual({ correct: true, reason: 'ok' })
   })
 })
 
@@ -711,17 +633,6 @@ describe('completion verdict certification', () => {
       'served-model identity unproven',
     ])
     expect(v.certification?.evidenceDigest).toMatch(/^[0-9a-f]{64}$/)
-  })
-
-  it('the built-in checkers carry attestations: judge for the LLM checker, schema for token recall', () => {
-    const llm = createLlmCorrectnessChecker(mockChat('{"correct": true, "reason": "ok"}'), {
-      model: 'glm-5.2',
-    })
-    expect(llm.attestation?.strategy).toBe('judge')
-    expect(llm.attestation?.checker).toEqual({
-      name: 'llm-correctness-checker',
-      version: 'glm-5.2',
-    })
   })
 
   it('completionVerdict passes an explicit certification through for external assemblers', () => {

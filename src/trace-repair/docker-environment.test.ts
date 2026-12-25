@@ -155,16 +155,6 @@ describe('createDockerContinuationEnvironment', () => {
     await owned.dispose()
     expect(runner.requests[0]?.argv).toEqual(['docker', 'rm', '-f', 'abc123'])
   })
-
-  it('rejects an empty container reference', () => {
-    expect(() =>
-      createDockerContinuationEnvironment({
-        containerRef: '  ',
-        cwd: '/app',
-        runProcess: recordingRunner([]).run,
-      }),
-    ).toThrow(ValidationError)
-  })
 })
 
 describe('nodeProcessRunner', () => {

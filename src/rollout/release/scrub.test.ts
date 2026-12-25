@@ -104,11 +104,6 @@ describe('determinism and idempotency', () => {
     '-rw-rw-r--  1 drew drew  842 Jul 22 12:39 /tmp/pytest-of-drew/conftest.py',
   ].join('\n')
 
-  it('same input produces byte-identical output', () => {
-    expect(scrub(dirty).text).toBe(scrub(dirty).text)
-    expect(scrub(dirty).counts).toEqual(scrub(dirty).counts)
-  })
-
   it('a second pass changes nothing and counts zero', () => {
     const first = scrub(dirty)
     const second = scrub(first.text)

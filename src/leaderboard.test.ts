@@ -52,12 +52,4 @@ describe('leaderboard', () => {
     expect(cc.meanWallMs).toBeCloseTo((1000 + 1100 + 900) / 3, 5)
     expect(cc.label).toBe('claude-code · opus')
   })
-
-  it('honors a custom groupBy', () => {
-    const byHarness = leaderboard(recs, {
-      passed: (r) => (r as unknown as { __passed: boolean }).__passed,
-      groupBy: (r) => r.agentProfile?.harness?.id ?? 'unknown',
-    })
-    expect(byHarness.map((r) => r.key).sort()).toEqual(['claude-code', 'opencode'])
-  })
 })

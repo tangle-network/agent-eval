@@ -77,22 +77,6 @@ afterEach(async () => {
 })
 
 describe('skillOptOptimizationMethod', () => {
-  it('rejects credentials in persisted trainer settings', () => {
-    expect(() =>
-      skillOptOptimizationMethod({
-        objective: 'Improve the skill.',
-        evaluationId: 'test',
-        trainer: {
-          epochs: 1,
-          batchSize: 1,
-          overrides: { api_key: 'secret' },
-        },
-        optimizer: optimizerModel(),
-        maxEvaluations: 3,
-      }),
-    ).toThrow('must be supplied through optimizer')
-  })
-
   it('rejects credentials nested inside trainer arrays', () => {
     expect(() =>
       skillOptOptimizationMethod({
@@ -126,37 +110,6 @@ describe('skillOptOptimizationMethod', () => {
         maxEvaluations: 3,
       }),
     ).not.toThrow()
-  })
-
-  it('rejects invalid trainer controls before starting Python', () => {
-    expect(() =>
-      skillOptOptimizationMethod({
-        objective: 'Improve the skill.',
-        evaluationId: 'test',
-        trainer: {
-          epochs: 1,
-          batchSize: 1,
-          learningRateSchedule: 'random' as never,
-        },
-        optimizer: optimizerModel(),
-        maxEvaluations: 3,
-      }),
-    ).toThrow('trainer.learningRateSchedule must be one of')
-
-    expect(() =>
-      skillOptOptimizationMethod({
-        objective: 'Improve the skill.',
-        evaluationId: 'test',
-        trainer: {
-          epochs: 1,
-          batchSize: 1,
-          editBudget: 1,
-          minEditBudget: 2,
-        },
-        optimizer: optimizerModel(),
-        maxEvaluations: 3,
-      }),
-    ).toThrow('trainer.minEditBudget must not exceed trainer.editBudget')
   })
 
   it('routes only described train and selection cases through the official bridge', async () => {

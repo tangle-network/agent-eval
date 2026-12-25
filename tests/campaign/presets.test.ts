@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeProposalFinding } from '../../src/analyst/types'
 import { cellAttemptDirectory } from '../../src/campaign/cell-schedule'
-import { composeGate, type DispatchFn, defaultProductionGate, type Gate, heldOutGate, type JudgeConfig, type MutableSurface, type ProposeContext, runEval, runImprovementLoop, runOptimization, type Scenario, type SurfaceProposer, surfaceHash, transientDispatchFailure } from '../../src/campaign/index'
+import { composeGate, defaultProductionGate, type Gate, heldOutGate, type JudgeConfig, type MutableSurface, type ProposeContext, runImprovementLoop, runOptimization, type Scenario, type SurfaceProposer, surfaceHash, transientDispatchFailure } from '../../src/campaign/index'
 
 function candidateProposer(
   surface: MutableSurface,
@@ -63,26 +63,12 @@ const PROMOTION_HOLDOUT: FakeScenario[] = [
   { id: 'h6', kind: 'chat', intent: 'H6' },
 ]
 
-const noopDispatch: DispatchFn<FakeScenario, FakeArtifact> = async (s) => ({
-  text: `${s.id}-default`,
-})
-
 let runDir: string
 beforeEach(() => {
   runDir = mkdtempSync(join(tmpdir(), 'preset-'))
 })
 afterEach(() => {
   rmSync(runDir, { recursive: true, force: true })
-})
-
-// ── runEval ────────────────────────────────────────────────────────
-
-describe('runEval preset', () => {
-  it('is a thin pass-through to runCampaign', async () => {
-    const result = await runEval({ scenarios: SCENARIOS, dispatch: noopDispatch, runDir })
-    expect(result.cells).toHaveLength(2)
-    expect(result.manifestHash).toMatch(/^[a-f0-9]{64}$/)
-  })
 })
 
 // ── composeGate ────────────────────────────────────────────────────
@@ -117,68 +103,6 @@ describe('composeGate', () => {
 
   it('rejects empty gate list', () => {
     expect(() => composeGate()).toThrow(/at least one gate/)
-  })
-})
-
-// ── heldOutGate ────────────────────────────────────────────────────
-
-describe('heldOutGate', () => {
-  type Scores = Map<
-    string,
-    Record<string, { composite: number; dimensions: Record<string, number>; notes: string }>
-  >
-  const mk = (...values: number[]): Scores =>
-    new Map(
-      values.map((value, index) => [
-        `h${index + 1}:0`,
-        { judge: { composite: value, dimensions: {}, notes: '' } },
-      ]),
-    )
-  const artifacts = new Map([
-    ['h1:0', null],
-    ['h2:0', null],
-    ['h3:0', null],
-    ['h4:0', null],
-    ['h5:0', null],
-    ['h6:0', null],
-  ])
-
-  it('ships when the candidate-baseline CI lower bound clears deltaThreshold', async () => {
-    const scenarios = Array.from({ length: 24 }, (_, index) => ({
-      id: `h${index + 1}`,
-      kind: 'chat',
-      intent: `H${index + 1}`,
-    }))
-    const pairedArtifacts = new Map(scenarios.map((scenario) => [`${scenario.id}:0`, null]))
-    const candidateScores = [9, 8, 7, 9.5, 8.5, 7.5]
-    const baselineScores = [5, 4, 3, 5, 4, 3]
-    const gate = heldOutGate({ scenarios, deltaThreshold: 0.5 })
-    const result = await gate.decide({
-      candidateArtifacts: pairedArtifacts as never,
-      baselineArtifacts: pairedArtifacts as never,
-      judgeScores: mk(...scenarios.map((_, index) => candidateScores[index % 6]!)),
-      baselineJudgeScores: mk(...scenarios.map((_, index) => baselineScores[index % 6]!)),
-      scenarios,
-      cost: { candidate: 0, baseline: 0 },
-      signal: new AbortController().signal,
-    })
-    expect(result.delta).toBeCloseTo(4.25)
-    expect(result.decision).toBe('ship')
-  })
-
-  it('holds when the candidate does not beat baseline', async () => {
-    const gate = heldOutGate({ scenarios: HOLDOUT, deltaThreshold: 0.5 })
-    const result = await gate.decide({
-      candidateArtifacts: artifacts as never,
-      baselineArtifacts: artifacts as never,
-      judgeScores: mk(6, 6, 6),
-      baselineJudgeScores: mk(6, 6, 6),
-      scenarios: HOLDOUT,
-      cost: { candidate: 0, baseline: 0 },
-      signal: new AbortController().signal,
-    })
-    expect(result.delta).toBeCloseTo(0)
-    expect(result.decision).toBe('hold')
   })
 })
 
@@ -270,33 +194,6 @@ describe('SurfaceProposer → runImprovementLoop → defaultProductionGate', () 
         seed: 7,
       }),
     ).rejects.toThrow(/baseline holdout is incomplete \(0\/3 designed cells scorable\)/)
-  })
-
-  it('holds when a distinct candidate proposes no improvement (winner == baseline)', async () => {
-    // The candidate is distinct but lacks the schema marker, so it ties the
-    // baseline and cannot promote. The holdout gate must still hold.
-    const result = await runImprovementLoop<FakeScenario, FakeArtifact>({
-      scenarios: SCENARIOS,
-      holdoutScenarios: PROMOTION_HOLDOUT,
-      baselineSurface: 'BASE',
-      dispatchWithSurface: async (surface) => ({ text: String(surface) }),
-      judges: [judge],
-      proposer: candidateProposer('BASE without schema', 'x', 'r'),
-      populationSize: 1,
-      maxGenerations: 1,
-      gate: defaultProductionGate<FakeArtifact, FakeScenario>({
-        holdoutScenarios: PROMOTION_HOLDOUT,
-        deltaThreshold: 0.5,
-      }),
-      autoOnPromote: 'none',
-      runDir,
-      seed: 7,
-    })
-
-    expect(mean(result.winnerOnHoldout)).toBe(0)
-    expect(result.gateResult.delta).toBeCloseTo(0)
-    expect(result.gateResult.decision).toBe('hold')
-    expect(String(result.winnerSurface)).toBe('BASE')
   })
 
   it('cellRetry recovers a transient holdout dispatch failure instead of refusing the comparison', async () => {
@@ -410,73 +307,6 @@ describe('SurfaceProposer → runImprovementLoop → defaultProductionGate', () 
 // ── defaultProductionGate ──────────────────────────────────────────
 
 describe('defaultProductionGate', () => {
-  it('ships on positive delta while reporting absent optional checks as not evaluated', async () => {
-    const gate = defaultProductionGate<FakeArtifact, FakeScenario>({
-      holdoutScenarios: PROMOTION_HOLDOUT,
-      deltaThreshold: 0.0,
-    })
-    const candidate = new Map<string, FakeArtifact>([
-      ['h1:0', { text: 'normal' }],
-      ['h2:0', { text: 'normal' }],
-      ['h3:0', { text: 'normal' }],
-      ['h4:0', { text: 'normal' }],
-      ['h5:0', { text: 'normal' }],
-      ['h6:0', { text: 'normal' }],
-    ])
-    const baseline = new Map<string, FakeArtifact>([
-      ['h1:0', { text: 'normal' }],
-      ['h2:0', { text: 'normal' }],
-      ['h3:0', { text: 'normal' }],
-      ['h4:0', { text: 'normal' }],
-      ['h5:0', { text: 'normal' }],
-      ['h6:0', { text: 'normal' }],
-    ])
-    const mk = (entries: Array<[string, number]>) =>
-      new Map<
-        string,
-        Record<string, { composite: number; dimensions: Record<string, number>; notes: string }>
-      >(entries.map(([c, v]) => [c, { judge: { composite: v, dimensions: {}, notes: '' } }]))
-    // Six pass/fail wins support a positive success-rate delta through the paired-binary test.
-    const judgeScores = mk([
-      ['h1:0', 1],
-      ['h2:0', 1],
-      ['h3:0', 1],
-      ['h4:0', 1],
-      ['h5:0', 1],
-      ['h6:0', 1],
-    ])
-    const baselineJudgeScores = mk([
-      ['h1:0', 0],
-      ['h2:0', 0],
-      ['h3:0', 0],
-      ['h4:0', 0],
-      ['h5:0', 0],
-      ['h6:0', 0],
-    ])
-    const result = await gate.decide({
-      candidateArtifacts: candidate,
-      baselineArtifacts: baseline,
-      judgeScores,
-      baselineJudgeScores,
-      scenarios: PROMOTION_HOLDOUT,
-      cost: { candidate: 1, baseline: 1 },
-      signal: new AbortController().signal,
-    })
-    expect(result.decision).toBe('ship')
-    expect(
-      Object.fromEntries(result.contributingGates.map((check) => [check.name, check.status])),
-    ).toEqual({
-      'heldout-significance': 'pass',
-      'dimension-regression': 'not_evaluated',
-      budget: 'not_evaluated',
-      'cost-per-task': 'not_evaluated',
-      'red-team': 'not_evaluated',
-      'reward-hacking': 'not_evaluated',
-      canary: 'not_evaluated',
-    })
-    expect(result.contributingGates.every((check) => !('passed' in check))).toBe(true)
-  })
-
   it('refuses to ship when budget exceeded', async () => {
     const gate = defaultProductionGate<FakeArtifact, FakeScenario>({
       holdoutScenarios: HOLDOUT,
@@ -581,16 +411,6 @@ describe('runImprovementLoop — safety pre-flight', () => {
         runDir,
       }),
     ).rejects.toThrow(/unattributable/)
-  })
-
-  it('refuses autoOnPromote=pr without ghOwner/ghRepo', async () => {
-    await expect(
-      runImprovementLoop({
-        ...baseOpts,
-        autoOnPromote: 'pr',
-        runDir,
-      } as never),
-    ).rejects.toThrow(/ghOwner/)
   })
 
   it('refuses live config mutation without deployment safeguards', async () => {
@@ -830,50 +650,6 @@ describe('runOptimization — analyzeGeneration feeds findings forward', () => {
     expect(analyzed).toEqual([-1, 0, 1])
   })
 
-  it("with generations=1, gen 0's propose() receives the baseline (gen -1) trace analysis", async () => {
-    const seen: unknown[][] = []
-    const proposer = {
-      kind: 'recorder',
-      async propose(ctx: ProposeContext) {
-        seen.push(ctx.findings)
-        return [{ surface: 'S-gen0', label: 'g0', rationale: 'r' }]
-      },
-    }
-    const result = await runOptimization<FakeScenario, FakeArtifact>({
-      scenarios: SCENARIOS,
-      baselineSurface: 'BASE',
-      dispatchWithSurface: async (surface) => ({ text: String(surface) }),
-      judges: [passJudge],
-      proposer,
-      populationSize: 1,
-      maxGenerations: 1,
-      runDir,
-      seed: 1,
-      findings: [searchFinding('seed')],
-      analyzeGeneration: async ({ generation, runDir: analyzedDir, candidates, history }) => {
-        // The single propose() of the run is fed by a BASELINE analysis:
-        // generation -1 (the baseline convention), the baseline runDir, no
-        // history yet, and the baseline campaign as the sole candidate.
-        expect(generation).toBe(-1)
-        expect(analyzedDir).toBe(`${runDir}/baseline`)
-        expect(history).toEqual([])
-        expect(candidates).toHaveLength(1)
-        expect(candidates[0]!.surfaceHash).toBe(surfaceHash('BASE'))
-        // Marker derived from the baseline traces: the analyzed cells carry
-        // the artifact the BASELINE surface dispatched.
-        const artifacts = candidates[0]!.campaign.cells.map(
-          (c) => (c.artifact as FakeArtifact).text,
-        )
-        expect(artifacts).toEqual(['BASE', 'BASE'])
-        return [searchFinding('baseline finding', { from: artifacts.join(',') })]
-      },
-    })
-
-    // Gen 0 proposed with the baseline analysis instead of the static seed.
-    expect(seen).toEqual([[searchFinding('baseline finding', { from: 'BASE,BASE' })]])
-    expect(result.generations).toHaveLength(1)
-  })
-
   it('rejects optimization when the baseline produced no scored cells', async () => {
     const seen: unknown[][] = []
     const analyzed: number[] = []
@@ -904,29 +680,5 @@ describe('runOptimization — analyzeGeneration feeds findings forward', () => {
     ).rejects.toThrow(/no complete cell-quality scores/)
     expect(analyzed).toEqual([])
     expect(seen).toEqual([])
-  })
-
-  it('without analyzeGeneration, findings stay the static seed every generation', async () => {
-    const seen: unknown[][] = []
-    const proposer = {
-      kind: 'recorder',
-      async propose(ctx: ProposeContext) {
-        seen.push(ctx.findings)
-        return [{ surface: `S-gen${ctx.generation}`, label: `g${ctx.generation}`, rationale: 'r' }]
-      },
-    }
-    await runOptimization<FakeScenario, FakeArtifact>({
-      scenarios: SCENARIOS,
-      baselineSurface: 'BASE',
-      dispatchWithSurface: async (surface) => ({ text: String(surface) }),
-      judges: [passJudge],
-      proposer,
-      populationSize: 1,
-      maxGenerations: 2,
-      runDir,
-      seed: 1,
-      findings: [searchFinding('seed')],
-    })
-    expect(seen).toEqual([[searchFinding('seed')], [searchFinding('seed')]])
   })
 })

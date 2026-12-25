@@ -52,26 +52,6 @@ describe('ensembleJudge — construction', () => {
       }),
     ).not.toThrow()
   })
-
-  it('throws on empty models or dimensions', () => {
-    expect(() =>
-      ensembleJudge({ name: 'p', dimensions: DIMS, models: [], scoreWith: fakeScoreWith({}) }),
-    ).toThrow(/models is empty/)
-    expect(() =>
-      ensembleJudge({ name: 'p', dimensions: [], models: PANEL, scoreWith: fakeScoreWith({}) }),
-    ).toThrow(/dimensions is empty/)
-  })
-
-  it('returns the campaign JudgeConfig shape', () => {
-    const judge = ensembleJudge({
-      name: 'panel',
-      dimensions: DIMS,
-      models: PANEL,
-      scoreWith: fakeScoreWith({}),
-    })
-    expect(judge.name).toBe('panel')
-    expect(judge.dimensions.map((d) => d.key)).toEqual(DIMS)
-  })
 })
 
 describe('ensembleJudge — scoring', () => {

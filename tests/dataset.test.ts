@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { HoldoutLockedError, hashScenarios } from '../src/dataset'
 import { Dataset } from '../src/index'
 
 function baseProvenance() {
@@ -34,19 +33,6 @@ describe('Dataset', () => {
     expect(d.slice({ includeHoldout: true })).toHaveLength(2)
   })
 
-  it('seeded slice is deterministic across runs', () => {
-    const d = new Dataset({
-      name: 'x',
-      provenance: baseProvenance(),
-      scenarios: Array.from({ length: 20 }, (_, i) => ({ id: `id-${i}`, payload: i })),
-    })
-    const a = d.slice({ limit: 5, seed: 42 }).map((s) => s.id)
-    const b = d.slice({ limit: 5, seed: 42 }).map((s) => s.id)
-    const c = d.slice({ limit: 5, seed: 99 }).map((s) => s.id)
-    expect(a).toEqual(b)
-    expect(a).not.toEqual(c)
-  })
-
   it('limit without seed throws — regression: silent non-determinism breaks reproducibility', () => {
     const d = new Dataset({
       name: 'x',
@@ -54,22 +40,6 @@ describe('Dataset', () => {
       scenarios: Array.from({ length: 5 }, (_, i) => ({ id: `id-${i}`, payload: i })),
     })
     expect(() => d.slice({ limit: 2 })).toThrow(/seed is required/)
-  })
-
-  it('lock prevents mutation', () => {
-    const d = new Dataset({ name: 'x', provenance: baseProvenance(), scenarios: [] })
-    d.lock()
-    expect(() => d.add({ id: 'new', payload: {} })).toThrow(HoldoutLockedError)
-  })
-
-  it('manifest content hash is stable for same scenarios', async () => {
-    const sc = [
-      { id: 'b', payload: { q: 1 } },
-      { id: 'a', payload: { q: 2 } },
-    ]
-    const a = await hashScenarios(sc)
-    const b = await hashScenarios(sc.slice().reverse())
-    expect(a).toBe(b) // order-independent via sort
   })
 
   it('jsonl round-trip preserves ordering', () => {

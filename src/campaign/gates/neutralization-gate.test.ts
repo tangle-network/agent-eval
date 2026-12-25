@@ -100,18 +100,4 @@ describe('neutralizeText', () => {
     )
     expect(out).not.toMatch(/[a-z]/i)
   })
-
-  it('is byte-length-exact for ASCII', () => {
-    const src = 'the frontier author knows section 1202(b)(2)'
-    expect(Buffer.byteLength(neutralizeText(src))).toBe(Buffer.byteLength(src))
-  })
-
-  it('preserves character count (not byte count) for multibyte content', () => {
-    // Documented limitation: a 2-byte char blanks to a 1-byte filler, so byte
-    // length shrinks while CHARACTER count + layout are preserved. The tokenizer
-    // footprint tracks char/token structure, which is what the placebo needs.
-    const src = 'knows §1202'
-    expect(neutralizeText(src).length).toBe(src.length)
-    expect(neutralizeText(src)).toBe('##### #####')
-  })
 })

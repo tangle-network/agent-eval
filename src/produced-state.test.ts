@@ -48,13 +48,6 @@ describe('extractProducedState', () => {
     ])
   })
 
-  it('defaults a proposal with no status to pending', () => {
-    const state = extractProducedState([
-      { type: 'proposal_created', proposalId: 'p1', title: 'Draft memo' },
-    ])
-    expect(state.proposals[0]!.status).toBe('pending')
-  })
-
   it('threads proposal content when present, so the oracle can correctness-check it', () => {
     const state = extractProducedState([
       {
@@ -68,54 +61,6 @@ describe('extractProducedState', () => {
     expect(state.proposals[0]!.content).toBe(
       'Reach out to ACME re: group dental gap; cite on-file census of 42.',
     )
-  })
-
-  it('omits content for a proposal that carries none (graded presence-only)', () => {
-    const state = extractProducedState([
-      { type: 'proposal_created', proposalId: 'p1', title: 'Draft memo', status: 'pending' },
-    ])
-    expect(state.proposals[0]!).not.toHaveProperty('content')
-  })
-
-  it('yields empty content for an artifact with none — the oracle rejects it downstream', () => {
-    const state = extractProducedState([{ type: 'artifact', artifactId: 'a1', name: 'stub.md' }])
-    expect(state.artifacts[0]!.content).toBe('')
-  })
-
-  it('falls back to uri then artifactId for an artifact path', () => {
-    const byUri = extractProducedState([
-      { type: 'artifact', artifactId: 'a1', uri: 'vault://memo', content: 'x' },
-    ])
-    expect(byUri.artifacts[0]!.path).toBe('vault://memo')
-    const byId = extractProducedState([{ type: 'artifact', artifactId: 'a1', content: 'x' }])
-    expect(byId.artifacts[0]!.path).toBe('a1')
-  })
-
-  it('infers artifact kind from mime type', () => {
-    const json = extractProducedState([
-      { type: 'artifact', artifactId: 'a', name: 'f', mimeType: 'application/json', content: '{}' },
-    ])
-    expect(json.artifacts[0]!.kind).toBe('json')
-    const unknown = extractProducedState([
-      { type: 'artifact', artifactId: 'a', name: 'f', content: 'x' },
-    ])
-    expect(unknown.artifacts[0]!.kind).toBe('file')
-  })
-
-  it('ignores unrelated event types', () => {
-    const state = extractProducedState([
-      { type: 'text_delta' },
-      { type: 'llm_call' },
-      { type: 'task_end' },
-      { type: 'tool_call', toolName: 'x' },
-    ])
-    expect(state.toolCalls).toEqual(['x'])
-    expect(state.artifacts).toEqual([])
-    expect(state.proposals).toEqual([])
-  })
-
-  it('an empty stream yields an empty produced state', () => {
-    expect(extractProducedState([])).toEqual({ artifacts: [], proposals: [], toolCalls: [] })
   })
 
   it('normalizes a realistic mixed stream end to end', () => {

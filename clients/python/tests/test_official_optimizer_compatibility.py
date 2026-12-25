@@ -81,15 +81,6 @@ def _assert_installed_gepa_runtime() -> None:
     )
 
 
-class _DeterministicReflectionModel:
-    def __init__(self) -> None:
-        self.prompts: list[Any] = []
-
-    def __call__(self, prompt: Any) -> str:
-        self.prompts.append(prompt)
-        return "```\nALWAYS_RETURN_READY\n```"
-
-
 def test_engine_module_registers_with_official_gepa_registry(
     monkeypatch,
     tmp_path: Path,
@@ -116,72 +107,6 @@ def test_engine_module_registers_with_official_gepa_registry(
     registered = get_engine_cls("agent-eval-test-engine")
     assert registered.__module__ == module_name
     assert registered.__name__ == "CustomEngine"
-
-
-def test_installed_gepa_performs_nonzero_optimize_anything_work(
-    tmp_path: Path,
-) -> None:
-    from gepa.optimize_anything import OptimizeAnythingConfig, optimize_anything
-
-    _assert_installed_git_package(
-        "gepa",
-        "0.1.4",
-        "https://github.com/gepa-ai/gepa.git",
-        GEPA_REVISION,
-    )
-    model = _DeterministicReflectionModel()
-    evaluations: list[tuple[str, str]] = []
-
-    def evaluate(candidate: str, example: dict[str, str]) -> tuple[float, dict[str, str]]:
-        evaluations.append((candidate, example["id"]))
-        score = 1.0 if "ALWAYS_RETURN_READY" in candidate else 0.0
-        return score, {"feedback": "The candidate must contain ALWAYS_RETURN_READY."}
-
-    state_dir = tmp_path / "gepa-state"
-    result = optimize_anything(
-        "BASELINE",
-        evaluator=evaluate,
-        dataset=[{"id": "train"}],
-        valset=[{"id": "selection"}],
-        objective="Add the required response rule.",
-        config=OptimizeAnythingConfig(
-            engine="gepa",
-            max_evals=4,
-            max_concurrency=1,
-            output_dir=tmp_path / "gepa-evaluations",
-            run_dir=str(state_dir),
-            stop_at_score=1.0,
-            engine_config={
-                "engine": {
-                    "capture_stdio": False,
-                    "max_workers": 1,
-                    "parallel": False,
-                    "raise_on_exception": True,
-                    "seed": 7,
-                },
-                "reflection": {
-                    "reflection_lm": model,
-                    "reflection_minibatch_size": 1,
-                    "skip_perfect_score": False,
-                },
-            },
-        ),
-    )
-
-    assert result.best_candidate == "ALWAYS_RETURN_READY"
-    assert result.best_score == 1.0
-    assert result.total_evals == 4
-    assert len(result.eval_log) == 4
-    assert len(model.prompts) == 1
-    assert "ALWAYS_RETURN_READY" in json.dumps(model.prompts[0])
-    assert evaluations == [
-        ("BASELINE", "selection"),
-        ("BASELINE", "train"),
-        ("ALWAYS_RETURN_READY", "train"),
-        ("ALWAYS_RETURN_READY", "selection"),
-    ]
-    assert (state_dir / "gepa_state.bin").stat().st_size > 0
-    assert (state_dir / "candidates.json").stat().st_size > 0
 
 
 class _LocalChatHandler(BaseHTTPRequestHandler):

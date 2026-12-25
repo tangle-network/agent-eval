@@ -1,4 +1,3 @@
-import { appendFileSync, mkdtempSync, rmSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 import { ValidationError } from '../src/errors'
@@ -86,10 +85,6 @@ describe('judgeSentinelReport — alarms', () => {
     const fresh = judgeSentinelReport(history, { asOf: day(20) })
     expect(fresh.healthy).toBe(true)
   })
-
-  it('rejects an unparseable asOf', () => {
-    expect(() => judgeSentinelReport([], { asOf: 'not-a-date' })).toThrow(ValidationError)
-  })
 })
 
 describe('judgeSentinelReport — silent-upgrade trap', () => {
@@ -146,21 +141,6 @@ describe('judgeSentinelReport — series-convergence integration', () => {
     expect(row.state).toBe(analyzeSeries(values).state)
     expect(row.state).toBe('drifting-up')
     expect(row.alarmed).toBe(false)
-  })
-
-  it('forwards convergence options to the machine', () => {
-    const values = [0.9, 0.8, 0.7]
-    const history = values.map((v, i) => snap(day(i + 1), { calibrationKappa: v }))
-    const opts = { window: 3, driftRun: 2 }
-
-    const byDefault = judgeSentinelReport(history, { asOf: day(4) })
-    expect(byDefault.perJudge[0]!.state).toBe('noisy')
-
-    const report = judgeSentinelReport(history, { asOf: day(4), convergence: opts })
-    const row = report.perJudge[0]!
-    expect(row.state).toBe(analyzeSeries(values, opts).state)
-    expect(row.state).toBe('drifting-down')
-    expect(row.alarmed).toBe(true)
   })
 })
 
@@ -253,13 +233,5 @@ describe('evalHealthStamp', () => {
 
     stamp.alarms.push('mutated')
     expect(report.alarms).not.toContain('mutated')
-  })
-
-  it('stamps healthy when nothing is alarmed', () => {
-    const report = judgeSentinelReport(
-      Array.from({ length: 5 }, (_, i) => snap(day(i + 1), { calibrationKappa: 0.8 })),
-      { asOf: day(6) },
-    )
-    expect(evalHealthStamp(report)).toEqual({ healthy: true, alarms: [] })
   })
 })

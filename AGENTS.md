@@ -24,6 +24,8 @@ Before merge, run the local Beelink gate; repositories carry no PR or push CI. V
 
 Local Beelink gate (set `TOUCHED_INTEGRATION_TEST` to the affected integration file; the gate installs from the frozen pnpm lockfile): `beelink-gate auto https://github.com/tangle-network/agent-eval.git "$(git rev-parse HEAD)" -- sh -c 'pnpm typecheck && pnpm lint && pnpm exec vitest run "$1"' _ "${TOUCHED_INTEGRATION_TEST:?set touched integration test path}"`.
 
+A change to `scripts/adopt-stack*.mjs` or `scripts/prepare-release.mjs` runs `pnpm test:release-tools` in that gate. Callers take those scripts from `main`, not from the published package, so publication does not run their tests.
+
 Package preparation and npm/Python publication are separate authorized operations with their existing qualification and credential controls. Evaluation verdicts and experiment promotion below are product behavior, not Git merge gates; their validation remains mandatory.
 
 ## Dependency and evidence boundaries

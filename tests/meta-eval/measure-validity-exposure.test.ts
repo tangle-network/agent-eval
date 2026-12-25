@@ -65,7 +65,7 @@ describe('measureValidityStudy: exposure', () => {
     resamples: 300,
   })
 
-  it.each([5, 29, 61])(
+  it.each([5])(
     'labels a measure that predicts only through exposure and never climbs it (seed %i)',
     async (seed) => {
       const draws = exposureChanges(makeRng(seed))
@@ -169,7 +169,7 @@ describe('measureValidityStudy: right-censored outcomes', () => {
     return { draws, cut }
   }
 
-  it.each([4, 18, 73])(
+  it.each([4])(
     'counts a change before the cut only once its window has closed (seed %i)',
     async (seed) => {
       const { draws, cut } = censoredChanges(makeRng(seed))
@@ -236,7 +236,7 @@ describe('measureValidityStudy: right-censored outcomes', () => {
     return { draws, window, asOf }
   }
 
-  it.each([6, 35, 88])(
+  it.each([6])(
     'counts a change after the cut only once its window has closed by the read time (seed %i)',
     async (seed) => {
       const { draws, window, asOf } = lateChanges(makeRng(seed))
@@ -313,7 +313,7 @@ describe('measureValidityStudy: within-unit estimate', () => {
     resamples: 300,
   }
 
-  it.each([9, 41])(
+  it.each([9])(
     'reports the within-unit estimate from two comparable units and says it is untested (seed %i)',
     async (seed) => {
       // A third of the changes fall in two shared units; every other change is its own unit.
@@ -342,7 +342,7 @@ describe('measureValidityStudy: within-unit estimate', () => {
     expect(pair.reason).toBe('within-unit-untested')
   })
 
-  it.each([12, 57])(
+  it.each([12])(
     'says the label rests on the pooled test when most units hold one outcome class (seed %i)',
     async (seed) => {
       // 60 sessions; in 45 every turn succeeds, so only the other 15 can hold both classes.

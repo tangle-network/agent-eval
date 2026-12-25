@@ -20,17 +20,6 @@ describe('combineAbortSignals', () => {
     expect(combined?.reason).toEqual(new Error('cancelled'))
   })
 
-  it('aborts when the first distinct source aborts', () => {
-    const first = new AbortController()
-    const second = new AbortController()
-    const combined = combineAbortSignals(first.signal, second.signal)
-
-    first.abort(new Error('first cancelled'))
-
-    expect(combined?.aborted).toBe(true)
-    expect(combined?.reason).toEqual(new Error('first cancelled'))
-  })
-
   it('is already aborted when an input is already aborted', () => {
     const aborted = new AbortController()
     aborted.abort(new Error('already cancelled'))

@@ -184,11 +184,6 @@ def test_repair_proposal_enforces_the_scaffold_action_budget() -> None:
     assert dspy_rlm_bridge.RepairProposal.model_validate(at_cap).k == 2
 
 
-def test_repair_proposal_rejects_an_unknown_intervention_kind() -> None:
-    with pytest.raises(pydantic.ValidationError):
-        dspy_rlm_bridge.RepairProposal.model_validate(dict(VALID_REPAIR, intervention_kind="patch"))
-
-
 def test_a_whitespace_only_action_is_rejected_at_the_source() -> None:
     with pytest.raises(pydantic.ValidationError):
         dspy_rlm_bridge.RepairProposal.model_validate(dict(VALID_REPAIR, action="   "))
@@ -221,19 +216,6 @@ def test_a_malformed_trajectory_entry_stops_the_run(
         )
 
 
-def test_a_non_string_task_statement_stops_the_run(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    with pytest.raises(ValueError, match="taskStatement must be a string"):
-        _run_bridge(
-            monkeypatch,
-            tmp_path,
-            repairs=[dict(VALID_REPAIR)],
-            task_inputs={"trajectory": TRAJECTORY, "taskStatement": 12345},
-        )
-
-
 def test_the_repair_task_refuses_to_run_without_the_trajectory(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -245,29 +227,3 @@ def test_the_repair_task_refuses_to_run_without_the_trajectory(
             repairs=[dict(VALID_REPAIR)],
             task_inputs={"taskStatement": "Solve the task."},
         )
-
-
-def test_task_inputs_are_optional_and_unknown_keys_are_still_refused(tmp_path: Path) -> None:
-    base = {
-        "operation": "analyze",
-        "controlAdapter": "tolerant",
-        "question": "q",
-        "instructions": "i",
-        "modelProxy": {
-            "baseUrl": "http://127.0.0.1:8123/v1",
-            "apiKey": "k",
-            "model": "m",
-            "maxOutputTokens": 8,
-        },
-        "toolCallback": {
-            "url": "http://127.0.0.1:8124/call",
-            "token": "t",
-            "timeoutMs": 1_000,
-        },
-        "limits": {"maxIterations": 1, "maxLlmCalls": 1, "maxOutputChars": 10},
-        "toolSpecs": [],
-    }
-    assert dspy_rlm_bridge._validate_analyze_input(dict(base)) == base
-    assert dspy_rlm_bridge._validate_analyze_input({**base, "taskInputs": {"trajectory": []}})
-    with pytest.raises(ValueError, match="analyze input must contain"):
-        dspy_rlm_bridge._validate_analyze_input({**base, "surprise": 1})

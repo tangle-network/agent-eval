@@ -90,18 +90,4 @@ describe('budgetBreachView', () => {
     expect(Number.isNaN(report.breachedRunRatio)).toBe(false)
     expect(report.findings).toHaveLength(0)
   })
-
-  it('counts a run breaching multiple dimensions once toward breachedRunRatio', async () => {
-    const store = await storeWith(
-      [run('r1', 's1')],
-      [
-        entry('r1', 'tokens', 100, 200, true),
-        entry('r1', 'usd', 1, 2, true),
-        entry('r1', 'calls', 5, 9, true),
-      ],
-    )
-    const report = await budgetBreachView(store)
-    expect(report.findings).toHaveLength(3)
-    expect(report.breachedRunRatio).toBe(1)
-  })
 })

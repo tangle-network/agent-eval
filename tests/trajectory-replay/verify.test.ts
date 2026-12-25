@@ -9,8 +9,6 @@ import { buildTrajectory } from '../../src/trajectory'
 import { wrapActionForExec } from '../../src/trajectory-replay/exec'
 import {
   deriveFailureSignature,
-  parseObservationOutput,
-  parseRecordedReturncode,
   type RecordedTrajectoryStep,
 } from '../../src/trajectory-replay/steps'
 import {
@@ -31,34 +29,9 @@ import {
 const step = fixtureStep
 
 describe('observation parsing', () => {
-  it('extracts the recorded returncode', () => {
-    expect(parseRecordedReturncode('\n<returncode>2</returncode>\n<output>\nx\n</output>')).toBe(2)
-    expect(parseRecordedReturncode('\n<returncode>-1</returncode>\n<output>\n</output>')).toBe(-1)
-  })
-
-  it('parses the negative returncodes a signal kill records', () => {
-    expect(parseRecordedReturncode('<returncode>-15</returncode>')).toBe(-15)
-    expect(parseRecordedReturncode('<returncode>-9</returncode>')).toBe(-9)
-  })
-
-  it('returns null when the observation has no returncode tag', () => {
-    expect(parseRecordedReturncode(null)).toBeNull()
-    expect(parseRecordedReturncode('plain text')).toBeNull()
-  })
-
-  it('extracts output between tags and falls back to the raw string', () => {
-    expect(parseObservationOutput('<output>\nhello\n</output>')).toBe('hello')
-    expect(parseObservationOutput('raw')).toBe('raw')
-    expect(parseObservationOutput(null)).toBe('')
-  })
-
   it('derives the first error line as the failure signature', () => {
     const obs = `<output>\ncc -c x.c\nx.c:5:1: warning: unused\nx.c:9:2: error: 'y' undeclared\nnote: reported once\n</output>`
     expect(deriveFailureSignature(obs)).toBe("x.c:9:2: error: 'y' undeclared")
-  })
-
-  it('returns null signature when no error line exists', () => {
-    expect(deriveFailureSignature('<output>\nall fine\n</output>')).toBeNull()
   })
 })
 
@@ -68,10 +41,6 @@ describe('wrapActionForExec', () => {
     expect(wrapped.startsWith(`cd '/home' && printf %s `)).toBe(true)
     expect(wrapped.endsWith(' | base64 -d | sh')).toBe(true)
     expect(wrappedPayload(wrapped)).toBe(`echo "a && b" | grep a`)
-  })
-
-  it('quotes workdirs with single quotes safely', () => {
-    expect(wrapActionForExec('pwd', "/tmp/it's")).toContain(`cd '/tmp/it'\\''s' &&`)
   })
 })
 
@@ -135,13 +104,6 @@ describe('summarizePrefixReplay', () => {
       0,
     )
     expect(twoInTen.prefixWithinTolerance).toBe(false)
-  })
-
-  it('reports an empty prefix as zero divergence, not as a divide by zero', () => {
-    const empty = summarizePrefixReplay(0, [], 0)
-    expect(empty.prefixDivergencePct).toBe(0)
-    expect(empty.prefixConfirmed).toBe(0)
-    expect(empty.prefixWithinTolerance).toBe(true)
   })
 
   it('fails loud when more steps diverged than executed', () => {

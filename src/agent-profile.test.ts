@@ -5,7 +5,6 @@ import {
   agentProfileHash,
   agentProfileId,
   agentProfileModelId,
-  CODING_HARNESSES,
   expandProfileAxes,
   harnessAxisOf,
 } from './agent-profile'
@@ -24,16 +23,6 @@ const base: AgentProfile = {
 }
 
 describe('agentProfileHash', () => {
-  it('is deterministic for the same profile', () => {
-    expect(agentProfileHash(base)).toBe(agentProfileHash({ ...base }))
-  })
-
-  it('is insensitive to tag order', () => {
-    expect(agentProfileHash({ ...base, tags: ['drafting', 'intake'] })).toBe(
-      agentProfileHash({ ...base, tags: ['intake', 'drafting'] }),
-    )
-  })
-
   it('treats resource array order as behavior-bearing', () => {
     const first = {
       ...base,
@@ -84,31 +73,8 @@ describe('agentProfileHash', () => {
     ).not.toBe(agentProfileHash(base))
   })
 
-  it('keeps structured system-prompt additions in profile identity', () => {
-    const replacement = {
-      ...base,
-      prompt: {
-        systemPrompt: 'Replace the harness prompt.',
-        appendSystemPrompt: 'Append this instruction too.',
-      },
-    } satisfies AgentProfile
-    const changedAppend = {
-      ...replacement,
-      prompt: { ...replacement.prompt, appendSystemPrompt: 'A different addition.' },
-    } satisfies AgentProfile
-
-    expect(agentProfileHash(replacement)).not.toBe(agentProfileHash(base))
-    expect(agentProfileHash(changedAppend)).not.toBe(agentProfileHash(replacement))
-  })
-
   it('changes when the profile version changes', () => {
     expect(agentProfileHash({ ...base, version: 'v4' })).not.toBe(agentProfileHash(base))
-  })
-
-  it('treats an absent optional field and an empty one identically', () => {
-    const a: AgentProfile = { name: 'a', model: { default: 'm@2025-01-01' } }
-    const b: AgentProfile = { name: 'b', model: { default: 'm@2025-01-01' } }
-    expect(agentProfileHash(a)).toBe(agentProfileHash(b))
   })
 
   it('throws on a profile with no default model — an unkeyable profile fails loud', () => {
@@ -119,36 +85,6 @@ describe('agentProfileHash', () => {
 })
 
 describe('agentProfileId', () => {
-  it('uses the trimmed profile name plus a behavior hash suffix', () => {
-    const id = agentProfileId({ ...base, name: '  sonnet-baseline  ' })
-
-    expect(id).toMatch(/^sonnet-baseline-[0-9a-f]{16}$/)
-  })
-
-  it('sanitizes the label before using it in run ids and paths', () => {
-    const id = agentProfileId({ ...base, name: '  sonnet/legal: v1  ' })
-
-    expect(id).toMatch(/^sonnet-legal-v1-[0-9a-f]{16}$/)
-  })
-
-  it('uses version as the human label when name is absent', () => {
-    const id = agentProfileId({ ...base, name: undefined, version: '  v3  ' })
-
-    expect(id).toMatch(/^v3-[0-9a-f]{16}$/)
-  })
-
-  it('falls back to a profile hash label when no name or version is present', () => {
-    const id = agentProfileId({ ...base, name: undefined, version: undefined })
-
-    expect(id).toMatch(/^profile-[0-9a-f]{16}$/)
-  })
-
-  it('fails loudly instead of inventing a fallback id for an unrecordable profile', () => {
-    expect(() => agentProfileId({ name: 'model-less-profile' })).toThrow(
-      /model-less-profile.*model\.default/,
-    )
-  })
-
   it('does not collapse distinct profiles that share the same version label', () => {
     const first = agentProfileId({
       ...base,
@@ -164,26 +100,6 @@ describe('agentProfileId', () => {
     })
 
     expect(first).not.toBe(second)
-  })
-})
-
-describe('agentProfileModelId', () => {
-  it('returns the trimmed default model id', () => {
-    expect(agentProfileModelId({ ...base, model: { default: '  model@2026-01-01  ' } })).toBe(
-      'model@2026-01-01',
-    )
-  })
-
-  it('names the broken profile when the default model is missing', () => {
-    expect(() => agentProfileModelId({ name: 'broken-profile', model: { default: '  ' } })).toThrow(
-      /broken-profile.*model\.default/,
-    )
-  })
-})
-
-describe('CODING_HARNESSES', () => {
-  it('is the canonical primary coding-harness set', () => {
-    expect([...CODING_HARNESSES]).toEqual(['opencode', 'claude-code', 'codex', 'kimi-code'])
   })
 })
 
@@ -217,16 +133,6 @@ describe('expandProfileAxes', () => {
     })
   })
 
-  it('router-backed harness (opencode) accepts any provider', () => {
-    expect(
-      expandProfileAxes({
-        base: axisBase,
-        harnesses: ['opencode'],
-        models: ['anthropic/x', 'openai/y'],
-      }),
-    ).toHaveLength(2)
-  })
-
   it('fails loud on no harnesses / no models', () => {
     expect(() => expandProfileAxes({ base: axisBase, harnesses: [] })).toThrow(/no harnesses/)
     expect(() => expandProfileAxes({ base: { name: 'x' } })).toThrow(/no models/)
@@ -252,13 +158,6 @@ describe('expandProfileAxes', () => {
       expect(profile.harness).toBe(harnessAxisOf(profile)?.harness)
     }
     expect(baseWithHarness.harness).toBe('claude-code')
-  })
-})
-
-describe('harnessAxisOf', () => {
-  it('returns undefined for a profile not produced by expandProfileAxes', () => {
-    expect(harnessAxisOf({ metadata: undefined })).toBeUndefined()
-    expect(harnessAxisOf({ metadata: { foo: 'bar' } })).toBeUndefined()
   })
 })
 

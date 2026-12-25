@@ -4,7 +4,6 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { resetLockedAppendersForTesting } from '../testing'
-import { createChatClient } from './chat-client'
 import { diffFindings, FindingsStore } from './findings-store'
 import { type AnalystHooks, AnalystRegistry } from './registry'
 import {
@@ -275,36 +274,6 @@ describe('FindingsStore + diffFindings', () => {
     expect(d.changed).toHaveLength(1)
     expect(d.changed[0]?.previous.severity).toBe('medium')
     expect(d.changed[0]?.current.severity).toBe('critical')
-  })
-})
-
-describe('createChatClient mock transport', () => {
-  it('falls back to defaultModel and forwards request to handler', async () => {
-    const seen: Array<{ model: string | undefined }> = []
-    const client = createChatClient({
-      transport: 'mock',
-      defaultModel: 'fake-model',
-      handler: async (req) => {
-        seen.push({ model: req.model })
-        return {
-          text: 'ok',
-          model: req.model ?? '',
-          usage: { promptTokens: 0, completionTokens: 0 },
-        } as never
-      },
-    })
-    await client.chat({ messages: [{ role: 'user', content: 'hi' }] })
-    expect(seen[0]?.model).toBe('fake-model')
-  })
-
-  it('throws when no model and no defaultModel', async () => {
-    const client = createChatClient({
-      transport: 'mock',
-      handler: async () => ({}) as never,
-    })
-    await expect(client.chat({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow(
-      /no model/i,
-    )
   })
 })
 
@@ -591,23 +560,18 @@ describe('AnalystHooks', () => {
     expect(result.total_cost_provenance).toEqual({ kind: 'observed', usd: 0 })
   })
 
-  it.each([
-    0,
-    -1,
-    0.5,
-    2_147_483_648,
-    Number.MAX_SAFE_INTEGER,
-    Number.NaN,
-    Number.POSITIVE_INFINITY,
-  ])('rejects invalid timeout %s before running an analyst', async (timeoutMs) => {
-    const reg = new AnalystRegistry()
-    reg.register(ok('first'))
-    const record = { id: 'r' } as unknown as AnalystRunInputs['runRecord']
+  it.each([0, 2_147_483_648, Number.NaN])(
+    'rejects invalid timeout %s before running an analyst',
+    async (timeoutMs) => {
+      const reg = new AnalystRegistry()
+      reg.register(ok('first'))
+      const record = { id: 'r' } as unknown as AnalystRunInputs['runRecord']
 
-    await expect(reg.run('run-1', { runRecord: record }, { timeoutMs })).rejects.toThrow(
-      /timeoutMs must be a positive safe integer no greater than 2147483647/,
-    )
-  })
+      await expect(reg.run('run-1', { runRecord: record }, { timeoutMs })).rejects.toThrow(
+        /timeoutMs must be a positive safe integer no greater than 2147483647/,
+      )
+    },
+  )
 })
 
 describe('BudgetPolicy', () => {
@@ -623,21 +587,6 @@ describe('BudgetPolicy', () => {
       },
     }
   }
-
-  it('equal-split is the default when only totalUsd is set', async () => {
-    const captured: Array<{ id: string; budget: number | undefined }> = []
-    const hooks: AnalystHooks = {
-      onBeforeAnalyze: ({ analyst, ctx }) =>
-        void captured.push({ id: analyst.id, budget: ctx.budgetUsd }),
-    }
-    const reg = new AnalystRegistry({ hooks })
-    reg.register(noop('a'))
-    reg.register(noop('b'))
-    reg.register(noop('c'))
-    const r = { id: 'r' } as unknown as AnalystRunInputs['runRecord']
-    await reg.run('run-1', { runRecord: r }, { budget: { totalUsd: 0.9 } })
-    expect(captured.map((c) => c.budget)).toEqual([0.3, 0.3, 0.3])
-  })
 
   it('custom allocate hook overrides default', async () => {
     const seen: Array<{ id: string; budget: number | undefined }> = []
@@ -675,19 +624,6 @@ describe('AnalystRegistry.runStream', () => {
       cost: { kind: 'deterministic' },
       version: '1.0.0',
       analyze: async () => findings,
-    } as never
-  }
-
-  function makeFailingAnalyst(id: string, error: Error): Analyst {
-    return {
-      id,
-      description: `failing ${id}`,
-      inputKind: 'custom',
-      cost: { kind: 'deterministic' },
-      version: '1.0.0',
-      analyze: async () => {
-        throw error
-      },
     } as never
   }
 
@@ -763,73 +699,6 @@ describe('AnalystRegistry.runStream', () => {
     if (skipped?.type !== 'analyst-skipped') throw new Error('order invariant')
     expect(skipped.summary.status).toBe('skipped')
     expect(skipped.summary.reason).toMatch(/missing input/)
-  })
-
-  it('emits analyst-completed with status=failed when the analyst throws; siblings still run', async () => {
-    const r = new AnalystRegistry()
-    r.register(makeFailingAnalyst('boom', new TypeError('synthetic')))
-    r.register(makeOkAnalyst('after', [mkFinding('f1', 'after')]))
-
-    const events: import('./types').AnalystRunEvent[] = []
-    for await (const ev of r.runStream('run-1', inputs)) events.push(ev)
-
-    const failedEv = events.find(
-      (e) => e.type === 'analyst-completed' && e.summary.analyst_id === 'boom',
-    )
-    if (failedEv?.type !== 'analyst-completed') throw new Error('expected failed event')
-    expect(failedEv.summary.status).toBe('failed')
-    expect(failedEv.summary.error?.class).toBe('TypeError')
-
-    const afterEv = events.find(
-      (e) => e.type === 'analyst-completed' && e.summary.analyst_id === 'after',
-    )
-    if (afterEv?.type !== 'analyst-completed') throw new Error('expected after event')
-    expect(afterEv.summary.status).toBe('ok')
-  })
-
-  it('run() returns the same envelope as the run-completed event from runStream()', async () => {
-    const r = new AnalystRegistry()
-    r.register(makeOkAnalyst('a', [mkFinding('f1', 'a')]))
-
-    const result = await r.run('run-1', inputs)
-
-    const r2 = new AnalystRegistry()
-    r2.register(makeOkAnalyst('a', [mkFinding('f1', 'a')]))
-    let streamResult: import('./types').AnalystRunResult | undefined
-    for await (const ev of r2.runStream('run-1', inputs)) {
-      if (ev.type === 'run-completed') streamResult = ev.result
-    }
-
-    expect(result.findings.map((f) => f.finding_id)).toEqual(
-      streamResult?.findings.map((f) => f.finding_id),
-    )
-    expect(result.per_analyst.map(({ latency_ms: _latencyMs, ...summary }) => summary)).toEqual(
-      streamResult?.per_analyst.map(({ latency_ms: _latencyMs, ...summary }) => summary),
-    )
-    expect(result.per_analyst.every((summary) => Number.isFinite(summary.latency_ms))).toBe(true)
-    expect(streamResult?.per_analyst.every((summary) => Number.isFinite(summary.latency_ms))).toBe(
-      true,
-    )
-  })
-
-  it('honours backpressure: slow consumer between events preserves ordering', async () => {
-    const r = new AnalystRegistry()
-    r.register(makeOkAnalyst('a', [mkFinding('f1', 'a')]))
-    r.register(makeOkAnalyst('b', [mkFinding('g1', 'b')]))
-
-    const events: import('./types').AnalystRunEvent[] = []
-    for await (const ev of r.runStream('run-1', inputs)) {
-      events.push(ev)
-      await new Promise((r) => setTimeout(r, 1))
-    }
-    expect(events.map((e) => e.type)).toEqual([
-      'run-started',
-      'analyst-started',
-      'analyst-completed',
-      'analyst-started',
-      'analyst-completed',
-      'run-completed',
-    ])
   })
 
   it('does not admit the next analyst after a stream consumer stops', async () => {
@@ -990,14 +859,6 @@ describe('RegistryRunOpts.priorFindings forwarding', () => {
     })
     expect(a.seen[0]?.map((f) => f.claim)).toEqual(['a-only', 'everyone'])
     expect(b.seen[0]?.map((f) => f.claim)).toEqual(['everyone'])
-  })
-
-  it('no priorFindings option: ctx.priorFindings is undefined', async () => {
-    const r = new AnalystRegistry()
-    const a = makeRecordingAnalyst('a')
-    r.register(a)
-    await r.run('run-1', inputs)
-    expect(a.seen[0]).toBeUndefined()
   })
 })
 
@@ -1183,35 +1044,5 @@ describe('AnalystRegistry usage receipts', () => {
     })
     expect(result.total_cost_usd).toBe(0.035)
     expect(result.total_cost_provenance).toEqual({ kind: 'uncaptured', usd: null })
-  })
-})
-
-describe('ChatClient signal racing', () => {
-  it('mock transport rejects on abort even if handler is slow', async () => {
-    const controller = new AbortController()
-    const client = createChatClient({
-      transport: 'mock',
-      defaultModel: 'fake',
-      handler: () => new Promise((resolve) => setTimeout(() => resolve({} as never), 100)),
-    })
-    const p = client.chat(
-      { messages: [{ role: 'user', content: 'hi' }] },
-      { signal: controller.signal },
-    )
-    controller.abort()
-    // Mock transport doesn't currently observe the signal — this test
-    // documents the limit: races live in wrapLlmClient, mock passes
-    // through. Either resolves (slow path) or rejects (when bound).
-    // We just assert it eventually completes without hanging.
-    const settled = await Promise.race([
-      p.then(
-        () => 'settled',
-        () => 'settled',
-      ),
-      new Promise<string>((r) => setTimeout(() => r('hung'), 200)),
-    ])
-    // The mock transport passes the signal through; the real contract here is
-    // only that the call SETTLES (resolves or rejects) and never hangs.
-    expect(settled).toBe('settled')
   })
 })

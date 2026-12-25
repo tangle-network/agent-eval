@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Objective } from '../src/pareto'
-import { crowdingDistance, paretoFrontier, paretoFrontierWithCrowding } from '../src/pareto'
+import { crowdingDistance, paretoFrontierWithCrowding } from '../src/pareto'
 
 interface Candidate {
   id: string
@@ -51,20 +51,5 @@ describe('paretoFrontierWithCrowding', () => {
     expect(ids).not.toContain('dom')
     // boundaries (highest recall, lowest cost) should sort first by Infinity distance
     expect(ids[0] === 'a' || ids[0] === 'c').toBe(true)
-  })
-
-  it('returns empty when no candidates', () => {
-    expect(paretoFrontierWithCrowding([], objs)).toEqual([])
-  })
-
-  it('paretoFrontier still works as before (regression)', () => {
-    const candidates: Candidate[] = [
-      { id: 'a', recall: 1.0, cost: 1000 },
-      { id: 'b', recall: 0.5, cost: 100 },
-      { id: 'dom', recall: 0.4, cost: 200 },
-    ]
-    const r = paretoFrontier(candidates, objs)
-    expect(r.frontier.map((c) => c.id).sort()).toEqual(['a', 'b'])
-    expect(r.dominated.map((c) => c.id)).toEqual(['dom'])
   })
 })

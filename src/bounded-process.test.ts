@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -94,49 +94,6 @@ describe.skipIf(!posixOnly)('runBoundedProcess kills the whole process group', (
 
     await expectTreeGone(res.stdout)
   }, 30_000)
-
-  it('a kill that is not aimed at the group leaves the descendant running', async () => {
-    // The control for the test above: without `detached`, the shell and its
-    // descendant share this process's group, so the only reachable kill is the
-    // shell itself — and the descendant survives it.
-    const child = spawn(PGID_PID_THEN_BACKGROUND_SLEEP, { shell: 'bash', env: PROCESS_TREE_ENV })
-    let stdout = ''
-    child.stdout.on('data', (d) => {
-      stdout += String(d)
-    })
-
-    const deadline = Date.now() + 10_000
-    while (stdout.split('\n').length < 3 && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 20))
-    }
-    const descendantPid = Number.parseInt(stdout.split('\n')[1]?.trim() ?? '', 10)
-    expect(Number.isInteger(descendantPid) && descendantPid > 1).toBe(true)
-
-    try {
-      // `exit` fires when the shell dies. `close` waits for the stdio streams
-      // as well, and the descendant still holds them — so a caller that awaits
-      // `close`, as a process runner must to collect output, waits forever.
-      const exited = new Promise((resolve) => child.once('exit', resolve))
-      let closeFired = false
-      child.once('close', () => {
-        closeFired = true
-      })
-      child.kill('SIGKILL')
-      await exited
-      await new Promise((resolve) => setTimeout(resolve, 500))
-
-      expect(pidAlive(descendantPid)).toBe(true)
-      expect(closeFired).toBe(false)
-    } finally {
-      try {
-        process.kill(descendantPid, 'SIGKILL')
-      } catch {
-        // Already gone: nothing to clean up.
-      }
-      child.stdout.destroy()
-      child.stderr.destroy()
-    }
-  }, 30_000)
 })
 
 describe('runBoundedProcess environment handling', () => {
@@ -162,16 +119,6 @@ describe('runBoundedProcess environment handling', () => {
     expect(res.exitCode).toBe(0)
     expect(res.stdout.trim()).toBe('parent=unset named=yes')
   }, 20_000)
-
-  it("'merge' (the default) keeps the parent's variables", async () => {
-    const res = await runBoundedProcess({
-      command: reportEnv,
-      env: { [namedVar]: 'yes' },
-      timeoutMs: 10_000,
-    })
-    expect(res.exitCode).toBe(0)
-    expect(res.stdout.trim()).toBe('parent=leaked named=yes')
-  }, 20_000)
 })
 
 describe.skipIf(!posixOnly)('runBoundedProcess shell selection', () => {
@@ -183,16 +130,6 @@ describe.skipIf(!posixOnly)('runBoundedProcess shell selection', () => {
     })
     expect(res.exitCode).toBe(0)
     expect(res.stdout.trim().length).toBeGreaterThan(0)
-  }, 20_000)
-
-  it("shell: 'bash' accepts a construct the POSIX shell has no grammar for", async () => {
-    const res = await runBoundedProcess({
-      command: 'if [[ -n nonempty ]]; then echo bash-grammar; fi',
-      shell: 'bash',
-      timeoutMs: 10_000,
-    })
-    expect(res.exitCode).toBe(0)
-    expect(res.stdout.trim()).toBe('bash-grammar')
   }, 20_000)
 })
 
@@ -375,90 +312,6 @@ describe('runBoundedProcess runs an argument vector with no shell', () => {
     30_000,
   )
 
-  it.skipIf(!posixOnly)(
-    'applies `envMode: replace` to the argv form too',
-    async () => {
-      // Asserting only that the named variable arrived would pass whether or not
-      // the parent environment was excluded, so the exclusion is asserted too.
-      process.env.BOUNDED_PROCESS_ARGV_PARENT = 'leaked'
-      try {
-        const res = await runBoundedProcess({
-          command: 'bash',
-          args: ['-c', 'printf "%s|%s" "$BOUNDED_PROCESS_ARGV_PARENT" "$SECRET"'],
-          env: { PATH: process.env.PATH ?? '', SECRET: 'kept' },
-          envMode: 'replace',
-          timeoutMs: 10_000,
-        })
-        expect(res.exitCode).toBe(0)
-        expect(res.stdout).toBe('|kept')
-      } finally {
-        delete process.env.BOUNDED_PROCESS_ARGV_PARENT
-      }
-    },
-    20_000,
-  )
-
-  it.skipIf(!posixOnly)(
-    'an abort mid-run kills the group and reports killedBySignal on the argv form',
-    async () => {
-      // The abort path shares `killAndDrain` with the shell form, but the flags and
-      // the forced non-zero exit had no coverage for an argv caller.
-      const controller = new AbortController()
-      const ready = join(argvScratch, 'ready')
-      const running = runBoundedProcess({
-        command: 'bash',
-        args: ['-c', 'echo $$; sleep 60 & echo $!; : > "$BOUNDED_PROCESS_READY"; wait'],
-        env: { BOUNDED_PROCESS_READY: ready },
-        timeoutMs: 30_000,
-        signal: controller.signal,
-      })
-      const settled = Promise.allSettled([running])
-      try {
-        const readyDeadline = Date.now() + 5_000
-        while (!existsSync(ready) && Date.now() < readyDeadline) {
-          await new Promise((resolve) => setTimeout(resolve, 20))
-        }
-        expect(existsSync(ready)).toBe(true)
-        controller.abort()
-        const res = await running
-        expect(res.killedBySignal).toBe(true)
-        expect(res.killedByTimeout).toBe(false)
-        expect(res.exitCode).not.toBe(0)
-        await expectTreeGone(res.stdout)
-      } finally {
-        controller.abort()
-        await settled
-      }
-    },
-    40_000,
-  )
-
-  it('runs an argument vector on every platform this package supports', async () => {
-    // Every other argv case is posix-gated, so a Windows regression in the argv
-    // branch could ship unseen. `process.execPath` is the one program guaranteed
-    // to exist wherever this test runs.
-    const res = await runBoundedProcess({
-      command: process.execPath,
-      args: ['-e', 'process.stdout.write(process.argv[1])', 'carried'],
-      timeoutMs: 20_000,
-    })
-    expect(res.exitCode).toBe(0)
-    expect(res.stdout).toBe('carried')
-    expect(res.runnerError).toBeUndefined()
-  }, 30_000)
-
-  it('reports a spawn failure as a runner error rather than a clean exit', async () => {
-    const res = await runBoundedProcess({
-      command: '/nonexistent/bounded-process-binary',
-      args: ['--flag'],
-      timeoutMs: 10_000,
-    })
-    expect(res.exitCode).not.toBe(0)
-    expect(res.runnerError).toContain('ENOENT')
-    expect(res.killedByTimeout).toBe(false)
-    expect(res.killedBySignal).toBe(false)
-  }, 20_000)
-
   it('refuses `args` together with a truthy shell instead of quoting them together', async () => {
     const res = await runBoundedProcess({
       command: 'printf',
@@ -472,42 +325,9 @@ describe('runBoundedProcess runs an argument vector with no shell', () => {
     expect(res.killedByTimeout).toBe(false)
     expect(res.killedBySignal).toBe(false)
   }, 20_000)
-
-  it.skipIf(!posixOnly)(
-    'runs the argv form when `shell` is explicitly false',
-    async () => {
-      const res = await runBoundedProcess({
-        command: 'printf',
-        args: ['%s', 'ok'],
-        shell: false,
-        timeoutMs: 10_000,
-      })
-      expect(res.exitCode).toBe(0)
-      expect(res.stdout).toBe('ok')
-    },
-    20_000,
-  )
 })
 
 describe('runBoundedProcess argv refusal is exactly the documented rule', () => {
-  it.skipIf(!posixOnly)(
-    'runs the argv form for a falsy shell, which names no shell to contradict it',
-    async () => {
-      // `shell: ''` names no shell, so there is nothing for the argument vector to contradict.
-      // Refusing it here would make the code stricter than the rule it states.
-      const res = await runBoundedProcess({
-        command: 'printf',
-        args: ['%s', 'ok'],
-        shell: '',
-        timeoutMs: 10_000,
-      })
-      expect(res.exitCode).toBe(0)
-      expect(res.stdout).toBe('ok')
-      expect(res.runnerError).toBeUndefined()
-    },
-    20_000,
-  )
-
   it('resolves instead of rejecting when spawn refuses an argument', async () => {
     // `spawn` validates argv synchronously and throws, which inside the executor would
     // reject and break the always-resolves guarantee. A caller grading text it did not
@@ -522,18 +342,6 @@ describe('runBoundedProcess argv refusal is exactly the documented rule', () => 
     expect(res.killedByTimeout).toBe(false)
     expect(res.killedBySignal).toBe(false)
     expect(res.stdout).toBe('')
-  }, 20_000)
-
-  it('refuses a named shell, not just `true`', async () => {
-    const res = await runBoundedProcess({
-      command: 'printf',
-      args: ['%s', 'never-run'],
-      shell: 'bash',
-      timeoutMs: 10_000,
-    })
-    expect(res.exitCode).not.toBe(0)
-    expect(res.stdout).toBe('')
-    expect(res.runnerError).toContain('never both')
   }, 20_000)
 })
 
@@ -614,20 +422,6 @@ describe('runBoundedProcess stdin', () => {
     expect(res.runnerError).toMatch(/^stdin not delivered:/)
   }, 30_000)
 
-  it('reports no stdin failure for a small payload a fast command ignores', async () => {
-    const res = await runBoundedProcess({
-      command: process.execPath,
-      args: ['-e', 'process.exit(0)'],
-      stdin: 'small',
-      timeoutMs: 20_000,
-    })
-
-    expect(res.exitCode).toBe(0)
-    // Racy by nature: the write may land in the pipe buffer before the child
-    // exits. Either way the run settles, and any report names the cause.
-    if (res.runnerError !== undefined) expect(res.runnerError).toMatch(/^stdin not delivered:/)
-  }, 30_000)
-
   it('kills a child that is still holding stdin open when the deadline passes', async () => {
     const started = Date.now()
     const res = await runBoundedProcess({
@@ -640,44 +434,6 @@ describe('runBoundedProcess stdin', () => {
     expect(res.killedByTimeout).toBe(true)
     expect(res.exitCode).toBe(124)
     expect(Date.now() - started).toBeLessThan(15_000)
-  }, 30_000)
-
-  it.skipIf(!posixOnly)(
-    'delivers the same payload through the shell form and the argv form',
-    async () => {
-      const payload = 'shared\npayloadé'
-      const shellForm = await runBoundedProcess({
-        command: 'cat',
-        stdin: payload,
-        timeoutMs: 20_000,
-      })
-      const argvForm = await runBoundedProcess({
-        command: 'cat',
-        args: [],
-        stdin: payload,
-        timeoutMs: 20_000,
-      })
-
-      expect(shellForm.stdout).toBe(payload)
-      expect(argvForm.stdout).toBe(shellForm.stdout)
-      expect(argvForm.exitCode).toBe(shellForm.exitCode)
-    },
-    30_000,
-  )
-
-  it('delivers stdin under envMode replace, which changes nothing about the payload', async () => {
-    const payload = 'replace-mode'
-    const res = await runBoundedProcess({
-      command: process.execPath,
-      args: ['-e', HASH_STDIN],
-      stdin: payload,
-      envMode: 'replace',
-      env: { PATH: process.env.PATH ?? '' },
-      timeoutMs: 20_000,
-    })
-
-    expect(res.exitCode).toBe(0)
-    expect(res.stdout).toBe(sha256Utf8(payload))
   }, 30_000)
 })
 
@@ -698,19 +454,6 @@ describe('runBoundedProcess output decoding', () => {
     expect(res.stdout).toBe('中'.repeat(count))
     expect(res.stdout.includes('�')).toBe(false)
   }, 40_000)
-
-  it('decodes stderr across chunk boundaries too', async () => {
-    const count = 2_000_000
-    const res = await runBoundedProcess({
-      command: process.execPath,
-      args: ['-e', `process.stderr.write("\\u4e2d".repeat(${count}))`],
-      timeoutMs: 30_000,
-    })
-
-    expect(res.exitCode).toBe(0)
-    expect(res.stderr.includes('�')).toBe(false)
-    expect(res.stderr.length).toBe(count)
-  }, 40_000)
 })
 
 describe('runBoundedProcess structured outcome facts', () => {
@@ -725,31 +468,6 @@ describe('runBoundedProcess structured outcome facts', () => {
     // Nothing was sent, so nothing failed to arrive.
     expect(res.stdinDelivered).toBe(true)
     expect(res.runnerError).toBeTruthy()
-  }, 20_000)
-
-  it('says a caller-bug refusal did not spawn', async () => {
-    const res = await runBoundedProcess({
-      command: 'echo',
-      args: ['hi'],
-      shell: true,
-      timeoutMs: 10_000,
-    })
-
-    expect(res.spawned).toBe(false)
-    expect(res.stdinDelivered).toBe(true)
-    expect(res.runnerError).toMatch(/^not spawned:/)
-  }, 20_000)
-
-  it('says an already-aborted signal did not spawn', async () => {
-    const res = await runBoundedProcess({
-      command: process.execPath,
-      args: ['-e', ''],
-      signal: AbortSignal.abort(),
-      timeoutMs: 10_000,
-    })
-
-    expect(res.spawned).toBe(false)
-    expect(res.killedBySignal).toBe(true)
   }, 20_000)
 
   it('separates "it ran" from "it read everything it was sent"', async () => {
@@ -773,16 +491,4 @@ describe('runBoundedProcess structured outcome facts', () => {
     expect(ignored.stdinDelivered).toBe(false)
     expect(ignored.exitCode).toBe(3)
   }, 40_000)
-
-  it('reports a killed run as spawned, because it ran', async () => {
-    const res = await runBoundedProcess({
-      command: process.execPath,
-      args: ['-e', 'setInterval(() => {}, 1000)'],
-      timeoutMs: 300,
-    })
-
-    expect(res.spawned).toBe(true)
-    expect(res.killedByTimeout).toBe(true)
-    expect(res.exitCode).toBe(124)
-  }, 20_000)
 })

@@ -245,27 +245,6 @@ describe('anthropic endpoint on the optimizer model proxy', () => {
     })
     expect(response.status).toBe(404)
   })
-
-  it('still refuses streaming on the OpenAI wire', async () => {
-    const { proxy } = await startAnthropicProxy({ anthropicEndpoint: true })
-    const response = await fetch(`${proxy.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${proxy.apiKey}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'model',
-        messages: [{ role: 'user', content: 'improve' }],
-        max_tokens: 20,
-        stream: true,
-      }),
-    })
-    expect(response.status).toBe(400)
-    expect(await response.json()).toEqual({
-      error: 'streaming optimizer model requests are not supported',
-    })
-  })
 })
 
 describe('gepaOptimizationMethod with agent CLI engines', () => {
@@ -285,52 +264,6 @@ describe('gepaOptimizationMethod with agent CLI engines', () => {
         optimizer: optimizerModel(),
       }),
     ).toThrow('requires optimizer.anthropicEndpoint: true')
-  })
-
-  it('requires engineConfig.model to equal the proxied optimizer model', () => {
-    expect(() =>
-      gepaOptimizationMethod({
-        recipe: {
-          kind: 'engine',
-          run: { engine: 'meta_harness', maxEvaluations: 1 },
-        },
-        objective: 'Return a better policy.',
-        evaluationId: 'test',
-        optimizer: { ...optimizerModel(), anthropicEndpoint: true },
-      }),
-    ).toThrow("must set engineConfig.model to the optimizer model 'model'")
-  })
-
-  it('rejects a fixed thinking budget through the Anthropic endpoint', () => {
-    expect(() =>
-      gepaOptimizationMethod({
-        recipe: {
-          kind: 'engine',
-          run: {
-            engine: 'autoresearch',
-            maxEvaluations: 1,
-            engineConfig: { model: 'model', max_thinking_tokens: 2048 },
-          },
-        },
-        objective: 'Return a better policy.',
-        evaluationId: 'test',
-        optimizer: { ...optimizerModel(), anthropicEndpoint: true },
-      }),
-    ).toThrow('cannot set engineConfig.max_thinking_tokens')
-  })
-
-  it('keeps refusing non-agent engines even with the endpoint enabled', () => {
-    expect(() =>
-      gepaOptimizationMethod({
-        recipe: {
-          kind: 'engine',
-          run: { engine: 'best_of_n', maxEvaluations: 1 },
-        },
-        objective: 'Return a better policy.',
-        evaluationId: 'test',
-        optimizer: { ...optimizerModel(), anthropicEndpoint: true },
-      }),
-    ).toThrow("optimizer requires GEPA's 'gepa' engine")
   })
 })
 

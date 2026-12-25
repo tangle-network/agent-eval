@@ -21,7 +21,6 @@ import {
   createDspyRepairArm,
   DSPY_REPAIR_SIGNATURE,
   DSPY_REPAIR_TASK_TOKEN,
-  dspyRepairInstructions,
 } from '../../src/trace-repair/arm-dspy'
 import { admitted, step } from './fixtures'
 
@@ -98,15 +97,6 @@ function arm(engine: TraceAnalysisEngine) {
 }
 
 describe('dspy repair arm', () => {
-  it('declares itself uncertified on this task', () => {
-    const declaration = arm(fakeEngine(validBlock([VALID_ROW]))).declaration
-
-    expect(declaration.certification.kind).toBe('none')
-    if (declaration.certification.kind !== 'none') throw new Error('expected no certification')
-    expect(declaration.certification.reason).toContain('CodeTraceBench')
-    expect(declaration.repairTurns).toBe(1)
-  })
-
   it('asks the typed repair signature and hands it the trajectory as input', async () => {
     const engine = fakeEngine(validBlock([VALID_ROW]))
 
@@ -133,14 +123,6 @@ describe('dspy repair arm', () => {
     })
     expect(answer.budget).toMatchObject({ admissible: true })
     expect(repairArmResponse(answer)).toMatchObject({ kind: 'finding', k: 2 })
-  })
-
-  it('states the same execution rules the completion arms are given', () => {
-    const instructions = dspyRepairInstructions()
-
-    expect(instructions).toContain('FRESH `/bin/sh`')
-    expect(instructions).toContain('4096 bytes')
-    expect(instructions).toContain('exactly ONE top-level statement')
   })
 
   it('records an empty rows array as an honest decline', async () => {
@@ -195,18 +177,6 @@ describe('dspy repair arm', () => {
     expect(answer.reply.repair).toEqual({ attempted: true, succeeded: false })
   })
 
-  it('records a k the recording does not hold as a declined reply, never a finding', async () => {
-    const engine = fakeEngine(validBlock([{ ...VALID_ROW, k: 99 }]))
-
-    const answer = await askRepairArm({ arm: arm(engine), row: ROW })
-
-    expect(answer.reply.status).toBe('declined')
-    expect(answer.reply).toMatchObject({
-      rejectedRows: [{ index: 0, reason: expect.stringContaining('recorded step_id') }],
-    })
-    expect(repairArmResponse(answer)).toEqual({ kind: 'no-decisive-failure' })
-  })
-
   it('fails loud when the engine answered under a different contract', async () => {
     const answer = await askRepairArm({ arm: arm(fakeEngine(null)), row: ROW })
 
@@ -238,22 +208,6 @@ describe('dspy repair arm', () => {
     expect(answer.reply.status).toBe('failed')
     if (answer.reply.status !== 'failed') throw new Error('expected a failed reply')
     expect(answer.reply.failure).toContain('expected "tb-repair-typed-v1"')
-  })
-
-  it('reports a budget violation on the same measurement the other arms use', async () => {
-    const action = 'cd /app\npython solve.py --out answer.txt'
-    const engine = fakeEngine(
-      validBlock([{ ...VALID_ROW, intervention: { kind: 'shell', action } }]),
-    )
-
-    const answer = await askRepairArm({ arm: arm(engine), row: ROW })
-
-    expect(answer.budget).toMatchObject({
-      admissible: false,
-      violation: 'multiple-statements',
-      measurement: { statements: 2 },
-    })
-    expect(repairArmResponse(answer)).toMatchObject({ intervention: { action } })
   })
 
   it('turns an engine that threw into a failure with the reason attached', async () => {

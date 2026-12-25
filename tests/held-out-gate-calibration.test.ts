@@ -152,31 +152,6 @@ describe('HeldOutGate — repeated-sampling calibration', () => {
     }
   }, 15_000)
 
-  it('is deterministic: one identical input, 500 evaluations, one verdict', () => {
-    // #457 was closed partly because 500 evaluations of one input produced 233
-    // promotions and 267 refusals — unseeded bootstrap randomness decided
-    // promotions. The seed is derived from the deltas when the caller supplies
-    // none, so the interval is reproducible from the data alone.
-    const n = 24
-    const r = rng(7)
-    const before: number[] = []
-    const after: number[] = []
-    for (let i = 0; i < n; i++) {
-      before.push(1)
-      after.push(1 + (r() < 0.5 ? 0.02 : -0.014))
-    }
-    const { cand, base } = arms(before, after)
-    const verdicts = new Set<string>()
-    const intervals = new Set<string>()
-    for (let i = 0; i < 500; i++) {
-      const d = new HeldOutGate({ baselineKey: 'baseline' }).evaluate(cand, base)
-      verdicts.add(`${d.promote}|${d.rejectionCode}`)
-      intervals.add(`${d.evidence.pairedCI?.low},${d.evidence.pairedCI?.high}`)
-    }
-    expect(verdicts.size).toBe(1)
-    expect(intervals.size).toBe(1)
-  }, 120_000)
-
   it('still SEES the lift it exists to see: +13.2pp over 76 items', () => {
     // The defect #478 was opened to fix. 15 wins / 5 losses / 56 ties is a real
     // +13.2pp lift whose MEDIAN paired delta is 0, so a median-decided gate

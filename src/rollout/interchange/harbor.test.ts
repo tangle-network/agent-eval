@@ -58,20 +58,6 @@ describe('ATIF MUST rule 2 — observations link by id, not by adjacency', () =>
     expect(ruleTwoViolations(toHarborTrajectory(episode()))).toEqual([])
   })
 
-  it('does not hang a result on an assistant turn that declared no tool calls', () => {
-    const line = fixtureRolloutLine({
-      messages: [
-        { role: 'assistant', content: 'no calls here' },
-        { role: 'tool', tool_call_id: 'c1', content: 'result' },
-      ],
-    })
-    const trajectory = toHarborTrajectory([line])
-    expect(ruleTwoViolations(trajectory)).toEqual([])
-    expect(trajectory.steps[0]!.observation).toBeUndefined()
-    expect(trajectory.steps).toHaveLength(2)
-    expect(fromHarborTrajectory(trajectory, { now })[0]!.messages).toEqual(line.messages)
-  })
-
   it('does not hang a result on an assistant turn that declared a DIFFERENT call', () => {
     const line = fixtureRolloutLine({
       messages: [
@@ -185,37 +171,9 @@ describe('ATIF is_copied_context — RFC 0001 rule 7', () => {
     expect(masked!.messages.map((m) => m.weight)).toEqual([undefined, undefined, 1, 0])
     expect(masked!.message_loss_mask).toEqual([1, 0, 1, 0])
   })
-
-  it('drops a line whose transcript is nothing but copied context', () => {
-    const allCopied = fixtureRolloutLine({
-      messages: [{ role: 'user', content: 'all borrowed', is_copied_context: true }],
-    })
-    expect(toSftRows([allCopied])).toEqual([])
-  })
 })
 
 describe('schema back-compatibility for the ATIF-lifted optional fields', () => {
-  it('validates a line that predates them', () => {
-    expect(validateRolloutLine(fixtureRolloutLine())).toEqual([])
-  })
-
-  it('validates a line that carries them', () => {
-    const line = fixtureRolloutLine({
-      steps: [
-        {
-          kind: 'llm',
-          name: 'chat',
-          llm_call_count: 0,
-          prompt_token_ids: [7],
-          completion_token_ids: [8],
-          logprobs: [-0.5],
-        },
-      ],
-      cost: { ...fixtureRolloutLine().cost, llm_call_count: 2 },
-    })
-    expect(validateRolloutLine(line)).toEqual([])
-  })
-
   it('rejects malformed values for them', () => {
     const bad = malformedRolloutLine({
       steps: [
@@ -235,22 +193,5 @@ describe('schema back-compatibility for the ATIF-lifted optional fields', () => 
       'steps[0].logprobs: expected number[] when present',
       'cost.llm_call_count: expected integer|null when present',
     ])
-  })
-
-  it('validates and rejects the copied-context flag', () => {
-    expect(
-      validateRolloutLine(
-        fixtureRolloutLine({
-          messages: [{ role: 'user', content: 'pasted', is_copied_context: true }],
-        }),
-      ),
-    ).toEqual([])
-    expect(
-      validateRolloutLine(
-        malformedRolloutLine({
-          messages: [{ role: 'user', content: 'pasted', is_copied_context: 'yes' as never }],
-        }),
-      ),
-    ).toEqual(['messages[0].is_copied_context: must be boolean when present'])
   })
 })

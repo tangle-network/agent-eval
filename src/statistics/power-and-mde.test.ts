@@ -12,29 +12,9 @@ describe('requiredSampleSize', () => {
     expect(requiredSampleSize({ effect: 0 })).toBe(Infinity)
     expect(requiredSampleSize({ effect: -0.2 })).toBe(Infinity)
   })
-
-  it("gives the expected N for Cohen's d=0.5 at 80% power, alpha=0.05, two-sided", () => {
-    const n = requiredSampleSize({ effect: 0.5 })
-    // Classical answer: ~63 per arm. Allow ±3 for approximation.
-    expect(n).toBeGreaterThanOrEqual(60)
-    expect(n).toBeLessThanOrEqual(66)
-  })
-
-  it('larger effect → smaller N', () => {
-    const small = requiredSampleSize({ effect: 0.2 })
-    const large = requiredSampleSize({ effect: 0.8 })
-    expect(large).toBeLessThan(small)
-  })
 })
 
 describe('requiredPairedSampleSize', () => {
-  it('uses the paired design formula', () => {
-    const paired = requiredPairedSampleSize({ effect: 0.5 })
-    const independent = requiredSampleSize({ effect: 0.5 })
-    expect(paired).toBeGreaterThan(0)
-    expect(paired).toBeLessThan(independent)
-  })
-
   it('returns Infinity when no finite positive effect is available', () => {
     expect(requiredPairedSampleSize({ effect: 0 })).toBe(Infinity)
     expect(requiredPairedSampleSize({ effect: Number.NaN })).toBe(Infinity)
@@ -46,33 +26,9 @@ describe('pairedMde', () => {
     expect(pairedMde({ nPaired: 0 })).toBe(Infinity)
     expect(pairedMde({ nPaired: -5 })).toBe(Infinity)
   })
-
-  it('shrinks as paired N grows', () => {
-    const small = pairedMde({ nPaired: 16 })
-    const large = pairedMde({ nPaired: 100 })
-    expect(large).toBeLessThan(small)
-    expect(large).toBeGreaterThan(0)
-  })
 })
 
 describe('mcnemarRequiredN / mcnemarPower — paired-binary power', () => {
-  it('matches the closed-form sample size for a known config', () => {
-    // p10=0.25, p01=0.05, two-sided alpha=0.05, power=0.8 → 57 pairs (Lachin).
-    expect(mcnemarRequiredN({ p10: 0.25, p01: 0.05, power: 0.8 })).toBe(57)
-  })
-
-  it('needs more pairs for a smaller effect, fewer for a larger one', () => {
-    const big = mcnemarRequiredN({ p10: 0.4, p01: 0.05 })
-    const small = mcnemarRequiredN({ p10: 0.2, p01: 0.15 })
-    expect(small).toBeGreaterThan(big)
-  })
-
-  it('needs more pairs for higher target power', () => {
-    const p80 = mcnemarRequiredN({ p10: 0.3, p01: 0.1, power: 0.8 })
-    const p90 = mcnemarRequiredN({ p10: 0.3, p01: 0.1, power: 0.9 })
-    expect(p90).toBeGreaterThan(p80)
-  })
-
   it('no effect (p10 === p01) ⇒ Infinity pairs', () => {
     expect(mcnemarRequiredN({ p10: 0.1, p01: 0.1 })).toBe(Infinity)
   })

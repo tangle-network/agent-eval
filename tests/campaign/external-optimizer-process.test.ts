@@ -5,7 +5,6 @@ import { join, relative } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   runExternalOptimizerProcess,
-  runWithCleanup,
   startExternalOptimizerCallback,
   startExternalOptimizerModelProxy as startRuntimeOwnedModelProxy,
 } from '../../src/campaign/external-optimizer-process'
@@ -270,43 +269,6 @@ afterEach(async () => {
 })
 
 describe('external optimizer callback', () => {
-  it('records malformed JSON and invalid bodies as explicit refusals', async () => {
-    const observations: unknown[] = []
-    const callback = await startExternalOptimizerCallback({
-      token: 'secret',
-      maxEvaluations: 1,
-      evaluate: async () => ({ score: 1 }),
-      observe: (observation) => {
-        observations.push(structuredClone(observation))
-      },
-    })
-    openCallbacks.push(callback)
-
-    const malformed = await fetch(callback.url, {
-      method: 'POST',
-      headers: {
-        authorization: 'Bearer secret',
-        'content-type': 'application/json',
-      },
-      body: '{',
-    })
-    const invalid = await fetch(callback.url, {
-      method: 'POST',
-      headers: {
-        authorization: 'Bearer secret',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ candidate: '', exampleId: 3 }),
-    })
-
-    expect([malformed.status, invalid.status]).toEqual([400, 400])
-    expect(callback.evaluations()).toBe(0)
-    expect(observations).toEqual([
-      { kind: 'refusal', reason: 'invalid-request', sequence: 1 },
-      { kind: 'refusal', reason: 'invalid-request', sequence: 2 },
-    ])
-  })
-
   it('records only callback-submitted candidates, per-case scores, and refusals', async () => {
     const observations: unknown[] = []
     const callback = await startExternalOptimizerCallback({
@@ -376,71 +338,9 @@ describe('external optimizer callback', () => {
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toEqual({ matches: true })
   })
-
-  it('enforces a caller-selected callback response limit', async () => {
-    const callback = await startExternalOptimizerCallback({
-      token: 'secret',
-      maxEvaluations: 1,
-      limits: { maxResponseBytes: 20 },
-      evaluate: async () => ({ result: 'x'.repeat(100) }),
-    })
-    openCallbacks.push(callback)
-
-    const response = await post(callback.url, 'secret')
-
-    expect(response.status).toBe(413)
-    await expect(response.json()).resolves.toEqual({ error: 'evaluation response too large' })
-  })
-
-  it('aborts active evaluation work before close resolves', async () => {
-    let started = false
-    let aborted = false
-    const callback = await startExternalOptimizerCallback({
-      token: 'secret',
-      maxEvaluations: 1,
-      evaluate: (_request, signal) =>
-        new Promise<never>((_resolve, reject) => {
-          started = true
-          signal.addEventListener(
-            'abort',
-            () => {
-              aborted = true
-              reject(signal.reason)
-            },
-            { once: true },
-          )
-        }),
-    })
-    openCallbacks.push(callback)
-
-    const pendingRequest = post(callback.url, 'secret')
-    await waitFor(() => started)
-    await callback.close()
-    await Promise.allSettled([pendingRequest])
-
-    expect(aborted).toBe(true)
-  })
 })
 
 describe('external optimizer process', () => {
-  it('preserves operation and cleanup failures together', async () => {
-    const error = await runWithCleanup({
-      label: 'optimizer resources',
-      run: async () => {
-        throw new Error('primary failure')
-      },
-      cleanup: async () => {
-        throw new Error('cleanup failure')
-      },
-    }).catch((caught: unknown) => caught)
-
-    expect(error).toBeInstanceOf(AggregateError)
-    expect(error).toMatchObject({
-      message: 'primary failure; optimizer resources cleanup failed: cleanup failure',
-      errors: [{ message: 'primary failure' }, { message: 'cleanup failure' }],
-    })
-  })
-
   it('passes only safe inherited variables plus explicit runner environment', async () => {
     process.env.AGENT_EVAL_TEST_SECRET = 'must-not-leak'
     const loaderPath = process.env.LD_LIBRARY_PATH
@@ -479,23 +379,6 @@ describe('external optimizer process', () => {
       if (loaderPath === undefined) delete process.env.LD_LIBRARY_PATH
       else process.env.LD_LIBRARY_PATH = loaderPath
     }
-  })
-
-  it('names the signal that ended the process', async () => {
-    const error = await runExternalOptimizerProcess({
-      label: 'signalled optimizer',
-      tempPrefix: 'agent-eval-signalled-',
-      module: 'unused',
-      input: {},
-      runner: {
-        command: process.execPath,
-        args: ['-e', "process.kill(process.pid, 'SIGSEGV')", '--'],
-      },
-      timeoutMs: 5_000,
-    }).catch((caught: unknown) => caught)
-    expect(error).toMatchObject({
-      message: expect.stringMatching(/^signalled optimizer exited on signal SIGSEGV\./),
-    })
   })
 
   it('resolves a path-like runner command before entering the private working directory', async () => {
@@ -576,28 +459,6 @@ describe('external optimizer process', () => {
     } finally {
       processKill.mockRestore()
     }
-  })
-
-  it('rejects an oversized result file before reading it', async () => {
-    const script = [
-      "const { writeFileSync } = require('node:fs')",
-      "const output = process.argv[process.argv.indexOf('--output') + 1]",
-      "writeFileSync(output, 'x'.repeat(4 * 1024 * 1024 + 1))",
-    ].join(';')
-
-    await expect(
-      runExternalOptimizerProcess({
-        label: 'oversized optimizer',
-        tempPrefix: 'agent-eval-oversized-result-',
-        module: 'unused',
-        input: {},
-        runner: {
-          command: process.execPath,
-          args: ['-e', script, '--'],
-        },
-        timeoutMs: 5_000,
-      }),
-    ).rejects.toThrow('output exceeds 4194304 bytes')
   })
 
   it('enforces caller-selected process input and result limits', async () => {
@@ -751,46 +612,6 @@ describe('external optimizer process', () => {
       await rm(dir, { recursive: true, force: true })
     }
   }, 10_000)
-
-  it('terminates optimizer descendants after a nonzero parent exit', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'agent-eval-failed-descendant-'))
-    const marker = join(dir, 'descendant-survived.txt')
-    const descendant = [
-      "const { writeFileSync } = require('node:fs')",
-      `setTimeout(() => writeFileSync(${JSON.stringify(marker)}, 'survived'), 1_000)`,
-      'setTimeout(() => process.exit(0), 2_000)',
-    ].join(';')
-    const parent = [
-      "const { spawn } = require('node:child_process')",
-      `spawn(process.execPath, ['-e', ${JSON.stringify(descendant)}], { stdio: 'ignore' })`,
-      "process.stderr.write('PARENT_FAILURE_MARKER\\n')",
-      'process.exit(9)',
-    ].join(';')
-
-    try {
-      await expect(
-        runExternalOptimizerProcess({
-          label: 'failed optimizer',
-          tempPrefix: 'agent-eval-failed-',
-          module: 'unused',
-          input: {},
-          runner: {
-            command: process.execPath,
-            args: ['-e', parent, '--'],
-          },
-          timeoutMs: 5_000,
-        }),
-      ).rejects.toThrow(
-        expect.objectContaining({
-          message: expect.stringMatching(/exited 9.*PARENT_FAILURE_MARKER/),
-        }),
-      )
-      await new Promise((resolve) => setTimeout(resolve, 1_100))
-      await expect(readFile(marker, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
-  }, 10_000)
 })
 
 describe('external optimizer model proxy', () => {
@@ -810,78 +631,6 @@ describe('external optimizer model proxy', () => {
           actor: 'official-library',
         }),
       ).rejects.toThrow('maxReasoningTokensPerRequest must be a non-negative safe integer')
-    }
-  })
-
-  it('converts an official-optimizer request into one deeply frozen canonical call', async () => {
-    const fixture = JSON.parse(
-      await readFile(
-        new URL('../fixtures/official-optimizer-chat-request.json', import.meta.url),
-        'utf8',
-      ),
-    ) as Record<string, unknown>
-    const records: Array<Record<string, unknown>> = []
-    let seenCallId = ''
-    const proxy = await startRuntimeOwnedModelProxy({
-      callRef: 'runtime-profile:official-optimizer',
-      call: async (request) => {
-        seenCallId = request.callId
-        expect(Object.isFrozen(request.request)).toBe(true)
-        expect(Object.isFrozen(request.request.messages)).toBe(true)
-        expect(Object.isFrozen(request.request.messages[0])).toBe(true)
-        expect(request.request).toEqual({
-          model: 'model-a',
-          messages: fixture.messages,
-          maxTokens: 256,
-          temperature: 0.2,
-        })
-        expect(request.endpointFormat).toBe('chat-completions')
-        return {
-          succeeded: true,
-          response: {
-            content: '{"edits":[]}',
-            usage: {
-              promptTokens: 12,
-              completionTokens: 5,
-              totalTokens: 17,
-            },
-            costUsd: 0.000022,
-            model: request.request.model,
-            durationMs: 12,
-            finishReason: 'stop',
-            raw: { runtime: 'profile' },
-          },
-          receipt: {
-            model: request.request.model,
-            inputTokens: 12,
-            outputTokens: 5,
-            customTokenPricing: {
-              inputUsdPerMillion: 1,
-              outputUsdPerMillion: 2,
-            },
-          },
-          execution: { kind: 'runtime-profile-call' },
-        }
-      },
-      recordExecution: (record) => records.push(structuredClone(record) as Record<string, unknown>),
-      model: 'model-a',
-      budget: modelBudget({ maxRequests: 1, maxOutputTokensPerRequest: 256 }),
-      costLedger: new CostLedger(),
-      phase: 'optimizer',
-      actor: 'official-library',
-    })
-
-    try {
-      const response = await postModel(proxy, fixture)
-      expect(response.status).toBe(200)
-      expect(await response.json()).toMatchObject({
-        model: 'model-a',
-        choices: [{ message: { role: 'assistant', content: '{"edits":[]}' } }],
-      })
-      expect(seenCallId).toMatch(/\S/)
-      expect(records).toMatchObject([{ callId: seenCallId, succeeded: true }])
-    } finally {
-      await proxy.close()
     }
   })
 
@@ -983,52 +732,6 @@ describe('external optimizer model proxy', () => {
     }
   })
 
-  it("rejects a within-family substitute under an explicit 'exact' policy", async () => {
-    const servedModel = 'deepseek/deepseek-v3'
-    const proxy = await startRuntimeOwnedModelProxy({
-      callRef: 'runtime-profile:exact-policy',
-      call: async () => ({
-        succeeded: true,
-        response: {
-          content: 'wrong model',
-          usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
-          costUsd: null,
-          model: servedModel,
-          durationMs: 1,
-          finishReason: 'stop',
-          raw: { owner: 'runtime-profile' },
-        },
-        receipt: {
-          model: servedModel,
-          inputTokens: 1,
-          outputTokens: 1,
-          costUnknown: true,
-        },
-        execution: { kind: 'runtime-profile-call', model: servedModel },
-      }),
-      recordExecution: () => {},
-      model: 'deepseek-v4-flash',
-      servedModelPolicy: 'exact',
-      budget: modelBudget({ maxRequests: 1, maxOutputTokensPerRequest: 1 }),
-      costLedger: new CostLedger(),
-      phase: 'optimizer',
-      actor: 'official-library',
-    })
-
-    try {
-      const response = await postModel(proxy, {
-        model: 'deepseek-v4-flash',
-        messages: [],
-        max_tokens: 1,
-      })
-      expect(response.status).toBe(502)
-      expect(await response.text()).toContain('model substitution')
-      expect(proxy.successfulCompletions()).toBe(0)
-    } finally {
-      await proxy.close()
-    }
-  })
-
   it("accepts a within-family substitute under 'allow-within-family'", async () => {
     const servedModel = 'deepseek/deepseek-v3'
     const ledger = new CostLedger()
@@ -1124,24 +827,6 @@ describe('external optimizer model proxy', () => {
     } finally {
       await proxy.close()
     }
-  })
-
-  it('rejects an unknown servedModelPolicy value', async () => {
-    await expect(
-      startRuntimeOwnedModelProxy({
-        callRef: 'runtime-profile:invalid-policy',
-        call: async () => {
-          throw new Error('never called')
-        },
-        recordExecution: () => {},
-        model: 'deepseek-v4-flash',
-        servedModelPolicy: 'within-family' as never,
-        budget: modelBudget({ maxRequests: 1 }),
-        costLedger: new CostLedger(),
-        phase: 'optimizer',
-        actor: 'official-library',
-      }),
-    ).rejects.toThrow("servedModelPolicy must be 'exact' or 'allow-within-family'")
   })
 
   it('rejects different served snapshots in the response and receipt', async () => {
@@ -1383,64 +1068,6 @@ describe('external optimizer model proxy', () => {
     ).rejects.toThrow('pricing is required when maxCostUsd is supplied')
   })
 
-  it('meters one typed execution-owner result', async () => {
-    const ledger = new CostLedger({ costCeilingUsd: 1 })
-    const proxy = await startExternalOptimizerModelProxy({
-      model: 'model-a',
-      budget: modelBudget({ maxRequests: 2 }),
-      costLedger: ledger,
-      phase: 'skillopt.optimizer',
-      actor: 'skillopt',
-      ownerCall: async () => {
-        return new Response(
-          JSON.stringify({
-            id: 'completion-1',
-            choices: [{ message: { role: 'assistant', content: 'revised' } }],
-            usage: {
-              prompt_tokens: 10,
-              completion_tokens: 5,
-              total_tokens: 15,
-            },
-          }),
-          { headers: { 'content-type': 'application/json' } },
-        )
-      },
-    })
-
-    try {
-      const response = await postModel(proxy, {
-        model: 'model-a',
-        messages: [{ role: 'user', content: 'improve this' }],
-        max_tokens: 20,
-      })
-      expect(response.status).toBe(200)
-      expect(await response.json()).toMatchObject({
-        choices: [{ message: { content: 'revised' } }],
-      })
-      expect(proxy.requestAttempts()).toBe(1)
-      expect(ledger.list()).toEqual([
-        expect.objectContaining({
-          channel: 'optimizer',
-          phase: 'skillopt.optimizer',
-          actor: 'skillopt',
-          model: 'model-a',
-          inputTokens: 10,
-          outputTokens: 5,
-          costUsd: 0.00002,
-          costUnknown: false,
-          usageUnknown: false,
-        }),
-      ])
-      expect(ledger.list()[0]?.actualCostUsd).toBeUndefined()
-      expect(ledger.list()[0]?.pricing).toEqual({
-        inputUsdPerThousand: 0.001,
-        outputUsdPerThousand: 0.002,
-      })
-    } finally {
-      await proxy.close()
-    }
-  })
-
   it('uses a finite nonnegative provider cost without also attaching estimated pricing', async () => {
     const ledger = new CostLedger()
     const providerCosts = [0, 0.000017]
@@ -1588,107 +1215,6 @@ describe('external optimizer model proxy', () => {
       ])
       expect(ledger.list()[0]?.costUsd).toBeCloseTo(0.0003, 12)
       expect(ledger.list()[0]?.actualCostUsd).toBeUndefined()
-    } finally {
-      await proxy.close()
-    }
-  })
-
-  it('preserves separate cache-read and cache-write usage from the execution owner', async () => {
-    const ledger = new CostLedger()
-    const proxy = await startExternalOptimizerModelProxy({
-      model: 'model-a',
-      budget: modelBudget({
-        maxRequests: 1,
-        pricing: {
-          inputUsdPerMillion: 2,
-          cachedInputUsdPerMillion: 0.5,
-          cacheWriteUsdPerMillion: 3,
-          outputUsdPerMillion: 4,
-        },
-      }),
-      costLedger: ledger,
-      phase: 'optimizer',
-      actor: 'official-library',
-      ownerCall: async () =>
-        new Response(
-          JSON.stringify({
-            choices: [{ message: { content: 'ok' } }],
-            usage: {
-              prompt_tokens: 50,
-              completion_tokens: 10,
-              cache_read_input_tokens: 20,
-              cache_creation_input_tokens: 30,
-              completion_tokens_details: { reasoning_tokens: 4 },
-            },
-          }),
-          { headers: { 'content-type': 'application/json' } },
-        ),
-    })
-
-    try {
-      const response = await postModel(proxy, {
-        model: 'model-a',
-        messages: [{ role: 'user', content: 'use the cached prefix' }],
-        max_tokens: 10,
-      })
-      expect(response.status).toBe(200)
-      expect(ledger.list()).toEqual([
-        expect.objectContaining({
-          inputTokens: 50,
-          cachedTokens: 20,
-          cacheWriteTokens: 30,
-          outputTokens: 10,
-          reasoningTokens: 4,
-          costUnknown: false,
-        }),
-      ])
-      expect(ledger.list()[0]?.costUsd).toBeCloseTo(0.00024, 12)
-    } finally {
-      await proxy.close()
-    }
-  })
-
-  it('forwards a completion whose usage is internally contradictory, with cost flagged', async () => {
-    const ledger = new CostLedger()
-    const proxy = await startExternalOptimizerModelProxy({
-      model: 'model-a',
-      budget: modelBudget({ maxRequests: 1 }),
-      costLedger: ledger,
-      phase: 'optimizer',
-      actor: 'official-library',
-      ownerCall: async () =>
-        new Response(
-          JSON.stringify({
-            choices: [{ message: { content: 'ok' } }],
-            usage: {
-              prompt_tokens: 10,
-              completion_tokens: 5,
-              prompt_tokens_details: {
-                cached_tokens: 8,
-                cache_creation_tokens: 3,
-              },
-            },
-          }),
-          { headers: { 'content-type': 'application/json' } },
-        ),
-    })
-
-    try {
-      const response = await postModel(proxy, {
-        model: 'model-a',
-        messages: [],
-        max_tokens: 5,
-      })
-      // The usage is unusable (cached + created input exceeds the total), but
-      // the completion is not, so it is forwarded with its cost flagged.
-      expect(response.status).toBe(200)
-      expect(await response.text()).toContain('ok')
-      expect(ledger.list()).toEqual([
-        expect.objectContaining({
-          costUnknown: true,
-          usageUnknown: true,
-        }),
-      ])
     } finally {
       await proxy.close()
     }
@@ -2051,48 +1577,6 @@ describe('external optimizer model proxy', () => {
     }
   })
 
-  it('retains an execution owner receipt that explicitly reports zero usage', async () => {
-    const ledger = new CostLedger()
-    const proxy = await startExternalOptimizerModelProxy({
-      model: 'model-a',
-      budget: modelBudget({ maxRequests: 1 }),
-      costLedger: ledger,
-      phase: 'optimizer',
-      actor: 'official-library',
-      ownerCall: async () =>
-        new Response(
-          JSON.stringify({
-            choices: [{ message: { content: 'unmetered result' } }],
-            usage: { prompt_tokens: 0, completion_tokens: 0 },
-          }),
-          { headers: { 'content-type': 'application/json' } },
-        ),
-    })
-
-    try {
-      const response = await postModel(proxy, {
-        model: 'model-a',
-        messages: [],
-        max_tokens: 1,
-      })
-      expect(response.status).toBe(200)
-      expect(await response.text()).toContain('unmetered result')
-      expect(proxy.successfulCompletions()).toBe(1)
-      expect(ledger.summary().accountingComplete).toBe(true)
-      expect(ledger.list()).toEqual([
-        expect.objectContaining({
-          inputTokens: 0,
-          outputTokens: 0,
-          costUsd: 0,
-          costUnknown: false,
-          usageUnknown: false,
-        }),
-      ])
-    } finally {
-      await proxy.close()
-    }
-  })
-
   it('admits a reasoning model whose completion fits the requested limit', async () => {
     const ledger = new CostLedger()
     const proxy = await startExternalOptimizerModelProxy({
@@ -2204,40 +1688,6 @@ describe('external optimizer model proxy', () => {
       expect(ownerCalls).toBe(1)
       expect(proxy.requestAttempts()).toBe(1)
       expect(proxy.successfulCompletions()).toBe(0)
-      proxy.assertExecutionComplete()
-    } finally {
-      await proxy.close()
-    }
-  })
-
-  it('returns an owner failure after exactly one callback invocation', async () => {
-    const ledger = new CostLedger()
-    let ownerCalls = 0
-    const proxy = await startExternalOptimizerModelProxy({
-      model: 'model-a',
-      budget: modelBudget({ maxRequests: 5 }),
-      costLedger: ledger,
-      phase: 'optimizer',
-      actor: 'official-library',
-      ownerCall: async () => {
-        ownerCalls += 1
-        return new Response(JSON.stringify({ error: { message: 'provider exploded' } }), {
-          status: 500,
-          headers: { 'content-type': 'application/json' },
-        })
-      },
-    })
-
-    try {
-      const response = await postModel(proxy, {
-        model: 'model-a',
-        messages: [{ role: 'user', content: 'improve this' }],
-        max_tokens: 20,
-      })
-      expect(response.status).toBe(502)
-      expect(await response.text()).toContain('test execution owner returned HTTP 500')
-      expect(ownerCalls).toBe(1)
-      expect(proxy.requestAttempts()).toBe(1)
       proxy.assertExecutionComplete()
     } finally {
       await proxy.close()

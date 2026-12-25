@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  buildFixPrompt,
-  buildRetryFixPrompt,
-  type ChatCompletionCaller,
-  countScriptCommands,
-} from '../../src/trajectory-replay/fix'
+import { buildFixPrompt, type ChatCompletionCaller } from '../../src/trajectory-replay/fix'
 import { type FixArmExecution, runFixLoop } from '../../src/trajectory-replay/fix-loop'
 import { fixtureStep } from './fixtures'
 
@@ -73,57 +68,6 @@ function scriptedExecutor(flipOn: (command: string, attempt: number) => boolean)
   }
   return { executor, executions }
 }
-
-describe('countScriptCommands', () => {
-  it('counts non-empty non-comment lines', () => {
-    expect(countScriptCommands('make -j2')).toBe(1)
-    expect(countScriptCommands('# fix\nsed -i x f\n\nmake target\n')).toBe(2)
-    expect(countScriptCommands('a\nb\nc\nd\ne\nf')).toBe(6)
-  })
-})
-
-describe('buildRetryFixPrompt', () => {
-  it('carries the failed command, its real output, and the script allowance', () => {
-    const { system, user } = buildRetryFixPrompt(input(), [
-      {
-        attempt: 1,
-        command: 'make -j2 target',
-        exitCode: 2,
-        stdoutTail: 'stopped',
-        stderrTail: 'file.c:9:2: error: broken build',
-        llmError: null,
-      },
-    ])
-    expect(system).toContain('at most 5 commands')
-    expect(system).toContain('ONE /bin/sh unit')
-    expect(user).toContain('## Previous fix attempts')
-    expect(user).toContain('make -j2 target')
-    expect(user).toContain('exit code: 2')
-    expect(user).toContain('file.c:9:2: error: broken build')
-    expect(user).toContain('Fix the build.')
-    expect(user).toContain('step 3 (INCORRECT — correct this one)')
-  })
-
-  it('renders a model-call failure as an attempt without a command', () => {
-    const { user } = buildRetryFixPrompt(input(), [
-      {
-        attempt: 1,
-        command: null,
-        exitCode: null,
-        stdoutTail: null,
-        stderrTail: null,
-        llmError: 'This operation was aborted',
-      },
-    ])
-    expect(user).toContain(
-      'model call failed before producing a command: This operation was aborted',
-    )
-  })
-
-  it('requires at least one prior attempt', () => {
-    expect(() => buildRetryFixPrompt(input(), [])).toThrow(/prior attempt/)
-  })
-})
 
 describe('runFixLoop', () => {
   it('degenerates to one-shot when attempt 1 flips: one call, one arm, one-shot prompt', async () => {

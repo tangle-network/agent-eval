@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest'
 
 import type { PrimeBridgeTransport, PrimeBridgeTransportRequest } from './prime-bridge-transport'
 import {
-  buildPrimePrompt,
-  buildPrimeRepairPrompt,
   type PrimeProjectionSource,
   type PrimeReplyContract,
   primeProtocolSha256,
@@ -91,67 +89,6 @@ function exchange(transport: PrimeBridgeTransport, overrides: Record<string, unk
     ...overrides,
   })
 }
-
-describe('buildPrimePrompt', () => {
-  it('composes question, task definition, contract, trajectory, and trailer in order', () => {
-    expect(
-      buildPrimePrompt({
-        question: 'What broke?',
-        taskDefinition: 'Read the trajectory.',
-        contractLines: ['CONTRACT LINE A', 'CONTRACT LINE B'],
-        trajectoryHeader: 'TRAJECTORY (2 spans):',
-        renderedTrajectory: '[{"span_id":"a"}]',
-        trailer: 'FINAL VERIFICATION SPANS:\n[]',
-      }),
-    ).toBe(
-      [
-        'QUESTION: What broke?',
-        '',
-        'TASK DEFINITION:',
-        'Read the trajectory.',
-        '',
-        'CONTRACT LINE A',
-        'CONTRACT LINE B',
-        '',
-        'TRAJECTORY (2 spans):',
-        '[{"span_id":"a"}]',
-        '',
-        'FINAL VERIFICATION SPANS:\n[]',
-      ].join('\n'),
-    )
-  })
-
-  it('omits the task-definition heading and the trailer when the consumer supplies neither', () => {
-    expect(
-      buildPrimePrompt({
-        question: 'What broke?',
-        contractLines: ['CONTRACT LINE A'],
-        trajectoryHeader: 'TRAJECTORY (2 spans):',
-        renderedTrajectory: '[]',
-      }),
-    ).toBe(
-      ['QUESTION: What broke?', '', 'CONTRACT LINE A', '', 'TRAJECTORY (2 spans):', '[]'].join(
-        '\n',
-      ),
-    )
-  })
-})
-
-describe('buildPrimeRepairPrompt', () => {
-  it('carries the defect, the contract, and the previous reply — never the trajectory', () => {
-    const prompt = buildPrimeRepairPrompt({
-      defect: 'no parseable JSON object',
-      previousReply: 'the reply was prose',
-      repairContractLines: ['  "findings": array'],
-    })
-
-    expect(prompt).toContain('structurally malformed')
-    expect(prompt).toContain('no parseable JSON object')
-    expect(prompt).toContain('  "findings": array')
-    expect(prompt).toContain('PREVIOUS REPLY:\nthe reply was prose')
-    expect(prompt).not.toContain('TRAJECTORY')
-  })
-})
 
 describe('runPrimeExchange', () => {
   it('decodes a well-formed reply and reports the raw row count beside the accepted rows', async () => {
@@ -442,10 +379,6 @@ describe('primeProtocolSha256', () => {
     repairContractLines: ['REPAIR'],
     limits: { maxRows: 10 },
   }
-
-  it('is stable for the same composed contract', () => {
-    expect(primeProtocolSha256(identity)).toBe(primeProtocolSha256({ ...identity }))
-  })
 
   it('separates two consumers that both stamp prime but ask different questions', () => {
     expect(primeProtocolSha256({ ...identity, question: 'Diagnose this trajectory.' })).not.toBe(

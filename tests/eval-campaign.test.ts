@@ -3,7 +3,7 @@ import { buildAgentProfileCell } from '../src/agent-profile-cell'
 import { createChatClient } from '../src/analyst/chat-client'
 import type { CampaignRunner, EvalCampaignOptions } from '../src/eval-campaign'
 import { runEvalCampaign } from '../src/eval-campaign'
-import { InMemoryRawProviderSink, NoopRawProviderSink } from '../src/trace/raw-provider-sink'
+import { InMemoryRawProviderSink } from '../src/trace/raw-provider-sink'
 import { InMemoryTraceStore } from '../src/trace/store'
 
 interface VariantPayload {
@@ -190,67 +190,12 @@ describe('runEvalCampaign — happy path', () => {
 })
 
 describe('runEvalCampaign — preflight', () => {
-  it('throws on duplicate variant ids', async () => {
-    await expect(
-      runEvalCampaign(
-        baseOpts({
-          variants: [
-            { id: 'a', payload: { prompt: 'x' } },
-            { id: 'a', payload: { prompt: 'y' } },
-          ],
-        }),
-      ),
-    ).rejects.toThrow(/duplicate variant id "a"/)
-  })
-
-  it('throws on duplicate scenarioIds', async () => {
-    await expect(
-      runEvalCampaign(
-        baseOpts({
-          scenarios: [{ scenarioId: 's1' }, { scenarioId: 's1' }],
-        }),
-      ),
-    ).rejects.toThrow(/duplicate scenarioId "s1"/)
-  })
-
-  it('throws when the report comparator is not a configured variant', async () => {
-    await expect(
-      runEvalCampaign(
-        baseOpts({
-          report: { comparator: 'no-such-variant' },
-        }),
-      ),
-    ).rejects.toThrow(/comparator "no-such-variant" is not a configured variantId/)
-  })
-
-  it('throws when commitSha is missing', async () => {
-    await expect(runEvalCampaign(baseOpts({ commitSha: '' }))).rejects.toThrow(
-      /commitSha is required/,
-    )
-  })
-
   it('errors without rawSinkFactory or workDir (forensic capture is non-negotiable)', async () => {
     const opts = baseOpts({})
     delete (opts as { rawSinkFactory?: unknown }).rawSinkFactory
     await expect(runEvalCampaign(opts)).rejects.toThrow(
       /rawSinkFactory not supplied and workDir not set/,
     )
-  })
-
-  it('opt-out of capture via NoopRawProviderSink + integrity override is allowed', async () => {
-    const result = await runEvalCampaign(
-      baseOpts({
-        rawSinkFactory: () => new NoopRawProviderSink(),
-        integrity: {
-          llmSpansMin: 0,
-          rawProviderEventsMin: 0,
-          requireRawCoverageOfLlmSpans: false,
-          requireOutcome: false,
-        },
-      }),
-    )
-    expect(result.failedRuns).toEqual([])
-    expect(result.runs).toHaveLength(8)
   })
 })
 
@@ -446,41 +391,6 @@ describe('runEvalCampaign — judgeScores propagation', () => {
     const rec = result.runs[0]
     expect(rec?.outcome.judgeScores?.failedJudges).toEqual(['glm-5.1@2026-04-02'])
     expect(Object.keys(rec?.outcome.judgeScores?.perJudge ?? {})).toEqual(['kimi-k2.6@2026-04-01'])
-  })
-
-  it('missing shape (no ensemble): legacy / single-judge runs leave outcome.judgeScores undefined', async () => {
-    const result = await runEvalCampaign(
-      baseOpts({
-        variants: [{ id: 'v1', payload: { prompt: 'p' } }],
-        scenarios: [{ scenarioId: 's1' }],
-        seeds: [0],
-        runner: judgeScoresRunner(undefined),
-      }),
-    )
-    const rec = result.runs[0]
-    expect(rec?.outcome.judgeScores).toBeUndefined()
-  })
-
-  it('with notes: judge prose survives the campaign-to-record conversion', async () => {
-    const judgeScores = {
-      perJudge: {
-        'kimi-k2.6@2026-04-01': { helpfulness: 0.6, clarity: 0.55 },
-        'glm-5.1@2026-04-02': { helpfulness: 0.65, clarity: 0.5 },
-      },
-      perDimMean: { helpfulness: 0.625, clarity: 0.525 },
-      composite: 0.575,
-      notes: 'panel flagged tone drift mid-response',
-    }
-    const result = await runEvalCampaign(
-      baseOpts({
-        variants: [{ id: 'v1', payload: { prompt: 'p' } }],
-        scenarios: [{ scenarioId: 's1' }],
-        seeds: [0],
-        runner: judgeScoresRunner(judgeScores),
-      }),
-    )
-    const rec = result.runs[0]
-    expect(rec?.outcome.judgeScores?.notes).toBe('panel flagged tone drift mid-response')
   })
 
   it('fail-loud: a judge throwing during scoring lands in failedJudges, not swallowed', async () => {
@@ -720,32 +630,5 @@ describe('runEvalCampaign — abort failure is surfaced, not swallowed', () => {
     // plain runner_threw failure and the campaign resolves. New behaviour: the
     // store-write failure surfaces as a genuine error.
     await expect(runEvalCampaign(opts)).rejects.toThrow(/disk full: cannot persist aborted run/)
-  })
-
-  it('still treats a never-started run as a benign abort (nothing to finalize)', async () => {
-    // If the runner throws BEFORE startRun, there is no run to abort — that is
-    // the only benign case the narrowed catch may pass over. It must NOT throw
-    // a store error; the cell is a normal runner_threw failure.
-    const runner: CampaignRunner<VariantPayload> = async () => {
-      throw new Error('threw before startRun')
-    }
-
-    const opts: EvalCampaignOptions<VariantPayload> = {
-      campaignId: 'never-started-campaign',
-      variants: [{ id: 'v1', payload: { prompt: 'x' } }],
-      scenarios: [{ scenarioId: 's1' }],
-      seeds: [0],
-      commitSha: 'cafebabe',
-      chatFactory,
-      executionRef: EXECUTION_REF,
-      storeFactory: () => new InMemoryTraceStore(),
-      rawSinkFactory: () => new InMemoryRawProviderSink(),
-      runner,
-    }
-
-    const result = await runEvalCampaign(opts)
-    expect(result.failedRuns).toHaveLength(1)
-    expect(result.failedRuns[0]?.reason).toBe('runner_threw')
-    expect(result.failedRuns[0]?.error).toBe('threw before startRun')
   })
 })

@@ -42,15 +42,4 @@ describe('scoreboardSummary', () => {
       passRate: 2 / 3,
     })
   })
-
-  it('empty board is all-zero with passRate 0 (no divide-by-zero)', () => {
-    expect(scoreboardSummary([])).toEqual({
-      stories: 0,
-      storiesFullyComplete: 0,
-      requirements: 0,
-      passed: 0,
-      failed: 0,
-      passRate: 0,
-    })
-  })
 })

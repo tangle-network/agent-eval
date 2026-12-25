@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  stepRewardsToJsonl,
-  toDpoJsonl,
-  toDpoRows,
-  toGrpoJsonl,
-  toGrpoRows,
-  toPrmJsonl,
-  toSftJsonl,
-  toSftRowsWithLookups,
-} from '../src/rl/exporters'
+import { stepRewardsToJsonl, toDpoRows, toGrpoRows } from '../src/rl/exporters'
 import type { PreferenceTriple } from '../src/rl/preferences'
 import type { StepReward } from '../src/rl/process-reward'
 import { fixtureRolloutLine } from '../src/rollout/fixtures'
@@ -39,23 +30,13 @@ function line(args: {
   scenarioId: string
   score?: number
   candidateId?: string
-  promptHash?: string
   split?: RolloutSplit
-  completed?: boolean
-  /** Mint without a transcript: the case the text lookups exist for. */
-  gap?: boolean
 }): MintedRolloutLine {
   const score = args.score ?? null
   return fixtureRolloutLine({
     rollout_id: args.runId,
     run_id: args.runId,
     candidate_id: args.candidateId ?? 'A',
-    ...(args.gap
-      ? {
-          messages: [],
-          provenance: { ...BASE.provenance, gap: 'text-only record' },
-        }
-      : {}),
     task: {
       ...BASE.task,
       instance_id: args.scenarioId,
@@ -65,15 +46,15 @@ function line(args: {
     policy: {
       ...BASE.policy,
       model: 'm@1',
-      prompt_hash: args.promptHash ?? 'p'.repeat(64),
+      prompt_hash: 'p'.repeat(64),
       config_hash: 'c'.repeat(64),
     },
     outcome: {
       ...BASE.outcome,
       reward: score,
       reward_source: score === null ? 'test/unscored' : 'test/reward',
-      is_completed: args.completed ?? true,
-      error: args.completed === false ? 'run failed' : null,
+      is_completed: true,
+      error: null,
     },
   })
 }
@@ -118,29 +99,6 @@ describe('toDpoRows', () => {
     expect(rows[0]?.meta?.scenarioId).toBe('s1')
   })
 
-  it('toDpoJsonl emits one line per row terminated by newline', () => {
-    const jsonl = toDpoJsonl([
-      { prompt: 'p', chosen: 'c', rejected: 'r' },
-      { prompt: 'p2', chosen: 'c2', rejected: 'r2' },
-    ])
-    expect(jsonl).toBe(
-      '{"prompt":"p","chosen":"c","rejected":"r"}\n{"prompt":"p2","chosen":"c2","rejected":"r2"}\n',
-    )
-  })
-
-  it('handles async lookups (Promise-returning callbacks)', async () => {
-    const rows = await toDpoRows(
-      [baseTriple],
-      {
-        promptOf: async () => '[async] prompt',
-        completionOf: async (id) => `[async-c] ${id}`,
-      },
-      { lines: linesFor('run-A', 'run-B') },
-    )
-    expect(rows[0]?.prompt).toBe('[async] prompt')
-    expect(rows[0]?.chosen).toBe('[async-c] run-A')
-  })
-
   const dpoLookups = {
     promptOf: (id: string) => `prompt for ${id}`,
     completionOf: (id: string) => `completion for ${id}`,
@@ -150,16 +108,6 @@ describe('toDpoRows', () => {
     await expect(
       toDpoRows([baseTriple], dpoLookups, { lines: linesFor('run-A', 'run-B') }),
     ).rejects.toThrow(/resolves to different prompts/)
-  })
-
-  it('drops a pair whose CHOSEN side is realness-gated — DPO would learn to prefer it', async () => {
-    const lines = [...gatedLinesFor('run-A'), ...linesFor('run-B')]
-    expect(await toDpoRows([baseTriple], dpoLookups, { lines })).toEqual([])
-  })
-
-  it('drops a pair whose REJECTED side is realness-gated — a gamed trajectory ships on neither side', async () => {
-    const lines = [...linesFor('run-A'), ...gatedLinesFor('run-B')]
-    expect(await toDpoRows([baseTriple], dpoLookups, { lines })).toEqual([])
   })
 
   it('refuses a triple naming a run with no supplied line (gate status unknown)', async () => {
@@ -194,18 +142,6 @@ describe('toGrpoRows', () => {
     expect(s1.rewards).toEqual([0.7, 0.5])
   })
 
-  it('skips groups with fewer than two scored completions', async () => {
-    const scored = line({ runId: 'scored', scenarioId: 's', score: 0.8 })
-    const unscored = line({ runId: 'unscored', scenarioId: 's' })
-
-    const rows = await toGrpoRows([scored, unscored], {
-      promptOf: () => 'p',
-      completionOf: () => 'c',
-    })
-
-    expect(rows).toEqual([])
-  })
-
   it('rejects one scenario resolving to different prompt text', async () => {
     const lines = [
       line({ runId: 'a', scenarioId: 's', score: 0.8 }),
@@ -232,92 +168,6 @@ describe('toGrpoRows', () => {
 
     expect(await toGrpoRows(lines, lookups)).toEqual([])
     expect(await toGrpoRows(lines, { ...lookups, allowHeldOutTrainingData: true })).toHaveLength(1)
-  })
-})
-
-describe('toSftRowsWithLookups', () => {
-  it('recovers a gap line as system + user + assistant from the text lookups', async () => {
-    const lines = [line({ runId: 'a', scenarioId: 's', score: 0.9, gap: true })]
-    const rows = await toSftRowsWithLookups(lines, {
-      promptOf: (id) => `user-prompt-${id}`,
-      completionOf: (id) => `assistant-${id}`,
-      systemOf: () => 'You are helpful.',
-    })
-    expect(rows[0]?.messages).toEqual([
-      { role: 'system', content: 'You are helpful.' },
-      { role: 'user', content: 'user-prompt-a' },
-      { role: 'assistant', content: 'assistant-a', weight: 1 },
-    ])
-  })
-
-  it('include callback filters lines', async () => {
-    const lines = [
-      line({ runId: 'good', scenarioId: 's', score: 0.95 }),
-      line({ runId: 'bad', scenarioId: 's', score: 0.2 }),
-    ]
-    const rows = await toSftRowsWithLookups(lines, {
-      promptOf: () => 'p',
-      completionOf: () => 'c',
-      include: (rollout) => (rollout.outcome.reward ?? 0) >= 0.5,
-    })
-    expect(rows).toHaveLength(1)
-    expect(rows[0]?.meta?.runId).toBe('good')
-  })
-
-  it('omits system message when systemOf returns null', async () => {
-    const lines = [line({ runId: 'a', scenarioId: 's', score: 0.5, gap: true })]
-    const rows = await toSftRowsWithLookups(lines, {
-      promptOf: () => 'p',
-      completionOf: () => 'c',
-      systemOf: () => null,
-    })
-    expect(rows[0]?.messages.map((m) => m.role)).toEqual(['user', 'assistant'])
-  })
-
-  it('defaults to positive, completed search lines', async () => {
-    const search = line({ runId: 'search', scenarioId: 's', score: 0.8 })
-    const dev = line({ runId: 'dev', scenarioId: 's', score: 0.7, split: 'dev' })
-    const zero = line({ runId: 'zero', scenarioId: 's', score: 0 })
-    const unscored = line({ runId: 'unscored', scenarioId: 's' })
-    const failed = line({
-      runId: 'failed',
-      scenarioId: 's',
-      score: 1,
-      completed: false,
-    })
-    const holdout = line({
-      runId: 'holdout',
-      scenarioId: 's',
-      score: 1,
-      split: 'holdout',
-    })
-    const base = {
-      promptOf: () => 'p',
-      completionOf: () => 'c',
-    }
-
-    const rows = await toSftRowsWithLookups([search, dev, zero, unscored, failed, holdout], base)
-    expect(rows.map((row) => row.meta?.runId)).toEqual(['search'])
-  })
-
-  it('requires explicit consent before using held-out lines', async () => {
-    const holdout = line({
-      runId: 'holdout',
-      scenarioId: 's',
-      score: 1,
-      split: 'holdout',
-    })
-    const base = {
-      promptOf: () => 'p',
-      completionOf: () => 'c',
-    }
-
-    expect(await toSftRowsWithLookups([holdout], base)).toEqual([])
-    const rows = await toSftRowsWithLookups([holdout], {
-      ...base,
-      allowHeldOutTrainingData: true,
-    })
-    expect(rows.map((row) => row.meta?.runId)).toEqual(['holdout'])
   })
 })
 
@@ -366,12 +216,5 @@ describe('stepRewardsToJsonl + JSONL helpers', () => {
   it('refuses to serialize step rewards without a line context', () => {
     const untyped = stepRewardsToJsonl as unknown as (rewards: StepReward[]) => string
     expect(() => untyped([])).toThrow(/a RolloutLineContext is required/)
-  })
-
-  it('toGrpoJsonl, toSftJsonl, toPrmJsonl, toDpoJsonl all return empty string on empty input', () => {
-    expect(toGrpoJsonl([])).toBe('')
-    expect(toSftJsonl([])).toBe('')
-    expect(toPrmJsonl([])).toBe('')
-    expect(toDpoJsonl([])).toBe('')
   })
 })

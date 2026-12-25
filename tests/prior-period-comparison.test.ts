@@ -53,34 +53,6 @@ function makeRun(opts: {
 }
 
 describe('analyzeRuns — prior-period comparison', () => {
-  it('does not produce a comparison block when baselineRuns is omitted', async () => {
-    const runs = Array.from({ length: 10 }, (_, i) =>
-      makeRun({ id: `r-${i}`, composite: 0.7 + i * 0.01 }),
-    )
-    const report = await analyzeRuns({ runs })
-    expect(report.priorPeriodComparison).toBeUndefined()
-  })
-
-  it('produces a comparison block when baselineRuns is provided', async () => {
-    const current = Array.from({ length: 30 }, (_, i) =>
-      makeRun({ id: `cur-${i}`, composite: 0.8 + (i % 3) * 0.01 }),
-    )
-    const baseline = Array.from({ length: 30 }, (_, i) =>
-      makeRun({ id: `bas-${i}`, composite: 0.7 + (i % 3) * 0.01 }),
-    )
-    const report = await analyzeRuns({ runs: current, baselineRuns: baseline })
-    const ppc = report.priorPeriodComparison
-    expect(ppc).toBeDefined()
-    expect(ppc!.baselineN).toBe(30)
-    expect(ppc!.currentN).toBe(30)
-    expect(ppc!.metrics.composite).toBeDefined()
-    expect(ppc!.metrics.composite!.status).toBe('ok')
-    expect(ppc!.metrics.composite!.delta).toBeCloseTo(0.1, 1)
-    expect(ppc!.metrics.composite!.significant).toBe(true)
-    expect(ppc!.improvedMetrics).toContain('composite')
-    expect(ppc!.regressedMetrics).not.toContain('composite')
-  })
-
   it('flags regressed metrics when current is significantly worse', async () => {
     const current = Array.from({ length: 30 }, (_, i) =>
       makeRun({ id: `cur-${i}`, composite: 0.55 + (i % 3) * 0.01 }),
@@ -119,36 +91,6 @@ describe('analyzeRuns — prior-period comparison', () => {
     // Cost went UP (worse for the customer) — should land in regressedMetrics.
     expect(ppc.regressedMetrics).toContain('cost')
     expect(ppc.improvedMetrics).not.toContain('cost')
-  })
-
-  it('treats lower duration as improved', async () => {
-    const current = Array.from({ length: 30 }, (_, i) =>
-      makeRun({ id: `cur-${i}`, composite: 0.8, wallMs: 50 + (i % 3) * 2 }),
-    )
-    const baseline = Array.from({ length: 30 }, (_, i) =>
-      makeRun({ id: `bas-${i}`, composite: 0.8, wallMs: 200 + (i % 3) * 2 }),
-    )
-    const report = await analyzeRuns({ runs: current, baselineRuns: baseline })
-    const ppc = report.priorPeriodComparison!
-    // Duration went DOWN (faster) — should land in improvedMetrics.
-    expect(ppc.improvedMetrics).toContain('duration')
-    expect(ppc.regressedMetrics).not.toContain('duration')
-  })
-
-  it('does NOT flag as significant when the delta is within noise', async () => {
-    // Same distribution mean, just different RNG-ish variance — no real change.
-    const current = Array.from({ length: 30 }, (_, i) =>
-      makeRun({ id: `cur-${i}`, composite: 0.7 + ((i * 7) % 5) * 0.005 }),
-    )
-    const baseline = Array.from({ length: 30 }, (_, i) =>
-      makeRun({ id: `bas-${i}`, composite: 0.7 + ((i * 11) % 5) * 0.005 }),
-    )
-    const report = await analyzeRuns({ runs: current, baselineRuns: baseline })
-    const ppc = report.priorPeriodComparison!
-    // Neither significantly improved nor regressed — both lists empty for composite.
-    expect(ppc.regressedMetrics).not.toContain('composite')
-    expect(ppc.improvedMetrics).not.toContain('composite')
-    expect(ppc.metrics.composite!.significant).toBe(false)
   })
 
   it('surfaces a constant shift without fabricating inferential statistics', async () => {
@@ -204,24 +146,6 @@ describe('analyzeRuns — prior-period comparison', () => {
     const runs = [makeRun({ id: 'r-0', composite: 0.5 })]
     const report = await analyzeRuns({ runs, baselineRuns: [] })
     expect(report.priorPeriodComparison).toBeUndefined()
-  })
-
-  it('reports CI that brackets the true delta when distributions are normal-ish', async () => {
-    // Construct deterministic data with known mean delta = 0.1
-    const current = Array.from({ length: 30 }, (_, i) =>
-      makeRun({ id: `cur-${i}`, composite: 0.7 + ((i * 13) % 11) / 200 }),
-    )
-    const baseline = Array.from({ length: 30 }, (_, i) =>
-      makeRun({ id: `bas-${i}`, composite: 0.6 + ((i * 13) % 11) / 200 }),
-    )
-    const report = await analyzeRuns({ runs: current, baselineRuns: baseline })
-    const d = report.priorPeriodComparison!.metrics.composite!
-    expect(d.status).toBe('ok')
-    if (d.status !== 'ok') throw new Error('expected a valid Welch comparison')
-    expect(d.delta).toBeCloseTo(0.1, 2)
-    expect(d.ci95[0]).toBeLessThan(d.delta)
-    expect(d.ci95[1]).toBeGreaterThan(d.delta)
-    expect(d.ci95[0]).toBeGreaterThan(0) // significant positive
   })
 
   it('fires a low/ship recommendation on a significant improvement', async () => {

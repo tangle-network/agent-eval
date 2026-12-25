@@ -27,7 +27,7 @@ jobs:
 
   verify:
     timeout-minutes: 45
-    permissions: {contents: read, actions: read}
+    permissions: {contents: read}
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on:
       group: public-app-production
@@ -90,9 +90,6 @@ jobs:
         run: pnpm build
 
       - name: Test JS
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ADOPT_STACK_ACTIONS_READ_TOKEN: ${{ github.token }}
         run: pnpm test
 
       - name: Verify packed package exports
@@ -195,22 +192,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      - name: Upload OpenAPI artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: openapi
-          path: dist/openapi.json
-          # `pnpm build` makes this spec again from the tagged commit.
-          retention-days: 1
-
-      - name: Upload Python build context
-        uses: actions/upload-artifact@v7
-        with:
-          name: python-source
-          path: clients/python
-          # Debug-only tagged source, retained one day for failed-release diagnosis.
-          retention-days: 1
-
       - name: Check whether npm publication is needed
         id: publication
         run: |
@@ -293,10 +274,6 @@ jobs:
           directories: .
 
       - name: Publish to npm (OIDC trusted publishing)
-        env:
-          # `npm publish` re-runs the `prepublishOnly` build hook. Match the heap
-          # used by the standalone build steps for deterministic release builds.
-          NODE_OPTIONS: --max-old-space-size=8192
         run: |
           NAME=$(node -p "require('./package.json').name")
           VERSION=$(node -p "require('./package.json').version")
@@ -315,7 +292,10 @@ jobs:
               console.log(newer ? 'latest' : 'release-' + parse(v).slice(0, 2).join('.'))
             ")
             echo "Publishing $NAME@$VERSION with dist-tag $TAG (registry latest: ${LATEST:-none})"
-            npm publish --provenance --access public --tag "$TAG" --registry=https://registry.npmjs.org
+            # This job already built the package, so skip the `prepublishOnly`
+            # rebuild. `prepack` is skipped with it: render the census here.
+            node scripts/export-census.mjs
+            npm publish --ignore-scripts --provenance --access public --tag "$TAG" --registry=https://registry.npmjs.org
           fi
 
   publish-pypi:

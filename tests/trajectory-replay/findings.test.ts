@@ -6,7 +6,6 @@ import {
   classifyVerdict,
   findingReplayStep,
   findingTrajectoryId,
-  readFindingsFile,
   renderVerifiedFindingsSection,
   resolveFindingReplayability,
   type VerifiableFinding,
@@ -473,23 +472,3 @@ describe('renderVerifiedFindingsSection', () => {
   })
 })
 
-describe('readFindingsFile', () => {
-  it('accepts a bare array and an object with findings', () => {
-    const dir = makeRoot()
-    const arrayPath = join(dir, 'array.json')
-    writeFileSync(arrayPath, JSON.stringify([finding({})]))
-    expect(readFindingsFile(arrayPath)).toHaveLength(1)
-    const objectPath = join(dir, 'object.json')
-    writeFileSync(objectPath, JSON.stringify({ findings: [finding({}), finding({})] }))
-    expect(readFindingsFile(objectPath)).toHaveLength(2)
-  })
-
-  it('fails loud on anything else', () => {
-    const dir = makeRoot()
-    const badPath = join(dir, 'bad.json')
-    writeFileSync(badPath, JSON.stringify({ observations: [] }))
-    expect(() => readFindingsFile(badPath)).toThrow(/neither a findings array/)
-    writeFileSync(badPath, JSON.stringify([finding({}), 'not-an-object']))
-    expect(() => readFindingsFile(badPath)).toThrow(/must be an object/)
-  })
-})

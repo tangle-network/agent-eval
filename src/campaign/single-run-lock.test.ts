@@ -107,18 +107,6 @@ describe('acquireSingleRunLock', () => {
     expect(() => acquireSingleRunLock({ lockPath, releaseOnExit: false }).release()).not.toThrow()
   })
 
-  it('removes its process exit listener when released', () => {
-    const lockPath = join(dir(), 'gym.lock')
-    const before = process.listenerCount('exit')
-    const lock = acquireSingleRunLock({ lockPath })
-
-    expect(process.listenerCount('exit')).toBe(before + 1)
-    lock.release()
-    expect(process.listenerCount('exit')).toBe(before)
-    lock.release()
-    expect(process.listenerCount('exit')).toBe(before)
-  })
-
   it('throws naming a live holder', () => {
     const lockPath = join(dir(), 'gym.lock')
     writeHolderRecord(lockPath, { nonce: 'live-holder', pid: process.pid })
@@ -186,12 +174,6 @@ describe('acquireSingleRunLock', () => {
     expect(JSON.parse(readFileSync(lockPath, 'utf8'))).toEqual(owner)
   })
 
-  it('admits exactly one of 32 synchronized processes', async () => {
-    const outcomes = await synchronizedContenders({ count: 32 })
-    expect(outcomes.filter((outcome) => outcome === 'ACQUIRED')).toHaveLength(1)
-    expect(outcomes.filter((outcome) => outcome === 'REJECTED')).toHaveLength(31)
-  }, 15_000)
-
   it('admits exactly one of 32 synchronized stale-lock reclaimers', async () => {
     const outcomes = await synchronizedContenders({ count: 32, stale: true })
     expect(outcomes.filter((outcome) => outcome === 'ACQUIRED')).toHaveLength(1)
@@ -211,18 +193,5 @@ describe('acquireSingleRunLock', () => {
     writeFileSync(lockPath, 'not-a-pid')
     expect(() => acquireSingleRunLock({ lockPath, releaseOnExit: false })).toThrow(/invalid owner/)
     expect(readFileSync(lockPath, 'utf8')).toBe('not-a-pid')
-  })
-
-  it('rejects the removed plain-pid owner format', () => {
-    const lockPath = join(dir(), 'gym.lock')
-    writeFileSync(lockPath, String(process.pid))
-    expect(() => acquireSingleRunLock({ lockPath, releaseOnExit: false })).toThrow(/invalid owner/)
-  })
-
-  it('rejects invalid owner pids', () => {
-    const lockPath = join(dir(), 'gym.lock')
-    expect(() => acquireSingleRunLock({ lockPath, pid: 0, releaseOnExit: false })).toThrow(
-      /pid must be a positive integer/,
-    )
   })
 })

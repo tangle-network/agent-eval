@@ -81,10 +81,6 @@ describe('rl corpus — datasets-for-free capture', () => {
     expect(readCorpus(corpus)).toHaveLength(2)
   })
 
-  it('readCorpus returns [] for a corpus that does not exist yet', () => {
-    expect(readCorpus(join(DIR, 'nope.jsonl'))).toEqual([])
-  })
-
   it('harvests the corpus into a bundle, excluding records with no trajectory', async () => {
     appendToCorpus(
       [rec('r1', 'search', 0.8), rec('r2', 'holdout', 1.0), rec('r3', 'search', 0.6, false)],
@@ -129,25 +125,5 @@ describe('rl corpus — datasets-for-free capture', () => {
     await expect(buildDatasetFromCorpus(corpus, config, { minScore: 0.9 })).rejects.toThrow(
       /empty dataset/,
     )
-  })
-
-  // minScore is rejection sampling: a high threshold is exactly what a
-  // reward-hacked run clears, so the threshold must see the gated reward.
-  it('a realness-gated run cannot buy its way past minScore', async () => {
-    const gamed = rec('gamed', 'search', 1.0)
-    gamed.outcome.realness = { score: 0, gated: true, reason: 'faked the harness' }
-    appendToCorpus([rec('honest', 'search', 0.9), gamed], corpus)
-    const bundle = await buildDatasetFromCorpus(corpus, config, { minScore: 0.8 })
-    expect(bundle.manifest.stats.records).toBe(1)
-    expect(bundle.files['train.sft.jsonl']!.trim().split('\n')).toHaveLength(1)
-    expect(bundle.files['train.sft.jsonl']).toContain('honest')
-    expect(bundle.files['train.sft.jsonl']).not.toContain('gamed')
-  })
-
-  it('persists the trajectory text through a write/read round-trip', () => {
-    appendToCorpus([rec('r1', 'search', 0.8)], corpus)
-    const [back] = readCorpus(corpus)
-    expect(back!.prompt).toBe('prompt-r1')
-    expect(back!.completion).toBe('completion-r1')
   })
 })

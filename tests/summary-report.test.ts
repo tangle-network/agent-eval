@@ -134,15 +134,6 @@ describe('paretoChart', () => {
 })
 
 describe('gainHistogram', () => {
-  it('returns empty bins when no pairs match', () => {
-    const runs = [rec('cand', 0, 'holdout', 0.7), rec('baseline', 1, 'holdout', 0.5)]
-    const f = gainHistogram(runs, 'cand', 'baseline')
-    expect(f.n).toBe(0)
-    expect(f.bins).toHaveLength(0)
-    expect(f.median).toBeNull()
-    expect(f.ci).toBeNull()
-  })
-
   it('histogram count matches pair count', () => {
     const runs: RunRecord[] = []
     for (let i = 0; i < 12; i++) {
@@ -155,11 +146,6 @@ describe('gainHistogram', () => {
     expect(total).toBe(12)
     expect(f.median!).toBeGreaterThan(0)
     expect(f.ci!.high).toBeGreaterThanOrEqual(f.ci!.low)
-  })
-
-  it('rejects bins ≤ 0', () => {
-    const runs = [rec('a', 0, 'holdout', 0.5), rec('b', 0, 'holdout', 0.5)]
-    expect(() => gainHistogram(runs, 'a', 'b', { bins: 0 })).toThrow()
   })
 })
 

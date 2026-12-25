@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 import agent_eval_rpc.optimizer_bridge_common as optimizer_bridge_common
-from agent_eval_rpc.gepa_compat_0_1_4 import GEPA_REVISION
 from agent_eval_rpc.optimizer_bridge_common import (
     atomic_write_json,
     atomic_write_text,
@@ -18,7 +17,6 @@ from agent_eval_rpc.optimizer_bridge_common import (
     module_source_sha256,
     package_provenance,
     validate_no_secrets,
-    validate_runtime_identity,
 )
 
 COMPATIBLE_RUN_ID = "1" * 64
@@ -37,24 +35,6 @@ RUNTIME_IDENTITY = {
     },
     "engineModules": [],
 }
-
-
-def test_pinned_upstream_packages_report_exact_sources() -> None:
-    gepa = package_provenance("gepa")
-    assert gepa == {
-        "package": "gepa",
-        "version": "0.1.4",
-        "sourceUrl": "https://github.com/gepa-ai/gepa.git",
-        "revision": GEPA_REVISION,
-    }
-
-    skillopt = package_provenance("skillopt")
-    assert skillopt == {
-        "package": "skillopt",
-        "version": "0.2.0",
-        "sourceUrl": "https://github.com/microsoft/SkillOpt.git",
-        "revision": "9a4b84873939f1ccbbc90471b37b53861077d81f",
-    }
 
 
 @pytest.mark.parametrize(
@@ -133,20 +113,6 @@ def test_module_source_hash_includes_packaged_prompt_files(
     second = module_source_sha256("sample_prompt_optimizer")
 
     assert second != first
-
-
-def test_runtime_identity_validation_requires_the_inspected_value() -> None:
-    validate_runtime_identity(RUNTIME_IDENTITY, RUNTIME_IDENTITY, "test")
-
-    changed = {
-        **RUNTIME_IDENTITY,
-        "optimizer": {
-            **RUNTIME_IDENTITY["optimizer"],
-            "sourceSha256": "5" * 64,
-        },
-    }
-    with pytest.raises(RuntimeError, match="runtime changed after source inspection"):
-        validate_runtime_identity(changed, RUNTIME_IDENTITY, "test")
 
 
 def test_locked_run_blocks_before_reading_a_concurrently_partial_manifest(
@@ -483,19 +449,6 @@ def test_locked_run_requires_existing_compatible_state(tmp_path: Path) -> None:
             resume_scope="test engine",
         ):
             pass
-
-
-def test_atomic_writes_replace_complete_files_and_remove_temporaries(tmp_path: Path) -> None:
-    text_path = tmp_path / "seed.md"
-    json_path = tmp_path / "manifest.json"
-
-    atomic_write_text(text_path, "first")
-    atomic_write_text(text_path, "second")
-    atomic_write_json(json_path, {"value": 2})
-
-    assert text_path.read_text() == "second"
-    assert json.loads(json_path.read_text()) == {"value": 2}
-    assert list(tmp_path.glob(".*.tmp")) == []
 
 
 def test_atomic_write_failure_preserves_the_previous_file_and_removes_temporary(

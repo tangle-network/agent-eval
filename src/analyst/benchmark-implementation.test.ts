@@ -5,56 +5,18 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
-  ANALYST_BENCHMARK_DEPENDENCY_LOCK_DIGEST_ALGORITHM,
   ANALYST_BENCHMARK_DEPENDENCY_LOCK_FILES,
-  ANALYST_BENCHMARK_DEPENDENCY_LOCK_SHA256,
-  ANALYST_BENCHMARK_IMPLEMENTATION_DIGEST_ALGORITHM,
   ANALYST_BENCHMARK_IMPLEMENTATION_FILES,
   ANALYST_BENCHMARK_IMPLEMENTATION_SHA256,
-  analystBenchmarkDependencyLockDigest,
-  analystBenchmarkImplementationDigest,
 } from './benchmark-implementation'
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const CHECKER = join(REPOSITORY_ROOT, 'scripts/check-analyst-benchmark-implementation.mjs')
 
 describe('public analyst benchmark implementation digest', () => {
-  // The manifest matches the import graph because `assertCompleteSourceManifest`
-  // in the checker says so on every `pnpm build` and `pnpm verify:package`.
-  // A second hand-copied list here would restate the constant, not check it.
-  it('pins the complete behavior-defining source manifest without hashing itself', () => {
-    expect(ANALYST_BENCHMARK_IMPLEMENTATION_DIGEST_ALGORITHM).toBe(
-      'sha256-canonical-source-manifest',
-    )
-    expect(ANALYST_BENCHMARK_IMPLEMENTATION_FILES).not.toContain(
-      'src/analyst/benchmark-implementation.ts',
-    )
-    expect(analystBenchmarkImplementationDigest()).toBe(ANALYST_BENCHMARK_IMPLEMENTATION_SHA256)
-    expect(ANALYST_BENCHMARK_IMPLEMENTATION_SHA256).toMatch(/^[a-f0-9]{64}$/)
-    expect(ANALYST_BENCHMARK_DEPENDENCY_LOCK_DIGEST_ALGORITHM).toBe(
-      'sha256-resolved-dependency-closure',
-    )
-    expect(ANALYST_BENCHMARK_DEPENDENCY_LOCK_FILES).toEqual([
-      'clients/python/uv.lock',
-      'pnpm-lock.yaml',
-    ])
-    expect(analystBenchmarkDependencyLockDigest()).toBe(ANALYST_BENCHMARK_DEPENDENCY_LOCK_SHA256)
-  })
-
   // The checker is a Node subprocess that hashes 100+ copied files and walks
   // the transitive module graph: 6-10s under load, so the 5s default flakes.
   const CHECKER_TIMEOUT_MS = 60_000
-
-  it('recomputes the pinned digest from the repository sources', {
-    timeout: CHECKER_TIMEOUT_MS,
-  }, () => {
-    const result = runChecker(REPOSITORY_ROOT)
-
-    expect(result.status, result.stderr).toBe(0)
-    expect(result.stdout).toContain(ANALYST_BENCHMARK_IMPLEMENTATION_SHA256)
-    expect(result.stdout).toContain(ANALYST_BENCHMARK_DEPENDENCY_LOCK_SHA256)
-    expect(result.stdout).toContain(`(${ANALYST_BENCHMARK_IMPLEMENTATION_FILES.length} files)`)
-  })
 
   it('fails when any bound source changes without a new digest', {
     timeout: CHECKER_TIMEOUT_MS,

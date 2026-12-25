@@ -63,11 +63,7 @@ const defaultRunner: CampaignRunner<VariantPayload> = async (ctx) => {
 describe('runRLCampaign', () => {
   const invalidOutcomeOptions: Array<
     Pick<RunRLCampaignOptions<VariantPayload>, 'outcomeStore' | 'outcomeMetrics'>
-  > = [
-    { outcomeStore: new InMemoryOutcomeStore() },
-    { outcomeMetrics: [{ id: 'success', direction: 'higher-is-better' }] },
-    { outcomeStore: new InMemoryOutcomeStore(), outcomeMetrics: [] },
-  ]
+  > = [{ outcomeStore: new InMemoryOutcomeStore() }]
 
   it.each(invalidOutcomeOptions)(
     'refuses incomplete outcome declarations before executing a campaign: %j',

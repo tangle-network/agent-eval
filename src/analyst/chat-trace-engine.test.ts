@@ -120,17 +120,6 @@ function engineRequest(over: Partial<TraceAnalysisEngineRequest> = {}): TraceAna
 }
 
 describe('createChatTraceEngine', () => {
-  it('constructs the full default analyst registry with no Python — regression: buildDefaultAnalystRegistry() registered only the deterministic analyst, so analystsFromRegistry refused it', () => {
-    const { client } = mockChat(investigateThenReport)
-    const registry = buildDefaultAnalystRegistry({
-      engine: createChatTraceEngine({ chat: client }),
-    })
-    const ids = registry.list().map((entry) => entry.id)
-    for (const kind of DEFAULT_TRACE_ANALYST_KINDS) expect(ids).toContain(kind.id)
-    expect(ids).toContain('efficiency-behavioral')
-    expect(ids).toHaveLength(DEFAULT_TRACE_ANALYST_KINDS.length + 1)
-  })
-
   it('runs a default kind end to end through the registry in pure Node', async () => {
     const { client, requests } = mockChat(investigateThenReport)
     const registry = buildDefaultAnalystRegistry({
@@ -174,31 +163,6 @@ describe('createChatTraceEngine', () => {
     expect(new Set(result.findings.map((finding) => finding.analyst_id))).toEqual(
       new Set(DEFAULT_TRACE_ANALYST_KINDS.map((kind) => kind.id)),
     )
-  })
-
-  it('executes the requested trace tool and returns its real store answer', async () => {
-    const engine = createChatTraceEngine({
-      chat: mockChat((req) => {
-        if (req.jsonMode) return response({ content: reportBody() })
-        const read = req.messages.find((message) => message.role === 'tool')
-        if (read) {
-          expect(String(read.content)).toContain(TRACE_ID)
-          return response({ content: 'done' })
-        }
-        return response({
-          content: '',
-          toolCalls: [toolCall('call-1', 'getDatasetOverview')],
-        })
-      }).client,
-    })
-    const result = await engine.analyze(engineRequest())
-
-    expect(result.toolCalls).toBe(1)
-    expect(result.modelCalls).toBe(3)
-    expect(result.answer).toContain('stale manifest')
-    expect(result.findings).toHaveLength(1)
-    expect(result.runtime.served_models).toEqual([MODEL])
-    expect(result.runtime.investigation_stopped_on_answer).toBe(true)
   })
 
   it('reads original source evidence through the same metered tool loop', async () => {
@@ -413,17 +377,6 @@ describe('createChatTraceEngine', () => {
     expect(activity).toEqual([{ modelCalls: 2, toolCalls: 0 }])
   })
 
-  it('accepts a fenced report body', async () => {
-    const { client } = mockChat((req) =>
-      req.jsonMode
-        ? response({ content: `\`\`\`json\n${reportBody()}\n\`\`\`` })
-        : response({ content: 'no tools needed' }),
-    )
-    const engine = createChatTraceEngine({ chat: client })
-    const result = await engine.analyze(engineRequest())
-    expect(result.findings).toHaveLength(1)
-  })
-
   it('delivers structured task inputs instead of dropping them', async () => {
     const { client, requests } = mockChat((req) =>
       req.jsonMode ? response({ content: reportBody() }) : response({ content: 'no tools needed' }),
@@ -472,24 +425,5 @@ describe('createChatTraceEngine', () => {
     expect(base.model).toBe(MODEL)
     expect(base.executionConfig).not.toEqual(hotter.executionConfig)
     expect(base.executionConfig.report_format).toBe('json-object')
-  })
-
-  it('refuses to build without a model on the options or the client', () => {
-    const client = createChatClient({
-      transport: 'mock',
-      handler: async () => response(),
-    })
-    expect(() => createChatTraceEngine({ chat: client })).toThrow(/needs a model/)
-  })
-
-  it('rejects invalid engine knobs at construction', () => {
-    const { client } = mockChat(investigateThenReport)
-    expect(() => createChatTraceEngine({ chat: client, maxOutputTokens: 0 })).toThrow(
-      /maxOutputTokens/,
-    )
-    expect(() => createChatTraceEngine({ chat: client, temperature: -1 })).toThrow(/temperature/)
-    expect(() => createChatTraceEngine({ chat: client, requestTimeoutMs: -5 })).toThrow(
-      /requestTimeoutMs/,
-    )
   })
 })

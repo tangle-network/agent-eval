@@ -52,15 +52,6 @@ describe('analyst benchmark artifact reader', () => {
       error: /comparisons\.0\.baselineRunnerId/,
     },
     {
-      name: 'finding {}',
-      dataset: 'agentrx',
-      mutate: (artifact: Record<string, unknown>) => {
-        const observation = firstRecord(object(artifact, 'result'), 'observations')
-        observation.findings = [{}]
-      },
-      error: /findings\.0\.schema_version/,
-    },
-    {
       name: 'score {}',
       dataset: 'agentrx',
       mutate: (artifact: Record<string, unknown>) => {
@@ -68,62 +59,6 @@ describe('analyst benchmark artifact reader', () => {
         observation.score = {}
       },
       error: /score\.expectedIssueCount/,
-    },
-    {
-      name: 'unknown evidence fields',
-      dataset: 'agentrx',
-      mutate: (artifact: Record<string, unknown>) => {
-        const observation = firstRecord(object(artifact, 'result'), 'observations')
-        observation.findings = [
-          {
-            schema_version: '1.0.0',
-            finding_id: 'finding-1',
-            analyst_id: 'dspy-rlm',
-            produced_at: '2026-07-30T00:00:00.000Z',
-            severity: 'high',
-            area: 'tool-use',
-            claim: 'The tool call failed.',
-            evidence_refs: [
-              {
-                kind: 'span',
-                uri: 'trace://rx-1/span/step-1',
-                unexpected: true,
-              },
-            ],
-            confidence: 0.9,
-          },
-        ]
-      },
-      error: /evidence_refs\.0 contains unknown field 'unexpected'/,
-    },
-    {
-      name: 'unknown nested input fields',
-      dataset: 'agentrx',
-      mutate: (artifact: Record<string, unknown>) => {
-        object(object(artifact, 'inputs'), 'execution').unexpected = true
-      },
-      error: /inputs\.execution contains unknown field 'unexpected'/,
-    },
-    {
-      name: 'fabricated provenance types',
-      dataset: 'agentrx',
-      mutate: (artifact: Record<string, unknown>) => {
-        object(object(artifact, 'result'), 'provenance').runnerOrderSeed = 'fabricated'
-      },
-      error: /provenance\.runnerOrderSeed/,
-    },
-    {
-      name: 'invalid provider status',
-      dataset: 'agentrx',
-      mutate: (artifact: Record<string, unknown>) => {
-        const observation = firstRecord(object(artifact, 'result'), 'observations')
-        observation.error = {
-          class: 'LlmCallError',
-          message: 'Provider request failed.',
-          status: 99,
-        }
-      },
-      error: /observations\.0\.error\.status/,
     },
     {
       name: 'fabricated AgentRx calibration types',

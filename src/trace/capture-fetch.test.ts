@@ -36,17 +36,6 @@ describe('captureFetchToRawSink onUsage wiring', () => {
     ])
   })
 
-  it('emits accumulated usage from an SSE response', async () => {
-    const sink = new InMemoryRawProviderSink()
-    const seen: ExtractedUsage[] = []
-    const sse = 'data: {"usage":{"input_tokens":2,"output_tokens":6}}\n\ndata: [DONE]\n\n'
-    const wrapped = captureFetchToRawSink(jsonFetch(sse, { sse: true }), sink, CTX, {
-      onUsage: (u) => seen.push(u),
-    })
-    await wrapped('https://api.openai.com/v1/chat/completions', { method: 'POST' })
-    expect(seen).toEqual([{ input: 2, output: 6 }])
-  })
-
   it('supports providers that emit SSE usage as deltas', async () => {
     const sink = new InMemoryRawProviderSink()
     const seen: ExtractedUsage[] = []

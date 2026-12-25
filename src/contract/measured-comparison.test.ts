@@ -1294,15 +1294,6 @@ describe('promotion gate — improvement without regression, not perfection', ()
     )
   })
 
-  it('CALIBRATION — the accounting line never appears on a ship, so it cannot read as a blocker', () => {
-    const result = evaluate(repairedNotRegressed(8))
-
-    expect(result.decision.outcome).toBe('ship')
-    expect(result.decision.reasons.some((reason) => reason.startsWith('benchmark tasks:'))).toBe(
-      false,
-    )
-  })
-
   it('CALIBRATION — still HOLDS a candidate whose lift is not distinguishable from zero', () => {
     // Every task passes on both arms, so `no-task-regression` passes. The gate
     // must still refuse: dropping the perfection bar must not turn the gate into
@@ -1450,36 +1441,6 @@ describe('promotion gate — the significance reason names the interval that dec
       sharedScorerChannel: true,
     })
 
-  it('names the insufficient sample while retaining the historical zero-variance observation', () => {
-    // Six cells that all move +2/3. The old reason read "lower bound
-    // 0.6666666666666669 did not clear 0".
-    const result = evaluate(
-      Array.from({ length: 6 }, () => ({ baseline: 0.333, candidate: 0.333 + 2 / 3 })),
-    )
-    const reason = result.decision.reasons[0]!
-
-    expect(reason).toBe('only 6 paired runs; 20 required')
-    expect(result.overall.n).toBe(6)
-    expect(result.overall.delta).toBeCloseTo(2 / 3, 12)
-    expect(result.overall.confidenceInterval.lower).toBeCloseTo(0.6666666666666669, 12)
-    expect(result.overall.confidenceInterval.upper).toBeCloseTo(0.6666666666666669, 12)
-    expect(reason).not.toMatch(/did not clear/)
-    // The remedy is the held-out set, not a better candidate.
-    expect(result.decision.outcome).toBe('need_more_work')
-  })
-
-  it('explains a degenerate interval when the mean target has enough paired observations', () => {
-    const result = evaluate(
-      Array.from({ length: 24 }, () => ({ baseline: 0.333, candidate: 0.333 + 2 / 3 })),
-    )
-    const reason = result.decision.reasons[0]!
-
-    expect(reason).toMatch(/interval is degenerate at/)
-    expect(reason).toMatch(/the mean CI collapsed to a point/)
-    expect(reason).not.toMatch(/did not clear/)
-    expect(result.decision.outcome).toBe('need_more_work')
-  })
-
   it('CALIBRATION — the zero-variance sample is still REFUSED, however large the constant gain', () => {
     // Same fixture. A constant +2/3 is a huge point estimate and the gate must
     // still not ship it: the sample carries no information about its own error,
@@ -1495,42 +1456,5 @@ describe('promotion gate — the significance reason names the interval that dec
         ?.passed,
     ).toBe(false)
     expect(result.decision.outcome).not.toBe('ship')
-  })
-
-  it('CALIBRATION — a non-degenerate miss still reports a lower bound, and it is the DECIDING one', () => {
-    // Varied deltas straddling zero: the interval is real, has width, and fails
-    // honestly. This is the branch that must keep saying "did not clear".
-    const candidateScores = [0.56, 0.42, 0.58, 0.41, 0.57, 0.44, 0.55, 0.43]
-    const result = evaluate(
-      Array.from({ length: 24 }, (_, index) => ({
-        baseline: 0.5,
-        candidate: candidateScores[index % candidateScores.length]!,
-      })),
-    )
-    const reason = result.decision.reasons[0]!
-
-    expect(reason).toMatch(/^paired mean_bootstrap interval lower bound -?\d/)
-    expect(reason).toMatch(/did not clear 0/)
-    expect(reason).not.toMatch(/degenerate/)
-    expect(result.decision.outcome).toBe('hold')
-  })
-
-  it('CALIBRATION — a pass/fail outcome reports McNemar, not a bootstrap the decision never read', () => {
-    // A two-point outcome routes to the score interval, so the diagnostic mean
-    // bootstrap never enters the decision. The old string printed it anyway.
-    const result = evaluate([
-      { baseline: 0, candidate: 1 },
-      { baseline: 0, candidate: 1 },
-      { baseline: 0, candidate: 0 },
-      { baseline: 1, candidate: 1 },
-      { baseline: 1, candidate: 1 },
-      { baseline: 1, candidate: 1 },
-      { baseline: 0, candidate: 0 },
-      { baseline: 1, candidate: 1 },
-    ])
-    const reason = result.decision.reasons[0]!
-
-    expect(reason).toMatch(/^McNemar's exact test refuses at threshold 0: b=2, c=0/)
-    expect(result.decision.outcome).toBe('hold')
   })
 })

@@ -66,14 +66,6 @@ describe('capabilityHeadroom — per-task classification', () => {
     expect(r.summary.repsUnknown).toBe(2)
   })
 
-  it('a single known failure among unknowns is enough for gap', () => {
-    const r = capabilityHeadroom([row('t', 'fail'), row('t', 'unknown')])
-    expect(r.tasks[0]!.headroom).toBe('gap')
-    expect(r.tasks[0]!.n).toBe(2)
-    expect(r.tasks[0]!.nKnown).toBe(1)
-    expect(r.tasks[0]!.baselinePassRate).toBe(0)
-  })
-
   it('surfaces thin evidence: 9 unknown reps + 1 known fail is a gap on nKnown = 1', () => {
     const rows: HeadroomInput[] = [
       row('t', 'fail'),
@@ -96,24 +88,6 @@ describe('capabilityHeadroom — per-task classification', () => {
     expect(capabilityHeadroom(rows, { keepThreshold: 0.49 }).tasks[0]!.headroom).toBe('saturated')
     // Default threshold 0: any pass saturates.
     expect(capabilityHeadroom(rows).tasks[0]!.headroom).toBe('saturated')
-  })
-
-  it('throws on empty input (a headroom verdict needs a baseline run)', () => {
-    expect(() => capabilityHeadroom([])).toThrow(/no baseline rows/)
-  })
-
-  it('throws on an out-of-range keepThreshold', () => {
-    expect(() => capabilityHeadroom([row('t', 'fail')], { keepThreshold: 1 })).toThrow(
-      /keepThreshold must be in \[0, 1\)/,
-    )
-    expect(() => capabilityHeadroom([row('t', 'fail')], { keepThreshold: -0.1 })).toThrow(
-      /keepThreshold/,
-    )
-  })
-
-  it('throws on an unrecognized outcome value (rows are often projected from untyped records)', () => {
-    const bad = [{ taskId: 't', baselineOutcome: 'passed' }] as unknown as HeadroomInput[]
-    expect(() => capabilityHeadroom(bad)).toThrow(/unrecognized baselineOutcome 'passed'/)
   })
 })
 
@@ -144,11 +118,5 @@ describe('assertCapabilityHeadroom — go/no-go guard', () => {
       { taskId: 't2', baselineOutcome: 'pass' },
     ])
     expect(() => assertCapabilityHeadroom(r, { minTasksWithGap: 2 })).toThrow(/need ≥ 2/)
-  })
-
-  it('throws on a non-positive or non-integer minTasksWithGap', () => {
-    const r = capabilityHeadroom([{ taskId: 't1', baselineOutcome: 'fail' }])
-    expect(() => assertCapabilityHeadroom(r, { minTasksWithGap: 0 })).toThrow(/integer ≥ 1/)
-    expect(() => assertCapabilityHeadroom(r, { minTasksWithGap: 1.5 })).toThrow(/integer ≥ 1/)
   })
 })

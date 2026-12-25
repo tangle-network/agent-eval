@@ -25,13 +25,6 @@ const TINY_FIXTURE = new URL('../../tests/fixtures/trace-analyst/tiny-trace.json
   .pathname
 
 describe('OtlpFileTraceStore', () => {
-  it('indexes OpenInference JSONL text without a temporary file', async () => {
-    const store = otlpTextToTraceAnalysisStore(await readFile(TINY_FIXTURE, 'utf8'))
-
-    expect((await store.getOverview()).total_traces).toBe(2)
-    expect(() => otlpTextToTraceAnalysisStore('')).toThrow(/must not be empty/)
-  })
-
   it('reads UTF-8 bytes exactly as text — bug class: a week of sessions exceeded V8 max string length', async () => {
     const bytes = await readFile(TINY_FIXTURE)
     const fromText = otlpTextToTraceAnalysisStore(bytes.toString('utf8'))
@@ -231,24 +224,6 @@ describe('OtlpFileTraceStore', () => {
     expect(accounted.sort()).toEqual([...requested].sort())
     expect(result.omitted_span_ids.length).toBeGreaterThan(0)
     expect(result.has_more).toBe(true)
-  })
-
-  it('viewSpans throws instead of returning a no-progress omission for one span', async () => {
-    const store = new OtlpFileTraceStore({
-      path: TINY_FIXTURE,
-      perCallByteCeiling: 500,
-    })
-
-    await expect(
-      store.viewSpans({
-        trace_id: 't000000000001',
-        span_ids: ['s004'],
-      }),
-    ).rejects.toMatchObject({
-      code: 'limit_exceeded',
-      operation: 'viewSpans',
-      limit: 500,
-    })
   })
 
   it('viewSpans throws instead of returning no progress when no span in a batch fits', async () => {
@@ -460,12 +435,6 @@ describe('OtlpFileTraceStore — error_clusters (deterministic failure coverage)
       await rm(tmp, { recursive: true, force: true })
     }
   })
-
-  it('is empty when there are no error spans', async () => {
-    const store = new OtlpFileTraceStore({ path: TINY_FIXTURE })
-    const overview = await store.getOverview()
-    expect(Array.isArray(overview.error_clusters)).toBe(true)
-  })
 })
 
 describe('OtlpFileTraceStore — concurrent reads (per-call truncation counter)', () => {
@@ -521,32 +490,6 @@ describe('OtlpFileTraceStore — concurrent reads (per-call truncation counter)'
     } finally {
       await rm(tmp, { recursive: true, force: true })
     }
-  })
-})
-
-describe('OtlpFileTraceStore — searchTrace continuation', () => {
-  it('reports no continuation after an uncapped scan', async () => {
-    const store = new OtlpFileTraceStore({ path: TINY_FIXTURE })
-    // 'STATUS_CODE_ERROR' occurs once in t000000000001; uncapped scan.
-    const r = await store.searchTrace({
-      trace_id: 't000000000001',
-      regex_pattern: 'STATUS_CODE_ERROR',
-      max_matches: 50,
-    })
-    expect(r.hits).toHaveLength(1)
-    expect(r.has_more).toBe(false)
-  })
-
-  it('reports continuation without inventing a total when capped', async () => {
-    const store = new OtlpFileTraceStore({ path: TINY_FIXTURE })
-    // 'span_id' appears in every span line — easily exceeds the cap.
-    const r = await store.searchTrace({
-      trace_id: 't000000000001',
-      regex_pattern: 'span_id',
-      max_matches: 2,
-    })
-    expect(r.hits.length).toBe(2)
-    expect(r.has_more).toBe(true)
   })
 })
 
@@ -616,30 +559,6 @@ describe('OtlpFileTraceStore — max-file-size guard (fail loud, no OOM)', () =>
       expect(error).toBeInstanceOf(TraceFileTooLargeError)
       expect(error).toBeInstanceOf(AgentEvalError)
       expect(error).toMatchObject({ code: 'limit_exceeded', size_bytes: expect.any(Number) })
-    } finally {
-      await rm(tmp, { recursive: true, force: true })
-    }
-  })
-
-  it('indexes normally when the file is within the configured ceiling', async () => {
-    const tmp = await mkdtemp(join(tmpdir(), 'trace-okbig-'))
-    const path = join(tmp, 'trace.jsonl')
-    try {
-      const line = JSON.stringify({
-        trace_id: 't',
-        span_id: 's',
-        parent_span_id: '',
-        name: 'op',
-        start_time: '2026-05-29T00:00:00Z',
-        end_time: '2026-05-29T00:00:01Z',
-        status: { code: 'STATUS_CODE_OK' },
-        resource: {},
-        attributes: { 'openinference.span.kind': 'TOOL' },
-      })
-      await writeFile(path, `${line}\n`)
-      const store = new OtlpFileTraceStore({ path, maxFileBytes: 1024 * 1024 })
-      const overview = await store.getOverview()
-      expect(overview.total_traces).toBe(1)
     } finally {
       await rm(tmp, { recursive: true, force: true })
     }

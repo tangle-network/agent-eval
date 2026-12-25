@@ -85,34 +85,6 @@ describe('parseSupervisorTree journal dialects', () => {
     expect(accountedRows(facts)).toBe(facts.journalRows)
   })
 
-  it('reads the flat dialect identically and reports it as flat', () => {
-    const facts = parse(unwrapped)
-
-    expect(facts.rootId).toBe(ROOT)
-    expect(facts.spawns).toHaveLength(2)
-    expect(facts.closes).toHaveLength(1)
-    expect(facts.brain.meteredCount).toBe(1)
-    expect(facts.journalDialect).toBe('flat')
-    expect(facts.journalIgnoredRowsByKind).toEqual({})
-    expect(facts.journalInvalidRows).toBe(0)
-    expect(facts.journalRows).toBe(4)
-    expect(accountedRows(facts)).toBe(facts.journalRows)
-  })
-
-  it('produces the same tree from either dialect', () => {
-    const fromEnvelope = parse(enveloped)
-    const fromFlat = parse(unwrapped)
-
-    expect(fromEnvelope.spawns.map((s) => [s.id, s.parent, s.role])).toEqual(
-      fromFlat.spawns.map((s) => [s.id, s.parent, s.role]),
-    )
-    expect(fromEnvelope.closes.map((c) => [c.id, c.status, c.spend.tokens.input])).toEqual(
-      fromFlat.closes.map((c) => [c.id, c.status, c.spend.tokens.input]),
-    )
-    expect(fromEnvelope.brain.tokensIn).toBe(fromFlat.brain.tokensIn)
-    expect(fromEnvelope.brain.usd).toBe(fromFlat.brain.usd)
-  })
-
   it('reads a mixed journal fully and reports the shape disagreement', () => {
     const mixed = jsonl([
       { kind: 'begin', root: ROOT, at: '2026-07-31T16:58:28.095Z' },

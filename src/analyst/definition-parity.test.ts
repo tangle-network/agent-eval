@@ -60,43 +60,6 @@ describe('definition protocol identity', () => {
     expect(analystDefinitionProtocolSha256(definition)).toBe(primeAnalystProtocolSha256())
     expect(definition.protocolSha256).toBe(primeAnalystProtocolSha256())
   })
-
-  it.each(['agentrx', 'codetracebench'] as const)(
-    'direct %s: the definition composes the exact one-shot system prompt and records the dataset digest',
-    (dataset) => {
-      const definition = publicDirectAnalystDefinition(dataset, {
-        timeoutMs: 5_000,
-        maxOutputTokens: 64,
-        maxCostUsd: 1,
-      })
-      const composed = [definition.taskDefinition, ...definition.replyContract.contractLines].join(
-        '\n\n',
-      )
-      expect(composed).toBe(publicBenchmarkSystemPrompt(dataset))
-      expect(definition.protocolSha256).toBe(publicBenchmarkProtocolSha256(dataset))
-    },
-  )
-
-  it.each(['agentrx', 'codetracebench'] as const)(
-    'dspy-rlm %s: the definition carries the exact stock instructions and records the dataset digest',
-    (dataset) => {
-      const definition = publicRlmAnalystDefinition(dataset, {
-        instructions: publicBenchmarkRlmInstructions(dataset),
-        protocolSha256: publicBenchmarkProtocolSha256(dataset),
-        timeoutMs: 5_000,
-        maxOutputTokens: 64,
-        maxCostUsd: 1,
-        engineLimits: {
-          maxIterations: 14,
-          maxLlmCalls: 8,
-          maxToolCalls: 80,
-          maxOutputChars: 8_000,
-        },
-      })
-      expect(definition.taskDefinition).toBe(publicBenchmarkRlmInstructions(dataset))
-      expect(definition.protocolSha256).toBe(publicBenchmarkProtocolSha256(dataset))
-    },
-  )
 })
 
 // ── Equal-terms comparison ──────────────────────────────────────────

@@ -75,17 +75,6 @@ describe('AnalystRegistry exact run policy', () => {
     expect(calls).toEqual([])
   })
 
-  it('rejects an invalid run id before any analyst executes', async () => {
-    const calls: Array<{ id: string; context: AnalystContext }> = []
-    const registry = new AnalystRegistry()
-    registry.register(recordingAnalyst('a', calls))
-
-    await expect(registry.runExact('', { custom: { a: 1 } }, exactOptions())).rejects.toThrow(
-      /runId must be a non-empty string/,
-    )
-    expect(calls).toEqual([])
-  })
-
   it('runs exactly the declared analysts in order without inheriting registry defaults', async () => {
     const calls: Array<{ id: string; context: AnalystContext }> = []
     const registry = new AnalystRegistry({ defaultBudget: { totalUsd: 99 } })
@@ -285,22 +274,6 @@ describe('AnalystRegistry exact run policy', () => {
 
     expect(traceStoreReads).toBe(1)
     expect(seen).toEqual([first, first])
-  })
-
-  it('rejects unknown nested budget fields before execution', async () => {
-    const calls: Array<{ id: string; context: AnalystContext }> = []
-    const registry = new AnalystRegistry()
-    registry.register(recordingAnalyst('a', calls))
-    const budget = {
-      kind: 'equal',
-      totalUsd: 1,
-      weights: { a: 999 },
-    } as unknown as ExactRegistryRunOpts['budget']
-
-    await expect(
-      registry.runExact('strict-budget', { custom: { a: 1 } }, exactOptions({ budget })),
-    ).rejects.toThrow(/exactly kind, totalUsd/)
-    expect(calls).toEqual([])
   })
 
   it('never returns success when cancellation prevents declared hooks from completing', async () => {

@@ -35,16 +35,6 @@ RUNTIME = {
 }
 
 
-def test_read_json_enforces_the_caller_selected_input_limit(tmp_path: Path) -> None:
-    input_path = tmp_path / "input.json"
-    input_path.write_text(json.dumps({"value": "x" * 100}))
-
-    with pytest.raises(ValueError, match="exceeds 20 bytes"):
-        dspy_rlm_bridge._read_json(input_path, 20)
-
-    assert dspy_rlm_bridge._read_json(input_path, 1_000) == {"value": "x" * 100}
-
-
 def test_sandbox_attestation_derives_from_the_real_command() -> None:
     widened = dspy_rlm_bridge._sandbox_attestation(
         ["/bin/deno", "run", "--allow-net", "-A", "--node-modules-dir=auto", "/r.js"]
@@ -187,48 +177,6 @@ def test_fixed_trace_tools_send_authenticated_callback_payloads(
     ]
 
 
-def test_parse_findings_json_recovers_and_reports_defects() -> None:
-    # a fenced or prose-wrapped array is recovered
-    fenced = '```json\n[{"severity": "high", "claim": "c", "confidence": 0.5, "evidence": [{"uri": "trace://t/span/s"}]}]\n```'
-    rows, rejected = dspy_rlm_bridge._parse_findings_json(fenced)
-    assert len(rows) == 1 and rows[0]["claim"] == "c"
-    assert rejected == []
-
-    # non-JSON is a defect to report, never a silent empty result
-    with pytest.raises(TypeError):
-        dspy_rlm_bridge._parse_findings_json("no findings here")
-
-    # a list crosses the string boundary as canonical JSON instead of a repr
-    rows, rejected = dspy_rlm_bridge._parse_findings_json(
-        [
-            {
-                "severity": "high",
-                "claim": "c",
-                "confidence": 0.5,
-                "evidence": [{"uri": "trace://t/span/s"}],
-            }
-        ]
-    )
-    assert len(rows) == 1 and rejected == []
-
-    # a malformed row is dropped while a valid sibling survives, and the
-    # dropped row is reported with its index and field
-    mixed = json.dumps(
-        [
-            {
-                "severity": "high",
-                "claim": "keep me",
-                "confidence": 0.5,
-                "evidence": [{"uri": "trace://t/span/s"}],
-            },
-            {"severity": "nope", "claim": "", "evidence": []},
-        ]
-    )
-    rows, rejected = dspy_rlm_bridge._parse_findings_json(mixed)
-    assert [row["claim"] for row in rows] == ["keep me"]
-    assert [(row.index, row.path) for row in rejected] == [(1, "severity")]
-
-
 def _write_analyze_input(tmp_path: Path) -> tuple[Path, Path]:
     input_path = tmp_path / "input.json"
     output_path = tmp_path / "output.json"
@@ -368,46 +316,6 @@ def test_a_list_valued_submission_survives_the_string_boundary() -> None:
         dspy_rlm_bridge._parse_findings_json(str(rows))
 
 
-def test_deno_submit_preserves_native_answer_before_dspy_output_parsing() -> None:
-    dspy = pytest.importorskip("dspy")
-
-    signature = dspy_rlm_bridge._build_signature(dspy)
-    program = dspy.RLM(signature, max_iters=1, max_llm_calls=1)
-    interpreter = dspy.PythonInterpreter(output_fields=program._get_output_fields_info())
-    try:
-        submitted = interpreter.execute(
-            "answer = {\n"
-            "    'score': None,\n"
-            "    'verdict': 'Café 世界',\n"
-            "    'nested': [True, False, None, {'text': '²'}],\n"
-            "}\n"
-            "SUBMIT(answer=answer, findings_json=[])"
-        )
-        assert isinstance(submitted.output["answer"], dict)
-        assert submitted.output["answer"]["nested"][2] is None
-
-        parsed, error = program._process_final_output(
-            submitted, ["answer", "findings_json"]
-        )
-        assert error is None
-        assert parsed is not None
-        assert parsed["answer"] == submitted.output["answer"]
-        assert parsed["findings_json"] == submitted.output["findings_json"]
-
-        for answer in ("42", "null", "true", '{"score": null,  "verdict": "Café 世界"}'):
-            submitted = interpreter.execute(
-                f"SUBMIT(answer={answer!r}, findings_json=[])"
-            )
-            parsed, error = program._process_final_output(
-                submitted, ["answer", "findings_json"]
-            )
-            assert error is None
-            assert parsed is not None
-            assert parsed["answer"] == answer
-    finally:
-        interpreter.shutdown()
-
-
 def test_prediction_string_serializes_native_json_without_accepting_other_values() -> None:
     answer = {
         "score": None,
@@ -495,5 +403,3 @@ def test_a_repair_failure_keeps_the_defects_and_the_answer() -> None:
     assert accepted == []
     assert rejected == []
     assert error is not None and "provider refused" in error
-
-

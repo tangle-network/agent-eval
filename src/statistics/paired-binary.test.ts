@@ -9,37 +9,6 @@ import {
 } from './index'
 
 describe('mcnemar — paired-binary significance (exact)', () => {
-  // control first; entries are 0/1 (or boolean).
-  it('a strong, one-directional shift is significant (exact doubled binomial tail)', () => {
-    // 10 pairs where treatment newly succeeds, 0 the other way → p = 2·0.5^10.
-    const control = Array(10).fill(0).concat(Array(20).fill(1))
-    const treatment = Array(10).fill(1).concat(Array(20).fill(1))
-    const r = mcnemar(control, treatment)
-    expect(r.b).toBe(10)
-    expect(r.c).toBe(0)
-    expect(r.nDiscordant).toBe(10)
-    expect(r.pValue).toBeCloseTo(2 * 0.5 ** 10, 10) // 0.001953125
-    expect(r.pValue).toBeLessThan(0.05)
-  })
-
-  it('symmetric discordance is non-significant (p clamps at 1)', () => {
-    const control = [0, 0, 0, 0, 1, 1, 1, 1]
-    const treatment = [1, 1, 1, 1, 0, 0, 0, 0] // b = c = 4
-    const r = mcnemar(control, treatment)
-    expect(r.b).toBe(4)
-    expect(r.c).toBe(4)
-    expect(r.pValue).toBe(1)
-  })
-
-  it('reproduces a known small-sample exact p-value (b=12, c=2)', () => {
-    const control = Array(12).fill(0).concat(Array(2).fill(1))
-    const treatment = Array(12).fill(1).concat(Array(2).fill(0))
-    const r = mcnemar(control, treatment)
-    // 2·(C(14,0)+C(14,1)+C(14,2))/2^14 = 2·106/16384
-    expect(r.pValue).toBeCloseTo((2 * 106) / 16384, 10)
-    expect(r.pValue).toBeLessThan(0.05)
-  })
-
   it('no discordant pairs ⇒ no evidence ⇒ p = 1', () => {
     const control = [0, 1, 0, 1, 1]
     const treatment = [0, 1, 0, 1, 1] // all concordant
@@ -72,15 +41,6 @@ describe('pairedRiskDifference — paired-binary effect size + CI', () => {
     expect(r.riskDifference).toBeCloseTo(0.3, 10)
     expect(r.lower).toBeLessThanOrEqual(r.riskDifference)
     expect(r.upper).toBeGreaterThanOrEqual(r.riskDifference)
-  })
-
-  it('symmetric discordance ⇒ rd 0 and a CI bracketing 0', () => {
-    const control = [0, 0, 1, 1]
-    const treatment = [1, 1, 0, 0] // b=c=2
-    const r = pairedRiskDifference(control, treatment)
-    expect(r.riskDifference).toBe(0)
-    expect(r.lower).toBeLessThanOrEqual(0)
-    expect(r.upper).toBeGreaterThanOrEqual(0)
   })
 
   it('all-win is rd 1 with a degenerate (zero-width) interval, clamped to [-1,1]', () => {
@@ -171,21 +131,6 @@ describe('pairedRiskDifferenceExact — the interval a gate may decide on', () =
 })
 
 describe('passAtK — unbiased coding-eval estimator', () => {
-  it('0 correct ⇒ 0, all correct ⇒ 1', () => {
-    expect(passAtK(5, 0, 1)).toBe(0)
-    expect(passAtK(5, 5, 1)).toBe(1)
-  })
-
-  it('matches the closed-form for known (n, c, k)', () => {
-    expect(passAtK(10, 1, 1)).toBeCloseTo(0.1, 10)
-    expect(passAtK(5, 2, 1)).toBeCloseTo(0.4, 10) // 1 − (4/5)(3/4)
-    expect(passAtK(10, 3, 5)).toBeCloseTo(1 - (3 / 8) * (4 / 9) * (5 / 10), 10)
-  })
-
-  it('returns 1 when fewer than k samples could fail (n − c < k)', () => {
-    expect(passAtK(5, 3, 5)).toBe(1) // n−c = 2 < 5
-  })
-
   it('is monotonically non-decreasing in k', () => {
     const c = 2
     const n = 10

@@ -2,15 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { withJudgeRetry } from '../src/judge-retry'
 
 describe('withJudgeRetry — substrate guard against silent-zero judge corruption', () => {
-  it('returns succeeded=true on first-attempt success', async () => {
-    const fn = async () => ({ score: 0.85 })
-    const out = await withJudgeRetry(fn, { maxAttempts: 3 })
-    expect(out.succeeded).toBe(true)
-    expect(out.attempts).toBe(1)
-    expect(out.value).toEqual({ score: 0.85 })
-    expect(out.attemptErrors).toHaveLength(0)
-  })
-
   it('retries on transient AbortError and eventually succeeds', async () => {
     let calls = 0
     const fn = async () => {

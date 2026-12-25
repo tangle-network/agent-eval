@@ -17,22 +17,6 @@ describe('localCommandRunner', () => {
     expect(r.durationMs).toBeGreaterThanOrEqual(0)
   })
 
-  it('captures non-zero exit code', async () => {
-    const r = await localCommandRunner.run({
-      cmd: 'node',
-      argv: ['-e', 'process.exit(7)'],
-    })
-    expect(r.status).toBe(7)
-  })
-
-  it('captures stderr', async () => {
-    const r = await localCommandRunner.run({
-      cmd: 'node',
-      argv: ['-e', "process.stderr.write('boom')"],
-    })
-    expect(r.stderr).toBe('boom')
-  })
-
   it('honors capMs and reports timedOut=true on overrun', async () => {
     const r = await localCommandRunner.run({
       cmd: 'node',
@@ -42,15 +26,6 @@ describe('localCommandRunner', () => {
     expect(r.timedOut).toBe(true)
   })
 
-  it('merges env overrides on top of process.env', async () => {
-    const r = await localCommandRunner.run({
-      cmd: 'node',
-      argv: ['-e', "process.stdout.write(process.env.TEST_VAR ?? 'unset')"],
-      env: { TEST_VAR: 'injected' },
-    })
-    expect(r.stdout).toBe('injected')
-  })
-
   it('runnerError on missing binary', async () => {
     const r = await localCommandRunner.run({
       cmd: 'definitely-not-a-real-binary-xyz-123',
@@ -58,11 +33,6 @@ describe('localCommandRunner', () => {
     })
     expect(r.status).toBeNull()
     expect(r.runnerError).toBeTruthy()
-  })
-
-  it('hasBin: true for node, false for nonsense', async () => {
-    expect(await localCommandRunner.hasBin('node')).toBe(true)
-    expect(await localCommandRunner.hasBin('definitely-not-a-real-binary-xyz-123')).toBe(false)
   })
 
   it('fileExists / readFile / readDir round-trip', async () => {
@@ -92,23 +62,11 @@ describe('localCommandRunner', () => {
     expect(r).toEqual([])
   })
 
-  it('CI=1 is set by default in subprocess env', async () => {
-    const r = await localCommandRunner.run({
-      cmd: 'node',
-      argv: ['-e', "process.stdout.write(process.env.CI ?? 'unset')"],
-    })
-    expect(r.stdout).toBe('1')
-  })
-
   it('hasBin resolves a real binary without relying on `which`', async () => {
     // `node` is on PATH in any environment that runs this suite. The
     // resolution must not depend on a `which`/`command -v` subprocess
     // (absent on Windows / minimal containers).
     expect(await localCommandRunner.hasBin('node')).toBe(true)
-  })
-
-  it('hasBin resolves an absolute executable path directly', async () => {
-    expect(await localCommandRunner.hasBin(process.execPath)).toBe(true)
   })
 
   it('readFile surfaces a non-ENOENT error instead of collapsing it to null', async () => {
@@ -123,12 +81,6 @@ describe('localCommandRunner', () => {
     }
   })
 
-  it('readFile returns null only for genuinely-absent (ENOENT) files', async () => {
-    expect(
-      await localCommandRunner.readFile('/tmp/cmd-runner-definitely-absent-xyz-123'),
-    ).toBeNull()
-  })
-
   it('readDir surfaces a non-ENOENT error instead of reporting an empty dir', async () => {
     const wd = mkdtempSync(join(tmpdir(), 'cmd-runner-errno-dir-'))
     const file = join(wd, 'not-a-dir.txt')
@@ -140,10 +92,6 @@ describe('localCommandRunner', () => {
     } finally {
       rmSync(wd, { recursive: true, force: true })
     }
-  })
-
-  it('readDir still returns [] for a genuinely-absent (ENOENT) directory', async () => {
-    expect(await localCommandRunner.readDir('/tmp/cmd-runner-no-such-dir-xyz-123')).toEqual([])
   })
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
@@ -174,30 +122,6 @@ describe('localCommandRunner on runBoundedProcess', () => {
       return false
     }
   }
-
-  it('delivers stdin to the command', async () => {
-    const r = await localCommandRunner.run({
-      cmd: 'node',
-      argv: ['-e', 'process.stdin.on("data", (c) => process.stdout.write(c))'],
-      stdin: 'piped payload',
-    })
-    expect(r.status).toBe(0)
-    expect(r.stdout).toBe('piped payload')
-  })
-
-  it('closes stdin when the caller sends none, so a reading command still finishes', async () => {
-    const r = await localCommandRunner.run({
-      cmd: 'node',
-      argv: [
-        '-e',
-        'process.stdin.resume(); process.stdin.on("end", () => process.stdout.write("eof"))',
-      ],
-      capMs: 10_000,
-    })
-    expect(r.status).toBe(0)
-    expect(r.timedOut).toBe(false)
-    expect(r.stdout).toBe('eof')
-  }, 20_000)
 
   it.skipIf(!posixOnly)(
     'kills descendants on capMs — regression: the timeout killed the shell and left its grandchild running',

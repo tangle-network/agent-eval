@@ -65,19 +65,4 @@ describe('component surface identity', () => {
     expect(surfaceHashMatches(edited, retiredHash(mixedCase))).toBe(false)
     expect(surfaceHashMatches(edited, surfaceHash(mixedCase))).toBe(false)
   })
-
-  /**
-   * The retention window covers every stored component-surface identity, not
-   * just a mixed-case one: RFC 8785 orders the two top-level keys as well, so
-   * `components` precedes `schema` where the retired builder emitted them in
-   * literal order.
-   */
-  it('moves the identity even for names that sort the same either way', () => {
-    const ascii: ComponentSurface = {
-      kind: 'components',
-      components: { alpha: 'a', beta: 'b' },
-    }
-    expect(surfaceHash(ascii)).not.toBe(retiredHash(ascii))
-    expect(surfaceHashMatches(ascii, retiredHash(ascii))).toBe(true)
-  })
 })

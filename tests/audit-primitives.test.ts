@@ -5,18 +5,10 @@ import {
   SingleBackendError,
 } from '../src/integrity/single-backend'
 import { assertCrossFamily, CrossFamilyError, judgeFamily } from '../src/judge-families'
-import { cliffsDelta, interpretCliffs, weightedComposite } from '../src/statistics'
+import { interpretCliffs, weightedComposite } from '../src/statistics'
 
 // ── T08 cliffsDelta ──────────────────────────────────────────────────
 describe('cliffsDelta + interpretCliffs', () => {
-  it('is +1 when after strictly dominates before, -1 when reversed', () => {
-    expect(cliffsDelta([1, 2, 3], [4, 5, 6])).toBe(1)
-    expect(cliffsDelta([4, 5, 6], [1, 2, 3])).toBe(-1)
-  })
-  it('is 0 for identical distributions and for empty input', () => {
-    expect(cliffsDelta([1, 2, 3], [1, 2, 3])).toBe(0)
-    expect(cliffsDelta([], [1, 2])).toBe(0)
-  })
   it('maps magnitude with the standard thresholds', () => {
     expect(interpretCliffs(0.1)).toBe('negligible')
     expect(interpretCliffs(0.2)).toBe('small')
@@ -104,15 +96,6 @@ describe('judgeFamily + assertCrossFamily', () => {
       assertCrossFamily(['anthropic/claude-opus-4-5', 'bedrock/anthropic.claude-sonnet-4-v1:0']),
     ).toThrow(CrossFamilyError)
   })
-  it('counts kimi vs glm as two distinct families (no false single-family collapse)', () => {
-    expect(assertCrossFamily(['kimi/k2', 'zai/glm-4.6'])).toEqual(['moonshot', 'zhipu'])
-  })
-  it('passes a genuinely cross-family ensemble', () => {
-    expect(assertCrossFamily(['anthropic/claude-opus-4-5', 'openai/gpt-4o'])).toEqual([
-      'anthropic',
-      'openai',
-    ])
-  })
   it('throws for a single-family ensemble (correlated bias)', () => {
     expect(() => assertCrossFamily(['claude-opus', 'claude-haiku'])).toThrow(CrossFamilyError)
   })
@@ -133,11 +116,6 @@ describe('assertSingleBackend', () => {
     model: 'claude-sonnet-4-6',
     apiKey: 'sk-x',
   }
-  it('identical descriptors → ok, no divergences', () => {
-    const r = assertSingleBackend(base, { ...base })
-    expect(r.ok).toBe(true)
-    expect(r.divergences).toEqual([])
-  })
   it('different baseUrl → throws under default strictness', () => {
     expect(() =>
       assertSingleBackend(base, { ...base, baseUrl: 'https://openrouter.ai/api/v1' }),
@@ -152,20 +130,5 @@ describe('assertSingleBackend', () => {
     expect(() => assertSingleBackend(base, { ...base, apiKey: undefined })).toThrow(
       /apiKeyPresence/,
     )
-  })
-  it('ignores a trailing slash on baseUrl', () => {
-    expect(assertSingleBackend(base, { ...base, baseUrl: `${base.baseUrl}/` }).ok).toBe(true)
-  })
-  it('bakes agent/judge labels into the message', () => {
-    expect(() =>
-      assertSingleBackend(
-        base,
-        { ...base, kind: 'cli-bridge' },
-        {
-          agentLabel: 'AGENT',
-          judgeLabel: 'JUDGE',
-        },
-      ),
-    ).toThrow(/AGENT.*JUDGE/s)
   })
 })

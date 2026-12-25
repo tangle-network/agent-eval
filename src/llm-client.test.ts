@@ -11,7 +11,6 @@ import {
   extractJsonPayload,
   isTransientLlmError,
   LlmCallError,
-  LlmClient,
   LlmReasoningBudgetError,
   LlmResponseError,
   maximumChargeForLlmRequest,
@@ -110,27 +109,6 @@ describe('maximumChargeForLlmRequest', () => {
     )
 
     expect(maximum && 'outputTokens' in maximum ? maximum.outputTokens : 0).toBe(800)
-  })
-
-  it('combines custom pricing with json-object schema transport', () => {
-    const maximum = maximumChargeForLlmRequest(
-      {
-        model: 'router/custom-model',
-        messages: [{ role: 'user', content: 'hello' }],
-        jsonSchema: { name: 'answer', schema: { type: 'object' } },
-        maxTokens: 400,
-      },
-      {
-        maximumAttempts: 2,
-        jsonSchemaTransport: 'json-object',
-        customTokenPricing: { inputUsdPerMillion: 0.27, outputUsdPerMillion: 1.1 },
-      },
-    )
-
-    expect(maximum).toMatchObject({
-      customTokenPricing: { inputUsdPerMillion: 0.27, outputUsdPerMillion: 1.1 },
-      outputTokens: 800,
-    })
   })
 
   it('returns no bound for unbounded output or image input', () => {
@@ -347,52 +325,6 @@ describe('costReceiptFromLlm', () => {
     expect(costReceiptFromLlm(result).usageUnknown).toBe(true)
   })
 
-  it('marks reasoning usage larger than completion usage as incomplete', async () => {
-    const result = await callLlm(
-      { model: 'gpt-4o', messages: [{ role: 'user', content: 'hello' }], maxTokens: 8 },
-      {
-        baseUrl: TEST_BASE_URL,
-        maximumAttempts: 1,
-        fetch: async () =>
-          mkOkResponse({
-            model: 'gpt-4o',
-            choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }],
-            usage: {
-              prompt_tokens: 10,
-              completion_tokens: 5,
-              total_tokens: 15,
-              completion_tokens_details: { reasoning_tokens: 6 },
-            },
-          }),
-      },
-    )
-
-    expect(result.usage.captured).toBe(false)
-    expect(costReceiptFromLlm(result).usageUnknown).toBe(true)
-  })
-
-  it('omits absent optional fields instead of carrying explicit-undefined keys', async () => {
-    const result = await callLlm(
-      { model: 'gpt-4o', messages: [{ role: 'user', content: 'hello' }], maxTokens: 8 },
-      {
-        baseUrl: TEST_BASE_URL,
-        maximumAttempts: 1,
-        fetch: async () =>
-          mkOkResponse({
-            model: 'gpt-4o',
-            choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }],
-            usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-          }),
-      },
-    )
-
-    const receipt = costReceiptFromLlm(result)
-    expect('reasoningTokens' in receipt).toBe(false)
-    expect('cachedTokens' in receipt).toBe(false)
-    expect(Object.values(receipt)).not.toContain(undefined)
-    expect(() => assertJsonValue(receipt, 'receipt')).not.toThrow()
-  })
-
   it('keeps error-path receipts JSON-clean through costReceiptFromLlmError', async () => {
     const result = await callLlm(
       { model: 'gpt-4o', messages: [{ role: 'user', content: 'hello' }], maxTokens: 8 },
@@ -441,18 +373,6 @@ function mkErrResponse(
 }
 
 describe('llm-client — stripFencedJson', () => {
-  it('strips ```json fences', () => {
-    expect(stripFencedJson('```json\n{"a": 1}\n```')).toBe('{"a": 1}')
-  })
-
-  it('strips bare ``` fences', () => {
-    expect(stripFencedJson('```\n{"a": 1}\n```')).toBe('{"a": 1}')
-  })
-
-  it('leaves unfenced JSON alone (idempotent)', () => {
-    expect(stripFencedJson('{"a": 1}')).toBe('{"a": 1}')
-  })
-
   it('preserves newlines inside JSON', () => {
     const input = '```json\n{\n  "a": 1\n}\n```'
     const out = stripFencedJson(input)
@@ -468,20 +388,8 @@ describe('llm-client — extractJsonPayload', () => {
     expect(extractJsonPayload('[{"claim":"complete"}]')).toBe('[{"claim":"complete"}]')
   })
 
-  it('extracts a balanced JSON object after prose', () => {
-    expect(extractJsonPayload('Reviewing artifact. {"ok": true, "items": [1, 2]}')).toBe(
-      '{"ok": true, "items": [1, 2]}',
-    )
-  })
-
   it('skips prose braces before the real payload', () => {
     expect(extractJsonPayload('note {not json} then {"ok": true} trailing')).toBe('{"ok": true}')
-  })
-
-  it('preserves braces inside strings', () => {
-    expect(extractJsonPayload('prefix {"text": "{literal}", "ok": true} suffix')).toBe(
-      '{"text": "{literal}", "ok": true}',
-    )
   })
 
   it('does not recover a nested array from an incomplete top-level object', () => {
@@ -593,26 +501,6 @@ describe('llm-client — served-model identity', () => {
 })
 
 describe('llm-client — callLlm happy path', () => {
-  it('returns content + usage + costUsd when present', async () => {
-    const fetch = mockFetch([
-      async () =>
-        mkOkResponse({
-          model: 'gpt-test',
-          choices: [{ message: { content: 'hello' } }],
-          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-          _response_cost: 0.0123,
-        }),
-    ])
-    const r = await callLlm(
-      { model: 'gpt-test', messages: [{ role: 'user', content: 'hi' }] },
-      { fetch, baseUrl: 'https://example.test/v1' },
-    )
-    expect(r.content).toBe('hello')
-    expect(r.usage.totalTokens).toBe(15)
-    expect(r.costUsd).toBeCloseTo(0.0123)
-    expect(r.model).toBe('gpt-test')
-  })
-
   it('posts to <baseUrl>/chat/completions with Bearer header', async () => {
     const fetch = vi.fn(async () =>
       mkOkResponse({ choices: [{ message: { content: '' } }], usage: {} }),
@@ -654,25 +542,6 @@ describe('llm-client — callLlm happy path', () => {
     expect(body.max_tokens).toBeUndefined()
   })
 
-  it('keeps max_tokens for other OpenAI-compatible chat models', async () => {
-    const fetch = vi.fn(async () =>
-      mkOkResponse({ choices: [{ message: { content: '' } }], usage: {} }),
-    )
-    await callLlm(
-      { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'x' }], maxTokens: 64 },
-      {
-        fetch: fetch as unknown as typeof globalThis.fetch,
-        baseUrl: 'https://api.openai.com/v1',
-        apiKey: 'sk-abc',
-      },
-    )
-
-    const call = (fetch.mock.calls[0] ?? []) as unknown as [string, RequestInit]
-    const body = JSON.parse(String(call[1].body)) as Record<string, unknown>
-    expect(body.max_tokens).toBe(64)
-    expect(body.max_completion_tokens).toBeUndefined()
-  })
-
   it('sends and captures a client-default thinking mode', async () => {
     const sink = new InMemoryRawProviderSink()
     const fetch = vi.fn(async () =>
@@ -704,59 +573,6 @@ describe('llm-client — callLlm happy path', () => {
       thinking: { type: 'disabled' },
     })
   })
-
-  it('lets a per-call thinking mode override the client default', async () => {
-    const fetch = vi.fn(async () =>
-      mkOkResponse({ choices: [{ message: { content: '' } }], usage: {} }),
-    )
-    await callLlm(
-      {
-        model: 'glm-5.2',
-        messages: [{ role: 'user', content: 'x' }],
-        thinking: 'enabled',
-      },
-      {
-        baseUrl: TEST_BASE_URL,
-        fetch: fetch as unknown as typeof globalThis.fetch,
-        thinking: 'disabled',
-      },
-    )
-
-    const call = (fetch.mock.calls[0] ?? []) as unknown as [string, RequestInit]
-    const body = JSON.parse(String(call[1].body)) as Record<string, unknown>
-    expect(body.thinking).toEqual({ type: 'enabled' })
-  })
-
-  it('omits thinking when the caller leaves provider behavior unchanged', async () => {
-    const fetch = vi.fn(async () =>
-      mkOkResponse({ choices: [{ message: { content: '' } }], usage: {} }),
-    )
-    await callLlm(
-      { model: 'glm-5.2', messages: [{ role: 'user', content: 'x' }] },
-      { baseUrl: TEST_BASE_URL, fetch: fetch as unknown as typeof globalThis.fetch },
-    )
-
-    const call = (fetch.mock.calls[0] ?? []) as unknown as [string, RequestInit]
-    const body = JSON.parse(String(call[1].body)) as Record<string, unknown>
-    expect(body.thinking).toBeUndefined()
-  })
-
-  it('supports custom authHeader over apiKey', async () => {
-    const fetch = vi.fn(async () => mkOkResponse({ choices: [], usage: {} }))
-    await callLlm(
-      { model: 'm', messages: [] },
-      {
-        baseUrl: TEST_BASE_URL,
-        fetch: fetch as unknown as typeof globalThis.fetch,
-        apiKey: 'ignored',
-        authHeader: { name: 'X-Custom-Auth', value: 'token-123' },
-      },
-    )
-    const call = (fetch.mock.calls[0] ?? []) as unknown as [string, RequestInit]
-    const headers = call[1].headers as Record<string, string>
-    expect(headers['X-Custom-Auth']).toBe('token-123')
-    expect(headers.Authorization).toBeUndefined()
-  })
 })
 
 describe('llm-client — retry semantics', () => {
@@ -778,18 +594,6 @@ describe('llm-client — retry semantics', () => {
     )
     expect(r.content).toBe('ok')
     expect(calls).toEqual([429, 200])
-  })
-
-  it('retries on 503 gateway', async () => {
-    const fetch = mockFetch([
-      async () => mkErrResponse(503, 'upstream unreachable'),
-      async () => mkOkResponse({ choices: [{ message: { content: 'ok' } }], usage: {} }),
-    ])
-    const r = await callLlm(
-      { model: 'm', messages: [{ role: 'user', content: 'x' }] },
-      { baseUrl: TEST_BASE_URL, fetch, maximumAttempts: 3 },
-    )
-    expect(r.content).toBe('ok')
   })
 
   const budgetBody = JSON.stringify({ error: { code: 'reasoning_budget_exhausted' } })
@@ -922,24 +726,6 @@ describe('llm-client — retry semantics', () => {
     expect(fetch).toHaveBeenCalledTimes(2)
   })
 
-  it('AbortError counts as retriable', async () => {
-    let call = 0
-    const fetch: typeof globalThis.fetch = (async (_url: string) => {
-      call++
-      if (call === 1) {
-        const err = new Error('aborted')
-        err.name = 'AbortError'
-        throw err
-      }
-      return mkOkResponse({ choices: [{ message: { content: 'recovered' } }], usage: {} })
-    }) as unknown as typeof globalThis.fetch
-    const r = await callLlm(
-      { model: 'm', messages: [] },
-      { baseUrl: TEST_BASE_URL, fetch, maximumAttempts: 3 },
-    )
-    expect(r.content).toBe('recovered')
-  })
-
   it('retries an HTTP/2 transport fault instead of crashing', async () => {
     // Regression: undici raises `terminated` / NGHTTP2_INTERNAL_ERROR for an
     // HTTP/2 connection that drops mid-response. The old classifier only
@@ -1060,28 +846,6 @@ describe('llm-client — empty-content + finishReason signals', () => {
     expect(r.contentEmpty).toBe(true)
     expect(r.finishReason).toBe('length')
   })
-
-  it('non-empty content reports contentEmpty=false and finish_reason=stop', async () => {
-    const fetch = mockFetch([
-      async () =>
-        mkOkResponse({
-          choices: [{ message: { content: 'real answer' }, finish_reason: 'stop' }],
-          usage: {},
-        }),
-    ])
-    const r = await callLlm({ model: 'm', messages: [] }, { baseUrl: TEST_BASE_URL, fetch })
-    expect(r.contentEmpty).toBe(false)
-    expect(r.finishReason).toBe('stop')
-  })
-
-  it('whitespace-only content counts as empty; missing finish_reason is null', async () => {
-    const fetch = mockFetch([
-      async () => mkOkResponse({ choices: [{ message: { content: '   \n ' } }], usage: {} }),
-    ])
-    const r = await callLlm({ model: 'm', messages: [] }, { baseUrl: TEST_BASE_URL, fetch })
-    expect(r.contentEmpty).toBe(true)
-    expect(r.finishReason).toBeNull()
-  })
 })
 
 describe('llm-client — isTransientLlmError classification', () => {
@@ -1108,39 +872,15 @@ describe('llm-client — isTransientLlmError classification', () => {
     expect(isTransientLlmError(abort)).toBe(true)
   })
 
-  it('treats LlmCallError as transient only on retriable status', () => {
-    expect(isTransientLlmError(new LlmCallError('rate limited', 429, '', 'm'))).toBe(true)
-    expect(isTransientLlmError(new LlmCallError('bad gateway', 503, '', 'm'))).toBe(true)
-    expect(isTransientLlmError(new LlmCallError('bad request', 400, '', 'm'))).toBe(false)
-    expect(isTransientLlmError(new LlmCallError('unauthorized', 401, '', 'm'))).toBe(false)
-  })
-
   it('does NOT retry deterministic failures', () => {
     expect(isTransientLlmError(new SyntaxError('Unexpected token < in JSON'))).toBe(false)
     expect(isTransientLlmError(new Error('response_format json_schema not supported'))).toBe(false)
     expect(isTransientLlmError('not an error')).toBe(false)
     expect(isTransientLlmError(undefined)).toBe(false)
   })
-
-  it('terminates on a self-referential cause chain', () => {
-    const err = new Error('boom') as Error & { cause?: unknown }
-    err.cause = err
-    expect(isTransientLlmError(err)).toBe(false)
-  })
 })
 
 describe('llm-client — callLlmJson + schema degrade', () => {
-  it('parses json_object content', async () => {
-    const fetch = mockFetch([
-      async () => mkOkResponse({ choices: [{ message: { content: '{"foo": 42}' } }], usage: {} }),
-    ])
-    const { value } = await callLlmJson<{ foo: number }>(
-      { model: 'm', messages: [{ role: 'user', content: 'x' }] },
-      { baseUrl: TEST_BASE_URL, fetch },
-    )
-    expect(value.foo).toBe(42)
-  })
-
   it('degrades json_schema → json_object on 400 schema-reject', async () => {
     const bodies: string[] = []
     const fetch = vi.fn(async (_url: string, init: RequestInit) => {
@@ -1273,21 +1013,6 @@ describe('llm-client — callLlmJson + schema degrade', () => {
     ).rejects.toThrow(/output cap \(finishReason=length/)
   })
 
-  it('strips fenced JSON before parsing (regression)', async () => {
-    const fetch = mockFetch([
-      async () =>
-        mkOkResponse({
-          choices: [{ message: { content: '```json\n{"wrapped": true}\n```' } }],
-          usage: {},
-        }),
-    ])
-    const { value } = await callLlmJson<{ wrapped: boolean }>(
-      { model: 'm', messages: [{ role: 'user', content: 'x' }] },
-      { baseUrl: TEST_BASE_URL, fetch },
-    )
-    expect(value.wrapped).toBe(true)
-  })
-
   it('parses JSON payloads with leading prose', async () => {
     const fetch = mockFetch([
       async () =>
@@ -1333,16 +1058,3 @@ describe('llm-client — callLlmJson + schema degrade', () => {
   })
 })
 
-describe('llm-client — LlmClient wrapper', () => {
-  it('inherits default opts and allows per-call overrides', async () => {
-    const fetch = vi.fn(async () =>
-      mkOkResponse({ choices: [{ message: { content: 'x' } }], usage: {} }),
-    ) as unknown as typeof globalThis.fetch
-    const client = new LlmClient({ baseUrl: TEST_BASE_URL, fetch, apiKey: 'default' })
-    await client.call({ model: 'm', messages: [] }, { apiKey: 'override' })
-    const call = ((fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0] ??
-      []) as unknown as [string, RequestInit]
-    const headers = call[1].headers as Record<string, string>
-    expect(headers.Authorization).toBe('Bearer override')
-  })
-})

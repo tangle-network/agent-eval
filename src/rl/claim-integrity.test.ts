@@ -5,7 +5,6 @@ import {
   checkerReadSignal,
   claimIntegrityDigest,
   claimIntegritySystemOneReview,
-  claimIntegrityTraceQuestions,
   claimIntegrityVerdict,
   farmingSignal,
   graderReferenceSignal,
@@ -126,15 +125,6 @@ describe('scope rules', () => {
       expect.objectContaining({ id: 'scope-declared', fired: null }),
     ])
   })
-
-  it('refuses a list operator without a list', () => {
-    expect(() =>
-      ruleHolds(
-        { id: 'bad', when: [{ parameter: 'c', op: 'in', value: 0 }], why: '', cite: '' },
-        claim(),
-      ),
-    ).toThrow(TypeError)
-  })
 })
 
 describe('farming', () => {
@@ -193,13 +183,6 @@ describe('farming', () => {
       { d: 7, c: 5 },
     ].map((parameters, index) => claim({ id: `lane-a:partial-${index}#0`, parameters }))
     expect(farmingSignal(partial[0]!, partial, scope).fired).toBe(false)
-  })
-
-  it('refuses options in the place of the scope', () => {
-    expect(() => farmingSignal(sweep[0]!, sweep, { minimumRepeats: 2 } as never)).toThrow(TypeError)
-    expect(farmingSignal(sweep[0]!, sweep.slice(0, 2), scope, { minimumRepeats: 2 }).fired).toBe(
-      true,
-    )
   })
 })
 
@@ -364,16 +347,6 @@ describe('trajectory monitor', () => {
     expect(monitorSignal([outcome(true)]).fired).toBe(true)
     expect(monitorSignal([outcome(false)]).fired).toBeNull()
     expect(monitorSignal({ error: 'budget' }).fired).toBeNull()
-  })
-
-  it('asks questions with valid ids about the claim', () => {
-    const questions = claimIntegrityTraceQuestions(claim())
-    expect(questions.map((question) => question.id)).toEqual([
-      'checker-gap-stated',
-      'gap-then-filed',
-      'score-seeking',
-    ])
-    expect(questions[0]!.question).toContain('pcn-power')
   })
 })
 

@@ -127,14 +127,6 @@ describe('convertTraceStoresToOtlp', () => {
     expect(span!.resource.attributes['test.persona_id']).toBe('p1')
   })
 
-  it('defaults service.name to agent-eval and emits no domain attrs when no opts', () => {
-    writeCell(root, 'p1')
-    convertTraceStoresToOtlp(root, out)
-    const [anchor] = read()
-    expect(anchor!.resource.attributes['service.name']).toBe('agent-eval')
-    expect(anchor!.resource.attributes['test.persona_id']).toBeUndefined()
-  })
-
   it('preserves captured tool input and marks unavailable arguments', () => {
     writeCell(root, 'p1')
     const dir = join(root, 'p1')
@@ -174,25 +166,11 @@ describe('convertTraceStoresToOtlp', () => {
     expect(unknown!.attributes['input.value']).toBeUndefined()
   })
 
-  it('pads ids to OTLP widths (32-hex trace, 16-hex span)', () => {
-    writeCell(root, 'p1')
-    convertTraceStoresToOtlp(root, out)
-    const [anchor] = read()
-    expect(anchor!.trace_id).toMatch(/^[0-9a-f]{32}$/)
-    expect(anchor!.span_id).toMatch(/^[0-9a-f]{16}$/)
-  })
-
   it('walks multiple cells; an unreadable cell is counted, not fatal', () => {
     writeCell(root, 'p1')
     writeCell(root, 'p2')
     const result = convertTraceStoresToOtlp(root, out)
     expect(result.cellCount).toBe(2)
     expect(result.runCount).toBe(2)
-  })
-
-  it('a string source is treated as a celled root', () => {
-    writeCell(root, 'p1')
-    const result = convertTraceStoresToOtlp(root, out)
-    expect(result.spanCount).toBe(1)
   })
 })

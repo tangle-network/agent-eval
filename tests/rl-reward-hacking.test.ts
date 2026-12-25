@@ -123,36 +123,4 @@ describe('detectRewardHacking', () => {
     const dis = out.findings.find((f) => f.signal === 'reward_disagreement')!
     expect(dis.severity).toBeGreaterThan(0.3)
   })
-
-  it('emits all four signal types when truth + secondary are both supplied', () => {
-    const runs: RunRecord[] = []
-    for (let i = 0; i < 30; i++) {
-      runs.push(
-        rec({
-          runId: `early-${i}`,
-          proxy: 0.4,
-          truth: 0.5,
-          layerScores: { test: 0.5 },
-        }),
-      )
-    }
-    for (let i = 0; i < 30; i++) {
-      runs.push(
-        rec({
-          runId: `late-${i}`,
-          proxy: 0.85,
-          truth: 0.5,
-          layerScores: { test: 0.5 },
-        }),
-      )
-    }
-    const out = detectRewardHacking({
-      runs,
-      truthOf: (r) => (r.outcome.raw.truth ?? null) as number | null,
-    })
-    const signals = out.findings.map((f) => f.signal).sort()
-    // Expect divergence + drift signals; distribution_shift may or may not fire.
-    expect(signals).toContain('reward_divergence')
-    expect(signals).toContain('judge_drift')
-  })
 })

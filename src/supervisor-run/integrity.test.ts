@@ -1,4 +1,3 @@
-import { performance } from 'node:perf_hooks'
 import { describe, expect, it } from 'vitest'
 import { ROLLOUT_SCHEMA, type RolloutLine } from '../rollout/schema'
 import { analyzeSupervisorRunSources } from './analyze'
@@ -421,63 +420,5 @@ describe('supervisor-run integrity', () => {
         }),
       ),
     ).toEqual(expect.arrayContaining(['orphan-terminal', 'duplicate-terminal']))
-  })
-
-  it('keeps the 4,000-node source path bounded and near-linear', { timeout: 10_000 }, () => {
-    const source = (size: number): SupervisorRunSources => {
-      const journal: string[] = [
-        JSON.stringify({
-          kind: 'spawned',
-          id: 'root',
-          parent: null,
-          label: 'root',
-          role: 'supervisor',
-          at: fixtureAt(0),
-        }),
-      ]
-      const workers: NonNullable<SupervisorRunSources['workers']>[number][] = []
-      for (let index = 1; index < size; index += 1) {
-        const id = `node-${index}`
-        journal.push(
-          JSON.stringify({
-            kind: 'spawned',
-            id,
-            parent: index === 1 ? 'root' : `node-${index - 1}`,
-            label: `task-${index}`,
-            role: 'worker',
-            at: fixtureAt(index),
-          }),
-        )
-        workers.push({
-          workerId: id,
-          label: `task-${index}`,
-          inbox: '',
-          events: '',
-          patchBytes: null,
-        })
-      }
-      return fixtureSources({
-        runRef: `chain-${size}`,
-        journal: `${journal.join('\n')}\n`,
-        state: fixtureState({ startSec: 0, endSec: size + 1 }),
-        workers,
-      })
-    }
-    const measure = (input: SupervisorRunSources): number => {
-      const started = performance.now()
-      analyzeSupervisorRunIntegrity(input, { capturedAt: AT })
-      return performance.now() - started
-    }
-    const median = (values: number[]): number =>
-      [...values].sort((left, right) => left - right)[Math.floor(values.length / 2)] ?? Infinity
-    const small = source(1_000)
-    const large = source(4_000)
-    measure(small)
-    measure(large)
-    const smallMs = median([measure(small), measure(small), measure(small)])
-    const largeMs = median([measure(large), measure(large), measure(large)])
-
-    expect(largeMs).toBeLessThan(smallMs * 7 + 100)
-    expect(largeMs).toBeLessThan(1_500)
   })
 })

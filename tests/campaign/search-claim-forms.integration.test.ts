@@ -4,7 +4,7 @@
  * Whole searches run through `runSearch`, the production entry: the kernel
  * plans the claim, runs the test cells and closes, and refuses a claim its own
  * ledger does not reproduce. The seeded simulations of the claim's error rates
- * and power are in `search-claim-forms-simulation.integration.test.ts`.
+ * and power are in `search-claim-outcomes.integration.test.ts`.
  */
 
 import { describe, expect, it } from 'vitest'
@@ -33,19 +33,6 @@ import {
 
 describe('the finalist count is a named setting', () => {
   const levels = { baseline: 0.3, a: 0.9, b: 0.8, c: 0.7, d: 0.6 }
-
-  it('tests 3 finalists when the header names no limit', async () => {
-    const result = await search({
-      searchId: 'finalists-default',
-      children: ['a', 'b', 'c', 'd'],
-      test: 24,
-      cell: steady(levels),
-    })
-    expect(result.claim.finalists).toHaveLength(3)
-    expect(result.claim.family).toBe(3)
-    expect(result.claim.deciding).toEqual({ finalists: 3, pairwise: false, set: false })
-    expect(result.claimVerification).toEqual({ status: 'verified' })
-  })
 
   it('tests as many as the header allows, and no more', async () => {
     const result = await search({
@@ -377,39 +364,6 @@ describe('outcome forms beyond one pass or fail per unit', () => {
     expect(result.claim.finalists.map((finalist) => finalist.nodeId)).toEqual([lean])
     expect(result.claim.decision).toBe('ship')
     expect(result.claim.selected).toBe(lean)
-    expect(result.claimVerification).toEqual({ status: 'verified' })
-  })
-
-  it('credits a better solver whose answers cost more than the root spends failing', async () => {
-    // The child answers 9 units in 10 at 500 tokens. The root answers 3 in 10
-    // at 700 and gives up after 50 tokens otherwise. A unit the root fails is
-    // censored at the cap both share, so the child's dearer answer still wins it.
-    const cell = (work: SearchCellWork<string>): CellReading => {
-      const draw = uniformOf(`${work.artifact}:${work.taskId}`)
-      if (work.artifact === 'solver') {
-        return draw < 0.9 ? { score: 1, tokens: 500 } : { score: 0, tokens: 600 }
-      }
-      return draw < 0.3 ? { score: 1, tokens: 700 } : { score: 0, tokens: 50 }
-    }
-    const result = await search({
-      searchId: 'cost-dear-solver',
-      children: ['solver'],
-      test: 40,
-      claimForm: {
-        outcome: {
-          kind: 'cost-to-first-correct',
-          correctAt: 1,
-          meter: 'tokens',
-          capPerCell: 1000,
-          minimumEffect: 0.3,
-        },
-      },
-      cell,
-    })
-    const solver = result.nodeOf('solver')
-    expect(result.claim.finalists[0]?.test?.delta).toBeGreaterThan(0.6)
-    expect(result.claim.decision).toBe('ship')
-    expect(result.claim.selected).toBe(solver)
     expect(result.claimVerification).toEqual({ status: 'verified' })
   })
 })

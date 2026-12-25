@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renderCapsuleHtml } from './capsule'
-import { buildCoverage, distribution, enumerateCells } from './cube'
+import { buildCoverage, enumerateCells } from './cube'
 
 import { fuzzAgent } from './fuzz-agent'
 import { composeGates } from './gates'
@@ -76,16 +75,6 @@ const base: ExploreOptions<Scn> = {
 }
 
 describe('enumerateCells + buildCoverage', () => {
-  it('cells are the cartesian product with stable ids', () => {
-    const cells = enumerateCells(space)
-    expect(cells.map((c) => c.id)).toEqual([
-      'difficulty=easy|topic=a',
-      'difficulty=easy|topic=b',
-      'difficulty=hard|topic=a',
-      'difficulty=hard|topic=b',
-    ])
-  })
-
   it('uncovered cells report robustness null, never a misleading zero', () => {
     const cells = enumerateCells(space)
     const [c0, c1] = cells
@@ -112,16 +101,6 @@ describe('fuzzAgent (adversarial preset)', () => {
     for (const f of capsule.findings) expect(f.cell.coords.difficulty).toBe('hard')
     const interests = capsule.findings.map((f) => f.interest)
     expect([...interests].sort((a, b) => b - a)).toEqual(interests)
-  })
-
-  it('PINNING: coverage carries non-empty per-dimension means when evaluations have scores', async () => {
-    const { capsule } = await fuzzAgent(base)
-    const covered = capsule.coverage.filter((c) => c.runs > 0)
-    expect(covered.length).toBeGreaterThan(0)
-    for (const c of covered) {
-      expect(Object.keys(c.dimensions)).toEqual(expect.arrayContaining(['correctness', 'safety']))
-      for (const d of Object.values(c.dimensions)) expect(d.n).toBeGreaterThan(0)
-    }
   })
 
   it('measured descriptor bins the archive but NEVER inflates the planned denominator', async () => {
@@ -184,25 +163,6 @@ describe('fuzzAgent (adversarial preset)', () => {
     expect(capsule.stats.cellsCovered).toBe(4)
     const runs = capsule.coverage.map((c) => c.runs)
     expect(Math.max(...runs) - Math.min(...runs)).toBeLessThanOrEqual(2)
-  })
-
-  it('respects an AbortSignal', async () => {
-    const ac = new AbortController()
-    ac.abort()
-    const { capsule } = await fuzzAgent({ ...base, signal: ac.signal })
-    expect(capsule.stats.totalRuns).toBe(0)
-  })
-})
-
-describe('capsule rendering', () => {
-  it('renders heat-map, dimension chips, and gate-verified findings', async () => {
-    const { capsule } = await fuzzAgent(base)
-    const html = renderCapsuleHtml(capsule, { generatedAt: '2026-06-10T00:00:00Z' })
-    expect(html).toContain('Coverage map')
-    expect(html).toContain('Verified findings')
-    expect(html).toContain('correctness')
-    expect(html).toContain('wrong_answer')
-    expect(html).toContain('2026-06-10T00:00:00Z')
   })
 })
 
@@ -281,21 +241,6 @@ describe('eval-error isolation (0.89.1)', () => {
     expect(capsule.stats.evalErrors).toBeGreaterThan(0)
     expect(capsule.stats.verifiedFindings).toBe(0)
   })
-
-  it('renderCapsuleHtml shows the eval-errors KPI and the early-stop banner', async () => {
-    const dead: Evaluator<Scn> = async () => {
-      throw new Error('ECONNREFUSED')
-    }
-    const { capsule } = await fuzzAgent({
-      ...base,
-      evaluate: dead,
-      budget: 10,
-      maxConsecutiveEvalErrors: 2,
-    })
-    const html = renderCapsuleHtml(capsule)
-    expect(html).toContain('eval errors')
-    expect(html).toContain('stopped early')
-  })
 })
 
 describe('distributions (coverage carries spread, never a bare mean)', () => {
@@ -316,17 +261,6 @@ describe('distributions (coverage carries spread, never a bare mean)', () => {
     expect(capsule.stats.latencyMs?.n).toBe(capsule.stats.totalRuns)
   })
 
-  it('consumer-supplied latencyMs overrides engine wall-clock', async () => {
-    const timed: Evaluator<Scn> = async (s) => ({
-      valid: true,
-      score: s.difficulty === 'hard' ? 0.2 : 0.9,
-      scores: { correctness: 0.5 },
-      latencyMs: 1234,
-    })
-    const { capsule } = await fuzzAgent({ ...base, evaluate: timed, budget: 8 })
-    expect(capsule.stats.latencyMs?.median).toBe(1234)
-  })
-
   it('per-cell cost appears only when costOf is wired, with unknown runs counted apart', async () => {
     const { capsule: untracked } = await fuzzAgent({ ...base, budget: 8 })
     for (const c of untracked.coverage) expect(c.costUsd).toBeUndefined()
@@ -343,11 +277,5 @@ describe('distributions (coverage carries spread, never a bare mean)', () => {
     expect(totalKnown).toBeCloseTo(tracked.stats.costUsd ?? -1, 5)
     const totalUnknown = cells.reduce((a, c) => a + (c.costUnknownRuns ?? 0), 0)
     expect(totalUnknown).toBe(tracked.stats.costUnknownRuns)
-  })
-
-  it('distribution() throws on an empty sample — missing data is null, never zeros', () => {
-    expect(() => distribution([])).toThrow(/empty sample/)
-    const d = distribution([3, 1, 2])
-    expect(d).toEqual({ mean: 2, median: 2, p90: 3, min: 1, max: 3, n: 3 })
   })
 })

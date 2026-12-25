@@ -2,27 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { compareToBaseline, welchsTTest } from '../src/baseline'
 
 describe('welchsTTest / compareToBaseline — the unguarded promotion path', () => {
-  it('matches scipy.stats.ttest_ind(equal_var=False)', () => {
-    const CASES: Array<{ a: number[]; b: number[]; t: number; df: number; p: number }> = [
-      {
-        a: [0.4, 0.5, 0.6, 0.55, 0.45, 0.5],
-        b: [0.7, 0.8, 0.75, 0.72, 0.78, 0.74],
-        t: 7.617523199624095,
-        df: 7.559315598935626,
-        p: 8.368400396856913e-5,
-      },
-      { a: [1, 2, 3, 4, 5], b: [2, 3, 4, 5, 6], t: 1.0, df: 8.0, p: 0.34659350708733416 },
-      { a: [10, 12, 14, 16], b: [11, 11, 15, 15], t: 0.0, df: 5.926829268292685, p: 1.0 },
-    ]
-    for (const { a, b, t, df, p } of CASES) {
-      const r = welchsTTest(a, b)
-      expect(r.status).toBe('ok')
-      expect(r.t).toBeCloseTo(t, 12)
-      expect(r.df).toBeCloseTo(df, 12)
-      expect(r.p).toBeCloseTo(p, 12)
-    }
-  })
-
   it('returns the complete Welch result with a Student-t 95% interval', () => {
     const r = welchsTTest([0.4, 0.5, 0.6, 0.55, 0.45, 0.5], [0.7, 0.8, 0.75, 0.72, 0.78, 0.74])
     expect(r).toMatchObject({

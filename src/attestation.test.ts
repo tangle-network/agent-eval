@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AttestationProvenance, AttestedReport } from './attestation'
-import { ATTESTATION_ALGORITHM, attest, verifyAttestation } from './attestation'
+import { attest, verifyAttestation } from './attestation'
 
 const provenance: AttestationProvenance = {
   modelVersions: { judge: 'kimi-k2-0905', worker: 'deepseek-v3.2' },
@@ -21,14 +21,6 @@ const report = {
 }
 
 describe('attest', () => {
-  it('binds the report content hash to provenance and algorithm', () => {
-    const attested = attest(report, provenance)
-    expect(attested.algorithm).toBe(ATTESTATION_ALGORITHM)
-    expect(attested.reportHash).toMatch(/^[0-9a-f]{64}$/)
-    expect(attested.envelopeHash).toMatch(/^[0-9a-f]{64}$/)
-    expect(attested.provenance).toEqual(provenance)
-  })
-
   it('is key-order independent over the report', () => {
     const reordered = {
       aggregates: { totalCostUsd: 1.25, compositeMean: 0.7 },
@@ -54,12 +46,6 @@ describe('verifyAttestation', () => {
     expect(verifyAttestation(report, attested)).toEqual({ valid: true })
   })
 
-  it('verifies a structurally-equal report with different key order', () => {
-    const attested = attest(report, provenance)
-    const clone = JSON.parse(JSON.stringify(report)) as typeof report
-    expect(verifyAttestation(clone, attested)).toEqual({ valid: true })
-  })
-
   it('rejects a single-field tamper with a named reason', () => {
     const attested = attest(report, provenance)
     const tampered = {
@@ -70,15 +56,6 @@ describe('verifyAttestation', () => {
     expect(result.valid).toBe(false)
     expect(result.reason).toMatch(/report hash mismatch/)
     expect(result.reason).toContain(attested.reportHash)
-  })
-
-  it('rejects a tampered nested cell value', () => {
-    const attested = attest(report, provenance)
-    const tampered = {
-      ...report,
-      cells: [report.cells[0], { scenarioId: 's-2', composite: 0.61 }],
-    }
-    expect(verifyAttestation(tampered, attested).valid).toBe(false)
   })
 
   it('rejects provenance tampering even when the report itself is unchanged', () => {

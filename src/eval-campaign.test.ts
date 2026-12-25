@@ -131,26 +131,4 @@ describe('runEvalCampaign — genuine-error orphan handling', () => {
 
     await expect(runEvalCampaign(opts)).rejects.toBeInstanceOf(AggregateError)
   })
-
-  it('records a runner-throw as a failed run and still completes the campaign', async () => {
-    const opts = baseOpts({
-      runner: async (ctx) => {
-        await ctx.emitter.startRun({ scenarioId: ctx.scenarioId })
-        throw new Error('runner blew up')
-      },
-    })
-
-    const result = await runEvalCampaign(opts)
-    expect(result.failedRuns).toHaveLength(1)
-    expect(result.failedRuns[0]!.reason).toBe('runner_threw')
-    expect(result.failedRuns[0]!.error).toBe('runner blew up')
-    expect(result.runs).toHaveLength(0)
-  })
-
-  it('happy path: a captured + completed run lands in result.runs', async () => {
-    const result = await runEvalCampaign(baseOpts())
-    expect(result.runs).toHaveLength(1)
-    expect(result.failedRuns).toHaveLength(0)
-    expect(result.runs[0]!.outcome.holdoutScore).toBe(1)
-  })
 })

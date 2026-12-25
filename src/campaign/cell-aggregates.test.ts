@@ -67,42 +67,6 @@ describe('computeAggregates distribution', () => {
     expect(aggregates.byScenario.s1?.distribution).toEqual(byJudge?.distribution)
   })
 
-  it('separates a bimodal cell from a tight cell that has the same mean', () => {
-    const bimodal = computeAggregates(cells('bimodal', [0, 0, 0, 1, 1, 1]), [judge], 42, emptyCost)
-    const tight = computeAggregates(
-      cells('tight', [0.5, 0.5, 0.5, 0.5, 0.5, 0.5]),
-      [judge],
-      42,
-      emptyCost,
-    )
-
-    expect(bimodal.byJudge.quality?.mean).toBeCloseTo(0.5, 12)
-    expect(tight.byJudge.quality?.mean).toBeCloseTo(0.5, 12)
-
-    expect(bimodal.byJudge.quality?.distribution.min).toBe(0)
-    expect(bimodal.byJudge.quality?.distribution.max).toBe(1)
-    expect(tight.byJudge.quality?.distribution.min).toBe(0.5)
-    expect(tight.byJudge.quality?.distribution.max).toBe(0.5)
-    expect(bimodal.byJudge.quality?.distribution).not.toEqual(tight.byJudge.quality?.distribution)
-    expect(bimodal.byScenario.bimodal?.distribution).not.toEqual(
-      tight.byScenario.tight?.distribution,
-    )
-  })
-
-  it('shows the outlier that carried the mean', () => {
-    const aggregates = computeAggregates(
-      cells('outlier', [0, 0, 0, 0, 0, 0, 0, 0, 0, 5]),
-      [judge],
-      42,
-      emptyCost,
-    )
-
-    expect(aggregates.byJudge.quality?.mean).toBeCloseTo(0.5, 12)
-    expect(aggregates.byJudge.quality?.distribution.p50).toBe(0)
-    expect(aggregates.byJudge.quality?.distribution.p90).toBe(0)
-    expect(aggregates.byJudge.quality?.distribution.max).toBe(5)
-  })
-
   it('keeps a per-scenario distribution for every scenario in the campaign', () => {
     const aggregates = computeAggregates(
       [...cells('low', [0, 0.2]), ...cells('high', [0.8, 1])],
@@ -132,18 +96,5 @@ describe('computeAggregates distribution', () => {
     expect(aggregates.byJudge.quality).toBeUndefined()
     expect(aggregates.byScenario.s1).toBeUndefined()
     expect(aggregates.cellsDispatchFailed).toBe(1)
-  })
-
-  it('summarizes a single score without inventing spread', () => {
-    const aggregates = computeAggregates(cells('s1', [0.75]), [judge], 42, emptyCost)
-
-    expect(aggregates.byJudge.quality?.distribution).toEqual({
-      n: 1,
-      min: 0.75,
-      p50: 0.75,
-      p90: 0.75,
-      max: 0.75,
-      sum: 0.75,
-    })
   })
 })

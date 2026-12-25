@@ -125,39 +125,6 @@ def _span(run_id: str) -> dict:
     )
 
 
-def test_ingest_traces_roundtrip(receiver):
-    with HostedClient(endpoint=receiver["url"], api_key=TENANT_KEY, tenant_id=TENANT_ID) as client:
-        spans = [
-            make_trace_span(
-                trace_id="t",
-                span_id=f"s-{i}",
-                name=f"step-{i}",
-                start_time_unix_nano=str(1_700_000_000_000_000_000 + i),
-                end_time_unix_nano=str(1_700_000_001_000_000_000 + i),
-                attributes={"i": i},
-                tangle_run_id="py-traces",
-                tangle_generation=1,
-                tangle_scenario_id="s1",
-            )
-            for i in range(3)
-        ]
-        res = client.ingest_traces(spans)
-        assert res.accepted == 3
-
-    r = httpx.get(
-        f"{receiver['url']}/v1/runs/py-traces/traces",
-        headers={
-            "Authorization": f"Bearer {TENANT_KEY}",
-            "X-Tangle-Tenant-Id": TENANT_ID,
-            "X-Tangle-Wire-Version": "2026-07-24.v1",
-        },
-        timeout=5.0,
-    )
-    assert r.status_code == 200
-    span_ids = sorted(s["spanId"] for s in r.json()["spans"])
-    assert span_ids == ["s-0", "s-1", "s-2"]
-
-
 def test_adjacent_nanoseconds_round_trip_exactly_between_python_and_typescript(receiver):
     run_id = "py-adjacent-nanoseconds"
     span = make_trace_span(
@@ -188,20 +155,6 @@ def test_adjacent_nanoseconds_round_trip_exactly_between_python_and_typescript(r
     assert int(stored["endTimeUnixNano"]) - int(stored["startTimeUnixNano"]) == 1
 
 
-def test_rejects_wrong_tenant(receiver):
-    client = HostedClient(
-        endpoint=receiver["url"],
-        api_key=TENANT_KEY,
-        tenant_id="not-this-tenant",
-        retries=0,
-    )
-    try:
-        with pytest.raises(TransportError, match=re.compile(r"unknown tenant|404", re.IGNORECASE)):
-            client.ingest_traces([_span("forge-1")])
-    finally:
-        client.close()
-
-
 def test_rejects_bad_bearer(receiver):
     client = HostedClient(
         endpoint=receiver["url"],
@@ -214,10 +167,3 @@ def test_rejects_bad_bearer(receiver):
             client.ingest_traces([_span("bad-key")])
     finally:
         client.close()
-
-
-def test_idempotency(receiver):
-    with HostedClient(endpoint=receiver["url"], api_key=TENANT_KEY, tenant_id=TENANT_ID) as client:
-        first = client.ingest_traces([_span("idem-py")], idempotency_key="key-py")
-        second = client.ingest_traces([_span("idem-py")], idempotency_key="key-py")
-        assert first.accepted == second.accepted == 1

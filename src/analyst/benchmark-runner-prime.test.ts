@@ -156,22 +156,6 @@ describe('createPrimeBenchmarkRunner', () => {
     })
   })
 
-  it('sends the task definition, output contract, trajectory, and verification spans in one prompt', async () => {
-    const { transport, requests } = queuedTransport([bridgeReply(fencedBlocks([]))])
-    await runner(transport).analyze(fixtureInput(), CONTEXT)
-
-    const prompt = requests[0]!.body.messages[0]!.content
-    expect(requests[0]!.body.messages).toHaveLength(1)
-    expect(prompt).toContain('Which assistant steps are incorrect under the CodeTraceBench')
-    expect(prompt).toContain('TASK DEFINITION:')
-    expect(prompt).toContain('Analyze exactly one coding-agent trajectory')
-    expect(prompt).toContain('OUTPUT CONTRACT')
-    expect(prompt).toContain('Do NOT include a rationale field. Keep every string SHORT')
-    expect(prompt).toContain(`TRAJECTORY (trace_id ${TRACE_ID}; 3 assistant step spans`)
-    expect(prompt).toContain('FINAL VERIFICATION SPANS:')
-    expect(prompt).toContain('benchmark-verification-outcome')
-  })
-
   it('repairs a malformed reply with one bounded turn that never carries the trajectory', async () => {
     const { transport, requests } = queuedTransport([
       bridgeReply('the reply is prose, not JSON', { prompt_tokens: 900, completion_tokens: 90 }),

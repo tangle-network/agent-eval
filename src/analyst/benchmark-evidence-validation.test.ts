@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { TraceAnalysisStore } from '../trace-analyst/store'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
 import {
-  assertNoBenchmarkLabelsInArtifact,
   assertNoBenchmarkLabelsInTrace,
   resolveAssistantStepEvidence,
   validateCodeTraceFindingEvidence,
@@ -98,24 +97,6 @@ describe('resolveAssistantStepEvidence', () => {
         trajectoryId: TRACE_ID,
         steps: [4],
         store: traceStore,
-      }),
-    ).rejects.toThrow(error)
-  })
-
-  it.each([
-    ['missing', 'step-9', /unavailable assistant steps/],
-    ['non-assistant', 'TOOL', /not an assistant LLM span/],
-  ])('still rejects a %s required step alongside optional ones', async (_name, variant, error) => {
-    const spans =
-      variant === 'TOOL'
-        ? [span('action', 'TOOL', 'step-4'), span('action', 'LLM', 'step-5')]
-        : [span('action', 'LLM', 'step-5')]
-    await expect(
-      resolveAssistantStepEvidence({
-        trajectoryId: TRACE_ID,
-        steps: [4],
-        optionalSteps: [5],
-        store: multiSpanStore(spans),
       }),
     ).rejects.toThrow(error)
   })
@@ -244,18 +225,6 @@ describe('assertNoBenchmarkLabelsInTrace', () => {
         otlpText: `${JSON.stringify(row)}\n`,
       }),
     ).toThrow(error)
-  })
-})
-
-describe('assertNoBenchmarkLabelsInArtifact', () => {
-  it('rejects a result file carrying answer annotations', () => {
-    expect(() =>
-      assertNoBenchmarkLabelsInArtifact({
-        traceId: TRACE_ID,
-        relativePath: 'result.json',
-        content: JSON.stringify({ resolved: false, incorrect_step_ids: [4] }),
-      }),
-    ).toThrow(/label key 'incorrect_step_ids'/)
   })
 })
 

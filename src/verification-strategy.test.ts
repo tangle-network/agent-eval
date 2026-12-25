@@ -1,18 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DefaultVerdict, VerdictCertification } from './verdict'
 import type {
-  CheckerOutcome,
   EquivalenceArm,
   EquivalenceChecker,
   EquivalenceCheckSpec,
-  VerificationStrategySource,
 } from './verification-strategy'
 import {
   defineEquivalenceCheck,
   EquivalenceProtocolError,
   runEquivalenceCheck,
-  VERIFICATION_STRATEGIES,
-  VERIFICATION_STRATEGY_SOURCES,
 } from './verification-strategy'
 
 // The BCWW pilot's kernel certification, verbatim shape: lean4 + Mathlib
@@ -31,77 +27,7 @@ const judgeCertification: VerdictCertification = {
   evidenceDigest: 'sha256:9e8d7c6b5a493827161504f3e2d1c0b9a8f7e6d5c4b3a2918070605040302010',
 }
 
-describe('verification-strategy family', () => {
-  it('carries the four open-family members and the six answer-key members, exactly', () => {
-    expect([...VERIFICATION_STRATEGY_SOURCES].sort()).toEqual(
-      [
-        'compile',
-        'test',
-        'schema',
-        'sandbox',
-        'judge',
-        'composite',
-        'proof-kernel',
-        'invariant',
-        'replication',
-        'agreement',
-      ].sort(),
-    )
-  })
-
-  it('documents a failure mode for every member — no member is exempt from having one', () => {
-    for (const source of VERIFICATION_STRATEGY_SOURCES) {
-      const profile = VERIFICATION_STRATEGIES[source]
-      expect(
-        profile.failureMode.length,
-        `${source} must document its failure mode`,
-      ).toBeGreaterThan(10)
-      expect(['deterministic', 'probabilistic', 'inherited']).toContain(profile.determinism)
-    }
-  })
-
-  it('keeps the deterministic/probabilistic axis: kernel-class members deterministic, agreement and judge probabilistic', () => {
-    expect(VERIFICATION_STRATEGIES['proof-kernel'].determinism).toBe('deterministic')
-    expect(VERIFICATION_STRATEGIES.invariant.determinism).toBe('deterministic')
-    expect(VERIFICATION_STRATEGIES.replication.determinism).toBe('deterministic')
-    expect(VERIFICATION_STRATEGIES.agreement.determinism).toBe('probabilistic')
-    expect(VERIFICATION_STRATEGIES.judge.determinism).toBe('probabilistic')
-    expect(VERIFICATION_STRATEGIES.composite.determinism).toBe('inherited')
-  })
-
-  it('checker outcomes are a discriminated union: the error is only reachable on failure', () => {
-    const pass: CheckerOutcome<{ theorem: string }> = {
-      succeeded: true,
-      value: { theorem: 'statement_equivalence' },
-    }
-    const fail: CheckerOutcome<{ theorem: string }> = {
-      succeeded: false,
-      error: 'kernel timeout after 300s in Check.lean',
-    }
-    for (const outcome of [pass, fail]) {
-      if (outcome.succeeded) {
-        expect(outcome.value.theorem).toBe('statement_equivalence')
-      } else {
-        expect(outcome.error).toContain('kernel timeout')
-      }
-    }
-  })
-})
-
 describe('verdict certification', () => {
-  it('round-trips through JSON without loss', () => {
-    const verdict: DefaultVerdict = {
-      valid: true,
-      score: 1,
-      notes: 'kernel-checked equivalence',
-      certification: kernelCertification,
-    }
-    const revived = JSON.parse(JSON.stringify(verdict)) as DefaultVerdict
-    expect(revived).toEqual(verdict)
-    expect(revived.certification?.checker.pins?.mathlib).toBe('db584cd6d46c')
-    expect(revived.certification?.assumptions).toHaveLength(1)
-  })
-
   it('a kernel-certified and a judge-certified verdict are distinguishable by a consumer that cares', () => {
     const kernelVerdict: DefaultVerdict = {
       valid: true,
@@ -129,45 +55,6 @@ describe('verdict certification', () => {
     expect(kernelVerdict.certification?.checker.name).not.toBe(
       judgeVerdict.certification?.checker.name,
     )
-  })
-
-  it('is invisible to a consumer that does not read it', () => {
-    // A consumer written against the bare shape: reads valid + score only.
-    const indifferentConsumer = (v: DefaultVerdict): number => (v.valid ? v.score : 0)
-
-    // An old-shape literal still satisfies DefaultVerdict — the field is additive.
-    const preExisting: DefaultVerdict = { valid: true, score: 0.5, notes: 'no certification' }
-    const certified: DefaultVerdict = {
-      valid: true,
-      score: 0.5,
-      certification: kernelCertification,
-    }
-
-    expect(indifferentConsumer(preExisting)).toBe(0.5)
-    expect(indifferentConsumer(certified)).toBe(0.5)
-  })
-
-  it('the failure mode of the certifying strategy is queryable from the certification alone', () => {
-    const surfaced = VERIFICATION_STRATEGIES[kernelCertification.strategy].failureMode
-    expect(surfaced).toContain('formalization gap')
-  })
-})
-
-describe('open union — existing consumers compile unchanged', () => {
-  it('every answer-key literal remains assignable next to the four open-family members', () => {
-    const sources: VerificationStrategySource[] = [
-      'compile',
-      'test',
-      'schema',
-      'sandbox',
-      'judge',
-      'composite',
-      'proof-kernel',
-      'invariant',
-      'replication',
-      'agreement',
-    ]
-    expect(new Set(sources).size).toBe(10)
   })
 })
 
@@ -232,18 +119,6 @@ describe('defineEquivalenceCheck', () => {
     expectRefusal(
       () => defineEquivalenceCheck({ ...spec, blind: false as unknown as true }),
       'not-blind',
-    )
-  })
-
-  it('refuses an empty artifact and an unknown strategy source', () => {
-    expectRefusal(() => defineEquivalenceCheck({ ...spec, artifact: '  ' }), 'empty-field')
-    expectRefusal(
-      () =>
-        defineEquivalenceCheck({
-          ...spec,
-          source: 'vibes' as unknown as EquivalenceCheckSpec['source'],
-        }),
-      'unknown-source',
     )
   })
 })

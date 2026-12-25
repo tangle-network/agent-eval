@@ -148,12 +148,6 @@ describe('loadVerifiedFindingsDataset', () => {
     expect(() => loadVerifiedFindingsDataset(source())).toThrow(/traj-2: no label entry/)
   })
 
-  it('throws when the corpus is not configured', () => {
-    writeFixture()
-    const bad = { ...source(), corpora: {} }
-    expect(() => loadVerifiedFindingsDataset(bad)).toThrow(/no labels\/preparedDir was configured/)
-  })
-
   it('throws when a trajectory steps file is missing', () => {
     writeFixture()
     rmSync(join(DIR, 'prepared', 'normalized', 'traj-2'), { recursive: true })

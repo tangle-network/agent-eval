@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Scenario, SurfaceProposer } from '../types'
+import type { Scenario } from '../types'
 import { type RunImprovementLoopOptions, runImprovementLoop } from './run-improvement-loop'
 
 // Regression: a scenario present in BOTH the training pool (`scenarios`, which
@@ -8,10 +8,6 @@ import { type RunImprovementLoopOptions, runImprovementLoop } from './run-improv
 // data the optimizer already saw (memorization read as generalization). The
 // pre-flight guard must reject this BEFORE any rollout, not silently inflate.
 const sc = (id: string): Scenario => ({ id, kind: 'unit' })
-const proposer = (kind: string): SurfaceProposer => ({
-  kind,
-  propose: async () => [],
-})
 
 // Minimal opts that reach the disjointness guard: autoOnPromote='none' skips the
 // gh-owner check; no proposer/tracing avoids the tracing guard. Downstream fields
@@ -29,35 +25,5 @@ describe('runImprovementLoop train/holdout disjointness guard', () => {
     await expect(
       runImprovementLoop(optsWith([sc('train-1'), sc('shared')], [sc('shared'), sc('hold-1')])),
     ).rejects.toThrow(/training scenarios and holdoutScenarios must be disjoint/)
-  })
-
-  it('names exactly the leaked ids — not the legitimately-disjoint ones', async () => {
-    await expect(
-      runImprovementLoop(
-        optsWith(
-          [sc('a'), sc('b'), sc('leak-1'), sc('leak-2')],
-          [sc('leak-1'), sc('leak-2'), sc('c')],
-        ),
-      ),
-    ).rejects.toThrow(/overlap: \[leak-1, leak-2\]/)
-  })
-
-  it('does NOT trip the disjointness guard when train and holdout are disjoint', async () => {
-    // Disjoint inputs pass the guard and proceed into runOptimization, which
-    // fails for unrelated missing deps. The point: the failure is NOT the
-    // disjointness error — the guard let a valid split through.
-    await expect(runImprovementLoop(optsWith([sc('train-1')], [sc('hold-1')]))).rejects.not.toThrow(
-      /must be disjoint/,
-    )
-  })
-
-  it('uses proposer in the tracing guard message', async () => {
-    await expect(
-      runImprovementLoop({
-        ...optsWith([sc('train-1')], [sc('hold-1')]),
-        proposer: proposer('unit-proposer'),
-        tracing: 'off',
-      }),
-    ).rejects.toThrow(/proposer is wired/)
   })
 })

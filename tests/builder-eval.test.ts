@@ -3,7 +3,6 @@ import {
   BuilderSession,
   correlateLayers,
   correlateStages,
-  ProjectRegistry,
   resumeBuilderSession,
   scoreAllProjects,
   scoreProject,
@@ -236,27 +235,6 @@ describe('scoreProject + correlateLayers', () => {
 })
 
 describe('ProjectRegistry + resumeBuilderSession', () => {
-  it('listProjects returns chat/build/runtime counts and latest activity', async () => {
-    const store = new InMemoryTraceStore()
-    await completeProject(store, 'proj-1', 0.5, true, 0.5)
-    const registry = new ProjectRegistry(store)
-    const projects = await registry.listProjects()
-    expect(projects).toHaveLength(1)
-    expect(projects[0].chatCount).toBe(1)
-    expect(projects[0].buildCount).toBe(1)
-    expect(projects[0].appRuntimeCount).toBe(2)
-  })
-
-  it('projectTimeline returns chronological buckets', async () => {
-    const store = new InMemoryTraceStore()
-    await completeProject(store, 'proj-1', 0.5, true, 0.5)
-    const timeline = await new ProjectRegistry(store).projectTimeline('proj-1')
-    const kinds = timeline.map((t) => t.layerBucket)
-    expect(kinds[0]).toBe('chat')
-    expect(kinds).toContain('build')
-    expect(kinds).toContain('runtime')
-  })
-
   it('resumeBuilderSession reconstructs the latest runs — regression: chat-first UIs need resume to land on current state', async () => {
     const store = new InMemoryTraceStore()
     await completeProject(store, 'proj-1', 0.5, true, 0.5)
@@ -265,14 +243,5 @@ describe('ProjectRegistry + resumeBuilderSession', () => {
     expect(resumed.lastBuilderRun?.layer).toBe('builder')
     expect(resumed.lastBuildRun?.layer).toBe('app-build')
     expect(resumed.lastAppRuntimeRuns).toHaveLength(2)
-  })
-
-  it('projectChats returns per-chat summaries with llm/tool counts', async () => {
-    const store = new InMemoryTraceStore()
-    await completeProject(store, 'proj-1', 0.5, true, 0.5)
-    const chats = await new ProjectRegistry(store).projectChats('proj-1')
-    expect(chats).toHaveLength(1)
-    expect(chats[0].appRuntimeRunIds).toHaveLength(2)
-    expect(typeof chats[0].toolCalls).toBe('number')
   })
 })

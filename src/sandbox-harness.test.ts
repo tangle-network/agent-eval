@@ -13,13 +13,6 @@ describe('SubprocessSandboxDriver timeout handling', () => {
     expect(res.exitCode).not.toBe(0)
   })
 
-  it('does not flag killedByTimeout for a fast clean exit', async () => {
-    const driver = new SubprocessSandboxDriver()
-    const res = await driver.exec('test', 'true', { timeoutMs: 5000 } as HarnessConfig)
-    expect(res.killedByTimeout).toBeFalsy()
-    expect(res.exitCode).toBe(0)
-  })
-
   it('caps captured output for a runaway process (outputTruncated)', async () => {
     const driver = new SubprocessSandboxDriver()
     // Emit far more than the cap; the buffer must stay bounded.

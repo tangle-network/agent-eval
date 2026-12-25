@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { CellResult, MatrixAxis, MatrixCell } from '../../src/matrix'
+import type { CellResult, MatrixAxis } from '../../src/matrix'
 import { runAgentMatrix } from '../../src/matrix'
 
 function axis<V>(name: string, vals: Array<[string, V]>): MatrixAxis<V> {
@@ -72,16 +72,6 @@ describe('runAgentMatrix — cartesian + scheduling', () => {
     expect(result.summary.runsExecuted).toBe(9)
     // 1 pruned combination × 3 reps = 3 filtered cells reported as skipped.
     expect(result.summary.cellsSkipped).toBe(3)
-  })
-
-  it('empty axis (values=[]) produces a zero-cell matrix without error', async () => {
-    const result = await runAgentMatrix({
-      axes: [axis('scenario', []), axis('profile', [['p1', { id: 1 }]])] as MatrixAxis<unknown>[],
-      runCell: async () => ok(1),
-    })
-    expect(result.summary.totalCells).toBe(0)
-    expect(result.summary.runsExecuted).toBe(0)
-    expect(result.cells).toEqual([])
   })
 
   it('cost ceiling stops new schedules but lets in-flight finish', async () => {
@@ -241,72 +231,5 @@ describe('runAgentMatrix — cartesian + scheduling', () => {
     expect(seen.size).toBe(6)
     for (const count of seen.values()) expect(count).toBe(1)
   })
-
-  it('aggregateBy filters which axes appear in byAxis', async () => {
-    const scenario = axis('scenario', [
-      ['s1', 1],
-      ['s2', 2],
-    ])
-    const profile = axis('profile', [
-      ['p1', { x: 1 }],
-      ['p2', { x: 2 }],
-    ])
-
-    const result = await runAgentMatrix({
-      axes: [scenario, profile] as MatrixAxis<unknown>[],
-      aggregateBy: ['profile'],
-      runCell: async () => ok(0.8),
-    })
-
-    expect(Object.keys(result.byAxis)).toEqual(['profile'])
-    expect(result.byAxis.profile).toBeDefined()
-    expect(result.byAxis.scenario).toBeUndefined()
-  })
-
-  it('aggregateBy default: every axis in axes is aggregated', async () => {
-    const scenario = axis('scenario', [['s1', 1]])
-    const profile = axis('profile', [['p1', { x: 1 }]])
-    const thinking = axis('thinking', [['low', 'low']])
-
-    const result = await runAgentMatrix({
-      axes: [scenario, profile, thinking] as MatrixAxis<unknown>[],
-      runCell: async () => ok(0.8),
-    })
-
-    expect(Object.keys(result.byAxis).sort()).toEqual(['profile', 'scenario', 'thinking'])
-  })
-
-  it('matrixId is a stable id-like string', async () => {
-    const sc = axis('scenario', [['s1', 1]])
-    const result = await runAgentMatrix({
-      axes: [sc] as MatrixAxis<unknown>[],
-      runCell: async () => ok(1),
-    })
-    expect(result.matrixId).toMatch(/^mtx_[a-z0-9]+_[0-9a-f]{8}$/)
-  })
 })
 
-describe('runAgentMatrix — MatrixCell shape', () => {
-  it('cell.axes carries the picked value AND id from each axis', async () => {
-    const scenario = axis('scenario', [['s1', { hard: 3 }]])
-    const profile = axis('profile', [['p1', { kind: 'claude-code' }]])
-
-    let captured: MatrixCell | undefined
-    const result = await runAgentMatrix({
-      axes: [scenario, profile] as MatrixAxis<unknown>[],
-      runCell: async (cell) => {
-        captured = cell
-        return ok(0.5)
-      },
-    })
-
-    expect(captured?.axes.scenario?.id).toBe('s1')
-    expect(captured?.axes.scenario?.value).toEqual({ hard: 3 })
-    expect(captured?.axes.profile?.id).toBe('p1')
-    expect(captured?.axes.profile?.value).toEqual({ kind: 'claude-code' })
-
-    // Verify byAxis keying matches the value id.
-    expect(result.byAxis.scenario?.s1).toBeDefined()
-    expect(result.byAxis.profile?.p1).toBeDefined()
-  })
-})

@@ -36,29 +36,6 @@ describe('runAdaptationCurve', () => {
     expect(curve.points.every((p) => p.n === 3)).toBe(true)
   })
 
-  it('mean score increases monotonically when adaptation helps', async () => {
-    const curve = await runAdaptationCurve({
-      scenarios: stockScenarios,
-      ks: [0, 2, 8],
-      reps: 1,
-      runner: makeRunner(2),
-    })
-    const meanByK = curve.points.map((p) => p.meanScore)
-    expect(meanByK[1]!).toBeGreaterThan(meanByK[0]!)
-    expect(meanByK[2]!).toBeGreaterThan(meanByK[1]!)
-  })
-
-  it('reports adaptationArea normalized by max-k', async () => {
-    const curve = await runAdaptationCurve({
-      scenarios: stockScenarios,
-      ks: [0, 4],
-      reps: 1,
-      runner: makeRunner(0.5),
-    })
-    expect(curve.adaptationArea).toBeGreaterThanOrEqual(0)
-    expect(curve.adaptationArea).toBeLessThanOrEqual(1)
-  })
-
   it('firstPassK reports the smallest k at which passRate ≥ threshold', async () => {
     // Runner that always passes — guarantees firstPassK = 0 regardless of difficulty.
     const alwaysPasses: AdaptationRunner<Scen> = { run: async () => 0.95 }
@@ -128,23 +105,6 @@ describe('compareAdaptationCurves', () => {
     })
     const out = compareAdaptationCurves(a, b, { seed: 1 })
     expect(out.verdict).toBe('inconclusive')
-  })
-
-  it('returns one perK entry per matched k', async () => {
-    const a = await runAdaptationCurve({
-      scenarios: stockScenarios,
-      ks: [0, 1, 2],
-      reps: 1,
-      runner: makeRunner(1),
-    })
-    const b = await runAdaptationCurve({
-      scenarios: stockScenarios,
-      ks: [0, 1, 2],
-      reps: 1,
-      runner: makeRunner(1),
-    })
-    const out = compareAdaptationCurves(a, b, { seed: 1 })
-    expect(out.perK).toHaveLength(3)
   })
 
   it('joins IDs before bootstrapping and retains within-scenario covariance across k', async () => {

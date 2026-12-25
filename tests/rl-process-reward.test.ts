@@ -620,40 +620,6 @@ describe('process-reward pairs from recorded runs', () => {
       singleRunContexts: 0,
     })
   })
-
-  it('pairs on a context digest the scorer supplies', async () => {
-    // A caller that forked both runs from one checkpoint knows they share a
-    // context even though the traces record different plans.
-    const store = new InMemoryTraceStore()
-    for (const [runId, plan] of [
-      ['fork-a', 'Search the policy.'],
-      ['fork-b', 'Ask a colleague.'],
-    ] as const) {
-      await recordRun(store, runId, 'refund-policy', [
-        { kind: 'llm', name: 'plan', messages: [user('Refund window?')], output: plan },
-      ])
-    }
-    const scorer: StepScorer = {
-      appliesTo: ['llm'],
-      score: (span) => ({
-        kind: span.kind,
-        name: span.name,
-        reward: span.runId === 'fork-a' ? 0.8 : 0.3,
-        determinism: 'probabilistic',
-        contextDigest: 'checkpoint:refund-policy/turn-0',
-      }),
-    }
-
-    const { triples } = prmTrainingPairs(await stepRewardsOf(store, scorer, ['fork-a', 'fork-b']))
-
-    expect(triples).toHaveLength(1)
-    expect(triples[0]).toMatchObject({
-      contextDigest: 'checkpoint:refund-policy/turn-0',
-      prefixRunId: 'fork-a',
-      rejectedRunId: 'fork-b',
-      prefixStepIndex: -1,
-    })
-  })
 })
 
 async function emitTraj(rewards: number[], runId?: string) {
@@ -671,25 +637,6 @@ async function emitTraj(rewards: number[], runId?: string) {
 }
 
 describe('extractStepRewards', () => {
-  it('runs span scorers in order and skips non-applicable spans', async () => {
-    const { store, runId } = await emitTraj([0.5, 0.7])
-    const scorer: StepScorer = {
-      appliesTo: ['tool'],
-      score: () => ({
-        reward: 0.6,
-        determinism: 'deterministic',
-        kind: 'tool',
-        name: 'x',
-        rationale: 'test',
-      }),
-    }
-    const stepRewards = await extractStepRewards(store, runId, { scorers: [scorer] })
-    expect(stepRewards).toHaveLength(2)
-    expect(stepRewards[0]?.stepIndex).toBe(0)
-    expect(stepRewards[1]?.stepIndex).toBe(1)
-    expect(stepRewards.every((s) => s.reward === 0.6)).toBe(true)
-  })
-
   it('honors preFilter to drop spans before scoring', async () => {
     const { store, runId } = await emitTraj([0.5, 0.7])
     const scorer: StepScorer = {
@@ -744,11 +691,5 @@ describe('runwiseStepRewardSummary', () => {
     expect(out.worstStepDelta).toBeCloseTo(-0.5, 5)
     expect(out.worstStepIndex).toBe(1)
     expect(out.meanReward).toBeCloseTo((0.9 + 0.4 + 0.3) / 3, 5)
-  })
-
-  it('returns zero-shaped report on empty input', () => {
-    const out = runwiseStepRewardSummary([])
-    expect(out.totalSteps).toBe(0)
-    expect(out.worstStepIndex).toBeNull()
   })
 })

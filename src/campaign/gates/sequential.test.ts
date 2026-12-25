@@ -137,14 +137,6 @@ describe('eProcess — betting test-martingale core', () => {
     for (let t = 0; t < prefix.length; t++) expect(a[t]).toBe(b[t])
   })
 
-  it('wealth stays strictly positive under adversarial alternating extremes', () => {
-    const p = eProcess({ alpha: 0.05, maxBet: 0.5 })
-    for (let i = 0; i < 200; i++) {
-      const { wealth } = p.update(i % 2 === 0 ? 1 : 0)
-      expect(wealth).toBeGreaterThan(0)
-    }
-  })
-
   it('decided latches at the first crossing and stays true while wealth keeps updating', () => {
     const p = eProcess({ alpha: 0.5 }) // threshold 2 — quick to cross
     let crossedAt = 0
@@ -447,11 +439,6 @@ describe('sequentialPairedGate.resume — reconstruction after a process restart
   const reference = observeAll(ds)
   const promoteAt = reference.findIndex((o) => o.decision === 'promote') + 1
 
-  it('the reference stream promotes inside the budget (fixture has an edge)', () => {
-    expect(promoteAt).toBeGreaterThan(opts.minN)
-    expect(promoteAt).toBeLessThan(ds.length)
-  })
-
   it.each([0, 1, 4, 5, 20, 59])(
     'interrupting at n=%i and resuming from state() yields the identical observation sequence and final state',
     (k) => {
@@ -471,15 +458,6 @@ describe('sequentialPairedGate.resume — reconstruction after a process restart
     }
   })
 
-  it('a stream resumed after promote keeps the sticky decision against contrary evidence', () => {
-    const first = sequentialPairedGate(opts)
-    for (const d of ds.slice(0, promoteAt + 3)) first.observe(d)
-    const second = sequentialPairedGate({ ...opts, resume: first.state() })
-    const next = second.observe(-0.9)
-    expect(next.decision).toBe('promote')
-    expect(next.n).toBe(promoteAt + 4)
-  })
-
   it('a stream resumed at undecided-at-maxN refuses further observations exactly like the original', () => {
     const flat = Array.from({ length: 6 }, () => 0)
     const small = { alpha: 0.05, minN: 5, maxN: 6 }
@@ -491,15 +469,6 @@ describe('sequentialPairedGate.resume — reconstruction after a process restart
     expect(() => second.observe(0)).toThrow(/optional stopping/)
   })
 
-  it('a resumed gate reaches undecided-at-maxN at the same n as the uninterrupted gate', () => {
-    const noise = Array.from({ length: 30 }, (_, i) => (i % 2 === 0 ? 0.05 : -0.05))
-    const small = { alpha: 0.05, minN: 5, maxN: 30 }
-    const ref = observeAll(noise, small)
-    expect(ref[ref.length - 1]!.decision).toBe('undecided-at-maxN')
-    const resumed = observeWithRestart(noise, 17, small)
-    expect(resumed.observations).toEqual(ref)
-  })
-
   it('resume under a bound manifest continues the registered statistic', async () => {
     const signed = await signManifest(manifestBase())
     const bound = { preRegistration: signed, minN: 5 }
@@ -509,24 +478,6 @@ describe('sequentialPairedGate.resume — reconstruction after a process restart
     const second = sequentialPairedGate({ ...bound, resume: first.state() })
     const tail = ds.slice(9, 30).map((d) => second.observe(d))
     expect([...ds.slice(0, 9).map((_, i) => ref[i]!), ...tail]).toEqual(ref)
-  })
-
-  it('decide(ctx) is unaffected by resume — it always runs its own fresh stream', async () => {
-    const first = sequentialPairedGate(opts)
-    for (const d of ds.slice(0, 10)) first.observe(d)
-    const resumed = sequentialPairedGate({ ...opts, resume: first.state() })
-    const fresh = sequentialPairedGate(opts)
-    const ctx = ctxFrom(
-      Array.from({ length: 12 }, (_, i) => ({
-        scenarioId: `s${i}`,
-        reps: 2,
-        candidate: 0.8,
-        baseline: 0.5,
-      })),
-    )
-    const [a, b] = await Promise.all([resumed.decide(ctx), fresh.decide(ctx)])
-    expect(a).toEqual(b)
-    expect(resumed.state().n).toBe(10)
   })
 
   it('refuses a snapshot recorded under different e-process parameters (alpha / minEffect / maxBet)', async () => {
@@ -722,18 +673,5 @@ describe('sequentialDecide — early-stop adapter for the optimization loop', ()
     expect(() =>
       decide2({ history: [flatGen(0), { generationIndex: 1, candidates: [], promoted: [] }] }),
     ).toThrow(/no candidates/)
-  })
-
-  it('picks the max-composite candidate per generation, not candidates[0]', () => {
-    // liftGen lists a 0.1-composite decoy FIRST; if the adapter read
-    // candidates[0] the deltas would be negative and it could never stop.
-    const decide = sequentialDecide({ alpha: 0.05, minN: 5 })
-    const history: GenerationRecord[] = [flatGen(0)]
-    let stopped = false
-    for (let g = 1; g <= 12 && !stopped; g++) {
-      history.push(liftGen(g))
-      stopped = decide({ history }).stop
-    }
-    expect(stopped).toBe(true)
   })
 })

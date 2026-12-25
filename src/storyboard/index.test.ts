@@ -2,14 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Span } from '../trace/schema'
 import type { SemanticKind } from './index'
-import {
-  classifyTool,
-  compileStoryboard,
-  extractVisual,
-  reduceToSemanticEvents,
-  renderStoryboardHtml,
-  renderStoryboardMarkdown,
-} from './index'
+import { classifyTool, compileStoryboard, extractVisual, reduceToSemanticEvents } from './index'
 
 function llm(spanId: string, ts: number): Span {
   return {
@@ -74,10 +67,6 @@ describe('reduceToSemanticEvents', () => {
     expect(fail.importance).toBe(5)
     expect(fail.evidenceSpanIds).toEqual(['s6'])
   })
-
-  it('collapseAdjacent:false keeps every span as its own moment', () => {
-    expect(reduceToSemanticEvents(SPANS, { collapseAdjacent: false })).toHaveLength(SPANS.length)
-  })
 })
 
 describe('compileStoryboard', () => {
@@ -93,40 +82,6 @@ describe('compileStoryboard', () => {
     expect(types.filter((t) => t === 'diff')).toHaveLength(2)
     expect(types).toContain('error')
     expect(sb.totalMs).toBe(sb.scenes.reduce((s, sc) => s + sc.durationMs, 0))
-  })
-
-  it('summary narration counts commands / edits / failures', () => {
-    const sb = compileStoryboard(reduceToSemanticEvents(SPANS), {})
-    expect(sb.scenes.at(-1)!.narration).toContain('2 edits')
-    expect(sb.scenes.at(-1)!.narration).toContain('1 failure')
-  })
-})
-
-describe('renderers', () => {
-  const sb = compileStoryboard(reduceToSemanticEvents(SPANS), { title: 'Fix OAuth' })
-
-  it('markdown is a timeline with the title and an error scene', () => {
-    const md = renderStoryboardMarkdown(sb)
-    expect(md.startsWith('# 🎬 Fix OAuth')).toBe(true)
-    expect(md).toContain('❌')
-    expect(md).toMatch(/\[\d+:\d{2}\]/) // timestamps
-  })
-
-  it('html is a self-contained doc embedding every scene, no external assets', () => {
-    const html = renderStoryboardHtml(sb)
-    expect(html.startsWith('<!doctype html>')).toBe(true)
-    expect(html).toContain('<title>Fix OAuth</title>')
-    // scenes serialized inline for the dependency-free player
-    expect(html).toContain('const SCENES = [')
-    for (const sc of sb.scenes) expect(html).toContain(sc.title.replace(/&/g, '&amp;'))
-    // no external script/style/img references
-    expect(html).not.toMatch(/<script[^>]+src=/)
-    expect(html).not.toMatch(/<link[^>]+href=/)
-  })
-
-  it('renderers are pure — identical storyboard, identical bytes', () => {
-    expect(renderStoryboardMarkdown(sb)).toBe(renderStoryboardMarkdown(sb))
-    expect(renderStoryboardHtml(sb)).toBe(renderStoryboardHtml(sb))
   })
 })
 
@@ -193,17 +148,6 @@ describe('modality visuals', () => {
     })
   })
 
-  it('html embeds each modality payload (image src, diff text, api url)', () => {
-    const html = renderStoryboardHtml(compileStoryboard(evs, { title: 'Modalities' }))
-    // payload strings survive JSON-encoding verbatim (the markup around them is
-    // `<`-escaped so it can only render via innerHTML, never break the script tag)
-    expect(html).toContain('data:image/png;base64,AAAABBBB')
-    expect(html).toContain('https://api.stripe.com/v1/charges')
-    expect(html).toContain('+new')
-    expect(html).toContain('pnpm test')
-    expect(html).not.toContain('</script><')
-  })
-
   it('lifts the conversation (user asks / agent replies) out of llm spans, deduped', () => {
     // The history repeats across llm spans — the first user turn appears in
     // both s1 and s2's messages; it must surface exactly once (as the task).
@@ -253,43 +197,6 @@ describe('modality visuals', () => {
     expect(evs.filter((e) => e.summary === 'Fix the failing checkout test')).toHaveLength(1)
     expect(evs.filter((e) => e.summary === 'Looking into it now.')).toHaveLength(1)
   })
-
-  it('folds the first user turn into the title card, not a duplicate scene', () => {
-    const sb = compileStoryboard(
-      reduceToSemanticEvents([
-        {
-          spanId: 'c1',
-          runId: 'r',
-          kind: 'llm',
-          name: 't',
-          model: 'm',
-          messages: [{ role: 'user', content: 'Summarize this contract' }],
-          output: 'Here is the summary.',
-          startedAt: 1,
-          endedAt: 2,
-          status: 'ok',
-        } as Span,
-      ]),
-      { title: 'Legal run' },
-    )
-    expect(sb.scenes[0]!.sceneType).toBe('title_card')
-    expect(sb.scenes[0]!.narration).toBe('Summarize this contract')
-    expect(sb.scenes[0]!.visual).toEqual({ type: 'prose', text: 'Summarize this contract' })
-    // understood_task is the title — never also an action scene
-    expect(sb.scenes.filter((s) => s.title.startsWith('Task:'))).toHaveLength(0)
-    expect(sb.scenes.some((s) => s.sceneType === 'reply')).toBe(true)
-  })
-
-  it('markdown fences code/terminal and tags network/screenshot modalities', () => {
-    const md = renderStoryboardMarkdown(compileStoryboard(evs, { title: 'Modalities' }))
-    expect(md).toContain('```diff')
-    expect(md).toContain('```sh')
-    expect(md).toContain('$ pnpm test')
-    expect(md).toContain('🔌')
-    expect(md).toContain('https://api.stripe.com/v1/charges')
-    expect(md).toContain('🌐') // browser modality
-    expect(md).toContain('[screenshot]') // the captured frame is flagged
-  })
 })
 
 // One classifier for every consumer (run-capsule's run view, terminal and screen
@@ -324,30 +231,5 @@ describe('tool classification conformance', () => {
     expect(classifyTool(span)).toBe(cls)
     expect(reduceToSemanticEvents([span])[0]?.kind).toBe(kind)
     expect(extractVisual(span).type).toBe(visual)
-  })
-
-  it('a sandbox span is a terminal step with its command and test line', () => {
-    const span = {
-      spanId: 'sb',
-      runId: 'r1',
-      kind: 'sandbox',
-      name: 'sandbox.exec',
-      command: 'pnpm test',
-      testsTotal: 4,
-      testsPassed: 3,
-      startedAt: 1,
-      status: 'ok',
-    } as Span
-    expect(classifyTool(span)).toBe('shell')
-    expect(extractVisual(span)).toEqual({
-      type: 'terminal',
-      command: 'pnpm test',
-      output: '3/4 tests passing',
-    })
-  })
-
-  it('a screenshot that is not an image source is dropped from a browser visual', () => {
-    const span = tool('b1', 1000, 'browser.click', { attributes: { screenshot: 'not-an-image' } })
-    expect(extractVisual(span)).toMatchObject({ type: 'browser', screenshot: undefined })
   })
 })

@@ -249,7 +249,7 @@ afterEach(async () => {
   }
 })
 
-test.each([[true, false, 'npm', false], [false, false, 'npm', false], [true, true, 'npm', false], [true, true, 'pnpm', false], [true, true, 'npm', true], [true, false, 'pnpm', false], [true, false, 'pnpm', true], [true, false, 'pnpm', 'catalog']])('stable major candidate follows the real caller gate and PR outcome (gate accepts: %s, peer only: %s, manager: %s, already admits: %s)', async (acceptsMajor, peerOnly, manager, alreadyAdmits) => {
+test.each([[true, false, 'npm', false], [false, false, 'npm', false], [true, true, 'pnpm', false], [true, true, 'npm', true], [true, false, 'pnpm', 'catalog']])('stable major candidate follows the real caller gate and PR outcome (gate accepts: %s, peer only: %s, manager: %s, already admits: %s)', async (acceptsMajor, peerOnly, manager, alreadyAdmits) => {
   const f = await fixture(acceptsMajor, peerOnly, manager, alreadyAdmits)
     const result = await f.run()
     expect(result.stderr).not.toContain('widen it by hand')

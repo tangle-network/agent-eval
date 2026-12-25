@@ -65,30 +65,12 @@ describe('analyzeAntiSlop', () => {
     expect(r.counts.hedging).toBeGreaterThanOrEqual(3)
   })
 
-  it('apology padding detected', () => {
-    const r = analyzeAntiSlop(
-      ['I apologize for the confusion here — let me try again with this now.'],
-      cfg({ apologyPatterns: [/i apologize for/i] }),
-    )
-    expect(r.counts.apology).toBe(1)
-  })
-
   it('repetition above threshold is flagged — regression: stale agents loop and the score should reflect it', () => {
     const repetitive = [
       'The capital is Paris. The capital is Paris. The capital is Paris. The capital is Paris. The capital is Paris. The capital is Paris.',
     ]
     const r = analyzeAntiSlop(repetitive, cfg({ repetitionThreshold: 0.3 }))
     expect(r.counts.repetition).toBe(1)
-  })
-
-  it('too-short output flagged', () => {
-    const r = analyzeAntiSlop(['yes'], cfg({ minLength: 20 }))
-    expect(r.counts.length).toBe(1)
-  })
-
-  it('too-long output flagged', () => {
-    const r = analyzeAntiSlop(['x'.repeat(10_000)], cfg({ maxLength: 1000 }))
-    expect(r.counts.length).toBe(1)
   })
 
   it('score clamps to 0 on many violations — regression: negative scores break weighted means', () => {

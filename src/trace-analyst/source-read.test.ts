@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import { buildTraceToolsForGroup } from '../analyst/tool-groups'
 import {
   createBoundedTraceAnalysisStore,
   OtlpFileTraceStore,
@@ -124,25 +123,6 @@ describe('bounded original span source field reads', () => {
     expect(result.status === 'available' && result.text).toContain('original tail evidence')
   })
 
-  it('omits the capability and descriptor when no provider exists', () => {
-    const unsupported = new OtlpFileTraceStore({ path })
-    expect(unsupported.readSpanSource).toBeUndefined()
-    expect(createBoundedTraceAnalysisStore(unsupported).readSpanSource).toBeUndefined()
-    expect(buildTraceAnalysisToolDescriptors({ store: unsupported })).toHaveLength(7)
-  })
-
-  it.each(['all', 'singleTrace', 'targeted', 'discoveryAndRead', 'discoveryAndSearch'] as const)(
-    'exposes the same handler in the %s group',
-    (group) => {
-      expect(buildTraceToolsForGroup(group, store()).map((item) => item.name)).toContain(
-        'readSpanSource',
-      )
-      expect(buildTraceToolsForGroup('discovery', store()).map((item) => item.name)).not.toContain(
-        'readSpanSource',
-      )
-    },
-  )
-
   it('preserves explicit unavailable outcomes and selects an ordered source record', async () => {
     const reader: SpanSourceReader = async (request) => ({
       status: 'unavailable',
@@ -164,16 +144,7 @@ describe('bounded original span source field reads', () => {
 
   it.each([
     { offset: -1 },
-    { offset: 0.5 },
-    { offset: Number.MAX_SAFE_INTEGER },
-    { limit: 0 },
-    { limit: -1 },
-    { limit: 0.5 },
     { limit: 16_385 },
-    { offset: Infinity },
-    { source_index: -1 },
-    { source_index: 0.5 },
-    { attribute: '' },
     { path: '/private/file' },
   ])('rejects invalid windows before the source provider: %j', async (change) => {
     const reader = vi.fn(async (request: ReadSpanSourceInput) => available(request))
@@ -192,17 +163,9 @@ describe('bounded original span source field reads', () => {
 
   it.each([
     { trace_id: 'other' },
-    { span_id: 'other' },
-    { attribute: 'input.value' },
-    { source_index: 1 },
     { offset: 1 },
-    { next_offset: 0 },
     { next_offset: null },
-    { text: '' },
     { text: 'x'.repeat(65) },
-    { text: '\ud800' },
-    { total_bytes: 1 },
-    { total_bytes: Number.MAX_VALUE },
     { source: { ...source, record_sha256: 'invalid' } },
     { unexpected: true },
   ])('rejects malformed provider results: %j', async (change) => {

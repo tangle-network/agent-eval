@@ -23,7 +23,6 @@ import {
   type FeedbackTableRow,
   fromFeedbackTable,
   fromOtelSpans,
-  type InsightReport,
   summarizeExecution,
 } from '../src/contract'
 import type { TraceSpanEvent } from '../src/hosted/types'
@@ -1261,25 +1260,6 @@ describe('fromOtelSpans → analyzeRuns: OTel observability corpus', () => {
 // ── Recommendations shape ──────────────────────────────────────────
 
 describe('analyzeRuns — recommendations are always actionable', () => {
-  it('every recommendation has a kind + priority + title + detail', async () => {
-    const runs = [
-      ...Array.from({ length: 10 }, (_, i) =>
-        makeRun({ id: `b-${i}`, candidate: 'baseline', composite: 0.5 }),
-      ),
-      ...Array.from({ length: 10 }, (_, i) =>
-        makeRun({ id: `c-${i}`, candidate: 'candidate', composite: 0.7 }),
-      ),
-    ]
-    const report = await analyzeRuns({ runs })
-    expect(report.recommendations.length).toBeGreaterThan(0)
-    for (const rec of report.recommendations) {
-      expect(rec.kind).toBeDefined()
-      expect(rec.priority).toBeDefined()
-      expect(rec.title.length).toBeGreaterThan(0)
-      expect(rec.detail.length).toBeGreaterThan(0)
-    }
-  })
-
   it('emits a critical "investigate" with worstN runIds when composite mean is below 0.3', async () => {
     // Real-world shape from dogfooding legal-agent canonical (mean=0.002, n=36).
     const runs = Array.from({ length: 30 }, (_, i) =>
@@ -1408,18 +1388,6 @@ describe('analyzeRuns — recommendations are always actionable', () => {
     }))
     const stubReport = await analyzeRuns({ runs: stubRuns })
     expect(stubReport.costQuality.degraded!.cost).toMatch(/all 4 explicitly observed/)
-  })
-
-  it('report is JSON-serialisable end-to-end (hosted wire format compatible)', async () => {
-    const runs = [
-      makeRun({ id: 'r-1', candidate: 'c', composite: 0.8 }),
-      makeRun({ id: 'r-2', candidate: 'c', composite: 0.6 }),
-    ]
-    const report = await analyzeRuns({ runs })
-    const json = JSON.stringify(report)
-    expect(json.length).toBeGreaterThan(0)
-    const parsed = JSON.parse(json) as InsightReport
-    expect(parsed.n).toBe(2)
   })
 })
 

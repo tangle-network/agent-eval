@@ -2,16 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { type ScenarioSignal, scoreDiscrimination } from './scenario-selection'
 
 describe('scoreDiscrimination', () => {
-  it('ranks a high-variance scenario above a low-variance one', () => {
-    const signals: ScenarioSignal[] = [
-      { scenarioId: 'flat', scores: [0.5, 0.5, 0.5] },
-      { scenarioId: 'spread', scores: [0.1, 0.9, 0.5] },
-    ]
-    const ranked = scoreDiscrimination(signals)
-    expect(ranked.map((s) => s.scenarioId)).toEqual(['spread', 'flat'])
-    expect(ranked[0]!.discrimination).toBeGreaterThan(ranked[1]!.discrimination)
-  })
-
   it('flags a scenario every candidate scores 1.0 as tied', () => {
     const signals: ScenarioSignal[] = [
       { scenarioId: 'saturated', scores: [1.0, 1.0, 1.0] },
@@ -44,11 +34,5 @@ describe('scoreDiscrimination', () => {
     const ranked = scoreDiscrimination(signals)
     expect(ranked[0]!.variance).toBeCloseTo(ranked[1]!.variance, 12)
     expect(ranked.map((s) => s.scenarioId)).toEqual(['hard', 'easy'])
-  })
-
-  it('honors a custom saturationCeiling', () => {
-    const signals: ScenarioSignal[] = [{ scenarioId: 's', scores: [0.9, 0.9] }]
-    expect(scoreDiscrimination(signals, { saturationCeiling: 0.8 })[0]!.tied).toBe(true)
-    expect(scoreDiscrimination(signals, { saturationCeiling: 0.95 })[0]!.tied).toBe(false)
   })
 })

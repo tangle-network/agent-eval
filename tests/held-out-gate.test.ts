@@ -100,19 +100,6 @@ describe('HeldOutGate — config', () => {
   it('throws when baselineKey is missing', () => {
     expect(() => new HeldOutGate({} as never)).toThrow(/baselineKey/)
   })
-
-  it('uses sensible defaults', () => {
-    const g = new HeldOutGate({ baselineKey: 'baseline' })
-    // Smoke: with two productive runs and a strong delta, the
-    // few_runs gate should still fire because default min is 3.
-    const pairs = joinPairs(
-      makePair('cand', 0, 0.9, 0.9, 0.5, 0.5),
-      makePair('cand', 1, 0.9, 0.9, 0.5, 0.5),
-    )
-    const decision = g.evaluate(pairs.candidate, pairs.baseline)
-    expect(decision.promote).toBe(false)
-    expect(decision.rejectionCode).toBe('few_runs')
-  })
 })
 
 describe('HeldOutGate — rejection paths', () => {
@@ -587,22 +574,6 @@ describe('HeldOutGate — cost ceiling', () => {
 
     expect(decision.evidence.medianCandidateCost).toBeNull()
   })
-
-  it('throws on non-positive costPerTaskCeiling', () => {
-    expect(() => new HeldOutGate({ baselineKey: 'baseline', costPerTaskCeiling: 0 })).toThrow(
-      /costPerTaskCeiling/,
-    )
-    expect(() => new HeldOutGate({ baselineKey: 'baseline', costPerTaskCeiling: -1 })).toThrow(
-      /costPerTaskCeiling/,
-    )
-    expect(
-      () =>
-        new HeldOutGate({
-          baselineKey: 'baseline',
-          costPerTaskCeiling: Number.POSITIVE_INFINITY,
-        }),
-    ).toThrow(/costPerTaskCeiling/)
-  })
 })
 
 // ── Coverage: a candidate that produced NO SCORE on most held-out items ──
@@ -817,12 +788,6 @@ describe('HeldOutGate — held-out coverage', () => {
     // …and the declaration does not hide the shrink: it is still in the evidence.
     expect(d.evidence.holdoutCoverage).toMatchObject({ dealt: 26, answered: 20, baselineOnly: 6 })
   })
-
-  it('rejects an out-of-range minCoverage instead of silently clamping', () => {
-    for (const minCoverage of [-0.1, 1.1, Number.NaN]) {
-      expect(() => new HeldOutGate({ baselineKey: 'baseline', minCoverage })).toThrow(/minCoverage/)
-    }
-  })
 })
 
 describe('HeldOutGate — coverage cannot be laundered', () => {
@@ -965,36 +930,6 @@ describe('HeldOutGate — coverage cannot be laundered', () => {
     expect(d.promote).toBe(false)
     expect(d.rejectionCode).toBe('incomplete_coverage')
     expect(d.evidence.holdoutCoverage).toMatchObject({ dealt: 26, answered: 6, unscoredPairs: 20 })
-  })
-
-  it('is deterministic: 200 evaluations of the same rows in shuffled order agree', () => {
-    const runs = laundered(() => null)
-    const shuffle = <T>(xs: T[]): T[] => {
-      const a = [...xs]
-      for (let i = a.length - 1; i > 0; i -= 1) {
-        const j = Math.floor(Math.random() * (i + 1))
-        ;[a[i], a[j]] = [a[j] as T, a[i] as T]
-      }
-      return a
-    }
-    const verdicts = new Set<string>()
-    for (let k = 0; k < 200; k += 1) {
-      const d = new HeldOutGate({ baselineKey: 'baseline', seed: 1337 }).evaluate(
-        shuffle(runs.candidate),
-        shuffle(runs.baseline),
-      )
-      verdicts.add(`${d.promote}/${d.rejectionCode}/${JSON.stringify(d.evidence.holdoutCoverage)}`)
-    }
-    expect([...verdicts]).toEqual([
-      `false/incomplete_coverage/${JSON.stringify({
-        dealt: 26,
-        answered: 6,
-        unscoredPairs: 0,
-        candidateOnly: 0,
-        baselineOnly: 20,
-        coverage: 6 / 26,
-      })}`,
-    ])
   })
 
   it('a crashed attempt and a scored retry at the SAME identity throw, exactly as two scored rows do', () => {

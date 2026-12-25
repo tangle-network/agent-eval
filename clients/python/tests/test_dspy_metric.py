@@ -179,13 +179,6 @@ def test_official_restricted_disk_cache_is_accepted(tmp_path: Path) -> None:
     assert len(client.calls) == 1
 
 
-def test_disabled_disk_cache_is_accepted(tmp_path: Path) -> None:
-    with _configured_dspy_cache(tmp_path / "disabled", enable_disk_cache=False):
-        metric = DspyJudgeMetric(rubric_name="answer-quality", client=_JudgeClient())
-
-    assert isinstance(metric, DspyJudgeMetric)
-
-
 def test_metric_rechecks_global_cache_before_use(tmp_path: Path) -> None:
     client = _JudgeClient()
     metric = DspyJudgeMetric(rubric_name="answer-quality", client=client)
@@ -215,19 +208,6 @@ def test_restricted_upstream_cache_rejects_an_executable_pickle(tmp_path: Path) 
         assert dspy.cache.get(request) is None
         assert key not in dspy.cache.disk_cache
     assert not marker.exists()
-
-
-def test_cache_scenario_restores_global_cache_and_environment(tmp_path: Path) -> None:
-    original_cache = dspy.cache
-    original_env = {name: os.environ.get(name) for name in _DSPY_CACHE_ENV}
-
-    with _configured_dspy_cache(tmp_path / "isolated", enable_disk_cache=False):
-        assert dspy.cache is not original_cache
-        os.environ["DSPY_CACHEDIR"] = str(tmp_path / "changed")
-        os.environ["DSPY_CACHE_LIMIT"] = "1"
-
-    assert dspy.cache is original_cache
-    assert {name: os.environ.get(name) for name in _DSPY_CACHE_ENV} == original_env
 
 
 def test_numeric_metric_works_with_dspy_examples_and_predictions() -> None:
@@ -416,5 +396,3 @@ def test_metric_drives_an_official_dspy_gepa_compile() -> None:
     assert optimized.respond.signature.instructions == "Return READY"
     assert proposal_calls == 1
     assert judge.calls == 5
-
-

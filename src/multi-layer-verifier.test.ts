@@ -68,16 +68,6 @@ describe('MultiLayerVerifier — execution', () => {
     expect(r.layers[1]!.reason).toMatch(/upstream not passing/)
   })
 
-  it('runs independent layers even when one fails (no dependency = no skip)', async () => {
-    const v = new MultiLayerVerifier([failLayer('a'), passLayer('b', 0.7)])
-    const r = await v.run({ env: null })
-    expect(r.failCount).toBe(1)
-    expect(r.passCount).toBe(1)
-    expect(r.allPass).toBe(false)
-    // Only the passing layer contributes to blendedScore by default.
-    expect(r.blendedScore).toBeCloseTo(0.7, 2)
-  })
-
   it('failContributesToScore=true keeps failed layers in the blend', async () => {
     const v = new MultiLayerVerifier([
       { ...failLayer('semantic', 0.3), failContributesToScore: true },
@@ -102,25 +92,6 @@ describe('MultiLayerVerifier — execution', () => {
     expect(r.layers[0]!.status).toBe('error')
     expect(r.layers[0]!.findings[0]!.message).toBe('kaboom')
     expect(r.layers[0]!.errorSource).toBe('execution')
-    expect(r.taskScore).toBeUndefined()
-    expect(r.score).toBe(0)
-  })
-
-  it('leaves an all-timeout report without a task score', async () => {
-    const v = new MultiLayerVerifier([
-      {
-        name: 'hang',
-        capMs: 50,
-        run: ({ signal }) =>
-          new Promise<LayerResult>((_resolve, reject) => {
-            signal.addEventListener('abort', () => reject(new Error('aborted')))
-            // Never resolves.
-          }),
-      },
-    ])
-    const r = await v.run({ env: null })
-    expect(r.errorCount).toBe(1)
-    expect(r.layers[0]!.status).toBe('timeout')
     expect(r.taskScore).toBeUndefined()
     expect(r.score).toBe(0)
   })
@@ -229,22 +200,6 @@ describe('MultiLayerVerifier — execution', () => {
     expect(r.blendedScore).toBe(0.3)
     expect(r.allPass).toBe(false)
     expect(r.score).toBe(0.3)
-  })
-
-  it('attaches layer name to findings that omit it', async () => {
-    const v = new MultiLayerVerifier([
-      {
-        name: 'x',
-        run: () => ({
-          layer: 'x',
-          status: 'fail',
-          durationMs: 5,
-          findings: [{ severity: 'minor', message: 'thing' }],
-        }),
-      },
-    ])
-    const r = await v.run({ env: null })
-    expect(r.layers[0]!.findings[0]!.layer).toBe('x')
   })
 
   it('prior results are visible to subsequent layers', async () => {

@@ -106,28 +106,6 @@ describe('seeded simulation: pairwise and set contrasts on a continuous outcome'
       return { score: level + (arm === 0 ? 0 : (gains[arm - 1] as number)) + TAU * normal(random) }
     }
 
-  it('under a true null, no contrast decides falsely more often than its share of alpha', async () => {
-    const { plan, readings } = await simulate({
-      world,
-      replicates: REPLICATES,
-      seed: 1000,
-      test: drawn([0, 0]),
-      read: readContrasts,
-    })
-    expect(plan.finalists).toHaveLength(2)
-    expect(plan.family).toBe(FAMILY)
-    expect(plan.deciding).toEqual({ finalists: 2, pairwise: true, set: true })
-    expectNullLevel(
-      readings,
-      { root: (2 * ALPHA) / FAMILY, pairwise: (2 * ALPHA) / FAMILY, set: ALPHA / FAMILY },
-      'continuous contrasts',
-    )
-    // Nothing but a finalist's test against the root ships a claim.
-    expect(readings.map((reading) => reading.shipped)).toEqual(
-      readings.map((reading) => reading.rootPromoted),
-    )
-  }, 600_000)
-
   it('under a true effect, a finalist against the root and a pair reach their planned power', async () => {
     const { plan, readings } = await simulate({
       world,

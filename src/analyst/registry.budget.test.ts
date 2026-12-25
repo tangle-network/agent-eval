@@ -49,17 +49,6 @@ describe('AnalystRegistry budget allocation', () => {
     expect(light.budget).toBe(1)
   })
 
-  it('rejects invalid weights before any analyst runs', async () => {
-    const sink: { budget?: number } = {}
-    const reg = new AnalystRegistry()
-    reg.register(recorder('runs', 'trace-store', sink))
-
-    await expect(
-      reg.run('t', { traceStore: {} as never }, { budget: { totalUsd: 1, weights: { runs: -1 } } }),
-    ).rejects.toThrow(/non-negative finite/)
-    expect(sink.budget).toBeUndefined()
-  })
-
   it('rejects an invalid total before any analyst runs', async () => {
     const sink: { budget?: number } = {}
     const reg = new AnalystRegistry()

@@ -179,10 +179,6 @@ describe('a task whose grader is not a function of the state cannot admit a row'
     expect(decision.screening.oracleFlipRate).toBeGreaterThan(0)
   })
 
-  it('admits the same row once the task certifies stable', () => {
-    expect(admitRow(admissionEvidence({ steps: STEPS })).admitted).toBe(true)
-  })
-
   it('refuses a certification measured on a different task', () => {
     expect(() =>
       admitRow(

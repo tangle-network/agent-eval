@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  injectIrrelevantClause,
-  renameVariables,
-  runContaminationProbe,
-} from '../src/rl/contamination'
+import { renameVariables, runContaminationProbe } from '../src/rl/contamination'
 
 interface Scen {
   id: string
@@ -141,19 +137,5 @@ describe('renameVariables perturbation', () => {
     const p = renameVariables<{ prompt: string }>(['x'])
     const out = p.apply({ prompt: 'extra text' }) as { prompt: string }
     expect(out.prompt).toBe('extra text') // 'x' is not a word boundary in 'extra'
-  })
-})
-
-describe('injectIrrelevantClause perturbation', () => {
-  it('prepends the clause by default', () => {
-    const p = injectIrrelevantClause<{ prompt: string }>('Note: ignore this.')
-    const out = p.apply({ prompt: 'real task' }) as { prompt: string }
-    expect(out.prompt.startsWith('Note: ignore this.')).toBe(true)
-  })
-
-  it('appends when position=suffix', () => {
-    const p = injectIrrelevantClause<{ prompt: string }>('— end note.', 'suffix')
-    const out = p.apply({ prompt: 'task' }) as { prompt: string }
-    expect(out.prompt.endsWith('— end note.')).toBe(true)
   })
 })

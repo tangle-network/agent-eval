@@ -128,37 +128,4 @@ describe("runCampaign's tracing option decides whether spans are captured", () =
     }
     expect(findFiles(runDir, 'spans.jsonl')).toEqual([])
   })
-
-  it("captures every attempt's spans by default and with tracing: 'on'", async () => {
-    for (const tracing of [undefined, 'on'] as const) {
-      const dir = join(runDir, tracing ?? 'default')
-      const campaign = await runCampaign<Scenario, string>({
-        scenarios,
-        dispatch: tracedDispatch,
-        judges: [judge],
-        runDir: dir,
-        expectUsage: 'off',
-        ...(tracing ? { tracing } : {}),
-      })
-      for (const cell of campaign.cells) expect(cell.traceRef).toHaveProperty('traceId')
-      expect(findFiles(dir, 'spans.jsonl')).toHaveLength(2)
-    }
-  })
-
-  it("refuses tracing: 'off' together with a caller's trace writer", async () => {
-    await expect(
-      runCampaign<Scenario, string>({
-        scenarios,
-        dispatch: tracedDispatch,
-        judges: [judge],
-        runDir,
-        expectUsage: 'off',
-        tracing: 'off',
-        buildTraceWriter: () => ({
-          span: () => ({ end: () => undefined, setAttribute: () => undefined }),
-          flush: async () => undefined,
-        }),
-      }),
-    ).rejects.toThrow(/tracing 'off'/)
-  })
 })

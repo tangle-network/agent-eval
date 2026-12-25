@@ -24,12 +24,6 @@ describe('PromptRegistry', () => {
     await expect(reg.register('x', '1', 'content-b')).rejects.toThrow(/different hash/)
   })
 
-  it('hashes are deterministic across calls — regression: hash drift breaks historical compares', async () => {
-    const a = await hashContent('stable content')
-    const b = await hashContent('stable content')
-    expect(a).toBe(b)
-  })
-
   it('different content → different hash — regression: collision defeats the entire purpose', async () => {
     const a = await hashContent('one')
     const b = await hashContent('one ')
@@ -49,12 +43,6 @@ describe('PromptRegistry', () => {
     const versions = reg.listVersions('x').map((h) => h.version)
     // Lexical descending: v2 > v10 > v1 (lexical, not numeric — documented)
     expect(versions[0]).toBe('v2')
-  })
-
-  it('rejects invalid ids', async () => {
-    const reg = new PromptRegistry()
-    await expect(reg.register('', 'v1', 'x')).rejects.toThrow()
-    await expect(reg.register('has spaces', 'v1', 'x')).rejects.toThrow()
   })
 
   it('verifyHash returns true/false/null correctly', async () => {

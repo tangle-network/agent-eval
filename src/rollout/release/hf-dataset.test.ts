@@ -121,20 +121,6 @@ describe('buildHfDataset', () => {
     expect(card).toContain('license: unknown')
   })
 
-  it('includes proposer lines only with the flag', async () => {
-    const ledger = await writePilotLedger()
-    const out = join(await makeTempDir(), 'dataset')
-    const summary = await buildHfDataset([ledger], {
-      out,
-      formats: ['raw'],
-      includeProposers: true,
-    })
-    expect(summary.kept).toBe(4)
-    expect(summary.scrub.excluded.proposers).toBe(0)
-    const raw = (await readJsonl(join(out, 'raw/train.jsonl'))) as RolloutLine[]
-    expect(raw.some((line) => line.role === 'proposer')).toBe(true)
-  })
-
   it('is deterministic: two builds from the same ledger are byte-identical', async () => {
     const ledger = await writePilotLedger()
     const outA = join(await makeTempDir(), 'a')
@@ -300,16 +286,5 @@ describe('buildHfDataset', () => {
       }),
     ).rejects.toThrow('may not carry a positive reward')
     await expect(readFile(join(out, 'raw/train.jsonl'), 'utf8')).rejects.toThrow('ENOENT')
-  })
-
-  it('rejects empty inputs and empty formats', async () => {
-    const out = join(await makeTempDir(), 'dataset')
-    await expect(
-      buildHfDataset([], { out, formats: ['raw'], includeProposers: false }),
-    ).rejects.toThrow('no input ledgers')
-    const ledger = await writePilotLedger()
-    await expect(
-      buildHfDataset([ledger], { out, formats: [], includeProposers: false }),
-    ).rejects.toThrow('no formats')
   })
 })

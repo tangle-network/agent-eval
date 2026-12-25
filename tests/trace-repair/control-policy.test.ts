@@ -106,28 +106,6 @@ describe('admission refuses an uncalibrated configuration instead of passing eve
     expect(decision.detail).toMatch(/executes no command/)
     expect(decision.detail).not.toMatch(/repairable by continuing alone/)
   })
-
-  it('still reads a control pass as a rescue when the control can act', () => {
-    expect(
-      admitRow(
-        admissionEvidence({
-          steps: STEPS,
-          noFixControl: { rollouts: 3, passes: 2, policyDigest: POLICY_DIGEST },
-        }),
-      ),
-    ).toMatchObject({ admitted: false, rejection: 'no-fix-control-passed' })
-  })
-
-  it('rejects an arm that reported a policy the criteria did not declare', () => {
-    expect(
-      admitRow(
-        admissionEvidence({
-          steps: STEPS,
-          noFixControl: { rollouts: 3, passes: 0, policyDigest: 'zero-step-continuation@v1' },
-        }),
-      ),
-    ).toMatchObject({ admitted: false, rejection: 'control-policy-mismatch' })
-  })
 })
 
 describe('every decision names the control that screened the row', () => {

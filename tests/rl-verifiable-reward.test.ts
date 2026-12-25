@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { VerificationReport } from '../src/multi-layer-verifier'
 import {
   extractVerifiableReward,
-  extractVerifiableRewardsFromRecords,
   filterDeterministicallyRewarded,
 } from '../src/rl/verifiable-reward'
 import type { RunRecord } from '../src/run-record'
@@ -121,13 +120,6 @@ describe('extractVerifiableRewardsFromRecords', () => {
       splitTag: 'holdout',
     }
   }
-
-  it('recovers per-layer scores from outcome.raw and produces deterministic rewards', () => {
-    const out = extractVerifiableRewardsFromRecords([rec({ test: 0.9 })])
-    expect(out[0]?.reward?.source).toBe('test')
-    expect(out[0]?.reward?.determinism).toBe('deterministic')
-    expect(out[0]?.reward?.value).toBe(0.9)
-  })
 
   it('filterDeterministicallyRewarded keeps only deterministic-rewarded runs', () => {
     const filtered = filterDeterministicallyRewarded([

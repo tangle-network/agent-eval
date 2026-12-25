@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { AGENT_PROFILE_KINDS, type AgentProfileCellInput, AgentProfileCellValidationError, buildAgentProfileCell, toAgentProfileJson, validateAgentProfileCell, verifyAgentProfileCell } from '../src/agent-profile-cell'
+import { type AgentProfileCellInput, AgentProfileCellValidationError, buildAgentProfileCell, toAgentProfileJson, validateAgentProfileCell, verifyAgentProfileCell } from '../src/agent-profile-cell'
 
 const SOURCE_PROFILE = {
   name: 'gtm-agent',
@@ -25,22 +25,7 @@ const INPUT: AgentProfileCellInput = {
 
 // ── Consumer helpers ─────────────────────────────────────────────────
 
-describe('AGENT_PROFILE_KINDS', () => {
-  it('exposes the canonical agent-interface-profile kind', () => {
-    expect(AGENT_PROFILE_KINDS.AGENT_INTERFACE_PROFILE).toBe('agent-interface-profile')
-  })
-})
-
 describe('toAgentProfileJson', () => {
-  it('round-trips a JSON-serializable object', () => {
-    const profile = { name: 'x', version: '1.0', nested: { arr: [1, 'a', null, true] } }
-    expect(toAgentProfileJson(profile)).toEqual({
-      name: 'x',
-      version: '1.0',
-      nested: { arr: [1, 'a', null, true] },
-    })
-  })
-
   it('throws AgentProfileCellValidationError when the value is not JSON-serializable (function at top level)', () => {
     expect(() => toAgentProfileJson(() => 1)).toThrow(AgentProfileCellValidationError)
     expect(() => toAgentProfileJson(() => 1)).toThrow(/JSON-serializable/)

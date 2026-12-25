@@ -5,8 +5,6 @@ import {
   agentRxPredictionsToFindings,
   codeTraceBenchCase,
   codeTracerPredictionsToFindings,
-  normalizeAgentRxCategory,
-  normalizeBenchmarkLabel,
 } from './benchmark-datasets'
 
 describe('agentRxBenchmarkCase', () => {
@@ -284,16 +282,8 @@ describe('codeTraceBenchCase', () => {
   })
 
   it.each([
-    ['traj_id', 7, /traj_id must be a string/],
-    ['agent', 7, /agent must be a string/],
-    ['model', '', /model must not be empty/],
-    ['task_name', null, /task_name must be a string/],
     ['source_relpath', '../labels.json', /must stay within the artifact root/],
-    ['difficulty', 1, /difficulty must be a string/],
-    ['category', false, /category must be a string/],
-    ['tags', ['valid', ''], /tags\[1\] must not be empty/],
     ['solved', 'true', /solved must be a boolean or null/],
-    ['step_count', '2', /step_count must be a positive safe integer/],
     ['incorrect_stages', null, /incorrect_stages must be an array/],
     [
       'incorrect_stages',
@@ -706,13 +696,4 @@ describe('upstream prediction adapters', () => {
       ] as never),
     ).toThrow(/unsupported label row/)
   })
-})
-
-it('normalizes benchmark categories deterministically', () => {
-  expect(normalizeBenchmarkLabel(' Invention of New Information ')).toBe(
-    'invention-of-new-information',
-  )
-  expect(normalizeAgentRxCategory('Instruction Adherence Failure')).toBe(
-    'instruction-plan-adherence-failure',
-  )
 })

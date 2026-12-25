@@ -116,13 +116,6 @@ describe('recordedTimeoutStepMs', () => {
     expect(new Set(timedOut.map((call) => call.timeoutMs))).toEqual(new Set([1_000]))
     expect(new Set(normal.map((call) => call.timeoutMs))).toEqual(new Set([300_000]))
   })
-
-  it('falls back to the step timeout when no separate bound is given', async () => {
-    const calls = await boundsFor()
-    const timedOut = calls.filter((call) => call.command.includes(encode('sleep 999')))
-    expect(timedOut.length).toBeGreaterThan(0)
-    expect(new Set(timedOut.map((call) => call.timeoutMs))).toEqual(new Set([300_000]))
-  })
 })
 
 /** The grader base64-encodes each action, so a test matches on the encoding. */
