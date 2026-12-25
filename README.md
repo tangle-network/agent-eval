@@ -21,8 +21,8 @@ Eval 0.211 remains the release line for Interface 3.
 pnpm add @tangle-network/agent-eval
 ```
 
-The browser app grader (`app-grade`) drives Chromium through Playwright, which the package does not install.
-Install `playwright` 1.64.1 or newer beside it to use that grader; nothing else needs it, and npm fetches no Playwright metadata for a plain install.
+The browser app grader (`app-grade`) and the [page judge](./docs/page-judge.md) drive Chromium through Playwright, which the package does not install.
+Install `playwright` 1.64.1 or newer beside it to use them; nothing else needs it, and npm fetches no Playwright metadata for a plain install.
 
 ## Contents
 

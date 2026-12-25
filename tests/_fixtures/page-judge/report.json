@@ -1,0 +1,172 @@
+{
+ "run": "33aa6746-254f-46b0-b7ad-1834aa83eb4e",
+ "ruler": "sha256:f83b8aa5c1f0d42193e84640d3280516859d1115c810dd5e5c92a13ed948aa72",
+ "void": [],
+ "standing": [
+  "Advice only: nobody has measured these readers against the owner's choices (website first screen)."
+ ],
+ "pages": [
+  {
+   "id": "what-is-tangle",
+   "kind": "website first screen",
+   "verdicts": [
+    {
+     "contestant": "new",
+     "verdict": "better than today",
+     "better": 8,
+     "worse": 0,
+     "of": 8
+    }
+   ],
+   "faults": [],
+   "ranking": [
+    {
+     "contestant": "new",
+     "score": 8.658928571428573,
+     "by": {
+      "clear": 8.724999999999998,
+      "useful": 8.6125,
+      "trust": 8.7,
+      "craft": 8.600000000000001,
+      "recognisable": 9.025,
+      "readable": 8.4375,
+      "phone": 8.512500000000001
+     }
+    },
+    {
+     "contestant": "live",
+     "score": 6.914285714285715,
+     "by": {
+      "clear": 7.5875,
+      "useful": 7.5625,
+      "trust": 7.825,
+      "craft": 6.2875,
+      "recognisable": 4.4,
+      "readable": 7.1000000000000005,
+      "phone": 7.6375
+     }
+    },
+    {
+     "contestant": "ref:linear",
+     "score": 6.889285714285714,
+     "by": {
+      "clear": 5.25,
+      "useful": 5.3500000000000005,
+      "trust": 7.5125,
+      "craft": 8.450000000000001,
+      "recognisable": 7.337500000000001,
+      "readable": 6.45,
+      "phone": 7.875
+     }
+    },
+    {
+     "contestant": "plant:cut",
+     "score": 3.1392857142857142,
+     "by": {
+      "clear": 3.4250000000000003,
+      "useful": 3.075,
+      "trust": 5,
+      "craft": 1.4124999999999999,
+      "recognisable": 4.875,
+      "readable": 2.75,
+      "phone": 1.4375
+     }
+    },
+    {
+     "contestant": "plant:blur",
+     "score": 0.9392857142857143,
+     "by": {
+      "clear": 1.25,
+      "useful": 0.7125,
+      "trust": 0.9374999999999999,
+      "craft": 0.8125,
+      "recognisable": 1.9625,
+      "readable": 0.3125,
+      "phone": 0.5875
+     }
+    }
+   ]
+  },
+  {
+   "id": "cli",
+   "kind": "website first screen",
+   "verdicts": [
+    {
+     "contestant": "new",
+     "verdict": "better than today",
+     "better": 8,
+     "worse": 0,
+     "of": 8
+    }
+   ],
+   "faults": [],
+   "ranking": [
+    {
+     "contestant": "new",
+     "score": 8.582738095238096,
+     "by": {
+      "clear": 8.4,
+      "useful": 8.975,
+      "trust": 9.024999999999999,
+      "craft": 8.287500000000001,
+      "recognisable": 8.637500000000001,
+      "readable": 8.45,
+      "phone": 8.3625
+     }
+    },
+    {
+     "contestant": "live",
+     "score": 7.652380952380953,
+     "by": {
+      "clear": 8.1875,
+      "useful": 8.4375,
+      "trust": 8.4375,
+      "craft": 7.4125,
+      "recognisable": 5.199999999999999,
+      "readable": 7.8,
+      "phone": 8.2125
+     }
+    },
+    {
+     "contestant": "ref:cursor",
+     "score": 7.230654761904762,
+     "by": {
+      "clear": 7.6375,
+      "useful": 7.075,
+      "trust": 6.35,
+      "craft": 7.825,
+      "recognisable": 7.7625,
+      "readable": 7.05,
+      "phone": 6.762500000000001
+     }
+    },
+    {
+     "contestant": "plant:cut",
+     "score": 4.0755952380952385,
+     "by": {
+      "clear": 5.175,
+      "useful": 5.0375,
+      "trust": 4.6375,
+      "craft": 1.8250000000000002,
+      "recognisable": 5.949999999999999,
+      "readable": 4.175,
+      "phone": 1.8250000000000002
+     }
+    },
+    {
+     "contestant": "plant:blur",
+     "score": 0.8422619047619049,
+     "by": {
+      "clear": 1.1,
+      "useful": 0.5625,
+      "trust": 0.7428571428571429,
+      "craft": 0.7499999999999999,
+      "recognisable": 2.0375,
+      "readable": 0.2125,
+      "phone": 0.46249999999999997
+     }
+    }
+   ]
+  }
+ ]
+}

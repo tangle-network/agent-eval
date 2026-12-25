@@ -12,6 +12,7 @@
  *   agent-eval skill-usage <transcripts-dir> [--since 7d]
  *   agent-eval procedure-registry <sessions-dir> [--ledger <path>]... [--since 30d] [--outcomes <file>] [--change-ledger <file>]...
  *   agent-eval real-work <stage|build> <config.json>
+ *   agent-eval page-judge <cases.json | run folder> [--with new=<where>] [--reader <name>=<command>]
  *   agent-eval later-fix <git-dir> --changes <changes.jsonl> --observed-at <time> [--reader <command>]
  *   agent-eval openapi [--out path]  # write OpenAPI spec
  *   agent-eval version
@@ -22,6 +23,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { runAnalystBenchmarkCommand } from './analyst/benchmark-command'
 import { resolveCliLlmConfig } from './cli-config'
+import { runPageJudgeCommand } from './page-judge'
 import { runProcedureRegistryCommand } from './procedure-registry/command'
 import { runLaterFixCommand } from './procedure-registry/later-fix-command'
 import { runRealWorkCommand } from './real-work/command'
@@ -139,6 +141,9 @@ Commands:
         fix words decide (no model call); with it, the command reads each blame
         pair ({system, user} JSON on stdin, the reply on stdout), and a failed,
         capped or unparseable reading, or an open window, is unknown (null).
+  page-judge <cases.json | run folder> [--with new=<address or folder>] [--reader <name>=<command>] [--out <folder>]
+        Blind readers score today's page, its replacement and a real company's page, with two broken copies among
+        them: faults with their place, scores and an advisory verdict. Run with --help for every option.
   version
         Print server + wire-protocol version JSON.
 
@@ -159,6 +164,7 @@ async function main(): Promise<number> {
   }
   if (command === 'search') return await runSearchCommand(process.argv.slice(3))
   if (command === 'real-work') return await runRealWorkCommand(process.argv.slice(3))
+  if (command === 'page-judge') return await runPageJudgeCommand(process.argv.slice(3))
   if (command === 'later-fix') return await runLaterFixCommand(process.argv.slice(3))
   if (flags.help === 'true') {
     process.stdout.write(`${HELP}\n`)
@@ -292,6 +298,7 @@ function assertKnownFlags(command: string, flags: Record<string, string>): void 
     command === 'procedure-registry' ||
     command === 'real-work' ||
     command === 'later-fix' ||
+    command === 'page-judge' ||
     command === 'search'
   ) {
     return
