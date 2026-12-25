@@ -26,8 +26,8 @@ export interface RunMultishotOptions<TPersona extends MultishotPersona> {
   /** Persona-shaping callbacks. Optional — omitted callbacks are derived from
    *  the profile + persona payload, so a pure-profile call works. */
   shape?: MultishotShape<TPersona>
-  /** Tool definitions advertised to the agent. Defaults to delegate_research + delegate_code. */
-  tools?: MultishotToolDefinition[]
+  /** Tool definitions advertised to the agent: `[]` for none, or those of `defaultDelegationTools`. */
+  tools: MultishotToolDefinition[]
   /** Map from tool name → executor invoked inline when the agent emits a tool_call. */
   toolExecutors?: Record<string, MultishotToolExecutor>
   /** Map from tool name → artifact type label written into MultishotArtifact.type.

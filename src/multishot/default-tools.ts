@@ -1,28 +1,25 @@
 // Default delegate_research + delegate_code tools and their inline executors.
 //
-// Consumers can override either by passing their own tools + executors to
-// runMultishot. The defaults are sufficient for most domains — point the
-// researcher system prompt at your domain's citation style and the coder
-// at your preferred language.
+// The caller names the model of each one and passes the bundle to runMultishot.
+// Point the researcher system prompt at your domain's citation style and the
+// coder at your preferred language.
 
+import { ValidationError } from '../errors'
 import { estimateMultishotCost } from './cost'
 import type { MultishotToolDefinition, MultishotToolExecutor } from './types'
-
-const DEFAULT_RESEARCHER_MODEL = 'google/gemini-3.8-flash'
-export const DEFAULT_CODER_MODEL = 'google/gemini-3.8-flash'
 
 export interface DefaultResearcherConfig {
   /** Replace the system prompt to bias the researcher toward a domain's
    *  citation style. Defaults to a generic "cite sources by name" prompt. */
   systemPrompt?: string
-  model?: string
+  model: string
 }
 
 export interface DefaultCoderConfig {
   /** Replace the system prompt to bias the coder toward a language /
    *  framework / artifact style. */
   systemPrompt?: string
-  model?: string
+  model: string
 }
 
 const GENERIC_RESEARCHER_SYSTEM =
@@ -71,9 +68,11 @@ const DEFAULT_DELEGATE_CODE_TOOL: MultishotToolDefinition = {
   },
 }
 
-function createResearchExecutor(config: DefaultResearcherConfig = {}): MultishotToolExecutor {
+function createResearchExecutor({
+  model,
+  ...config
+}: DefaultResearcherConfig): MultishotToolExecutor {
   const systemPrompt = config.systemPrompt ?? GENERIC_RESEARCHER_SYSTEM
-  const model = config.model ?? DEFAULT_RESEARCHER_MODEL
   return async (args, ctx) => {
     const question = String(args.question ?? '')
     const scope = args.scope ? String(args.scope) : undefined
@@ -94,9 +93,8 @@ function createResearchExecutor(config: DefaultResearcherConfig = {}): Multishot
   }
 }
 
-function createCodeExecutor(config: DefaultCoderConfig = {}): MultishotToolExecutor {
+function createCodeExecutor({ model, ...config }: DefaultCoderConfig): MultishotToolExecutor {
   const systemPrompt = config.systemPrompt ?? GENERIC_CODER_SYSTEM
-  const model = config.model ?? DEFAULT_CODER_MODEL
   return async (args, ctx) => {
     const goal = String(args.goal ?? '')
     const language = args.language ? String(args.language) : 'TypeScript'
@@ -118,8 +116,8 @@ function createCodeExecutor(config: DefaultCoderConfig = {}): MultishotToolExecu
 }
 
 export interface DefaultToolsConfig {
-  research?: DefaultResearcherConfig
-  code?: DefaultCoderConfig
+  research: DefaultResearcherConfig
+  code: DefaultCoderConfig
   /** When true (default), each tool result is recorded as a typed artifact:
    *  research → type='research', code → type='code'. */
   recordArtifacts?: boolean
@@ -131,7 +129,9 @@ export interface DefaultToolsBundle {
   artifactTypeFor: (toolName: string) => string | undefined
 }
 
-export function defaultDelegationTools(config: DefaultToolsConfig = {}): DefaultToolsBundle {
+export function defaultDelegationTools(config: DefaultToolsConfig): DefaultToolsBundle {
+  if (!config?.research?.model || !config.code?.model)
+    throw new ValidationError('defaultDelegationTools: set research.model and code.model')
   return {
     tools: [DEFAULT_DELEGATE_RESEARCH_TOOL, DEFAULT_DELEGATE_CODE_TOOL],
     executors: {

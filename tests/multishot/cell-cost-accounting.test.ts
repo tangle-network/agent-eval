@@ -13,7 +13,17 @@ import { join } from 'node:path'
 import type { AgentProfile } from '@tangle-network/agent-interface'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { type ConversationJudgeInput, type MultishotJudgeConfig, type MultishotJudges, type MultishotPersona, type MultishotResult, type MultishotShape, type MultishotShot, type MultishotTransport, runMultishotMatrix } from '../../src/multishot/index'
+import {
+  type ConversationJudgeInput,
+  type MultishotJudgeConfig,
+  type MultishotJudges,
+  type MultishotPersona,
+  type MultishotResult,
+  type MultishotShape,
+  type MultishotShot,
+  type MultishotTransport,
+  runMultishotMatrix,
+} from '../../src/multishot/index'
 
 interface TestPersona extends MultishotPersona {
   id: string
@@ -91,6 +101,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
       driverModel: 'user-model',
+      tools: [],
       profiles: [{ id: 'p1', value: PROFILE }],
       personas: [PERSONA],
       shape: SHAPE,
@@ -122,6 +133,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
       driverModel: 'user-model',
+      tools: [],
       profiles: [{ id: 'p1', value: PROFILE }],
       personas: [PERSONA],
       shape: SHAPE,
@@ -156,6 +168,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
       driverModel: 'user-model',
+      tools: [],
       profiles: [
         { id: 'p1', value: PROFILE },
         { id: 'p2', value: PROFILE },
@@ -191,6 +204,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
       driverModel: 'user-model',
+      tools: [],
       profiles: [{ id: 'p1', value: PROFILE }],
       personas: [PERSONA],
       shape: SHAPE,
@@ -216,6 +230,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
       driverModel: 'user-model',
+      tools: [],
       profiles: [{ id: 'p1', value: PROFILE }],
       personas: [PERSONA],
       shape: SHAPE,
@@ -245,6 +260,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
       driverModel: 'user-model',
+      tools: [],
       profiles: [{ id: 'p1', value: PROFILE }],
       personas: [PERSONA],
       shape: SHAPE,
@@ -275,6 +291,7 @@ describe('runMultishotMatrix — a failed cell keeps its spend', () => {
 
     const { matrix } = await runMultishotMatrix<TestPersona>({
       driverModel: 'user-model',
+      tools: [],
       profiles: [{ id: 'p1', value: PROFILE }],
       personas: [PERSONA],
       // An unpriced model leaves the judge call with no reportable cost.
