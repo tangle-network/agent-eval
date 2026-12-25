@@ -13,7 +13,6 @@
 import { ValidationError } from '../errors'
 import { withCellSpend } from '../matrix'
 import { estimateMultishotCost } from './cost'
-import { defaultDelegationTools } from './default-tools'
 import type { RunMultishotOptions } from './multishot'
 import { defaultShapeFromProfile } from './shape-defaults'
 import {
@@ -23,6 +22,7 @@ import {
   type MultishotMessage,
   type MultishotPersona,
   type MultishotResult,
+  type MultishotToolDefinition,
   type MultishotTransport,
   type MultishotTransportResponse,
 } from './types'
@@ -112,11 +112,17 @@ export async function runMultishotConversation<TPersona extends MultishotPersona
   }
 }
 
-/** The simulated user's model has no default: it is billed on every turn, so its price is the caller's choice. */
-export function namedDriverModel({ driverModel }: { driverModel: string }): string {
-  if (!driverModel)
-    throw new ValidationError('multishot: name driverModel, the model of the simulated user')
-  return driverModel
+/** The simulated user and the tools an agent delegates to are billed on models of the caller's choice, so neither has a default. */
+export function requireNamedModels(opts: {
+  driverModel: string
+  tools: MultishotToolDefinition[]
+}): void {
+  if (!opts.driverModel)
+    throw new ValidationError('multishot: set driverModel, the model of the simulated user')
+  if (!opts.tools)
+    throw new ValidationError(
+      'multishot: set tools: [] for none, or pass the tools, executors and artifactTypeFor of defaultDelegationTools({ research: { model }, code: { model } })',
+    )
 }
 
 function openConversation<TPersona extends MultishotPersona>(
@@ -131,23 +137,15 @@ function openConversation<TPersona extends MultishotPersona>(
   const maxTurns = opts.maxTurns ?? 10
   const maxToolDispatches = opts.maxToolDispatches ?? 4
   const agentModel = opts.agentModel ?? 'google/gemini-3.8-flash'
-  const driverModel = namedDriverModel(opts)
+  requireNamedModels(opts)
+  const { driverModel, tools } = opts
   const driverModels = [driverModel, ...(opts.driverFallbackModels ?? [])]
   const agentMaxTokens = opts.agentMaxTokens ?? 2500
   const toolFollowupMaxTokens = opts.toolFollowupMaxTokens ?? 2000
   const driverMaxTokens = opts.driverMaxTokens ?? 600
 
-  const bundle =
-    opts.tools && opts.toolExecutors
-      ? {
-          tools: opts.tools,
-          executors: opts.toolExecutors,
-          artifactTypeFor: opts.artifactTypeFor ?? (() => undefined),
-        }
-      : defaultDelegationTools()
-  const tools = opts.tools ?? bundle.tools
-  const executors = opts.toolExecutors ?? bundle.executors
-  const artifactTypeFor = opts.artifactTypeFor ?? bundle.artifactTypeFor
+  const executors = opts.toolExecutors ?? {}
+  const artifactTypeFor = opts.artifactTypeFor ?? (() => undefined)
 
   const agentTransport = opts.agentTransport
   const driverTransport = opts.driverTransport

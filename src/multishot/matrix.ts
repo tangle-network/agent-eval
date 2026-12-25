@@ -12,7 +12,7 @@ import type { AgentProfile } from '@tangle-network/agent-interface'
 import type { CostProvenance } from '../cost-ledger'
 import type { MatrixResult } from '../matrix'
 import { runAgentMatrix, withCellSpend } from '../matrix'
-import { namedDriverModel } from './conversation'
+import { requireNamedModels } from './conversation'
 import { type JudgeScore, type MultishotJudgeConfig, runJudge } from './judges'
 import { type MultishotShot, runMultishot } from './multishot'
 import {
@@ -72,11 +72,11 @@ export interface RunMultishotMatrixOptions<TPersona extends MultishotPersona> {
   shape?: MultishotShape<TPersona>
   /** Judge configurations. */
   judges: MultishotJudges<TPersona>
-  /** Tool definitions advertised to the agent. Defaults to delegate_research + delegate_code. */
-  tools?: MultishotToolDefinition[]
+  /** Tool definitions advertised to the agent: `[]` for none, or those of `defaultDelegationTools`. */
+  tools: MultishotToolDefinition[]
   /** Map from tool name → inline executor. Must align with `tools`. */
   toolExecutors?: Record<string, MultishotToolExecutor>
-  /** Tool name → artifact type label. Defaults to research/code mapping. */
+  /** Tool name → artifact type label. A tool without one records no artifact. */
   artifactTypeFor?: (toolName: string) => string | undefined
   /** Where per-cell artifacts land. Cells write to `<runDir>/<profileId>/<personaId>/rep-N/`. */
   runDir: string
@@ -207,7 +207,7 @@ export interface RunMultishotMatrixResult {
 export async function runMultishotMatrix<TPersona extends MultishotPersona>(
   opts: RunMultishotMatrixOptions<TPersona>,
 ): Promise<RunMultishotMatrixResult> {
-  namedDriverModel(opts)
+  requireNamedModels(opts)
   const codeTypes = new Set(opts.judges.codeArtifactTypes ?? ['code'])
   const contentTypes = new Set(opts.judges.contentArtifactTypes ?? ['research'])
   const runShot: MultishotShot<TPersona> = opts.runShot ?? runMultishot

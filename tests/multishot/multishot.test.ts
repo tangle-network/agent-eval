@@ -1,6 +1,7 @@
 import type { AgentProfile } from '@tangle-network/agent-interface'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  defaultDelegationTools,
   MultishotDriverEmptyError,
   MultishotFatalToolError,
   type MultishotPersona,
@@ -92,6 +93,7 @@ describe('runMultishot', () => {
         },
       },
       driverModel: MODEL,
+      tools: [],
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 1,
@@ -129,9 +131,16 @@ describe('runMultishot', () => {
       { content: 'great, but i need more specifics about MY situation', usage: USAGE },
     ])
 
+    const { tools, executors, artifactTypeFor } = defaultDelegationTools({
+      research: { model: MODEL },
+      code: { model: MODEL },
+    })
     const result = await runMultishot({
       profile: PROFILE,
       driverModel: MODEL,
+      tools,
+      toolExecutors: executors,
+      artifactTypeFor,
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 2,
@@ -159,6 +168,7 @@ describe('runMultishot', () => {
       runMultishot({
         profile: PROFILE,
         driverModel: MODEL,
+        tools: [],
         persona: PERSONA,
         shape: SHAPE,
         maxTurns: 2,
@@ -181,6 +191,7 @@ describe('runMultishot', () => {
     const result = await runMultishot({
       profile: PROFILE,
       driverModel: MODEL,
+      tools: [],
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 2,
@@ -198,6 +209,7 @@ describe('runMultishot', () => {
       runMultishot({
         profile: PROFILE,
         driverModel: MODEL,
+        tools: [],
         persona: PERSONA,
         shape: SHAPE,
         maxTurns: 2,
@@ -310,6 +322,7 @@ describe('runMultishot', () => {
       shape: SHAPE,
       maxTurns: 2,
       driverModel: 'primary-driver',
+      tools: [],
       driverFallbackModels: ['fallback-driver'],
       agentTransport,
       driverTransport,
@@ -422,6 +435,7 @@ describe('runMultishot cost metering', () => {
     const result = await runMultishot({
       profile: PROFILE,
       driverModel: MODEL,
+      tools: [CUSTOM_TOOL],
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 1,
@@ -445,6 +459,7 @@ describe('runMultishot cost metering', () => {
     const result = await runMultishot({
       profile: PROFILE,
       driverModel: MODEL,
+      tools: [],
       persona: PERSONA,
       shape: SHAPE,
       maxTurns: 1,

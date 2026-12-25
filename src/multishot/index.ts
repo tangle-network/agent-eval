@@ -30,7 +30,6 @@ export {
 export { type ConversationEvidence, describeConversation } from './conversation-evidence'
 export { estimateMultishotCost } from './cost'
 export {
-  DEFAULT_CODER_MODEL,
   type DefaultCoderConfig,
   type DefaultResearcherConfig,
   type DefaultToolsBundle,
