@@ -10,6 +10,7 @@
 // agent-eval owns no model transport: every leg runs on a MultishotTransport
 // the caller supplies, so no provider credential enters this package.
 
+import { ValidationError } from '../errors'
 import { withCellSpend } from '../matrix'
 import { estimateMultishotCost } from './cost'
 import { defaultDelegationTools } from './default-tools'
@@ -111,6 +112,13 @@ export async function runMultishotConversation<TPersona extends MultishotPersona
   }
 }
 
+/** The simulated user's model has no default: it is billed on every turn, so its price is the caller's choice. */
+export function namedDriverModel({ driverModel }: { driverModel: string }): string {
+  if (!driverModel)
+    throw new ValidationError('multishot: name driverModel, the model of the simulated user')
+  return driverModel
+}
+
 function openConversation<TPersona extends MultishotPersona>(
   opts: RunMultishotOptions<TPersona>,
   meter: ConversationMeter,
@@ -123,7 +131,7 @@ function openConversation<TPersona extends MultishotPersona>(
   const maxTurns = opts.maxTurns ?? 10
   const maxToolDispatches = opts.maxToolDispatches ?? 4
   const agentModel = opts.agentModel ?? 'google/gemini-3.8-flash'
-  const driverModel = opts.driverModel ?? 'google/gemini-3.8-flash'
+  const driverModel = namedDriverModel(opts)
   const driverModels = [driverModel, ...(opts.driverFallbackModels ?? [])]
   const agentMaxTokens = opts.agentMaxTokens ?? 2500
   const toolFollowupMaxTokens = opts.toolFollowupMaxTokens ?? 2000

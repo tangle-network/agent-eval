@@ -67,6 +67,7 @@ describe('runMultishotMatrix transport seam', () => {
     const runDir = mkdtempSync(join(tmpdir(), 'multishot-seam-'))
     try {
       const { matrix } = await runMultishotMatrix<TestPersona>({
+        driverModel: 'user-model',
         profiles: [{ id: 'p1', value: PROFILE }],
         personas: [{ id: 'alice', name: 'Alice' }],
         shape: SHAPE,
@@ -146,6 +147,7 @@ describe('runMultishotMatrix transport seam', () => {
     const runDir = mkdtempSync(join(tmpdir(), 'multishot-all-judge-costs-'))
     try {
       const { matrix } = await runMultishotMatrix<TestPersona>({
+        driverModel: 'user-model',
         profiles: [{ id: 'p1', value: PROFILE }],
         personas: [{ id: 'alice', name: 'Alice' }],
         shape: SHAPE,
@@ -245,6 +247,7 @@ describe('runMultishotMatrix transport seam', () => {
     const runDir = mkdtempSync(join(tmpdir(), 'multishot-judge-cost-ceiling-'))
     try {
       const { matrix } = await runMultishotMatrix<TestPersona>({
+        driverModel: 'user-model',
         profiles: [
           { id: 'p1', value: PROFILE },
           { id: 'p2', value: PROFILE },

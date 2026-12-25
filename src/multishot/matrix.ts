@@ -12,6 +12,7 @@ import type { AgentProfile } from '@tangle-network/agent-interface'
 import type { CostProvenance } from '../cost-ledger'
 import type { MatrixResult } from '../matrix'
 import { runAgentMatrix, withCellSpend } from '../matrix'
+import { namedDriverModel } from './conversation'
 import { type JudgeScore, type MultishotJudgeConfig, runJudge } from './judges'
 import { type MultishotShot, runMultishot } from './multishot'
 import {
@@ -95,8 +96,8 @@ export interface RunMultishotMatrixOptions<TPersona extends MultishotPersona> {
   maxCellCostUsd?: number
   /** Agent model. */
   agentModel?: string
-  /** Driver model. */
-  driverModel?: string
+  /** Model of the simulated user, billed on every turn. It has no default. */
+  driverModel: string
   /** Fallback driver models tried when the primary simulated-user model returns empty twice. */
   driverFallbackModels?: string[]
   /** Maximum output tokens for the first agent call in each assistant turn. */
@@ -206,6 +207,7 @@ export interface RunMultishotMatrixResult {
 export async function runMultishotMatrix<TPersona extends MultishotPersona>(
   opts: RunMultishotMatrixOptions<TPersona>,
 ): Promise<RunMultishotMatrixResult> {
+  namedDriverModel(opts)
   const codeTypes = new Set(opts.judges.codeArtifactTypes ?? ['code'])
   const contentTypes = new Set(opts.judges.contentArtifactTypes ?? ['research'])
   const runShot: MultishotShot<TPersona> = opts.runShot ?? runMultishot
