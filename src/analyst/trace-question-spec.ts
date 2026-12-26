@@ -55,7 +55,9 @@ export function checkQuestions(questions: readonly TraceQuestionSpec[]): void {
     if (typeof spec.id !== 'string' || !QUESTION_ID.test(spec.id)) refuse('has a malformed id')
     if (seen.has(spec.id)) refuse('is there twice')
     seen.add(spec.id)
-    const extra = Object.keys(spec).filter((field) => !(FIELDS as readonly string[]).includes(field))
+    const extra = Object.keys(spec).filter(
+      (field) => !(FIELDS as readonly string[]).includes(field),
+    )
     if (extra.length > 0) refuse(`has fields nobody reads: ${extra.join(', ')}`)
     if (typeof spec.question !== 'string' || spec.question.trim() === '') refuse('is empty')
     if (spec.per !== undefined && spec.per !== 'member') refuse('has a "per" other than "member"')

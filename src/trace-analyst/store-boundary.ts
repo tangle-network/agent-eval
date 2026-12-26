@@ -40,8 +40,7 @@ export function createBoundedTraceAnalysisStore(
     ...(source.within === undefined
       ? {}
       : {
-          within: (entries) =>
-            createBoundedTraceAnalysisStore(source.within!(entries), options),
+          within: (entries) => createBoundedTraceAnalysisStore(source.within!(entries), options),
         }),
     ...(source.readSpanSource === undefined
       ? {}

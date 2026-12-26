@@ -938,7 +938,7 @@ function limitIndex(index: DatasetIndex, entries: readonly TraceEntries[]): Data
       const included = rows.some(
         ({ ids, after }) =>
           (ids === null || ids.has(span.span_id)) &&
-          (after === null || (endedAt !== null && endedAt > after)),
+          (after === null || endedAt === null || endedAt > after),
       )
       if (included) addToIndex(byTrace, traceId, span)
     }

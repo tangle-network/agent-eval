@@ -208,5 +208,4 @@ export function factSheet({
 
 const memberEntry = (id: string): string => `member:${id}`
 
-const entryUri = (id: string): string =>
-  `trace://${FACTS_TRACE}/span/${encodeURIComponent(id)}`
+const entryUri = (id: string): string => `trace://${FACTS_TRACE}/span/${encodeURIComponent(id)}`

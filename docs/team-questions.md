@@ -21,7 +21,7 @@ import { spanRecordsToTraceAnalysisStore } from '@tangle-network/agent-eval/trac
 const team = organizationRecordFromSpans('timetable', spans, {
   startedBy: { lead: null, stops: 'lead', times: 'lead', check: 'lead' },
 })
-if (!team.succeeded) throw new Error(team.error)
+if (!team.succeeded) throw new Error(team.error.message)
 
 // 2. The questions: a ready set, and two of your own.
 const questions = [
@@ -40,7 +40,7 @@ const answers = await askTraceQuestions({
   runId: 'timetable',
   questions,
   store: spanRecordsToTraceAnalysisStore(spans),
-  organization: team.record,
+  organization: team.value,
   facts: {
     'minutes-given': 60,
     'minutes-left': { unavailable: 'the clock was not recorded' },
@@ -92,7 +92,7 @@ Four rules decide this in code:
 
 1. Every claim needs a quote that stands in the record word for word. Code labels who wrote it. A limit read on a downloaded page is `returned`, so a question that takes only `fact` and `given` refuses it.
 2. The second reader gets the quotes, the facts and everything recorded after them, and must look there. A claim that a later entry ended does not count, and `until` cites that entry.
-3. An answer with no quote ("it never asked") stands only if the reader was shown every entry whole.
+3. An answer with no quote ("it never asked") stands only if the reader was shown every entry whole. For an engine that reads through an interpreter, that means the entry was returned to the interpreter; code cannot tell what the model then looked at.
 4. Counts and times come from the claims that hold, never from a number in the prose.
 
 The label says who wrote the words, not whether they are true. The checks lower the number of wrong answers and do not remove them, so measure how many are left.

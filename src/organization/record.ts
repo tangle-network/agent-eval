@@ -727,9 +727,7 @@ function recordFromMembers(
           : [...conversations],
       output: unavailable('the span projection carries no reference to what a member delivered'),
       toolCalls: toolCallsOf(draft.spans),
-      entries: [
-        { trace_id: root.trace_id, span_ids: draft.spans.map((span) => span.span_id) },
-      ],
+      entries: [{ trace_id: root.trace_id, span_ids: draft.spans.map((span) => span.span_id) }],
     }
   })
   const instants = instantsOf(spans.flatMap((span) => [span.start_time, span.end_time]))

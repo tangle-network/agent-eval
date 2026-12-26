@@ -88,14 +88,6 @@ export type {
   AgentRxCalibrationSummary,
 } from './benchmark-agentrx-calibration'
 export type {
-  ChoiceCalibration,
-  ChoiceGold,
-  ChoiceOptionCalibration,
-  ChoicePrediction,
-  ClassCalibration,
-} from './choice-calibration'
-export { calibrateChoiceQuestion } from './choice-calibration'
-export type {
   AnalystBenchmarkArtifact,
   AnalystBenchmarkCommandConfig,
   AnalystBenchmarkCommandDependencies,
@@ -119,7 +111,6 @@ export type {
   AnalystMetricComparison,
   AnalystRunnerComparison,
 } from './benchmark-comparison'
-
 export type {
   AgentRxBenchmarkCaseOptions,
   AgentRxFailure,
@@ -149,12 +140,10 @@ export {
   ANALYST_BENCHMARK_EVIDENCE_IMPLEMENTATION_SHA256,
   ANALYST_BENCHMARK_IMPLEMENTATION_FILES,
 } from './benchmark-implementation'
-
 export type {
   CodeTraceCalibrationRunnerSummary,
   CodeTraceCalibrationSummary,
 } from './benchmark-public-calibration'
-
 export {
   type PublicBenchmarkModelPrediction,
   type PublicDirectDefinitionArgs,
@@ -189,26 +178,22 @@ export {
   primeAnalystProtocolSha256,
   publicBenchmarkProtocolSha256,
 } from './benchmark-real-model'
-
 export {
   type PrimeCodeTraceDefinitionArgs,
   primeCodeTraceAnalystDefinition,
 } from './benchmark-runner-prime'
-
 export type {
   LoadedVerificationArtifacts,
   VerificationArtifactFile,
   VerificationArtifactManifest,
   VerificationArtifactRole,
 } from './benchmark-verification-artifacts'
-
 export type {
   VerificationOutcome,
   VerificationOutcomeSource,
   VerificationOutcomeStatus,
   VerificationResultFile,
 } from './benchmark-verification-outcome'
-
 export { type AnalystTransportBinding, bindAnalyst } from './bind'
 export type {
   ChatCallOpts,
@@ -225,6 +210,14 @@ export type {
 export { createChatClient } from './chat-client'
 export type { ChatTraceEngineOptions } from './chat-trace-engine'
 export { createChatTraceEngine } from './chat-trace-engine'
+export type {
+  ChoiceCalibration,
+  ChoiceGold,
+  ChoiceOptionCalibration,
+  ChoicePrediction,
+  ClassCalibration,
+} from './choice-calibration'
+export { calibrateChoiceQuestion } from './choice-calibration'
 export {
   buildDefaultAnalystRegistry,
   type DefaultAnalystRegistryOptions,

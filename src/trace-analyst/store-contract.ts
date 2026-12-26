@@ -73,7 +73,7 @@ export interface TraceEntries {
   readonly trace_id: string
   /** Absent: every entry of the trace. */
   readonly span_ids?: readonly string[]
-  /** Epoch milliseconds. Only entries that ended after it. */
+  /** Epoch milliseconds. Only entries that ended after it, or whose end carries no readable time. */
   readonly after?: number
 }
 
