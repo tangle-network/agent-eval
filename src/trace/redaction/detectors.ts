@@ -679,7 +679,7 @@ function readsAsTime(tokens: readonly SpokenToken[], start: number): boolean {
  * It also needs a number word and two carriers: words other than a zero word, and numerals. Numerals joined by
  * punctuation (a date, an address, a thousands figure) carry only beside two such words, so "day one, 3/5/2026" is not
  * a number; and "null" beside a comma, with no other number word, is a code literal, so `[null, 1, 2, 3, 4, 5, 6]` is
- * not one. Three or more numerals each after a comma, beside a single number word, are a list of figures.
+ * not one.
  */
 export function spokenDigitCount(run: string): number {
   const tokens = spokenTokens(run)
@@ -755,8 +755,6 @@ export function spokenDigitCount(run: string): number {
     unitDigits += joinedDigits
   }
   if (words === 0 || carriers < 2 || (!opensDictated && unitDigits * 2 < digits)) return 0
-  // "17, 9, 9, 17, 9 twelve times": figures listed with commas and one word that counts them, not a number read aloud.
-  if (commaList && words === 1 && numerals >= 3 && !opensDictated) return 0
   return digits
 }
 
