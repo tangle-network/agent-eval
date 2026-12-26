@@ -111,6 +111,7 @@ export type {
   AnalystMetricComparison,
   AnalystRunnerComparison,
 } from './benchmark-comparison'
+
 export type {
   AgentRxBenchmarkCaseOptions,
   AgentRxFailure,
@@ -140,10 +141,12 @@ export {
   ANALYST_BENCHMARK_EVIDENCE_IMPLEMENTATION_SHA256,
   ANALYST_BENCHMARK_IMPLEMENTATION_FILES,
 } from './benchmark-implementation'
+
 export type {
   CodeTraceCalibrationRunnerSummary,
   CodeTraceCalibrationSummary,
 } from './benchmark-public-calibration'
+
 export {
   type PublicBenchmarkModelPrediction,
   type PublicDirectDefinitionArgs,
@@ -178,22 +181,26 @@ export {
   primeAnalystProtocolSha256,
   publicBenchmarkProtocolSha256,
 } from './benchmark-real-model'
+
 export {
   type PrimeCodeTraceDefinitionArgs,
   primeCodeTraceAnalystDefinition,
 } from './benchmark-runner-prime'
+
 export type {
   LoadedVerificationArtifacts,
   VerificationArtifactFile,
   VerificationArtifactManifest,
   VerificationArtifactRole,
 } from './benchmark-verification-artifacts'
+
 export type {
   VerificationOutcome,
   VerificationOutcomeSource,
   VerificationOutcomeStatus,
   VerificationResultFile,
 } from './benchmark-verification-outcome'
+
 export { type AnalystTransportBinding, bindAnalyst } from './bind'
 export type {
   ChatCallOpts,
@@ -471,3 +478,25 @@ export type {
   VerifiedTraceFinding,
 } from './trace-questions'
 export { askTraceQuestions } from './trace-questions'
+export type {
+  Analyst,
+  AnalystContext,
+  AnalystCost,
+  AnalystFinding,
+  AnalystFindingSchemaVersion,
+  AnalystInputKind,
+  AnalystRequirements,
+  AnalystRunEvent,
+  AnalystRunInputs,
+  AnalystRunResult,
+  AnalystRunSummary,
+  AnalystSeverity,
+  AnalystUsageReceipt,
+  EvidenceRef,
+  ExecutionProbe,
+  ExecutionProbeOutcome,
+  ExecutionProbeRequest,
+  ProposalFinding,
+  ProposalFindingOrigin,
+} from './types'
+export { computeFindingId, makeFinding, makeProposalFinding } from './types'

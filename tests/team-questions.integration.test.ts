@@ -130,7 +130,7 @@ function scripted(scripts: Record<string, { read: Script; verify?: Script }>, mo
         const verifying = system.includes('A first reader answered QUESTION')
         const id = Object.keys(scripts).find((key) => question.includes(asked(key)))
         if (id === undefined) throw new Error(`no script for: ${question}`)
-        const member = /You are reading the work of (\S+) alone/u.exec(system)?.[1] ?? null
+        const member = /The question is about (\S+) alone/u.exec(system)?.[1] ?? null
         const script = verifying ? scripts[id]!.verify : scripts[id]!.read
         const name = [verifying ? 'verify' : 'read', id, ...(member === null ? [] : [member])]
         if (script === undefined) throw new Error(`${name.join(':')} was not expected`)

@@ -314,7 +314,7 @@ async function read(
   count: ReadingCount,
   spent: Spending,
 ): Promise<Settled> {
-  const { spec, member } = row
+  const { spec } = row
   const run = await investigate(call, row, spent, {
     id: `question.${spec.id}`,
     phase: 'trace-question',
@@ -326,7 +326,6 @@ async function read(
         ? ''
         : `Only these can settle it: ${spec.evidence.map((source) => SOURCE_MEANING[source]).join('; ')}. A quote from anything else is refused.`,
       spec.instructions?.trim() ?? '',
-      member === null ? '' : `You are reading the work of ${member} alone.`,
     ],
     store: subject.store,
     count,
@@ -605,7 +604,14 @@ async function investigate(
         area: 'question',
         version: DEFINITION_VERSION,
         question: task.question,
-        instructions: task.instructions.filter(Boolean).join('\n\n'),
+        instructions: [
+          ...task.instructions,
+          member === null
+            ? ''
+            : `The question is about ${member} alone, and you can open only its entries.`,
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
         toolGroup: 'all',
         prepareContext: () => sheet.print(member),
         ...(opts.limits ? { limits: opts.limits } : {}),
