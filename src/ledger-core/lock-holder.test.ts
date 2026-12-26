@@ -102,8 +102,11 @@ describe('lockHolderVerdict with real holder processes', () => {
     const lock = lockDirectory()
     const record = recordFor(child.pid, lock)
     await sigkill(child)
-    rmdirSync(lock)
-    mkdirSync(lock)
+    // The kernel stamps a birth time once per clock tick (up to 10 ms), so replace until it moved.
+    do {
+      rmdirSync(lock)
+      mkdirSync(lock)
+    } while (currentIdentity(lock).birthtimeNs === record.lock?.birthtimeNs)
     expect(lockHolderVerdict(record, currentIdentity(lock))).toEqual({
       liveness: 'unknown',
       reason: 'lock changed',
