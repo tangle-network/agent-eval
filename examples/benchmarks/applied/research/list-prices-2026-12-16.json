@@ -1,0 +1,12 @@
+{
+  "asOf": "2026-12-16",
+  "unit": "USD per 1M tokens, standard tier, short context",
+  "rows": {
+    "claude-opus-5-5": {"source": "https://platform.claude.com/docs/en/about-claude/pricing", "input": 4, "cacheRead": 0.2, "cacheWrite": 5, "output": 20},
+    "claude-fable-5-2": {"source": "https://platform.claude.com/docs/en/about-claude/pricing", "input": 8, "cacheRead": 0.2, "cacheWrite": 10, "output": 40},
+    "gpt-6.3-astra": {"source": "https://developers.openai.com/api/docs/pricing", "input": 8, "cacheRead": 0.4, "cacheWrite": 8, "output": 40, "note": "row '| gpt-6.3-astra | $8.00 | $40.00 | $0.40 |' (input, output, cached input); short context up to 272k input; no cache-write price, cache writes bill as input"},
+    "gpt-6.2-astra": {"source": "https://developers.openai.com/api/docs/pricing", "input": 8, "cacheRead": 0.4, "cacheWrite": 8, "output": 40, "note": "row '| gpt-6.2-astra | $8.00 | $40.00 | $0.40 |'"},
+    "k3.1-pro": {"source": "https://platform.kimi.ai/docs/pricing/chat", "input": 2, "cacheRead": 0.2, "cacheWrite": 2, "output": 10, "note": "row kimi-k3.1-pro: input $2.00, output $10.00, cached input $0.20, 5m writes $2.00, 1h writes $4.00; default TTL 5m"},
+    "glm-5.3": {"source": "https://docs.z.ai/guides/overview/pricing", "input": 1.4, "cacheRead": 0.26, "cacheWrite": 1.4, "output": 4.4, "note": "row '| GLM-5.3 | $1.4 | $0.26 | Limited-time Free | $4.4 |' (input, cached input, cached storage, output); no write price, writes bill as input"}
+  }
+}
