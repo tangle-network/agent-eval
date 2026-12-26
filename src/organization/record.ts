@@ -13,7 +13,8 @@
  *   - a spawn journal and coordination log alone: the same structure, no spend.
  *   - harness sessions and any other `tangle.rollout.v1` rows: one member per
  *     row, joined by `parent_rollout_id`.
- *   - OpenTelemetry spans of one trace: one member per agent instance.
+ *   - OpenTelemetry spans: one member per agent instance of a trace, and, when
+ *     the caller says which trace started which, one record over several traces.
  *
  * Every field a source cannot show is `unavailable` with the reason, never a
  * zero or an empty list. An empty list is a measurement: the source can show
@@ -28,6 +29,7 @@ import {
   type TeamStructureDelivery,
   teamShapeInputFromSources,
 } from '../analyst/team-shape'
+import { canonicalString } from '../ledger-core/canonical'
 import type { RolloutLine } from '../rollout/schema'
 import { ROLLOUT_END_KEYS, ROLLOUT_START_KEYS } from '../supervisor-run/integrity-tree'
 import { memberSpend } from '../supervisor-run/member-spend'
@@ -45,13 +47,25 @@ import {
 } from '../trace/attribute-vocabulary'
 import { summarizeExecutionMeasurements } from '../trace/execution-measurements'
 import { projectOtlpFlatLine, spanEpochMillis } from '../trace-analyst/otlp-span'
+import type { TraceEntries } from '../trace-analyst/store-contract'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
+import { contractSpanToolName, isSpanError, spanArguments } from '../trace-contracts/spans'
 
 export type OrganizationSourceKind = 'runtime-run' | 'journal' | 'rollouts' | 'spans'
 
 export interface OrganizationTokens {
   input: number
   output: number
+}
+
+export interface OrganizationToolCalls {
+  total: number
+  failed: number
+  /**
+   * Calls that name a tool and arguments this member had already called.
+   * Unavailable when a call's arguments were not recorded.
+   */
+  repeated: Measured<number>
 }
 
 export interface OrganizationMember {
@@ -80,6 +94,13 @@ export interface OrganizationMember {
    * the source records no deliveries or the member has not ended.
    */
   output: Measured<string | null>
+  /** The tool calls the member made itself. */
+  toolCalls: Measured<OrganizationToolCalls>
+  /**
+   * The trace entries that hold the member's own work. Spans fill it. A caller
+   * that knows which trace belongs to which member fills it for other sources.
+   */
+  entries: Measured<readonly TraceEntries[]>
 }
 
 export interface OrganizationMessage {
@@ -136,6 +157,11 @@ const NO_CAVEATS: OrganizationRecord['caveats'] = { members: null, tokens: null 
 
 const NO_STORED_READS = unavailable('the source records no member reading state another stored')
 
+const NO_TOOL_CALLS = unavailable('the source lists no tool calls')
+const NO_ENTRIES = unavailable(
+  'the source does not say which trace entries hold the work of this member',
+)
+
 function transfers(
   deliveries: readonly TeamStructureDelivery[] | typeof NOT_OBSERVABLE,
 ): OrganizationRecord['deliveries'] {
@@ -182,6 +208,8 @@ export function organizationRecordFromJournal(input: TeamShapeInput): Organizati
           'a journal read for structure alone does not say which sessions a member continued',
         ),
         output: unavailable('a journal read for structure alone carries no delivered output'),
+        toolCalls: NO_TOOL_CALLS,
+        entries: NO_ENTRIES,
       })),
       window:
         window === null
@@ -364,6 +392,8 @@ export function organizationRecordFromRollouts(
           : reported),
       contexts,
       output: unavailable('rollout rows carry no reference to what a member delivered'),
+      toolCalls: NO_TOOL_CALLS,
+      entries: NO_ENTRIES,
     }
   })
   const roots = members.filter((member) => member.parent === null)
@@ -402,21 +432,120 @@ function spanTag(span: TraceAnalystSpan): string | null {
   return span.agent_name === null ? null : JSON.stringify(['agent', span.agent_name])
 }
 
+function toolCallsOf(spans: readonly TraceAnalystSpan[]): OrganizationToolCalls {
+  const calls = spans.filter((span) => span.kind === 'TOOL')
+  const seen = new Set<string>()
+  let repeated = 0
+  let unrecorded = 0
+  for (const call of calls) {
+    const args = spanArguments(call)
+    if (!args.known) {
+      unrecorded += 1
+      continue
+    }
+    const key = canonicalString([contractSpanToolName(call) ?? call.name, args.value])
+    if (seen.has(key)) repeated += 1
+    seen.add(key)
+  }
+  return {
+    total: calls.length,
+    failed: calls.filter(isSpanError).length,
+    repeated:
+      unrecorded === 0
+        ? repeated
+        : unavailable(`${unrecorded} of ${calls.length} tool calls recorded no arguments`),
+  }
+}
+
+export interface OrganizationSpansOptions {
+  /**
+   * For a team recorded as one trace per agent: every trace id, with the id of
+   * the trace whose agent started it, or null for one nobody started.
+   */
+  startedBy?: Readonly<Record<string, string | null>>
+}
+
+/** The spans of one member, in start order, and the topmost span of each of its instances. */
+interface MemberSpans {
+  roots: TraceAnalystSpan[]
+  spans: TraceAnalystSpan[]
+}
+
+const inStartOrder = (spans: readonly TraceAnalystSpan[]): TraceAnalystSpan[] =>
+  [...spans].sort(
+    (a, b) => (spanEpochMillis(a.start_time) ?? 0) - (spanEpochMillis(b.start_time) ?? 0),
+  )
+
 /**
- * OpenTelemetry spans of one trace. A member is one agent instance: the
- * topmost span that names an agent, with every span under it that names the
- * same agent or none. An evaluator span is a judge, a member of its own.
- * Instances that carry one `agent.loop.id` are one member. Spans of several
- * traces are several records (`organizationRecordsFromOtlpText`).
+ * OpenTelemetry spans of one team. By default they are one trace, and a member
+ * is one agent instance: the topmost span that names an agent, with every span
+ * under it that names the same agent or none. An evaluator span is a judge, a
+ * member of its own. Instances that carry one `agent.loop.id` are one member.
+ *
+ * With `startedBy` they are one trace per agent: each trace is one member, by
+ * its trace id, under the member whose trace started it. Several traces without
+ * it are several records (`organizationRecordsFromOtlpText`).
  */
 export function organizationRecordFromSpans(
   runRecordId: string,
   spans: readonly TraceAnalystSpan[],
+  options: OrganizationSpansOptions = {},
 ): OrganizationRecordOutcome {
-  const traces = new Set(spans.map((span) => span.trace_id))
-  if (traces.size > 1) {
-    return fail(`spans of ${runRecordId} come from ${traces.size} traces; a record reads one`)
+  const byTrace = new Map<string, TraceAnalystSpan[]>()
+  for (const span of spans) {
+    const rows = byTrace.get(span.trace_id)
+    if (rows === undefined) byTrace.set(span.trace_id, [span])
+    else rows.push(span)
   }
+  if (options.startedBy !== undefined) {
+    return recordFromTraces(runRecordId, byTrace, options.startedBy)
+  }
+  if (byTrace.size > 1) {
+    return fail(
+      `spans of ${runRecordId} come from ${byTrace.size} traces; a record reads one, unless startedBy says which trace started which`,
+    )
+  }
+  return recordFromTrace(runRecordId, spans)
+}
+
+/** A team recorded as one trace per agent. */
+function recordFromTraces(
+  runRecordId: string,
+  byTrace: ReadonlyMap<string, readonly TraceAnalystSpan[]>,
+  startedBy: Readonly<Record<string, string | null>>,
+): OrganizationRecordOutcome {
+  if (byTrace.size === 0) return fail(`no spans for ${runRecordId}`)
+  const unrecorded = Object.keys(startedBy).filter((traceId) => !byTrace.has(traceId))
+  if (unrecorded.length > 0) {
+    return fail(`startedBy of ${runRecordId} names traces with no spans: ${unrecorded.join(', ')}`)
+  }
+  const drafts = new Map<string, MemberSpans>()
+  const parents = new Map<string, Measured<string | null>>()
+  for (const [traceId, spans] of byTrace) {
+    if (!Object.hasOwn(startedBy, traceId)) {
+      return fail(`startedBy of ${runRecordId} says nothing about trace ${traceId}`)
+    }
+    const ordered = inStartOrder(spans)
+    if (new Set(spans.map((span) => span.span_id)).size !== spans.length) {
+      return fail(`duplicate span ids in trace ${traceId} of ${runRecordId}`)
+    }
+    const top = ordered.find((span) => span.parent_span_id === null) ?? ordered[0]!
+    drafts.set(traceId, { roots: [top], spans: ordered })
+    const parent = startedBy[traceId]!
+    parents.set(
+      traceId,
+      parent === null || byTrace.has(parent)
+        ? parent
+        : unavailable(`trace ${parent}, which started it, is not in this capture`),
+    )
+  }
+  return recordFromMembers(runRecordId, [...byTrace.values()].flat(), drafts, parents, NO_CAVEATS)
+}
+
+function recordFromTrace(
+  runRecordId: string,
+  spans: readonly TraceAnalystSpan[],
+): OrganizationRecordOutcome {
   const byId = new Map(spans.map((span) => [span.span_id, span]))
   if (byId.size !== spans.length) return fail(`duplicate span ids in ${runRecordId}`)
 
@@ -467,17 +596,10 @@ export function organizationRecordFromSpans(
     return loop === null ? root.span_id : `loop:${loop}`
   }
 
-  interface Draft {
-    roots: TraceAnalystSpan[]
-    spans: TraceAnalystSpan[]
-  }
-  const drafts = new Map<string, Draft>()
+  const drafts = new Map<string, MemberSpans>()
   const ownerOf = new Map<string, string>()
   let unownedTokenSpans = 0
-  const ordered = [...spans].sort(
-    (a, b) => (spanEpochMillis(a.start_time) ?? 0) - (spanEpochMillis(b.start_time) ?? 0),
-  )
-  for (const span of ordered) {
+  for (const span of inStartOrder(spans)) {
     const holder = holderOf(span)
     if (holder === null) {
       if (
@@ -498,7 +620,7 @@ export function organizationRecordFromSpans(
   }
   if (drafts.size === 0) return fail(`no span of ${runRecordId} names an agent`)
 
-  const parentOf = (id: string, draft: Draft): Measured<string | null> => {
+  const parentOf = (id: string, draft: MemberSpans): Measured<string | null> => {
     const above = taggedAbove(draft.roots[0]!)
     if (above === null) return null
     if ('gap' in above) return unavailable(above.gap)
@@ -508,9 +630,6 @@ export function organizationRecordFromSpans(
       : parent
   }
   const parents = new Map([...drafts].map(([id, draft]) => [id, parentOf(id, draft)]))
-  const hasChildren = new Set(
-    [...parents.values()].flatMap((parent) => (typeof parent === 'string' ? [parent] : [])),
-  )
   // Instances that share a name and a parent, with no loop id to say whether they are one member.
   const unsplit = new Map<string, number>()
   for (const [id, draft] of drafts) {
@@ -520,7 +639,34 @@ export function organizationRecordFromSpans(
     unsplit.set(key, (unsplit.get(key) ?? 0) + 1)
   }
   const ambiguous = [...unsplit.values()].filter((count) => count > 1)
+  return recordFromMembers(runRecordId, spans, drafts, parents, {
+    members:
+      ambiguous.length === 0
+        ? null
+        : `${ambiguous.reduce((sum, count) => sum + count, 0)} agent instances share a name and a parent with no loop id, so the trace does not say whether they are one member or several`,
+    tokens:
+      unownedTokenSpans === 0
+        ? null
+        : `${unownedTokenSpans} spans report tokens that the capture places under no agent`,
+  })
+}
 
+function recordFromMembers(
+  runRecordId: string,
+  spans: readonly TraceAnalystSpan[],
+  drafts: ReadonlyMap<string, MemberSpans>,
+  parents: ReadonlyMap<string, Measured<string | null>>,
+  caveats: OrganizationRecord['caveats'],
+): OrganizationRecordOutcome {
+  const hasChildren = new Set(
+    [...parents.values()].flatMap((parent) => (typeof parent === 'string' ? [parent] : [])),
+  )
+  const traceOf = (id: string): string => drafts.get(id)!.roots[0]!.trace_id
+  const startedTraces = new Set(
+    [...parents].flatMap(([id, parent]) =>
+      typeof parent === 'string' && traceOf(id) !== traceOf(parent) ? [parent] : [],
+    ),
+  )
   const members = [...drafts].map(([id, draft]): OrganizationMember => {
     const root = draft.roots[0]!
     const measured = summarizeExecutionMeasurements(
@@ -553,7 +699,12 @@ export function organizationRecordFromSpans(
         input: measured.aggregate.tokenUsage.input,
         output: measured.aggregate.tokenUsage.output,
       }
-      if (hasChildren.has(id)) {
+      if (startedTraces.has(id)) {
+        tokens = unavailable(
+          'the trace of this member reports one total and does not say whether it covers the traces it started',
+        )
+        subtreeTokens = tokens
+      } else if (hasChildren.has(id)) {
         tokens = unavailable(
           'the spans of this member report one total that covers the members under it',
         )
@@ -575,6 +726,8 @@ export function organizationRecordFromSpans(
           ? unavailable('no span of this member carries a conversation id')
           : [...conversations],
       output: unavailable('the span projection carries no reference to what a member delivered'),
+      toolCalls: toolCallsOf(draft.spans),
+      entries: [{ trace_id: root.trace_id, span_ids: draft.spans.map((span) => span.span_id) }],
     }
   })
   const instants = instantsOf(spans.flatMap((span) => [span.start_time, span.end_time]))
@@ -587,22 +740,16 @@ export function organizationRecordFromSpans(
       members,
       window:
         instants.length === 0
-          ? unavailable('no span of the trace carries an instant')
-          : { from: Math.min(...instants), to: Math.max(...instants) },
+          ? unavailable('no span carries an instant')
+          : {
+              from: instants.reduce((first, at) => Math.min(first, at)),
+              to: instants.reduce((last, at) => Math.max(last, at)),
+            },
       messages: unavailable(`${noLinks}, so it cannot show a message between members`),
       deliveries: unavailable(`${noLinks}, so it cannot show a delivery between members`),
       reads: NO_STORED_READS,
       judges: members.filter((member) => member.role === 'judge').map((member) => member.id),
-      caveats: {
-        members:
-          ambiguous.length === 0
-            ? null
-            : `${ambiguous.reduce((sum, count) => sum + count, 0)} agent instances share a name and a parent with no loop id, so the trace does not say whether they are one member or several`,
-        tokens:
-          unownedTokenSpans === 0
-            ? null
-            : `${unownedTokenSpans} spans report tokens that the capture places under no agent`,
-      },
+      caveats,
     },
   }
 }

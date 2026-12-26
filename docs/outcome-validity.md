@@ -4,6 +4,8 @@ Before optimizing a rubric, ask whether its scores predict an outcome users care
 
 For a decision returned by `decisionPoint`, use `decisionMeasuredChange({ record, at, unit, questions, measures })` from `@tangle-network/agent-eval/meta-eval`. Map each question name to the option whose probability forecasts the outcome. A losing option and a record-only question both retain their recorded probabilities, including zero. Missing probabilities and failed decisions leave those question measures absent. Supply the decision time in epoch milliseconds, the independent unit, and any additional pre-decision measures under distinct names. In `measureValidityStudy`, the later observation’s `runId` joins to `record.invocationId`. [Integration example](../tests/decision-measures.integration.test.ts)
 
+For the rows of [`askTraceQuestions`](team-questions.md) about one run, use `traceAnswersMeasuredChange({ outcomes, at, unit, questions, measures })`. Map each question to the answer that counts as 1, or to `null` when its value is a number. A question asked of each member gives the mean over the members that have an answer, and `<id>.answered`, the share that have one. A question without an answer is left out and never read as zero. The later observation's `runId` joins to the rows' `runId`. [Integration example](../tests/team-questions.integration.test.ts)
+
 ## Read the report
 
 Read the effect size, uncertainty and number of independent observations together. Constant scores cannot distinguish outcomes. Repeated runs from the same user, task or change can make an interval look too narrow. Aggregate at the independent unit or use a grouped study. Report all pairs explored and identify the target chosen in advance.

@@ -11,6 +11,10 @@ Counts treat showable-none as 0 and unshowable as unavailable (never 0).
 - A record with an unplaced member (no parent stated, a parent outside the record, or a parent loop) gives no depth, fan-out or team count: the unplaced member is somebody's child.
 - Fan-out over time needs a start and an end for every member under the root. A member with no end would count as live to the end of the run. Time is measured over the record's own window, never from the first to the last member instant.
 
+## Members read from spans
+
+`organizationRecordFromSpans` reads one trace by default. For a team recorded as one trace per agent, pass `startedBy`: every trace id, with the id of the trace whose agent started it, or `null`. Each trace is then one member. A member read from spans also carries its `toolCalls` (total, failed, and repeated with the same arguments) and its `entries`, the trace entries that hold its own work. [Ask questions](team-questions.md) about the team with both.
+
 ## Invariants and formation
 
 ```json

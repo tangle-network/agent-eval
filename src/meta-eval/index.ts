@@ -33,7 +33,7 @@ export {
   sealErrata,
 } from './consensus-failure-audit'
 export * from './correlation-study'
-export { decisionMeasuredChange } from './decision-measures'
+export { decisionMeasuredChange, traceAnswersMeasuredChange } from './decision-measures'
 export {
   auditEvaluator,
   auditProbabilityPolicy,

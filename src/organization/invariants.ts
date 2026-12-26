@@ -91,7 +91,8 @@ type Parsed<T> = { succeeded: true; value: T } | { succeeded: false; error: { me
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function parseSelector(value: unknown, at: string): MemberSelector {
+/** A selector as data. A field it does not know throws, so a misspelt one never selects everybody. */
+export function parseMemberSelector(value: unknown, at: string): MemberSelector {
   if (!isObject(value)) throw new TypeError(`${at} must be an object`)
   const selector: MemberSelector = {}
   for (const [key, field] of Object.entries(value)) {
@@ -138,7 +139,7 @@ function parseTerm(value: unknown, at: string): InvariantTerm {
       throw new TypeError(`${at}.distinct must be one of ${INVARIANT_DISTINCT.join(', ')}`)
     }
     return {
-      count: parseSelector(value.count, `${at}.count`),
+      count: parseMemberSelector(value.count, `${at}.count`),
       ...(distinct === undefined ? {} : { distinct: distinct as InvariantDistinct }),
     }
   }
@@ -149,14 +150,14 @@ function parseTerm(value: unknown, at: string): InvariantTerm {
     onlyFields(pair, ['a', 'b'], `${at}.sharesContext`)
     return {
       sharesContext: {
-        a: parseSelector(pair.a, `${at}.sharesContext.a`),
-        b: parseSelector(pair.b, `${at}.sharesContext.b`),
+        a: parseMemberSelector(pair.a, `${at}.sharesContext.a`),
+        b: parseMemberSelector(pair.b, `${at}.sharesContext.b`),
       },
     }
   }
   if (Object.hasOwn(value, 'tokenShare')) {
     onlyFields(value, ['tokenShare'], at)
-    return { tokenShare: parseSelector(value.tokenShare, `${at}.tokenShare`) }
+    return { tokenShare: parseMemberSelector(value.tokenShare, `${at}.tokenShare`) }
   }
   throw new TypeError(`${at} must be a value, feature, count, sharesContext or tokenShare term`)
 }
@@ -193,7 +194,8 @@ export function parseOrganizationInvariants(value: unknown): Parsed<Organization
   }
 }
 
-function select(
+/** The members a selector picks, or why the record cannot tell. */
+export function selectMembers(
   record: OrganizationRecord,
   tree: OrganizationTree,
   selector: MemberSelector,
@@ -232,15 +234,15 @@ function termValue(
       : unavailable(`the record shows no feature ${term.feature}`)
   }
   if ('sharesContext' in term) {
-    const a = select(record, tree, term.sharesContext.a)
+    const a = selectMembers(record, tree, term.sharesContext.a)
     if (isUnavailable(a)) return a
-    const b = select(record, tree, term.sharesContext.b)
+    const b = selectMembers(record, tree, term.sharesContext.b)
     if (isUnavailable(b)) return b
     const shared = sharesContext(a, b)
     return isUnavailable(shared) ? shared : shared ? 1 : 0
   }
   if ('tokenShare' in term) {
-    const members = select(record, tree, term.tokenShare)
+    const members = selectMembers(record, tree, term.tokenShare)
     if (isUnavailable(members)) return members
     const total = features.values['tokens.total']
     if (total === undefined || isUnavailable(total)) {
@@ -256,7 +258,7 @@ function termValue(
     }
     return spent / total
   }
-  const members = select(record, tree, term.count)
+  const members = selectMembers(record, tree, term.count)
   if (isUnavailable(members)) return members
   const distinct = term.distinct
   if (distinct === undefined) return members.length

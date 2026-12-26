@@ -196,6 +196,8 @@ export function organizationRecord(
     subtreeTokens: NOT_RECORDED,
     contexts: NOT_RECORDED,
     output: NOT_RECORDED,
+    toolCalls: NOT_RECORDED,
+    entries: NOT_RECORDED,
   })
   const [root, ...rest] = design.spec.roles
   const members = [member(root!, null, root!)]

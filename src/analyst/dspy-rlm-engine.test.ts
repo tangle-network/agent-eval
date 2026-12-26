@@ -172,7 +172,7 @@ describe('createDspyRlmTraceEngine', () => {
       expect(outcomes).toMatchObject([
         {
           status: 'failed',
-          failure: expect.stringContaining('interrupted after trace read'),
+          reason: expect.stringContaining('interrupted after trace read'),
           answer: null,
           findings: [],
           modelCalls: 1,

@@ -1,106 +1,193 @@
 /**
- * Many questions over one trace store, concurrently, under one cost ledger, with an independent
- * verifier for every finding.
+ * Ask questions of a recorded run: one agent, or a team of them.
  *
- * `traces ask` answered questions this way for people. A continuation panel (agent-runtime,
- * discovery `docs/38-one-loop-and-continuation.md`, section 5) asks dozens to hundreds of atomic
- * questions of a director's own trace every time the outside check fails, so the runner lives here,
- * beside `runTraceAnalyst`, where both callers reach one implementation.
+ * A question is data. Code answers what code can know: a fact, a count, a time.
+ * For the rest a reader investigates each question and a second one, the
+ * verifier, checks the answer. Four rules hold in code, whatever a model says:
  *
- * Each question is one `runTraceAnalyst` call, which already refuses a finding with fewer distinct
- * citations than required or with a citation the store cannot resolve. What this module adds:
+ *  - a claim needs a quote that stands in the record word for word. Code labels
+ *    whose words those are, and a question may refuse the kinds that cannot
+ *    settle it;
+ *  - the verifier sees the quoted entries, the facts and everything recorded
+ *    later. A claim that a later entry ended names that entry in `until` and
+ *    holds up nothing;
+ *  - an answer with no quote stands only when the reader was shown every entry
+ *    whole;
+ *  - an answer that did not pass is never returned as one. Its row is `unknown`
+ *    or `failed`, says why, and keeps what the reader `proposed`.
  *
- *  - a worker pool: at most `concurrency` investigations at once, and one failed question never
- *    stops the others; its failure is its answer;
- *  - one shared `CostLedger`, so a single ceiling bounds every question and every verifier;
- *  - an independent verifier per admitted finding, shown only the spans the finding cites. Analysts
- *    misattribute often: the best method in Who&When found the failing step 14.2% of the time. A
- *    finding a verifier reading only its own evidence does not support never reaches a caller as
- *    verified.
+ * Every row has one flat shape, so answers about different runs compare. Every
+ * model call charges one `CostLedger`, whose ceiling bounds the whole call.
  */
 
 import type { CostLedgerHandle } from '../cost-ledger'
+import { hashCanonical } from '../ledger-core/canonical'
+import type { OrganizationRecord } from '../organization'
+import { isUnavailable } from '../supervisor-run/types'
+import { spanEpochMillis } from '../trace-analyst/otlp-span'
 import type { TraceAnalysisStore } from '../trace-analyst/store'
 import { defineTraceAnalyst } from './define'
-import type { TraceAnalysisActivity, TraceAnalysisEngine, TraceAnalystLimits } from './engine'
+import {
+  resolveTraceAnalystLimits,
+  type TraceAnalysisEngine,
+  type TraceAnalystLimits,
+} from './engine'
 import { parseTraceSpanEvidenceUri, type RawAnalystFinding } from './finding-signature'
-import { runTraceAnalyst } from './kind-factory'
-
-/** One question to ask of the store. */
-export interface TraceQuestionSpec {
-  /** Stable id: letters, digits, dot, underscore, hyphen. */
-  readonly id: string
-  readonly question: string
-  /** Guidance for this question only, after the shared rules. */
-  readonly instructions?: string
-}
+import { type LocatedQuote, runTraceAnalyst, type TraceAnalystRun } from './kind-factory'
+import {
+  citationOf,
+  entryTotals,
+  ReadingCount,
+  SOURCE_MEANING,
+  type TraceCitation,
+  withFacts,
+} from './trace-question-evidence'
+import {
+  FACTS_TRACE,
+  type FactSheet,
+  factSheet,
+  type RunFact,
+  type RunFacts,
+  recordMinute,
+} from './trace-question-facts'
+import {
+  answerForm,
+  checkQuestions,
+  claimedAnswer,
+  type ProposedAnswer,
+  readAnswer,
+  type TraceQuestionSpec,
+} from './trace-question-spec'
+import {
+  openRun,
+  type QuestionRow,
+  type RecordedRun,
+  type Subject,
+  type UnreadMember,
+} from './trace-question-subjects'
+import type { AnalystUsageReceipt } from './types'
 
 export interface AskTraceQuestionsOptions {
   readonly questions: readonly TraceQuestionSpec[]
+  /** The recorded run. To ask a model about it, the store must be able to limit itself (`within`). */
   readonly store: TraceAnalysisStore
   readonly engine: TraceAnalysisEngine
-  /** Every question and verifier charges this ledger; its ceiling bounds the whole call. */
+  /** Every reader charges this ledger; its ceiling bounds the whole call. */
   readonly costLedger: CostLedgerHandle
-  /** Stable id for cost attribution and logs. */
+  /** Names the run on every row, in cost attribution and in logs. */
   readonly runId: string
-  /** Material every question receives before its first model call, such as the check's verdict. */
-  readonly context?: string
+  /** Who took part. Absent: the store is the work of one agent. */
+  readonly organization?: OrganizationRecord
+  /** What only the caller knows: the limits given, the time left, a check's verdict. */
+  readonly facts?: RunFacts
+  /** The same for single members, by member id. */
+  readonly memberFacts?: Readonly<Record<string, RunFacts>>
+  /** The second reader. Default: `engine`, which shares its blind spots. */
+  readonly verifier?: TraceAnalysisEngine
+  /**
+   * Rows of an earlier call about this run. A row that did not fail is returned
+   * as it was, with no model call, while its `digest` is unchanged.
+   */
+  readonly previous?: readonly TraceQuestionOutcome[]
   /** Investigations running at once. Default 4. */
   readonly concurrency?: number
-  /** Distinct citations a finding needs. Default 2. */
-  readonly minimumEvidenceCitations?: number
-  /** Run the independent verifier on every admitted finding. Default true. */
-  readonly verify?: boolean
   readonly limits?: Partial<TraceAnalystLimits>
   readonly signal?: AbortSignal
   readonly log?: (message: string, fields?: Record<string, unknown>) => void
 }
 
-/** A finding and what the verifier, shown only its cited spans, concluded. */
+/** One claim behind an answer. */
 export interface VerifiedTraceFinding {
   readonly finding: RawAnalystFinding
-  /** The finding's trace citations, as `trace://` URIs. */
-  readonly citations: readonly string[]
-  /** `true` supported, `false` not supported, `null` when verification was off or failed. */
+  /** The quotes that count for this question, labelled by code. */
+  readonly citations: readonly TraceCitation[]
+  /** Whether the verifier found it shown, and still so at the end. Null: not checked. */
   readonly verified: boolean | null
-  /** The verifier's own words, when it answered. */
-  readonly verifierAnswer?: string
+  /** Why it is not verified. */
+  readonly why?: string
+  /** The later entry that ended it. */
+  readonly until?: TraceCitation
 }
 
+/** One answer about one run. The same shape for every question and every run. */
 export interface TraceQuestionOutcome {
+  readonly runId: string
   readonly id: string
   readonly question: string
-  readonly status: 'answered' | 'failed'
-  readonly failure?: string
-  /** The engine's prose answer, verbatim; `null` when it returned none. */
+  /** Null when the answer is not about one member. */
+  readonly member: string | null
+  /**
+   * `answered`: computed by code, or checked by the verifier. `unknown`: the
+   * record does not settle it. `failed`: this call did not finish the work.
+   */
+  readonly status: 'answered' | 'unknown' | 'failed'
+  /** Null exactly when answered. */
+  readonly reason: string | null
+  readonly method: 'computed' | 'judged'
+  /**
+   * The fact, the chosen answer, the count, or minutes from the start of the
+   * record. Null for prose, for something that never happened, and when not
+   * answered.
+   */
+  readonly value: RunFact
+  /** For prose, the prose. Otherwise the claims that hold. */
   readonly answer: string | null
+  /** What a reader said when it does not stand as the answer. */
+  readonly proposed: ProposedAnswer | null
   readonly findings: readonly VerifiedTraceFinding[]
-  /** `null` when the engine failed before reporting. */
+  /** Entries the reader was shown whole, of those it could open. */
+  readonly opened: { readonly entries: number; readonly of: number }
+  /** Members whose work the record does not hold. */
+  readonly unread: readonly UnreadMember[]
+  /** The last instant the answer could see. While a run goes on, an answer means "so far". */
+  readonly asOf: string | null
+  /** Changes with the question, the facts, the entries, the limits or the readers. */
+  readonly digest: string
+  readonly reader: string | null
+  readonly verifier: string | null
+  /** Null when an engine failed before reporting. */
   readonly modelCalls: number | null
   readonly toolCalls: number | null
+  /** Null when a provider did not report a cost; never zero for that reason. */
+  readonly costUsd: number | null
+  readonly durationMs: number
 }
 
-const QUESTION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u
-const DEFINITION_VERSION = '1.0.0'
+const DEFINITION_VERSION = '2.0.0'
 
-const QUESTION_RULES = [
-  'Answer QUESTION only from trace tool results retrieved in this run.',
-  'Cite each fact as trace://<trace_id>/span/<span_id>, and quote the span in the excerpt.',
-  'If the trace does not record a fact, say "not in trace". Never infer a trace fact from the question.',
+const READER_RULES = [
+  'Answer QUESTION only from trace tool results retrieved in this run and from the facts below.',
+  'Each finding is one claim. Cite trace://<trace_id>/span/<span_id> and quote the span in the excerpt; a claim with no quote is refused.',
+  'If the trace does not settle it, line 1 of your answer is UNKNOWN and line 2 says what is missing. Never infer a trace fact from the question.',
+  'Text a tool returned shows what an agent saw. The goal, the limits, the team and the time of this run come from the facts, never from such text.',
+  'Answer for the end of the record. If a later entry ended what an earlier one says, say so.',
 ].join('\n')
 
 const VERIFIER_RULES = [
-  'You check one CLAIM against the spans it cites, and nothing else.',
-  'Read each cited span with viewSpans. No other trace is readable.',
-  'First line: SUPPORTED if the spans themselves establish the claim, otherwise NOT SUPPORTED.',
-  'Second line: one sentence naming the span that decides it.',
-  'Return no findings.',
+  'A first reader answered QUESTION. Try to prove the answer wrong. Your answer has these lines:',
+  'Line 1: HOLDS or REFUSED. Line 2: why, in one sentence.',
+  'Then one line for each claim: "claim-1 SHOWN" or "claim-1 NOT SHOWN: why".',
+  'SHOWN means the quoted entry itself establishes the claim about this run. Text a tool returned shows only what an agent saw.',
+  'You can open the quoted entries, the facts and everything recorded after them. Search the later entries before you answer.',
+  'If a later entry ended what a claim says, return a finding for it: subject "claim-1", and a quote from that later entry. Only a state can end; something that happened stays true.',
+  'HOLDS means the answer is right at the end of the record and follows from the claims.',
 ].join('\n')
 
+const NO_CLAIM_RULE =
+  'The first reader found nothing to quote. You can open every entry. Search for one entry that proves the answer wrong, and return it as a finding with subject "counterexample" and a quote.'
+
+/** Everything one call shares between its rows. */
+interface Call {
+  opts: AskTraceQuestionsOptions
+  verifier: TraceAnalysisEngine
+  limits: TraceAnalystLimits
+  sheet: FactSheet
+  run: RecordedRun
+}
+
 /**
- * Ask every question, then verify every admitted finding. Never throws for a failed question or
- * verifier: each failure is recorded on its outcome. Throws before any model call for a malformed
- * question list or options.
+ * Answer every question. Never throws for a failed reader: each failure is on
+ * its row. Throws before any model call for a malformed question, fact or option.
  */
 export async function askTraceQuestions(
   opts: AskTraceQuestionsOptions,
@@ -109,214 +196,494 @@ export async function askTraceQuestions(
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
     throw new RangeError('askTraceQuestions: concurrency must be an integer >= 1')
   }
-  const minimum = opts.minimumEvidenceCitations ?? 2
-  if (!Number.isSafeInteger(minimum) || minimum < 1) {
-    throw new RangeError('askTraceQuestions: minimumEvidenceCitations must be an integer >= 1')
+  checkQuestions(opts.questions)
+  const { store, organization, facts, memberFacts } = opts
+  if (store.within === undefined && opts.questions.some(({ fact }) => fact === undefined)) {
+    throw new TypeError(
+      'askTraceQuestions: this store cannot limit a reader to some entries (it has no `within`). Read its spans into spanRecordsToTraceAnalysisStore first.',
+    )
   }
-  const seen = new Set<string>()
-  for (const question of opts.questions) {
-    if (!QUESTION_ID.test(question.id)) {
-      throw new TypeError(
-        `askTraceQuestions: question id ${JSON.stringify(question.id)} is malformed`,
-      )
-    }
-    if (seen.has(question.id)) {
-      throw new TypeError(`askTraceQuestions: duplicate question id ${JSON.stringify(question.id)}`)
-    }
-    seen.add(question.id)
-    if (question.question.trim() === '') {
-      throw new TypeError(`askTraceQuestions: question ${question.id} is empty`)
-    }
+  if (await store.hasTrace(FACTS_TRACE)) {
+    throw new TypeError(
+      `askTraceQuestions: the store has a trace named "${FACTS_TRACE}", the name of the fact sheet`,
+    )
   }
-
-  const askOne = async (question: TraceQuestionSpec): Promise<TraceQuestionOutcome> => {
-    if (opts.signal?.aborted) {
-      return failed(question, 'the run was aborted before the question started')
-    }
-    let completed: Awaited<ReturnType<typeof runTraceAnalyst>>
-    let activity: TraceAnalysisActivity | undefined
-    try {
-      completed = await runTraceAnalyst({
-        definition: defineTraceAnalyst({
-          id: `question.${question.id}`,
-          description: `trace question ${question.id}`,
-          area: 'question',
-          version: DEFINITION_VERSION,
-          question: question.question.trim(),
-          instructions: [QUESTION_RULES, question.instructions?.trim() ?? '']
-            .filter(Boolean)
-            .join('\n\n'),
-          toolGroup: 'all',
-          minimumEvidenceCitations: minimum,
-          ...(opts.context ? { prepareContext: () => opts.context } : {}),
-          ...(opts.limits ? { limits: opts.limits } : {}),
-        }),
-        engine: opts.engine,
-        store: opts.store,
-        context: {
-          runId: opts.runId,
-          correlationId: `${opts.runId}:${question.id}`,
-          costLedger: opts.costLedger,
-          costPhase: 'trace-question',
-          recordUsage: (receipt) => {
-            activity = receipt.activity
-          },
-          ...(opts.signal ? { signal: opts.signal } : {}),
-          ...(opts.log ? { log: opts.log } : {}),
-        },
-      })
-    } catch (error) {
-      return failed(question, errorText(error), activity)
-    }
-    const findings: VerifiedTraceFinding[] = []
-    for (const [index, finding] of completed.findings.entries()) {
-      const citations = finding.evidence
-        .map((citation) => citation.uri.trim())
-        .filter((uri) => parseTraceSpanEvidenceUri(uri) !== null)
-      findings.push(
-        opts.verify === false
-          ? { finding, citations, verified: null }
-          : await verifyFinding(opts, `${question.id}.v${index + 1}`, finding, citations),
-      )
-    }
-    const answer = completed.answer.trim() === '' ? null : completed.answer
-    return {
-      id: question.id,
-      question: question.question,
-      status: 'answered',
-      answer,
-      findings,
-      modelCalls: completed.modelCalls,
-      toolCalls: completed.toolCalls,
-    }
+  const call: Call = {
+    opts,
+    verifier: opts.verifier ?? opts.engine,
+    limits: resolveTraceAnalystLimits(opts.limits),
+    sheet: factSheet({ organization, facts, memberFacts }),
+    run: await openRun(store, organization, opts.signal),
   }
+  const rows = opts.questions.flatMap((spec) => call.run.rowsFor(spec))
 
   // A pool, not Promise.all: at most `concurrency` engines exist at once.
-  const outcomes = new Array<TraceQuestionOutcome>(opts.questions.length)
+  const outcomes = new Array<TraceQuestionOutcome>(rows.length)
   let next = 0
   await Promise.all(
-    Array.from({ length: Math.min(concurrency, opts.questions.length) }, async () => {
-      while (next < opts.questions.length) {
+    Array.from({ length: Math.min(concurrency, rows.length) }, async () => {
+      while (next < rows.length) {
         const index = next
         next += 1
-        const question = opts.questions[index] as TraceQuestionSpec
-        outcomes[index] = await askOne(question)
+        outcomes[index] = await answerRow(call, rows[index]!)
       }
     }),
   )
   return outcomes
 }
 
-/** The verifier reads only the spans the finding cites, through a store that holds nothing else. */
-async function verifyFinding(
-  opts: AskTraceQuestionsOptions,
-  id: string,
-  finding: RawAnalystFinding,
-  citations: readonly string[],
-): Promise<VerifiedTraceFinding> {
-  const allowed = new Map<string, Set<string>>()
-  for (const uri of citations) {
-    const location = parseTraceSpanEvidenceUri(uri)
-    if (location === null) continue
-    const spans = allowed.get(location.traceId) ?? new Set<string>()
-    spans.add(location.spanId)
-    allowed.set(location.traceId, spans)
-  }
-  if (allowed.size === 0) return { finding, citations, verified: false }
+type Settled = Pick<TraceQuestionOutcome, 'status' | 'reason'> &
+  Partial<Pick<TraceQuestionOutcome, 'value' | 'answer' | 'proposed' | 'findings'>>
+
+async function answerRow(call: Call, row: QuestionRow): Promise<TraceQuestionOutcome> {
+  const { opts, run, sheet } = call
+  const { spec, member } = row
+  const started = Date.now()
+  const computed = spec.fact !== undefined
+  const spent = new Spending()
+  const count = new ReadingCount(call.limits.maxOutputChars)
+  let subject = run.whole
+  let digest = ''
+  const outcome = (settled: Settled): TraceQuestionOutcome => ({
+    runId: opts.runId,
+    id: spec.id,
+    question: spec.question,
+    member,
+    value: null,
+    answer: null,
+    proposed: null,
+    findings: [],
+    method: computed ? 'computed' : 'judged',
+    ...settled,
+    opened: { entries: count.whole.size, of: subject.totals.entries },
+    unread: subject.unread,
+    asOf: subject.totals.last === null ? null : new Date(subject.totals.last).toISOString(),
+    digest,
+    reader: computed ? null : engineName(opts.engine),
+    verifier: computed ? null : engineName(call.verifier),
+    ...spent.totals(),
+    durationMs: Date.now() - started,
+  })
   try {
-    const verdict = await runTraceAnalyst({
+    if (!computed) subject = await run.subjectOf(row)
+    digest = digestOf(call, row, subject)
+    if (row.blocked !== undefined) return outcome({ status: 'unknown', reason: row.blocked })
+    if (spec.fact !== undefined) return outcome(statedFact(sheet, spec.fact, member))
+    if (subject.totals.entries === 0) {
+      const reason = subject.unread[0]?.reason ?? 'the record holds no entries'
+      return outcome({ status: 'unknown', reason })
+    }
+    const before = opts.previous?.find(
+      (known) =>
+        known.runId === opts.runId &&
+        known.id === spec.id &&
+        known.member === member &&
+        known.digest === digest &&
+        known.status !== 'failed',
+    )
+    return before ?? outcome(await read(call, row, subject, count, spent))
+  } catch (error) {
+    return outcome({ status: 'failed', reason: errorText(error) })
+  }
+}
+
+function statedFact(sheet: FactSheet, name: string, member: string | null): Settled {
+  const { value, uri, text } = sheet.read(name, member)
+  if (isUnavailable(value)) return { status: 'unknown', reason: value.unavailable }
+  const evidence = [{ uri, excerpt: text }]
+  return {
+    status: 'answered',
+    reason: null,
+    value,
+    answer: text,
+    findings: [
+      {
+        finding: { severity: 'info', claim: text, evidence, confidence: 1 },
+        citations: [{ uri, excerpt: text, source: 'fact', member, at: null }],
+        verified: true,
+      },
+    ],
+  }
+}
+
+/** One investigation. What it says is an answer only once the verifier has checked it. */
+async function read(
+  call: Call,
+  row: QuestionRow,
+  subject: Subject,
+  count: ReadingCount,
+  spent: Spending,
+): Promise<Settled> {
+  const { spec } = row
+  const run = await investigate(call, row, spent, {
+    id: `question.${spec.id}`,
+    phase: 'trace-question',
+    engine: call.opts.engine,
+    question: `${spec.question.trim()}\n${answerForm(spec)}`,
+    instructions: [
+      READER_RULES,
+      spec.evidence === undefined
+        ? ''
+        : `Only these can settle it: ${spec.evidence.map((source) => SOURCE_MEANING[source]).join('; ')}. A quote from anything else is refused.`,
+      spec.instructions?.trim() ?? '',
+    ],
+    store: subject.store,
+    count,
+  })
+  const findings: VerifiedTraceFinding[] = [
+    ...run.findings.map((finding, index) => admitted(call, spec, finding, run.quotes[index]!)),
+    ...run.refused.map(({ finding, reason }) => ({
+      finding,
+      citations: [],
+      verified: false,
+      why: reason,
+    })),
+  ]
+  const said = readAnswer(spec, run.answer)
+  if ('unreadable' in said) return { status: 'failed', reason: said.unreadable, findings }
+  if ('unknown' in said) return { status: 'unknown', reason: said.unknown, findings }
+  const { proposed } = said
+  const claims = findings.filter((finding) => finding.verified === null)
+  if (claims.length === 0) {
+    const reason = whyNoClaim(findings, said.found, subject, count)
+    if (reason !== null) return { status: 'unknown', reason, proposed, findings }
+  }
+  try {
+    return await verify(call, row, subject, spent, { proposed, claims, findings })
+  } catch (error) {
+    const reason = `the answer was not checked: ${errorText(error)}`
+    return { status: 'failed', reason, proposed, findings }
+  }
+}
+
+/** Why an answer that rests on no claim cannot stand; null when the reader saw everything. */
+function whyNoClaim(
+  findings: readonly VerifiedTraceFinding[],
+  found: boolean,
+  { unread, totals }: Subject,
+  { whole }: ReadingCount,
+): string | null {
+  if (findings.length > 0) return `no claim could be used: ${findings[0]!.why}`
+  if (found) return 'the reader says it found something and quotes nothing'
+  if (unread.length > 0) {
+    return `nothing was quoted, and the record does not hold the work of ${unread.length} members`
+  }
+  return whole.size < totals.entries
+    ? `nothing was quoted, and the reader opened ${whole.size} of ${totals.entries} entries whole`
+    : null
+}
+
+/** A finding with the quotes that count for this question, or why it has none. */
+function admitted(
+  call: Call,
+  { evidence }: TraceQuestionSpec,
+  finding: RawAnalystFinding,
+  quotes: readonly LocatedQuote[],
+): VerifiedTraceFinding {
+  const all = quotes.map((quote) => citationOf(quote, call.run.memberOf))
+  if (all.length === 0) {
+    return { finding, citations: [], verified: false, why: 'it quotes no entry' }
+  }
+  const citations =
+    evidence === undefined
+      ? all
+      : all.filter(({ source }) => source !== 'unclear' && evidence.includes(source))
+  if (citations.length > 0) return { finding, citations, verified: null }
+  const quoted = [...new Set(all.map(({ source }) => SOURCE_MEANING[source]))].join(' and ')
+  const wanted = evidence!.map((source) => SOURCE_MEANING[source]).join(' or ')
+  return {
+    finding,
+    citations: all,
+    verified: false,
+    why: `it quotes ${quoted}, and only ${wanted} can settle this question`,
+  }
+}
+
+async function verify(
+  call: Call,
+  row: QuestionRow,
+  subject: Subject,
+  spent: Spending,
+  {
+    proposed,
+    claims,
+    findings,
+  }: {
+    proposed: ProposedAnswer
+    claims: readonly VerifiedTraceFinding[]
+    findings: readonly VerifiedTraceFinding[]
+  },
+): Promise<Settled> {
+  const { spec } = row
+  const handed = claims.flatMap(({ citations }) =>
+    citations.flatMap(({ uri, source }) => {
+      const at = source === 'fact' ? null : parseTraceSpanEvidenceUri(uri)
+      return at === null ? [] : [{ trace_id: at.traceId, span_id: at.spanId }]
+    }),
+  )
+  // A claim speaks for the moment of its last quote; what could end it comes after that.
+  const spokenFor = claims.map(({ citations }) => instants(citations).at(-1) ?? null)
+  const known = spokenFor.filter((at) => at !== null)
+  // A quote with no readable time could be followed by anything, so everything stays open.
+  const undated = claims.some(
+    ({ citations }, index) =>
+      spokenFor[index] === null && citations.some(({ source }) => source !== 'fact'),
+  )
+  const store =
+    claims.length === 0 || undated
+      ? subject.store
+      : call.opts.store.within!([
+          ...handed.map(({ trace_id, span_id }) => ({ trace_id, span_ids: [span_id] })),
+          ...(known.length === 0
+            ? []
+            : subject.entries.map((entry) => ({ ...entry, after: Math.min(...known) }))),
+        ])
+  const count = new ReadingCount(call.limits.maxOutputChars, handed)
+  const run = await investigate(call, row, spent, {
+    id: `verify.${spec.id}`,
+    phase: 'trace-question-verifier',
+    engine: call.verifier,
+    question: [
+      `QUESTION: ${spec.question.trim()}`,
+      ...(spec.instructions === undefined ? [] : [`WHAT COUNTS: ${spec.instructions.trim()}`]),
+      `ANSWER: ${claimedAnswer(spec, proposed, claims.length)}`,
+      ...claims.flatMap((claim, index) => [
+        `claim-${index + 1}: ${claim.finding.claim}`,
+        ...claim.citations.map((citation) => `  ${described(citation, call.run.start)}`),
+      ]),
+    ].join('\n'),
+    instructions: [VERIFIER_RULES, claims.length === 0 ? NO_CLAIM_RULE : ''],
+    store,
+    count,
+  })
+  const { entries } = await entryTotals(store, call.opts.signal)
+  if (entries > count.handed.size && !count.lookedFurther) {
+    throw new Error('the verifier did not look at the rest of the record')
+  }
+  const verdict = readVerdict(run.answer)
+  const checked = claims.map((claim, index): VerifiedTraceFinding => {
+    const until = endedBy(call, run, `claim-${index + 1}`, spokenFor[index]!)
+    if (until !== null) return { ...claim, verified: false, why: 'a later entry ended it', until }
+    const said = verdict.claims.get(index + 1)
+    if (said === undefined) return { ...claim, why: 'the verifier did not judge it' }
+    return said.shown
+      ? { ...claim, verified: true }
+      : { ...claim, verified: false, why: said.why || 'its quotes do not show it' }
+  })
+  const kept = [...checked, ...findings.filter((finding) => !claims.includes(finding))]
+  const unsettled = (reason: string): Settled => ({
+    status: 'unknown',
+    reason,
+    proposed,
+    findings: kept,
+  })
+  const against = run.findings.findIndex(
+    ({ subject }, index) => subject === 'counterexample' && run.quotes[index]!.length > 0,
+  )
+  if (against >= 0) {
+    return unsettled(
+      `the verifier found an entry against it: ${run.findings[against]!.claim} (${run.quotes[against]![0]!.uri})`,
+    )
+  }
+  if (!verdict.holds) return unsettled(`the verifier refused it: ${verdict.why}`)
+  const holding = checked.filter((claim) => claim.verified === true)
+  if (claims.length > 0 && holding.length === 0) {
+    if (checked.some((claim) => claim.verified === null)) {
+      throw new Error('the verifier did not judge its claims')
+    }
+    const until = checked.find((claim) => claim.until !== undefined)?.until
+    return unsettled(
+      until === undefined
+        ? `no claim is shown by its quotes: ${checked[0]!.why}`
+        : `it was true earlier and not at the end: ${until.uri} ended it`,
+    )
+  }
+  const settled = finalAnswer(spec, proposed, holding, call.run.start)
+  return 'reason' in settled
+    ? unsettled(settled.reason)
+    : { status: 'answered', reason: null, ...settled, findings: kept }
+}
+
+/** The verifier's lines. A claim judged both ways counts as not shown. */
+function readVerdict(words: string): {
+  holds: boolean
+  why: string
+  claims: ReadonlyMap<number, { shown: boolean; why: string }>
+} {
+  const text = words.trim()
+  const verdict = /^\W*(HOLDS|REFUSED)\b[\s:.,-]*(.*)/iu.exec(text)
+  if (verdict === null) throw new Error('the verifier gave no verdict')
+  const claims = new Map<number, { shown: boolean; why: string }>()
+  for (const line of text.matchAll(/claim-(\d+)\W{0,5}(NOT\s+)?SHOWN\b[ \t:.,-]*([^\n]*)/giu)) {
+    const claim = Number(line[1])
+    if (claims.get(claim)?.shown === false) continue
+    claims.set(claim, { shown: line[2] === undefined, why: line[3]!.trim() })
+  }
+  return {
+    holds: verdict[1]!.toUpperCase() === 'HOLDS',
+    why: verdict[2]!.trim() || 'it gave no reason',
+    claims,
+  }
+}
+
+/** The entry the verifier says ended a claim, when it is real and later than the claim's last quote. */
+function endedBy(
+  call: Call,
+  run: TraceAnalystRun,
+  claim: string,
+  spokenFor: number | null,
+): TraceCitation | null {
+  if (spokenFor === null) return null
+  const quotes = run.findings.flatMap(({ subject }, index) =>
+    subject === claim ? run.quotes[index]! : [],
+  )
+  return (
+    quotes
+      .map((quote) => citationOf(quote, call.run.memberOf))
+      .find((citation) => instants([citation]).some((at) => at > spokenFor)) ?? null
+  )
+}
+
+/** The answer from what holds. A reader's own prose may state a number nobody checked, so it is not used. */
+function finalAnswer(
+  { answer: form = 'text' }: TraceQuestionSpec,
+  proposed: ProposedAnswer,
+  holding: readonly VerifiedTraceFinding[],
+  start: number | null,
+): ProposedAnswer | { reason: string } {
+  if (form === 'text') return proposed
+  const claims = holding.map(({ finding }) => finding.claim).join('\n')
+  if (form === 'count') return { value: holding.length, answer: claims || 'None.' }
+  if (form !== 'time') {
+    return { value: proposed.value, answer: claims || form[proposed.value as string]! }
+  }
+  if (holding.length === 0) return { value: null, answer: 'It never happened.' }
+  const at = instants(holding.flatMap(({ citations }) => citations))[0]
+  return at === undefined || start === null
+    ? { reason: 'the quoted entries carry no readable time' }
+    : { value: recordMinute(at, start), answer: claims }
+}
+
+function described(citation: TraceCitation, start: number | null): string {
+  const { uri, excerpt, source, member, action } = citation
+  const at = instants([citation])[0]
+  return [
+    SOURCE_MEANING[source],
+    ...(member === null ? [] : [`member ${member}`]),
+    ...(at === undefined || start === null ? [] : [`minute ${recordMinute(at, start)}`]),
+    ...(action === undefined ? [] : [`from the call ${action}`]),
+    `${uri}: ${JSON.stringify(excerpt)}`,
+  ].join(', ')
+}
+
+/** When the quotes were recorded, earliest first. */
+const instants = (citations: readonly TraceCitation[]): number[] =>
+  citations.flatMap(({ at }) => spanEpochMillis(at) ?? []).sort((a, b) => a - b)
+
+async function investigate(
+  { opts, sheet }: Call,
+  { spec, member }: QuestionRow,
+  spent: Spending,
+  task: {
+    id: string
+    phase: string
+    engine: TraceAnalysisEngine
+    question: string
+    instructions: readonly string[]
+    store: TraceAnalysisStore
+    count: ReadingCount
+  },
+): Promise<TraceAnalystRun> {
+  opts.signal?.throwIfAborted()
+  let receipt: AnalystUsageReceipt | undefined
+  try {
+    return await runTraceAnalyst({
       definition: defineTraceAnalyst({
-        id: `verify.${id}`,
-        description: `independent check of finding ${id}`,
+        id: task.id,
+        description: `trace question ${spec.id}`,
         area: 'question',
         version: DEFINITION_VERSION,
-        question: `CLAIM: ${finding.claim}\nCITED SPANS: ${citations.join(', ')}`,
-        instructions: VERIFIER_RULES,
-        toolGroup: 'targeted',
+        question: task.question,
+        instructions: [
+          ...task.instructions,
+          member === null
+            ? ''
+            : `The question is about ${member} alone, and you can open only its entries.`,
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+        toolGroup: 'all',
+        prepareContext: () => sheet.print(member),
         ...(opts.limits ? { limits: opts.limits } : {}),
       }),
-      engine: opts.engine,
-      store: citedSpansOnly(opts.store, allowed),
+      engine: task.engine,
+      store: withFacts(task.store, sheet.storeFor(member)),
+      onToolResult: task.count.add,
       context: {
         runId: opts.runId,
-        correlationId: `${opts.runId}:verify:${id}`,
+        correlationId: [opts.runId, task.id, ...(member === null ? [] : [member])].join(':'),
         costLedger: opts.costLedger,
-        costPhase: 'trace-question-verifier',
+        costPhase: task.phase,
+        recordUsage: (usage) => {
+          receipt = usage
+        },
         ...(opts.signal ? { signal: opts.signal } : {}),
         ...(opts.log ? { log: opts.log } : {}),
       },
     })
-    const first = verdict.answer.trim().split('\n')[0]?.trim().toUpperCase() ?? ''
-    return {
-      finding,
-      citations,
-      verified: first.startsWith('SUPPORTED'),
-      verifierAnswer: verdict.answer.trim(),
-    }
-  } catch (error) {
-    opts.log?.('verifier failed', { finding: id, error: errorText(error) })
-    return { finding, citations, verified: null }
+  } finally {
+    spent.add(receipt)
   }
 }
 
-/**
- * A store that exposes exactly the cited spans. Discovery and whole-trace reads refuse, so the
- * verifier cannot go looking for other support; the underlying store's bounds still apply.
- */
-function citedSpansOnly(
-  store: TraceAnalysisStore,
-  allowed: ReadonlyMap<string, ReadonlySet<string>>,
-): TraceAnalysisStore {
-  const refuse = (what: string) => async (): Promise<never> => {
-    throw new Error(`${what} is not available to a verifier: read the cited spans with viewSpans`)
+/** What one row cost. One unknown part makes the total unknown. */
+class Spending {
+  private modelCalls: number | null = 0
+  private toolCalls: number | null = 0
+  private costUsd: number | null = 0
+
+  add(receipt: AnalystUsageReceipt | undefined): void {
+    const plus = (total: number | null, part: number | null | undefined): number | null =>
+      total === null || part == null ? null : total + part
+    this.modelCalls = plus(this.modelCalls, receipt?.activity?.modelCalls)
+    this.toolCalls = plus(this.toolCalls, receipt?.activity?.toolCalls)
+    this.costUsd = plus(this.costUsd, receipt?.cost.usd)
   }
-  return {
-    hasTrace: async (traceId) => allowed.has(traceId),
-    hasSpans: async (input, context) => {
-      const spans = allowed.get(input.trace_id)
-      if (spans === undefined) return []
-      return store.hasSpans(
-        { trace_id: input.trace_id, span_ids: input.span_ids.filter((span) => spans.has(span)) },
-        context,
-      )
-    },
-    getOverview: refuse('getOverview'),
-    queryTraces: refuse('queryTraces'),
-    countTraces: refuse('countTraces'),
-    viewTrace: refuse('viewTrace'),
-    viewSpans: async (input, context) => {
-      const spans = allowed.get(input.trace_id)
-      const wanted = input.span_ids.filter((span) => spans?.has(span) === true)
-      if (wanted.length === 0) {
-        throw new Error('viewSpans: only the cited spans are readable')
-      }
-      return store.viewSpans({ ...input, span_ids: wanted }, context)
-    },
-    searchTrace: refuse('searchTrace'),
-    searchSpan: async (input, context) => {
-      if (allowed.get(input.trace_id)?.has(input.span_id) !== true) {
-        throw new Error('searchSpan: only the cited spans are readable')
-      }
-      return store.searchSpan(input, context)
-    },
+
+  totals(): Pick<TraceQuestionOutcome, 'modelCalls' | 'toolCalls' | 'costUsd'> {
+    return { modelCalls: this.modelCalls, toolCalls: this.toolCalls, costUsd: this.costUsd }
   }
 }
 
-function failed(
-  question: TraceQuestionSpec,
-  failure: string,
-  activity?: TraceAnalysisActivity,
-): TraceQuestionOutcome {
-  return {
-    id: question.id,
-    question: question.question,
-    status: 'failed',
-    failure,
-    answer: null,
-    findings: [],
-    modelCalls: activity?.modelCalls ?? null,
-    toolCalls: activity?.toolCalls ?? null,
+const engineName = (engine: TraceAnalysisEngine): string =>
+  engine.model === undefined ? engine.id : `${engine.id}:${engine.model}`
+
+function digestOf(
+  { opts, verifier, limits, sheet }: Call,
+  { spec, member }: QuestionRow,
+  subject: Subject,
+): string {
+  const engines = [opts.engine, verifier].map(({ id, model, version, executionConfig }) => ({
+    id,
+    model,
+    version,
+    executionConfig,
+  }))
+  const parts = {
+    question: spec,
+    facts: sheet.facts(member),
+    ...(spec.fact === undefined
+      ? {
+          entries: subject.totals.traces,
+          unread: subject.unread,
+          rules: [READER_RULES, VERIFIER_RULES, NO_CLAIM_RULE],
+          engines,
+          limits,
+        }
+      : {}),
   }
+  // A field left undefined is absent, as it is once a row is stored as JSON.
+  return hashCanonical(JSON.parse(JSON.stringify(parts)))
 }
 
 function errorText(error: unknown): string {

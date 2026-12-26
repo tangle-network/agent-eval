@@ -1,0 +1,211 @@
+/**
+ * The fact sheet of a question call: what code already knows about the run, as
+ * entries a reader can search, quote and cite like any other.
+ *
+ * It is one small trace, `facts`. Its entry `run` holds what the caller states
+ * about the run. A team adds `team`, its measured organization features, and one
+ * entry per member. Each fact is one attribute whose text names the fact and its
+ * value, so a quote of it stands on its own.
+ */
+
+import {
+  type OrganizationMember,
+  type OrganizationRecord,
+  organizationFeatures,
+} from '../organization'
+import { isUnavailable, type Measured, unavailable } from '../supervisor-run/types'
+import type { TraceAnalysisStore } from '../trace-analyst/store'
+import { spanRecordsToTraceAnalysisStore } from '../trace-analyst/store-otlp'
+
+export type RunFact = string | number | boolean | null
+
+/** Named exact values. One the caller cannot state is `{ unavailable: reason }`, never left out. */
+export type RunFacts = Readonly<Record<string, Measured<RunFact>>>
+
+export const FACTS_TRACE = 'facts'
+
+/** Facts printed in a prompt. The rest stay in the `facts` trace, where a reader can search. */
+const PRINTED_FACTS = 120
+const PRINTED_MEMBERS = 80
+const PRINTED_VALUE_CHARACTERS = 600
+const BRIEF_MEMBER_FACTS = ['label', 'role', 'parent', 'started.minute', 'ended.minute'] as const
+
+/**
+ * What a subject's reader is given. A question about one member gets the run's
+ * facts and that member's own, so its answer does not depend on how the others
+ * went on; null is the whole team.
+ */
+export interface FactSheet {
+  storeFor(member: string | null): TraceAnalysisStore
+  /** The facts as a prompt states them. */
+  print(member: string | null): string
+  /** A fact, the text that states it, and where that text can be cited. */
+  read(name: string, member: string | null): { value: Measured<RunFact>; uri: string; text: string }
+  /** Every fact in reach, for telling whether one changed. */
+  facts(member: string | null): Readonly<Record<string, RunFacts>>
+}
+
+/** The line that states a fact. A string is quoted, so its end is visible. */
+function factText(subject: string, name: string, value: Measured<RunFact>): string {
+  return isUnavailable(value)
+    ? `${subject}: ${name} is unknown: ${value.unavailable}`
+    : `${subject}: ${name} = ${JSON.stringify(value)}`
+}
+
+function printed(subject: string, facts: RunFacts): string[] {
+  const known = Object.entries(facts).filter(([, value]) => !isUnavailable(value))
+  const missing = Object.keys(facts).length - known.length
+  const lines = known.slice(0, PRINTED_FACTS).map(([name, value]) => {
+    const text = factText(subject, name, value)
+    return text.length <= PRINTED_VALUE_CHARACTERS
+      ? text
+      : `${text.slice(0, PRINTED_VALUE_CHARACTERS)}... (shortened here, whole in the facts trace)`
+  })
+  if (known.length > PRINTED_FACTS) {
+    lines.push(`${subject}: ${known.length - PRINTED_FACTS} more facts in the facts trace`)
+  }
+  if (missing > 0) {
+    lines.push(`${subject}: ${missing} facts are unknown; the facts trace says why`)
+  }
+  return lines
+}
+
+/** Minutes from the start of the record, to a tenth. */
+export function recordMinute(at: number, from: number): number {
+  return Math.round((at - from) / 6_000) / 10
+}
+
+function measuredOf(member: OrganizationMember, record: OrganizationRecord): RunFacts {
+  const minute = (at: number | null): Measured<number> =>
+    at === null
+      ? unavailable('the record carries no instant for it')
+      : isUnavailable(record.window)
+        ? record.window
+        : recordMinute(at, record.window.from)
+  const calls = member.toolCalls
+  return {
+    role: member.role,
+    label: member.label,
+    parent: member.parent,
+    'started.minute': minute(member.startedAt),
+    'ended.minute': minute(member.endedAt),
+    'tokens.input': isUnavailable(member.tokens) ? member.tokens : member.tokens.input,
+    'tokens.output': isUnavailable(member.tokens) ? member.tokens : member.tokens.output,
+    output: member.output,
+    'tool-calls.total': isUnavailable(calls) ? calls : calls.total,
+    'tool-calls.failed': isUnavailable(calls) ? calls : calls.failed,
+    'tool-calls.repeated': isUnavailable(calls) ? calls : calls.repeated,
+  }
+}
+
+/** Refuse unusable facts, and one the record measured differently: that is the caller's to settle. */
+function checkStated(subject: string, stated: RunFacts, measured: RunFacts): void {
+  for (const [name, value] of Object.entries(stated)) {
+    if (!name.trim() || /[\r\n]/u.test(name)) {
+      throw new TypeError(`askTraceQuestions: ${subject} has a fact with no usable name`)
+    }
+    if (typeof value === 'number' && !Number.isFinite(value)) {
+      throw new TypeError(`askTraceQuestions: fact ${name} of ${subject} is not a finite number`)
+    }
+    const known = Object.hasOwn(measured, name) ? measured[name]! : undefined
+    if (known !== undefined && !isUnavailable(known) && known !== value) {
+      throw new TypeError(
+        `askTraceQuestions: ${subject} has two values for ${name}: the record shows ${JSON.stringify(known)}, the caller states ${JSON.stringify(value)}`,
+      )
+    }
+  }
+}
+
+export function factSheet({
+  organization,
+  facts: run = {},
+  memberFacts = {},
+}: {
+  organization: OrganizationRecord | undefined
+  facts: RunFacts | undefined
+  memberFacts: Readonly<Record<string, RunFacts>> | undefined
+}): FactSheet {
+  const team = organization === undefined ? {} : organizationFeatures(organization).values
+  checkStated('run', run, team)
+  const sheet = new Map<string, { subject: string; facts: RunFacts }>([
+    ['run', { subject: 'run', facts: run }],
+  ])
+  if (organization !== undefined) sheet.set('team', { subject: 'team', facts: team })
+  for (const member of organization?.members ?? []) {
+    const measured = measuredOf(member, organization!)
+    const stated = Object.hasOwn(memberFacts, member.id) ? memberFacts[member.id]! : {}
+    checkStated(member.id, stated, measured)
+    sheet.set(memberEntry(member.id), {
+      subject: member.id,
+      facts: { ...measured, ...stated },
+    })
+  }
+  for (const id of Object.keys(memberFacts)) {
+    if (!sheet.has(memberEntry(id))) {
+      throw new TypeError(`askTraceQuestions: memberFacts names ${id}, who is not in the team`)
+    }
+  }
+  const at = new Date(
+    organization === undefined || isUnavailable(organization.window) ? 0 : organization.window.to,
+  ).toISOString()
+  const store = spanRecordsToTraceAnalysisStore(
+    [...sheet].map(([id, { subject, facts }]) => ({
+      trace_id: FACTS_TRACE,
+      span_id: id,
+      parent_span_id: id === 'run' ? null : 'run',
+      name: `facts about ${subject}`,
+      kind: 'UNKNOWN',
+      start_time: at,
+      end_time: at,
+      duration_ms: 0,
+      status: 'OK',
+      service_name: null,
+      agent_name: null,
+      model_name: null,
+      tool_name: null,
+      attributes: Object.fromEntries(
+        Object.entries(facts).map(([name, value]) => [name, factText(subject, name, value)]),
+      ),
+    })),
+  )
+  const reach = (member: string | null): string[] =>
+    member === null ? [...sheet.keys()] : ['run', memberEntry(member)]
+  return {
+    storeFor: (member) => store.within!([{ trace_id: FACTS_TRACE, span_ids: reach(member) }]),
+    print: (member) => {
+      const lines = ['FACTS. Quote one as it is written here, from the entry named above it.']
+      const brief: string[] = []
+      for (const id of reach(member)) {
+        const { subject, facts } = sheet.get(id)!
+        if (member !== null || id === 'run' || id === 'team') {
+          lines.push(entryUri(id), ...printed(subject, facts))
+          continue
+        }
+        const known = BRIEF_MEMBER_FACTS.flatMap((name) => {
+          const value = facts[name]
+          return value == null || isUnavailable(value) ? [] : [factText(subject, name, value)]
+        })
+        brief.push([entryUri(id), ...known].join(' | '))
+      }
+      lines.push(...brief.slice(0, PRINTED_MEMBERS))
+      if (brief.length > PRINTED_MEMBERS) {
+        lines.push(`${brief.length - PRINTED_MEMBERS} more members in the facts trace`)
+      }
+      return lines.join('\n')
+    },
+    read: (name, member) => {
+      const own = member === null ? ['run', 'team'] : [memberEntry(member)]
+      const entry = own.find((id) => Object.hasOwn(sheet.get(id)?.facts ?? {}, name)) ?? own[0]!
+      const { subject, facts } = sheet.get(entry)!
+      const value = Object.hasOwn(facts, name)
+        ? facts[name]!
+        : unavailable(`nobody stated or measured a fact named ${JSON.stringify(name)}`)
+      return { value, uri: entryUri(entry), text: factText(subject, name, value) }
+    },
+    facts: (member) => Object.fromEntries(reach(member).map((id) => [id, sheet.get(id)!.facts])),
+  }
+}
+
+const memberEntry = (id: string): string => `member:${id}`
+
+const entryUri = (id: string): string => `trace://${FACTS_TRACE}/span/${encodeURIComponent(id)}`
