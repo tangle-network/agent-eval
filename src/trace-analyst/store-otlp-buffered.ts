@@ -26,7 +26,7 @@ import {
   validateInteger,
 } from './store'
 import { bindSpanSourceReader } from './store-boundary'
-import type { SpanSourceReader } from './store-contract'
+import type { SpanSourceReader, TraceEntries } from './store-contract'
 import {
   accumulateErrorCluster,
   type ErrorClusterAccumulator,
@@ -129,6 +129,7 @@ async function scanCheckpoint(signal: AbortSignal | undefined, item: number): Pr
 
 export abstract class BufferedTraceStore implements TraceAnalysisStore {
   readonly readSpanSource?: SpanSourceReader
+  private readonly sourceReader?: SpanSourceReader
   private readonly perAttributeViewBudget: number
   private readonly perAttributeSpanBudget: number
   private readonly perCallByteCeiling: number
@@ -160,6 +161,7 @@ export abstract class BufferedTraceStore implements TraceAnalysisStore {
       TRACE_ANALYSIS_LIMITS.minimumTextBudget,
     )
     if (opts.sourceReader !== undefined) {
+      this.sourceReader = opts.sourceReader
       this.readSpanSource = bindSpanSourceReader(this, opts.sourceReader, {
         perAttributeSpanBudget: this.perAttributeSpanBudget,
         perCallByteCeiling: this.perCallByteCeiling,
@@ -502,6 +504,21 @@ export abstract class BufferedTraceStore implements TraceAnalysisStore {
     }
   }
 
+  within(entries: readonly TraceEntries[]): TraceAnalysisStore {
+    return new LimitedTraceStore(
+      {
+        sourceReader: this.sourceReader,
+        perAttributeViewBudget: this.perAttributeViewBudget,
+        perAttributeSpanBudget: this.perAttributeSpanBudget,
+        perCallByteCeiling: this.perCallByteCeiling,
+        perMatchTextBudget: this.perMatchTextBudget,
+      },
+      this.sourcePath(),
+      (signal) => this.buffer({ signal }),
+      async (signal) => limitIndex(await this.index({ signal }), entries),
+    )
+  }
+
   // ─── Index building ────────────────────────────────────────────────
 
   /** Force the index to materialise. Useful to amortise startup cost
@@ -556,7 +573,7 @@ export abstract class BufferedTraceStore implements TraceAnalysisStore {
     return waitForSharedTask(this.indexTask, context?.signal)
   }
 
-  private async buildIndex(signal?: AbortSignal): Promise<DatasetIndex> {
+  protected async buildIndex(signal?: AbortSignal): Promise<DatasetIndex> {
     // readGuarded surfaces missing/oversized files as typed errors.
     const buf = await this.buffer({ signal })
     signal?.throwIfAborted()
@@ -599,32 +616,7 @@ export abstract class BufferedTraceStore implements TraceAnalysisStore {
         throw new TraceFileMalformedError(this.sourcePath(), lineNumber, lineOffset)
       }
 
-      let entry = byTrace.get(span.trace_id)
-      if (!entry) {
-        entry = {
-          trace_id: span.trace_id,
-          service_name: span.service_name,
-          agent_name: span.agent_name,
-          span_count: 0,
-          has_errors: false,
-          start_time: span.start_time,
-          end_time: span.end_time,
-          duration_ms: 0,
-          raw_jsonl_bytes: 0,
-          agents: new Set(),
-          models: new Set(),
-          tools: new Set(),
-          spans: [],
-        }
-        byTrace.set(span.trace_id, entry)
-      } else {
-        // Pin the trace's service/agent to the first AGENT span we
-        // Prefer the first agent/service fields that appear in the trace.
-        if (!entry.service_name && span.service_name) entry.service_name = span.service_name
-        if (!entry.agent_name && span.agent_name) entry.agent_name = span.agent_name
-      }
-
-      const indexEntry: SpanIndexEntry = {
+      addToIndex(byTrace, span.trace_id, {
         span_id: span.span_id,
         parent_span_id: span.parent_span_id,
         name: span.name,
@@ -640,38 +632,10 @@ export abstract class BufferedTraceStore implements TraceAnalysisStore {
         tool_name: span.tool_name,
         line_byte_offset: lineOffset,
         line_byte_length: lineLength,
-      }
-      entry.spans.push(indexEntry)
-      entry.span_count += 1
-      entry.raw_jsonl_bytes += lineLength + 1 // +1 newline byte
-      if (span.status === 'ERROR') entry.has_errors = true
-      if (compareSpanTime(span.start_time, entry.start_time) < 0) entry.start_time = span.start_time
-      if (compareSpanTime(span.end_time, entry.end_time) > 0) entry.end_time = span.end_time
-      if (span.agent_name) entry.agents.add(span.agent_name)
-      if (span.model_name) entry.models.add(span.model_name)
-      if (span.tool_name) entry.tools.add(span.tool_name)
+      })
     }
-
-    // Compute trace duration once, sort spans by start time for
-    // stable iteration.
-    let totalRawBytes = 0
-    for (const t of byTrace.values()) {
-      signal?.throwIfAborted()
-      totalRawBytes += t.raw_jsonl_bytes
-      t.spans.sort(
-        (a, b) =>
-          compareSpanTime(a.start_time, b.start_time) || a.line_byte_offset - b.line_byte_offset,
-      )
-      // Duration is 0 unless BOTH bounds parse — a missing/garbage timestamp
-      // yields 0, never a NaN (→ null in JSON) or a bogus epoch-from-zero span.
-      const startMs = spanEpochMillis(t.start_time)
-      const endMs = spanEpochMillis(t.end_time)
-      t.duration_ms = startMs === null || endMs === null ? 0 : Math.max(0, endMs - startMs)
-    }
-    const sortedTraceIds = [...byTrace.keys()].sort()
     signal?.throwIfAborted()
-
-    return { byTrace, totalRawBytes, sortedTraceIds }
+    return finishIndex(byTrace)
   }
 
   // ─── Filter pipeline ───────────────────────────────────────────────
@@ -877,6 +841,109 @@ export abstract class BufferedTraceStore implements TraceAnalysisStore {
     }
     return { records, hasMore }
   }
+}
+
+/** A store that reads another's bytes through an index holding only some of its entries. */
+class LimitedTraceStore extends BufferedTraceStore {
+  constructor(
+    options: ToolSpansToTraceAnalysisStoreOptions,
+    private readonly path: string,
+    private readonly readSource: (signal?: AbortSignal) => Promise<Buffer>,
+    private readonly readIndex: (signal?: AbortSignal) => Promise<DatasetIndex>,
+  ) {
+    super(options)
+  }
+
+  protected readBuffer(signal?: AbortSignal): Promise<Buffer> {
+    return this.readSource(signal)
+  }
+
+  protected sourcePath(): string {
+    return this.path
+  }
+
+  protected override buildIndex(signal?: AbortSignal): Promise<DatasetIndex> {
+    return this.readIndex(signal)
+  }
+}
+
+function addToIndex(
+  byTrace: Map<string, TraceIndexEntry>,
+  traceId: string,
+  span: SpanIndexEntry,
+): void {
+  let entry = byTrace.get(traceId)
+  if (!entry) {
+    entry = {
+      trace_id: traceId,
+      service_name: span.service_name,
+      agent_name: span.agent_name,
+      span_count: 0,
+      has_errors: false,
+      start_time: span.start_time,
+      end_time: span.end_time,
+      duration_ms: 0,
+      raw_jsonl_bytes: 0,
+      agents: new Set(),
+      models: new Set(),
+      tools: new Set(),
+      spans: [],
+    }
+    byTrace.set(traceId, entry)
+  } else {
+    // Prefer the first agent/service fields that appear in the trace.
+    if (!entry.service_name && span.service_name) entry.service_name = span.service_name
+    if (!entry.agent_name && span.agent_name) entry.agent_name = span.agent_name
+  }
+  entry.spans.push(span)
+  entry.span_count += 1
+  entry.raw_jsonl_bytes += span.line_byte_length + 1 // +1 newline byte
+  if (span.status === 'ERROR') entry.has_errors = true
+  if (compareSpanTime(span.start_time, entry.start_time) < 0) entry.start_time = span.start_time
+  if (compareSpanTime(span.end_time, entry.end_time) > 0) entry.end_time = span.end_time
+  if (span.agent_name) entry.agents.add(span.agent_name)
+  if (span.model_name) entry.models.add(span.model_name)
+  if (span.tool_name) entry.tools.add(span.tool_name)
+}
+
+/** Trace durations, and spans in start order for stable iteration. */
+function finishIndex(byTrace: Map<string, TraceIndexEntry>): DatasetIndex {
+  let totalRawBytes = 0
+  for (const trace of byTrace.values()) {
+    totalRawBytes += trace.raw_jsonl_bytes
+    trace.spans.sort(
+      (a, b) =>
+        compareSpanTime(a.start_time, b.start_time) || a.line_byte_offset - b.line_byte_offset,
+    )
+    // Duration is 0 unless BOTH bounds parse — a missing/garbage timestamp
+    // yields 0, never a NaN (→ null in JSON) or a bogus epoch-from-zero span.
+    const startMs = spanEpochMillis(trace.start_time)
+    const endMs = spanEpochMillis(trace.end_time)
+    trace.duration_ms = startMs === null || endMs === null ? 0 : Math.max(0, endMs - startMs)
+  }
+  return { byTrace, totalRawBytes, sortedTraceIds: [...byTrace.keys()].sort() }
+}
+
+function limitIndex(index: DatasetIndex, entries: readonly TraceEntries[]): DatasetIndex {
+  const wanted = new Map<string, Array<{ ids: ReadonlySet<string> | null; after: number | null }>>()
+  for (const { trace_id, span_ids, after } of entries) {
+    const rows = wanted.get(trace_id) ?? []
+    rows.push({ ids: span_ids === undefined ? null : new Set(span_ids), after: after ?? null })
+    wanted.set(trace_id, rows)
+  }
+  const byTrace = new Map<string, TraceIndexEntry>()
+  for (const [traceId, rows] of wanted) {
+    for (const span of index.byTrace.get(traceId)?.spans ?? []) {
+      const endedAt = spanEpochMillis(span.end_time)
+      const included = rows.some(
+        ({ ids, after }) =>
+          (ids === null || ids.has(span.span_id)) &&
+          (after === null || (endedAt !== null && endedAt > after)),
+      )
+      if (included) addToIndex(byTrace, traceId, span)
+    }
+  }
+  return finishIndex(byTrace)
 }
 
 // ─── OTLP shape readers ──────────────────────────────────────────────

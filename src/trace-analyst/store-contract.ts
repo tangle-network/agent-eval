@@ -68,6 +68,15 @@ export type SpanSourceReader = (
   context?: TraceAnalysisStoreContext,
 ) => Promise<ReadSpanSourceResult>
 
+/** Entries of one trace: all of them, the named ones, or only what was recorded after an instant. */
+export interface TraceEntries {
+  readonly trace_id: string
+  /** Absent: every entry of the trace. */
+  readonly span_ids?: readonly string[]
+  /** Epoch milliseconds. Only entries that ended after it. */
+  readonly after?: number
+}
+
 /**
  * Storage adapter for trace reads.
  *
@@ -133,6 +142,13 @@ export interface TraceAnalysisStore {
     },
     context?: TraceAnalysisStoreContext,
   ): Promise<SearchSpanResult>
+
+  /**
+   * The same store holding only these entries: an entry is in it when any item
+   * names it. Every read, count and search behaves as if the rest were never
+   * recorded. Absent when the adapter cannot limit itself.
+   */
+  within?(entries: readonly TraceEntries[]): TraceAnalysisStore
 }
 
 export interface BoundedTraceAnalysisStoreOptions {

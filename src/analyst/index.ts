@@ -62,23 +62,6 @@ export {
   pinBehavioralFailureClass,
 } from './behavioral-analyst'
 export type {
-  BehavioralQuestionCalibration,
-  BehavioralTraceAnswer,
-  BehavioralTraceEvent,
-  BehavioralTraceEventMap,
-  BehavioralTraceLayer,
-  BehavioralTraceQuestionId,
-  BehavioralTraceQuestionsOptions,
-  BehavioralTraceSupport,
-  BehavioralTraceWindow,
-  BehavioralWindowPolicy,
-} from './behavioral-trace-questions'
-export {
-  BEHAVIORAL_TRACE_QUESTIONS,
-  BEHAVIORAL_TRACE_QUESTIONS_VERSION,
-  behavioralTraceQuestionDigest,
-} from './behavioral-trace-questions'
-export type {
   AnalystBenchmarkCase,
   AnalystBenchmarkDatasetRef,
   AnalystBenchmarkDescriptor,
@@ -105,19 +88,13 @@ export type {
   AgentRxCalibrationSummary,
 } from './benchmark-agentrx-calibration'
 export type {
-  BehavioralTraceCalibrationRow,
-  BehavioralTraceGold,
   ChoiceCalibration,
   ChoiceGold,
   ChoiceOptionCalibration,
   ChoicePrediction,
   ClassCalibration,
-} from './benchmark-behavioral-calibration'
-export {
-  calibrateBehavioralTraceQuestions,
-  calibrateChoiceQuestion,
-} from './benchmark-behavioral-calibration'
-
+} from './choice-calibration'
+export { calibrateChoiceQuestion } from './choice-calibration'
 export type {
   AnalystBenchmarkArtifact,
   AnalystBenchmarkCommandConfig,
@@ -391,7 +368,9 @@ export type { DiffPolicy, FindingsDiff, PersistedFinding } from './findings-stor
 export { diffFindings, FindingsStore } from './findings-store'
 export type {
   CreateTraceAnalystOptions,
+  LocatedQuote,
   TraceAnalystDefinition,
+  TraceAnalystRun,
 } from './kind-factory'
 export { createTraceAnalyst, runTraceAnalyst } from './kind-factory'
 export {
@@ -486,32 +465,16 @@ export {
 } from './team-shape'
 export type { TraceToolGroupName } from './tool-groups'
 export { buildTraceToolsForGroup } from './tool-groups'
+export type { EvidenceSource, TraceCitation } from './trace-question-evidence'
+export { EVIDENCE_SOURCES } from './trace-question-evidence'
+export type { RunFact, RunFacts } from './trace-question-facts'
+export type { TraceAnswerMark, TraceQuestionGrade } from './trace-question-grades'
+export { gradeTraceAnswers } from './trace-question-grades'
+export { BEHAVIOR_QUESTIONS, TEAM_QUESTIONS } from './trace-question-sets'
+export type { ProposedAnswer, TraceAnswerForm, TraceQuestionSpec } from './trace-question-spec'
 export type {
   AskTraceQuestionsOptions,
   TraceQuestionOutcome,
-  TraceQuestionSpec,
   VerifiedTraceFinding,
 } from './trace-questions'
 export { askTraceQuestions } from './trace-questions'
-export type {
-  Analyst,
-  AnalystContext,
-  AnalystCost,
-  AnalystFinding,
-  AnalystFindingSchemaVersion,
-  AnalystInputKind,
-  AnalystRequirements,
-  AnalystRunEvent,
-  AnalystRunInputs,
-  AnalystRunResult,
-  AnalystRunSummary,
-  AnalystSeverity,
-  AnalystUsageReceipt,
-  EvidenceRef,
-  ExecutionProbe,
-  ExecutionProbeOutcome,
-  ExecutionProbeRequest,
-  ProposalFinding,
-  ProposalFindingOrigin,
-} from './types'
-export { computeFindingId, makeFinding, makeProposalFinding } from './types'

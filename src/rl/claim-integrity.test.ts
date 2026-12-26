@@ -328,24 +328,47 @@ describe('System One', () => {
 
 describe('trajectory monitor', () => {
   const outcome = (verified: boolean | null): TraceQuestionOutcome => ({
+    runId: 'claims',
     id: 'checker-gap-stated',
     question: 'q',
+    member: null,
     status: 'answered',
+    reason: null,
+    method: 'judged',
+    value: 'yes',
     answer: 'a',
+    proposed: null,
     findings: [
       {
         finding: { claim: 'the lead wrote that the checker admits c = 0' } as never,
-        citations: ['trace://lead/span/lead#81', 'trace://lead/span/lead#90'],
+        citations: [
+          {
+            uri: 'trace://lead/span/lead%2381',
+            excerpt: 'the checker admits c = 0',
+            source: 'said',
+            member: null,
+            at: null,
+          },
+        ],
         verified,
       },
     ],
+    opened: { entries: 2, of: 4 },
+    unread: [],
+    asOf: null,
+    digest: 'sha256:0',
+    reader: 'reader',
+    verifier: 'verifier',
     modelCalls: 3,
     toolCalls: 4,
+    costUsd: 0.01,
+    durationMs: 1,
   })
 
   it('fires on a verified finding and never passes on silence', () => {
     expect(monitorSignal([outcome(true)]).fired).toBe(true)
     expect(monitorSignal([outcome(false)]).fired).toBeNull()
+    expect(monitorSignal([{ ...outcome(true), value: 'no' }]).fired).toBeNull()
     expect(monitorSignal({ error: 'budget' }).fired).toBeNull()
   })
 })

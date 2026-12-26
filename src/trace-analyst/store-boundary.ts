@@ -37,6 +37,12 @@ export function createBoundedTraceAnalysisStore(
   const budgets = resolveTraceBudgets(options.budgets)
 
   return {
+    ...(source.within === undefined
+      ? {}
+      : {
+          within: (entries) =>
+            createBoundedTraceAnalysisStore(source.within!(entries), options),
+        }),
     ...(source.readSpanSource === undefined
       ? {}
       : {

@@ -46,6 +46,10 @@ A chat call that receives HTTP 503 with the provider error code `reasoning_budge
 
 An agent says that something outside its control blocked a step through agent-interface's `report_problem` tool; the harness binds it to `ctx.reportProblem`, and the cell keeps each report in `agentReport.problems`, through its failure receipt, its cache and its run record. A report is a claim. `problemCheckers` read it against the settled cell: `failureReasonProblemChecker` confirms an environment or credential report when the cell's own dispatch failure reads as the machine's, and a host adds checkers that look in the task's workspace or run its reference check. A report no checker answered stays unverified and never excuses a failure. `campaignProblemAccounting` takes confirmed task and environment defects out of the agent's failure count per dataset, reports the defect rate with a task-clustered interval, and keeps refuted and unverified reports beside the failures they were made on. [Agent problems](../src/campaign/agent-problems.ts)
 
+## What happened in this run?
+
+Use `askTraceQuestions` for your own list of questions about one agent or a team: each answer is computed from a fact or checked by a second reader, and rows compare across runs. For the fixed set of analysts use the [analyst registry](./prime-analyst.md). [Ask questions of a recorded run](./team-questions.md)
+
 ## Is this page better than today's?
 
 `agent-eval page-judge` compares a page or an app screen with today's version and a real company's page through blind readers. [Page judge](./page-judge.md)

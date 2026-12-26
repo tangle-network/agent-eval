@@ -89,6 +89,7 @@ export type {
   SpanSourceReader,
   TraceAnalysisStore,
   TraceAnalysisStoreContext,
+  TraceEntries,
 } from './store'
 export { createBoundedTraceAnalysisStore, TRACE_ANALYSIS_LIMITS } from './store'
 export {
