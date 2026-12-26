@@ -4,6 +4,40 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## [4.0.0] — 2026-12-26
+
+Older Claude Code scores can't be compared with new ones: a `claude -p` run that reports an error now counts as failed, even with exit code 0.
+
+**What to change when you upgrade**
+
+1. In every `runMultishot` and `runMultishotMatrix` call, set `driverModel`, the model that plays the user. It has no default now.
+2. In the same calls, set `tools`: `[]` for none, or the research and code tools from `defaultDelegationTools({ research: { model }, code: { model } })`, which needs both models. Leaving `tools` out used to add those two tools quietly.
+3. Pick the models by price. The old default for all three, `openai/gpt-6-luna` ($0.10 / $0.50 per million tokens in and out), needs your own provider key on Tangle Router. `google/gemini-3.8-flash` answers there and costs $0.75 / $3.75, 7.5 times as much.
+
+A benchmark whose results are stored and compared with later ones keeps the version it was measured with; whoever raises it measures again and says so.
+
+**Everything in this release**
+
+- Make the caller name the research and code tools' models
+- Judge pages and app screens with one shared command (#1650)
+- Make the caller name the simulated user's model
+- test: split the contrast simulations across two files
+- test: cut low-value tests and repeated release steps
+- Delete repeated, frozen and lint-script tests, and check types once (#1648)
+- chore(deps): bump wcmatch from 12.0.4 to 13.0 in /clients/python (#1642)
+- chore(deps): bump hono from 4.13.16 to 4.13.26 (#1643)
+- Run multi-shot evaluations and examples on models that answer (#1646)
+- Import agent-eval error classes without loading the whole package
+- Report the real-work graders that accept wrong work (#1644)
+- fix(ci): replay every reference judgment on loopback and reject missing rows
+- Score failed Claude stream runs as failed and count Claude Code hook records again (#1640)
+- fix(intake): a Claude result with is_error fails the run
+- chore(deps): bump vite from 8.3.5 to 8.4.4
+- Read Codex, Claude Code, OpenCode and Kimi sessions through harness-sessions (#1637)
+- Distinguish candidate arms, verification stages and calibration plants
+- Refresh the benchmark identity for the shared scheduler
+- Share campaign scheduling across the legacy matrix runners
+
 ## [3.0.14] — 2026-12-17
 
 - Bind replay to the suite and separate the default ruler from the treatment
