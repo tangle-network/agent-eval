@@ -118,7 +118,8 @@ function scripted(scripts: Record<string, { read: Script; verify?: Script }>, mo
   let requests = 0
   const engine = createChatTraceEngine({
     maxOutputTokens: 1_000,
-    pricing: { inputUsdPerMillion: 1, outputUsdPerMillion: 1 },
+    // Each call reserves 0.01 and is charged 0.001.
+    pricing: { inputUsdPerMillion: 0, outputUsdPerMillion: 10 },
     chat: createChatClient({
       transport: 'mock',
       defaultModel: model,
@@ -140,7 +141,7 @@ function scripted(scripts: Record<string, { read: Script; verify?: Script }>, mo
         const reply = {
           content: '',
           usage: { promptTokens: 400, completionTokens: 100, totalTokens: 500, captured: true },
-          costUsd: 0.0005,
+          costUsd: 0.001,
           model,
           servedModel: model,
           durationMs: 1,
@@ -408,7 +409,7 @@ describe('questions about a recorded team', () => {
       ],
       modelCalls: 6,
       toolCalls: 3,
-      costUsd: expect.closeTo(0.003, 6),
+      costUsd: expect.closeTo(0.006, 6),
     })
     expect(firstCheck).toMatchObject({
       status: 'answered',
@@ -504,18 +505,21 @@ describe('questions about a recorded team', () => {
         }),
       },
     })
-    const costLedger = new CostLedger(0.012)
+    const costLedger = new CostLedger(0.0205)
     const rows = await ask(['asked-for-help', 'agents'], reader.engine, {
       costLedger,
       concurrency: 1,
     })
-    const unreached = rows.filter(({ status }) => status === 'failed')
-    expect(rows[0]).toMatchObject({ member: 'lead', status: 'answered' })
-    expect(unreached.map(({ member }) => member)).toContain('check')
-    for (const { reason } of unreached) expect(reason).toContain('would exceed ceiling 0.012')
-    // A question that code answers costs nothing, so it is still answered.
-    expect(rows.at(-1)).toMatchObject({ id: 'agents', status: 'answered' })
-    expect(costLedger.summary().totalCostUsd).toBeLessThanOrEqual(0.012)
+    // Code answers the last question, so it needs no money.
+    expect(rows.map(({ id, member, status }) => [id, member, status])).toEqual([
+      ['asked-for-help', 'lead', 'answered'],
+      ['asked-for-help', 'stops', 'failed'],
+      ['asked-for-help', 'times', 'failed'],
+      ['asked-for-help', 'check', 'failed'],
+      ['agents', null, 'answered'],
+    ])
+    for (const row of rows.slice(1, 4)) expect(row.reason).toContain('would exceed ceiling 0.0205')
+    expect(costLedger.summary().totalCostUsd).toBeLessThanOrEqual(0.0205)
   })
 
   it('refuses a malformed request before any model call', async () => {
