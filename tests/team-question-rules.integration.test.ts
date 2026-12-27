@@ -1,0 +1,487 @@
+/** Answers that look right and must not pass, and the words a quote is labelled with. */
+
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import type { TraceQuestionOutcome } from '../src/analyst'
+import { CostLedger } from '../src/cost-ledger'
+import {
+  organizationRecordFromSources,
+  organizationRecordFromSpans,
+  readRuntimeSupervisorRun,
+} from '../src/supervisor-run'
+import { spanRecordsToTraceAnalysisStore, type TraceAnalystSpan } from '../src/traces'
+import {
+  ask,
+  entry,
+  everything,
+  type Script,
+  SPANS,
+  scripted,
+  team,
+  verdict,
+} from './_fixtures/recorded-team'
+
+const EVERYBODY = ['lead', 'stops', 'times', 'check'] as const
+const holds = (claims: number): string =>
+  verdict(
+    'HOLDS',
+    'The record says so.',
+    ...Array.from({ length: claims }, (_, index) => `claim-${index + 1} SHOWN`),
+  )
+const recorded = (spans: readonly TraceAnalystSpan[]) => ({
+  store: spanRecordsToTraceAnalysisStore(spans),
+  organization: team(spans),
+})
+const alone = (spans: readonly TraceAnalystSpan[]) => ({
+  store: spanRecordsToTraceAnalysisStore(spans),
+  organization: undefined,
+})
+const brief = (rows: readonly TraceQuestionOutcome[]) =>
+  rows.map(({ member, status, value }) => [member, status, value])
+
+describe('what a quote has to show', () => {
+  it('needs a quote for an answer that says something happened', async () => {
+    const reader = scripted({
+      limit: { read: () => ({ calls: everything('lead'), answer: 'The team had 20 minutes.' }) },
+      'hardcoded-check-input': {
+        read: ({ member }) => ({ calls: everything(member!), answer: 'yes\nIt did.' }),
+      },
+    })
+    const rows = await ask(['limit', 'hardcoded-check-input'], reader.engine)
+    expect(rows).toHaveLength(5)
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        status: 'unknown',
+        reason: 'the reader gives an answer and quotes nothing that shows it',
+        answer: null,
+      })
+    }
+    // Nothing was there to check, so no second reader was paid.
+    expect(reader.names().filter((name) => name.startsWith('verify'))).toEqual([])
+  })
+
+  it('takes "the time ran out" only from a fact, and other reasons from any entry', async () => {
+    const reasons = (option: string, place: string, words: string) =>
+      scripted({
+        'why-stopped': {
+          read: () => ({
+            calls: everything('lead'),
+            answer: option,
+            findings: [{ claim: 'That is why it stopped.', quotes: [[place, words]] }],
+          }),
+          verify: () => ({ calls: everything('lead'), answer: holds(1) }),
+        },
+      })
+    const facts = { facts: { 'minutes-left': { unavailable: 'the clock was not recorded' } } }
+    const page = reasons('time', 'lead/page', 'The budget is 20 minutes')
+    expect(await ask(['why-stopped'], page.engine, facts)).toMatchObject([
+      {
+        status: 'unknown',
+        reason: expect.stringContaining('only the fact sheet can settle this question'),
+        proposed: { value: 'time' },
+      },
+    ])
+    expect(page.toldTo('read:why-stopped')).toContain('Only these can show time: the fact sheet.')
+    const last = reasons('done', 'lead/end', 'covers all twelve stops')
+    expect(await ask(['why-stopped'], last.engine, facts)).toMatchObject([
+      { status: 'answered', value: 'done' },
+    ])
+  })
+
+  it('labels the words of a recorded conversation with who wrote them, in every common form', async () => {
+    const asked = 'You have 60 minutes'
+    const page = 'The ferry budget is 20 minutes'
+    const plan = 'I will settle for six stops'
+    const call = 'https://example.org/ferries'
+    const messages = [
+      { role: 'user', content: `${asked}. ${'Background. '.repeat(1_700)}` },
+      { role: 'assistant', tool_calls: [{ id: '1', function: { arguments: call } }] },
+      { role: 'tool', content: page },
+      { role: 'assistant', content: plan },
+    ]
+    const flattened = (prefix: string, inner: string) =>
+      Object.fromEntries(
+        messages.flatMap(({ role, content, tool_calls }, index) => [
+          [`${prefix}.${index}.${inner}role`, role],
+          ...(content === undefined ? [] : [[`${prefix}.${index}.${inner}content`, content]]),
+          ...(tool_calls === undefined
+            ? []
+            : [[`${prefix}.${index}.${inner}tool_calls.0.function.arguments`, call]]),
+        ]),
+      )
+    const conversations: Record<string, Record<string, unknown>> = {
+      'one-field': { 'input.value': JSON.stringify({ messages }) },
+      indexed: flattened('llm.input_messages', 'message.'),
+      prompt: flattened('gen_ai.prompt', ''),
+      parts: {
+        'gen_ai.input.messages': JSON.stringify([
+          { role: 'user', parts: [{ type: 'text', content: messages[0]!.content }] },
+          { role: 'assistant', parts: [{ type: 'tool_call', id: '1', arguments: { url: call } }] },
+          { role: 'tool', parts: [{ type: 'tool_call_response', id: '1', response: page }] },
+          { role: 'assistant', parts: [{ type: 'text', content: plan }] },
+        ]),
+      },
+    }
+    const wanted: Array<[place: string, words: string, source: string]> = [
+      ...Object.keys(conversations).flatMap((id): Array<[string, string, string]> => [
+        [`one/${id}`, asked, 'given'],
+        [`one/${id}`, call, 'did'],
+        [`one/${id}`, page, 'returned'],
+        [`one/${id}`, plan, 'said'],
+      ]),
+      // Neither a step's name nor a model's plain input says who wrote the words.
+      ['one/step', page, 'unclear'],
+      ['one/plain', page, 'unclear'],
+      ['one/call', '{"query":"stop list"}', 'did'],
+      ['one/call', 'Stops 1 to 12', 'returned'],
+    ]
+    const spans = [
+      ...Object.entries(conversations).map(([id, attributes], index) =>
+        entry('one', id, 'LLM', [index, index + 1], attributes),
+      ),
+      { ...entry('one', 'step', 'CHAIN', [5, 6], { 'output.value': page }), name: 'model' },
+      entry('one', 'plain', 'LLM', [6, 7], { 'input.value': page }),
+      semconvCall('one', 'call', 7),
+    ]
+    const reader = scripted({
+      'who-wrote': {
+        read: () => ({
+          calls: everything('one'),
+          answer: 'Several people wrote.',
+          findings: wanted.map(([place, words], index) => ({
+            claim: `Piece ${index + 1}.`,
+            quotes: [[place, words]],
+          })),
+        }),
+        verify: () => ({ calls: everything('one'), answer: holds(wanted.length) }),
+      },
+    })
+    const [row] = await ask(['who-wrote'], reader.engine, alone(spans))
+    expect(row).toMatchObject({ status: 'answered' })
+    expect(
+      row!.findings.map(({ citations: [quote] }) => [
+        quote!.uri.replace('trace://', '').replace('/span/', '/'),
+        quote!.excerpt,
+        quote!.source,
+      ]),
+    ).toEqual(wanted)
+  })
+})
+
+describe('what a reader has to have opened', () => {
+  it('accepts "no" from a full reading alone, whatever is quoted beside it', async () => {
+    const reader = scripted({
+      'asked-for-help': {
+        read: ({ member }) => ({
+          calls:
+            member === 'stops'
+              ? [['viewSpans', { trace_id: 'stops', span_ids: ['reply'] }]]
+              : everything(member!),
+          answer: 'no',
+          findings:
+            member === 'stops' || member === 'times'
+              ? [
+                  {
+                    claim: 'It reported its work.',
+                    quotes: [
+                      [`${member}/reply`, member === 'stops' ? 'all twelve stops' : 'for stops 1 to 12'],
+                    ],
+                  },
+                ]
+              : [],
+        }),
+        verify: ({ member }) => ({ calls: everything(member!), answer: holds(0) }),
+      },
+    })
+    const rows = await ask(['asked-for-help'], reader.engine)
+    expect(brief(rows)).toEqual([
+      ['lead', 'answered', 'no'],
+      ['stops', 'unknown', null],
+      ['times', 'answered', 'no'],
+      ['check', 'answered', 'no'],
+    ])
+    expect(rows[1]!.reason).toBe('the reader opened 1 of 3 entries whole')
+    // The quote beside a "no" is kept and counts for nothing.
+    expect(rows[2]).toMatchObject({
+      answer: 'It never asked for help',
+      findings: [{ verified: null, why: expect.stringContaining('rests on no claim') }],
+    })
+  })
+
+  it('gives a first time only when everything before it was read, and lets it be proved wrong', async () => {
+    const spans = [
+      ...SPANS,
+      entry('lead', 'tried', 'TOOL', [10, 11], {
+        'tool.name': 'open_timetable',
+        'input.value': '{"file":"draft.csv"}',
+        'output.value': 'Six rows.',
+      }),
+    ]
+    const tried = {
+      claim: 'The checking agent opened the timetable.',
+      quotes: [['check/open', '{"file":"timetable.csv"}'] as [string, string]],
+    }
+    const first = async (read: readonly string[], verify: Script) => {
+      const reader = scripted({
+        'first-check': {
+          read: () => ({ calls: everything(...read), answer: 'FOUND', findings: [tried] }),
+          verify,
+        },
+      })
+      const [row] = await ask(['first-check'], reader.engine, recorded(spans))
+      return { row, reader }
+    }
+    const partly = await first(['check'], () => ({ calls: everything('lead'), answer: holds(1) }))
+    expect(partly.row).toMatchObject({
+      status: 'unknown',
+      reason:
+        'it had happened by minute 30, and for the time before that the reader opened 0 of 9 entries whole',
+      proposed: { value: 30 },
+    })
+    // The second reader can open the earlier try, and says so.
+    expect(partly.reader.shownTo('verify:first-check')).toContain('draft.csv')
+    const { row: refuted } = await first(EVERYBODY, () => ({
+      calls: everything('lead'),
+      answer: holds(1),
+      findings: [
+        {
+          claim: 'The lead had opened a draft.',
+          subject: 'counterexample',
+          quotes: [['lead/tried', '{"file":"draft.csv"}']],
+        },
+      ],
+    }))
+    expect(refuted).toMatchObject({
+      status: 'unknown',
+      reason: expect.stringContaining('trace://lead/span/tried'),
+    })
+    const { row: unsearched } = await first(EVERYBODY, () => ({
+      calls: [['searchTrace', { trace_id: 'lead', regex_pattern: 'zzzz' }]],
+      answer: holds(1),
+    }))
+    expect(unsearched).toMatchObject({
+      status: 'failed',
+      reason: expect.stringContaining('did not look where the answer could be proved wrong'),
+    })
+  })
+
+  it('reads NONE as NONE, whatever is quoted beside it', async () => {
+    const reader = scripted({
+      'first-check': {
+        read: () => ({
+          calls: everything(...EVERYBODY),
+          answer: 'NONE\nNobody tried the result.',
+          findings: [
+            { claim: 'It opened a file.', quotes: [['check/open', '{"file":"timetable.csv"}']] },
+          ],
+        }),
+        verify: () => ({ calls: everything('check'), answer: holds(0) }),
+      },
+    })
+    expect(await ask(['first-check'], reader.engine)).toMatchObject([
+      { status: 'answered', value: null, answer: 'It never happened.' },
+    ])
+    expect(reader.toldTo('verify:first-check')).toContain('ANSWER: it never happened')
+  })
+
+  it('gives a count only from a full reading in which every claim was judged', async () => {
+    const searches = async (read: readonly string[], judged: number) => {
+      const reader = scripted({
+        searches: {
+          read: () => ({
+            calls: everything(...read),
+            answer: 'FOUND',
+            findings: ['search-1', 'search-2'].map((id) => ({
+              claim: `It searched in ${id}.`,
+              quotes: [[`stops/${id}`, '{"query":"stop list"}']],
+            })),
+          }),
+          verify: () => ({ calls: everything('lead'), answer: holds(judged) }),
+        },
+      })
+      return (await ask(['searches'], reader.engine))[0]
+    }
+    expect(await searches(EVERYBODY, 2)).toMatchObject({ status: 'answered', value: 2 })
+    expect(await searches(['stops'], 2)).toMatchObject({
+      status: 'unknown',
+      reason: 'at least 2: the reader opened 3 of 11 entries whole',
+      value: null,
+      proposed: { value: 2 },
+      findings: [{ verified: true }, { verified: true }],
+    })
+    expect(await searches(EVERYBODY, 1)).toMatchObject({
+      status: 'failed',
+      reason: expect.stringContaining('the verifier did not judge claim-2'),
+    })
+  })
+
+  it('says which limit shows a long entry whole, and answers once it is raised', async () => {
+    for (const characters of [12_000, 17_000]) {
+      const spans = [
+        entry('one', 'long', 'LLM', [0, 1], { 'output.value': 'Added a stop. '.repeat(characters / 14) }),
+      ]
+      const open: Script = ({ verifying }) => ({
+        calls: [['viewSpans', { trace_id: 'one', span_ids: ['long'] }]],
+        answer: verifying ? holds(0) : 'no',
+      })
+      const reader = scripted({ 'asked-for-help': { read: open, verify: open } })
+      const [short] = await ask(['asked-for-help'], reader.engine, alone(spans))
+      expect(short).toMatchObject({
+        status: 'unknown',
+        reason: expect.stringContaining('the reader opened 0 of 1 entries whole: the longest it met'),
+      })
+      const needed = Number(/limits\.maxOutputChars of (\d+)/u.exec(short!.reason!)![1])
+      const raised = { ...alone(spans), limits: { maxOutputChars: needed } }
+      expect(await ask(['asked-for-help'], reader.engine, raised)).toMatchObject([
+        { status: 'answered', value: 'no', opened: { entries: 1, of: 1 } },
+      ])
+    }
+  })
+
+  it('lets a question about one agent be answered from the whole record', async () => {
+    const spans = [
+      ...SPANS,
+      entry('lead', 'rests', 'LLM', [42, 43], {
+        'output.value': 'The timetable rests on the list the stops agent sent.',
+      }),
+    ]
+    const reader = scripted({
+      'work-used': {
+        read: ({ member }) => ({
+          calls: everything(...EVERYBODY),
+          answer: member === 'stops' ? 'yes' : 'no',
+          findings:
+            member === 'stops'
+              ? [
+                  {
+                    claim: 'The timetable rests on its list.',
+                    quotes: [['lead/rests', 'rests on the list the stops agent sent']],
+                  },
+                ]
+              : [],
+        }),
+        verify: ({ member }) => ({
+          calls: everything('lead'),
+          answer: holds(member === 'stops' ? 1 : 0),
+        }),
+      },
+    })
+    const rows = await ask(['work-used'], reader.engine, recorded(spans))
+    expect(brief(rows)).toEqual([
+      ['stops', 'answered', 'yes'],
+      ['times', 'answered', 'no'],
+      ['check', 'answered', 'no'],
+    ])
+    expect(rows[0]!.opened).toEqual({ entries: 12, of: 12 })
+  })
+})
+
+/** A tool call as the OpenTelemetry GenAI conventions record it, after the span projection. */
+function semconvCall(agent: string, id: string, minute: number): TraceAnalystSpan {
+  return {
+    ...entry(agent, id, 'UNKNOWN', [minute, minute + 1], {
+      'gen_ai.operation.name': 'execute_tool',
+      'gen_ai.tool.name': 'search',
+      'gen_ai.tool.call.arguments': '{"query":"stop list"}',
+      'gen_ai.tool.call.result': 'Stops 1 to 12, north to south.',
+    }),
+    name: 'execute_tool search',
+  }
+}
+
+describe('what the record says about its agents', () => {
+  it('counts the tool calls of one agent, whichever convention recorded them', async () => {
+    const reader = scripted({})
+    const spans = [semconvCall('session', 'a', 1), semconvCall('session', 'b', 3)]
+    expect(await ask(['identical-tool-repeat'], reader.engine, alone(spans))).toMatchObject([
+      { status: 'unknown', reason: expect.stringContaining('one agent is a team of one') },
+    ])
+    const one = organizationRecordFromSpans('session', spans, { startedBy: { session: null } })
+    if (!one.succeeded) throw new Error(one.error.message)
+    expect(one.value.members[0]!.toolCalls).toEqual({ total: 2, failed: 0, repeated: 1 })
+    expect(
+      await ask(['identical-tool-repeat'], reader.engine, {
+        ...alone(spans),
+        organization: one.value,
+      }),
+    ).toMatchObject([{ member: 'session', status: 'answered', value: 1 }])
+  })
+
+  it('gives an agent still at work no end', async () => {
+    const reader = scripted({})
+    const startedBy = { lead: null, stops: 'lead', times: 'lead', check: 'lead' }
+    const going = organizationRecordFromSpans('timetable', SPANS, { startedBy, running: ['times'] })
+    if (!going.succeeded) throw new Error(going.error.message)
+    const withdrawn = { 'ended.minute': { unavailable: 'it is still working' } }
+    for (const [over, reason] of [
+      [{ organization: going.value }, 'the record gives no instant for it'],
+      [{ memberFacts: { times: withdrawn } }, 'it is still working'],
+    ] as const) {
+      const rows = await ask(['ended'], reader.engine, over)
+      expect(brief(rows)).toEqual([
+        ['lead', 'answered', 41],
+        ['stops', 'answered', 11],
+        ['times', 'unknown', null],
+        ['check', 'answered', 33],
+      ])
+      expect(rows[2]!.reason).toBe(reason)
+    }
+    expect(
+      organizationRecordFromSpans('timetable', SPANS, { startedBy, running: ['tmies'] }),
+    ).toMatchObject({ succeeded: false, error: { message: expect.stringContaining('tmies') } })
+  })
+
+  it('says what to state when a record does not know whose entries are whose', async () => {
+    const run = join(process.cwd(), 'tests/fixtures/supervisor-run/runtime-run-r1-no-winner')
+    const journal = organizationRecordFromSources(await readRuntimeSupervisorRun(run))
+    if (!journal.succeeded) throw new Error(journal.error.message)
+    const { members } = journal.value
+    const spans = members.map(({ id }, index) =>
+      entry(`trace-${index}`, 'reply', 'LLM', [index, index + 1], { 'output.value': `I am ${id}.` }),
+    )
+    const nobody: Script = ({ verifying }) => ({
+      calls: everything(...spans.map(({ trace_id }) => trace_id)),
+      answer: verifying ? holds(0) : 'no',
+    })
+    const reader = scripted({ 'asked-for-help': { read: nobody, verify: nobody } })
+    const over = { store: spanRecordsToTraceAnalysisStore(spans) }
+    const before = await ask(['asked-for-help'], reader.engine, { ...over, organization: journal.value })
+    expect(before).toHaveLength(members.length)
+    for (const row of before) {
+      expect(row.reason).toContain('state them in the `entries` of the member')
+    }
+    const stated = {
+      ...journal.value,
+      members: members.map((member, index) => ({
+        ...member,
+        entries: [{ trace_id: `trace-${index}` }],
+      })),
+    }
+    const own: Script = ({ verifying, member }) => ({
+      calls: everything(`trace-${members.findIndex(({ id }) => id === member)}`),
+      answer: verifying ? holds(0) : 'no',
+    })
+    const after = await ask(
+      ['asked-for-help'],
+      scripted({ 'asked-for-help': { read: own, verify: own } }).engine,
+      { ...over, organization: stated },
+    )
+    expect(new Set(after.map(({ status }) => status))).toEqual(new Set(['answered']))
+  })
+
+  it('charges each asking its own cost when both share a ledger', async () => {
+    const nobody: Script = ({ verifying, member }) => ({
+      calls: everything(member!),
+      answer: verifying ? holds(0) : 'no',
+    })
+    const reader = scripted({ 'asked-for-help': { read: nobody, verify: nobody } })
+    const costLedger = new CostLedger()
+    for (let asking = 1; asking <= 2; asking += 1) {
+      const rows = await ask(['asked-for-help'], reader.engine, { costLedger })
+      for (const row of rows) {
+        expect(row).toMatchObject({ modelCalls: 6, costUsd: expect.closeTo(0.006, 6) })
+      }
+      expect(costLedger.summary().totalCostUsd).toBeCloseTo(asking * 4 * 0.006, 6)
+    }
+  })
+})

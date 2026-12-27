@@ -1,7 +1,13 @@
+import { randomUUID } from 'node:crypto'
 import { CostLedger } from '../cost-ledger'
 import { hashCanonical } from '../ledger-core/canonical'
-import type { ReadSpanSourceResult, TraceAnalysisStore } from '../trace-analyst/store'
-import type { TraceAnalystSpan } from '../trace-analyst/types'
+import { TraceAnalysisLimitError } from '../trace-analyst/errors'
+import type {
+  ReadSpanSourceResult,
+  TraceAnalysisStore,
+  TraceAnalysisStoreContext,
+} from '../trace-analyst/store'
+import { DEFAULT_TRACE_ANALYST_BUDGETS, type TraceAnalystSpan } from '../trace-analyst/types'
 import type {
   TraceAnalysisActivity,
   TraceAnalysisEngine,
@@ -57,6 +63,7 @@ export interface CreateTraceAnalystOptions {
 export interface LocatedQuote {
   uri: string
   excerpt: string
+  /** The entry with its fields whole, unless it is too large for one read. */
   span: TraceAnalystSpan
   /** Attribute names; `status_message` for the entry's own status text. */
   attributes: readonly string[]
@@ -85,10 +92,13 @@ export async function runTraceAnalyst(args: {
   const minimumEvidenceCitations = definition.minimumEvidenceCitations ?? 1
   const settlementTimeoutMs = validateUsageSettlementTimeout(args.settlementTimeoutMs)
   const costLedger = context.costLedger ?? new CostLedger(context.budgetUsd)
+  const limits = resolveTraceAnalystLimits(definition.limits)
   const costTags = {
     ...(context.tags ?? {}),
     analystId: definition.id,
     ...(context.correlationId ? { analystRunId: context.correlationId } : {}),
+    // Its own tag: a caller may ask the same thing twice against one ledger.
+    investigationId: randomUUID(),
   }
   let activity: TraceAnalysisActivity | undefined
 
@@ -112,7 +122,15 @@ export async function runTraceAnalyst(args: {
       .join('\n\n')
 
     const sourceReads: ReadSpanSourceResult[] = []
-    const tools = buildTraceToolsForGroup(definition.toolGroup, args.store).map((tool) => ({
+    const tools = buildTraceToolsForGroup(definition.toolGroup, args.store, {
+      // One limit cuts an entry: a field the engine would show whole is not shortened before it.
+      budgets: {
+        perAttributeSpanBudget: Math.max(
+          DEFAULT_TRACE_ANALYST_BUDGETS.perAttributeSpanBudget,
+          limits.maxOutputChars,
+        ),
+      },
+    }).map((tool) => ({
       ...tool,
       handler: async (...input: Parameters<typeof tool.handler>) => {
         const result = await tool.handler(...input)
@@ -133,7 +151,7 @@ export async function runTraceAnalyst(args: {
       question: deriveQuestion(context, definition),
       instructions,
       tools,
-      limits: resolveTraceAnalystLimits(definition.limits),
+      limits,
       costLedger,
       costPhase: context.costPhase ?? 'trace-analysis',
       costTags,
@@ -352,6 +370,26 @@ async function acceptFindings(
   return { findings: accepted, quotes, refused }
 }
 
+/** One entry with its fields whole, or as its store shortens it when it is too large for one read. */
+export async function viewWholeSpan(
+  store: TraceAnalysisStore,
+  { traceId, spanId }: { traceId: string; spanId: string },
+  context?: TraceAnalysisStoreContext,
+): Promise<{ span: TraceAnalystSpan | undefined; whole: boolean }> {
+  const input = { trace_id: traceId, span_ids: [spanId] }
+  try {
+    const { spans } = await store.viewSpans(
+      { ...input, per_attribute_byte_cap: Number.MAX_SAFE_INTEGER },
+      context,
+    )
+    return { span: spans.find((entry) => entry.span_id === spanId), whole: true }
+  } catch (error) {
+    if (!(error instanceof TraceAnalysisLimitError)) throw error
+    const { spans } = await store.viewSpans(input, context)
+    return { span: spans.find((entry) => entry.span_id === spanId), whole: false }
+  }
+}
+
 /** Resolve every citation of a finding, or the first one that does not and why. */
 async function locateEvidence(
   finding: RawAnalystFinding,
@@ -384,14 +422,7 @@ async function locateEvidence(
         return { uri: citation.uri, refused: 'trace span does not exist' }
       }
       if (citation.excerpt !== undefined) {
-        const viewed = await store.viewSpans(
-          {
-            trace_id: traceLocation.traceId,
-            span_ids: [traceLocation.spanId],
-          },
-          storeContext,
-        )
-        const span = viewed.spans.find((entry) => entry.span_id === traceLocation.spanId)
+        const { span } = await viewWholeSpan(store, traceLocation, storeContext)
         const excerpt = citation.excerpt
         const windows = sourceWindows.filter(
           (window) =>
@@ -462,7 +493,7 @@ const MINIMUM_EXCERPT_LENGTH = 8
 
 /** Bumped whenever the evidence-acceptance rules change, so two differently
  *  strict builds cannot seal identical execution plans. */
-const EVIDENCE_VERIFICATION_VERSION = 'resolvable-excerpt-source-window-v2'
+const EVIDENCE_VERIFICATION_VERSION = 'resolvable-excerpt-whole-field-v3'
 
 /** Matches only within the passed content-bearing values — callers must not
  *  hand this whole spans or findings, or identifier fields become quotable. */

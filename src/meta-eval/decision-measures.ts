@@ -42,9 +42,27 @@ export function decisionMeasuredChange({
   return { id: record.invocationId, at, unit, measures: values }
 }
 
+/** One answer as a number; none for something that never happened. */
+function measured({ id, form, value }: TraceQuestionOutcome, option: string | null): number[] {
+  const refuse = (what: string): never => {
+    throw new TypeError(`Question "${id}" ${what}`)
+  }
+  if (form === 'text') refuse('is answered in prose, which is no measure')
+  if (option !== null) {
+    if (typeof form === 'object' && !form.includes(option)) {
+      refuse(`has no answer "${option}", only ${form.join(', ')}`)
+    }
+    if (typeof value !== 'string') refuse(`has the value ${value}, so no answer counts as 1`)
+    return [Number(value === option)]
+  }
+  if (typeof value === 'string') refuse('needs the answer that counts as 1')
+  return value === null ? [] : [Number(value)]
+}
+
 /**
  * The answers about one run as measures of it, to join with how the run turned
  * out. A question without an answer has no measure: it is never read as zero.
+ * Throws for a question or an answer the rows cannot have, and for prose.
  */
 export function traceAnswersMeasuredChange({
   outcomes,
@@ -59,9 +77,9 @@ export function traceAnswersMeasuredChange({
   unit: string
   /**
    * Question id (also the measure id) to the answer that counts as 1, or null
-   * for a question whose value is a number. For a question asked of each
-   * member the measure is the mean over the members that have an answer, and
-   * `<id>.answered` is the share that have one.
+   * for a count, a time, or a fact that is a number, true or false. For a
+   * question asked of each member the measure is the mean over the members that
+   * have an answer, and `<id>.answered` is the share that have one.
    */
   questions: Readonly<Record<string, string | null>>
   /** Additional measurements, such as size or cost. */
@@ -74,11 +92,8 @@ export function traceAnswersMeasuredChange({
   const values = suppliedMeasures(measures, questions)
   for (const [name, option] of Object.entries(questions)) {
     const rows = outcomes.filter((row) => row.id === name)
-    const numbers = rows.flatMap(({ status, value }) => {
-      if (status !== 'answered') return []
-      if (option !== null) return [Number(value === option)]
-      return typeof value === 'number' || typeof value === 'boolean' ? [Number(value)] : []
-    })
+    if (rows.length === 0) throw new TypeError(`No row answers a question "${name}"`)
+    const numbers = rows.flatMap((row) => (row.status === 'answered' ? measured(row, option) : []))
     if (numbers.length > 0) {
       values[name] = numbers.reduce((sum, value) => sum + value, 0) / numbers.length
     }

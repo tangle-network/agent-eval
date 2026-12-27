@@ -10,7 +10,7 @@ export interface TraceAnalystLimits {
   maxLlmCalls: number
   /** Maximum trace-store reads. */
   maxToolCalls: number
-  /** Maximum controller output retained between iterations. */
+  /** Maximum controller output retained between iterations. A longer entry is never shown whole. */
   maxOutputChars: number
 }
 

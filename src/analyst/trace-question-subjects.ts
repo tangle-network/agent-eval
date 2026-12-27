@@ -25,6 +25,8 @@ export interface Subject {
 export interface QuestionRow {
   spec: TraceQuestionSpec
   member: string | null
+  /** Whom the question is about; null for everybody. */
+  about: readonly string[] | null
   /** Whose entries to read; null for everybody's. */
   read: readonly string[] | null
   /** Why nobody can be asked. */
@@ -94,7 +96,7 @@ export async function openRun(
       ownerOfTrace.get(span.trace_id) ??
       null,
     rowsFor: (spec) => {
-      const everybody: QuestionRow = { spec, member: null, read: null }
+      const everybody: QuestionRow = { spec, member: null, about: null, read: null }
       if (organization === undefined || tree === null) {
         // Without a team the store is one agent, so asking each member asks that one.
         return spec.members === undefined
@@ -106,9 +108,13 @@ export async function openRun(
       if (isUnavailable(selected)) return [{ ...everybody, blocked: selected.unavailable }]
       if (selected.length === 0) return [{ ...everybody, blocked: 'the team has no such member' }]
       const ids = selected.map((member) => member.id)
-      return spec.per === undefined
-        ? [{ spec, member: null, read: ids }]
-        : ids.map((id) => ({ spec, member: id, read: [id] }))
+      const row = (member: string | null, about: readonly string[]): QuestionRow => ({
+        spec,
+        member,
+        about,
+        read: spec.reads === 'everybody' ? null : about,
+      })
+      return spec.per === undefined ? [row(null, ids)] : ids.map((id) => row(id, [id]))
     },
     subjectOf: async ({ read }) => {
       if (read === null) return whole

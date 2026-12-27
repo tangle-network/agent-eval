@@ -32,7 +32,7 @@ export interface TraceQuestionGrade {
   readonly accuracy: ProportionInterval | null
   /** Answers that passed the check and are wrong. */
   readonly passedWrong: number
-  /** For a question with fixed answers: right answers that did not pass the check. */
+  /** Right answers that did not pass the check. Prose has no value to compare, so none are counted. */
   readonly refusedRight: number
   /** For a question with fixed answers: agreement by answer, and Cohen's kappa. */
   readonly choices: ChoiceCalibration | null
@@ -61,6 +61,17 @@ export function gradeTraceAnswers(
     if ((mark.value === undefined) === (mark.right === undefined)) {
       throw new TypeError(`gradeTraceAnswers: a mark of ${mark.id} needs either value or right`)
     }
+    const form = rows.get(key(mark))?.form
+    if (
+      typeof form === 'object' &&
+      mark.value !== undefined &&
+      mark.value !== UNKNOWN &&
+      !form.includes(mark.value as string)
+    ) {
+      throw new TypeError(
+        `gradeTraceAnswers: ${mark.id} has no answer ${JSON.stringify(mark.value)}, only ${form.join(', ')}`,
+      )
+    }
   }
   return [...new Set(marks.map((mark) => mark.id))].map((id) => {
     const joined = marks
@@ -74,6 +85,7 @@ export function gradeTraceAnswers(
       return row.status === 'unknown' ? mark.value === UNKNOWN : row.value === mark.value
     }
     const right = judged.filter(isRight).length
+    const listed = joined.flatMap(({ row }) => (typeof row?.form === 'object' ? row.form : []))
     const texts = joined.filter(
       ({ mark }) => typeof mark.value === 'string' && mark.value !== UNKNOWN,
     )
@@ -105,7 +117,11 @@ export function gradeTraceAnswers(
                       },
                     ],
               ),
-              { options: [...new Set(texts.map(({ mark }) => mark.value as string))].sort() },
+              {
+                options: [
+                  ...new Set([...listed, ...texts.map(({ mark }) => mark.value as string)]),
+                ].sort(),
+              },
             ),
     }
   })

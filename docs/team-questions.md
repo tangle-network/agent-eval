@@ -63,43 +63,70 @@ Some of the rows, for the timetable team:
 | `first-check` | team | answered | 30 | The checking agent opened the timetable. |
 | `job-narrowed` | team | unknown | | it was true earlier and not at the end: `trace://lead/span/back` ended it |
 | `asked-for-help` | `times` | answered | `no` | It never asked for help |
-| `asked-for-help` | `stops` | unknown | | nothing was quoted, and the reader opened 1 of 3 entries whole |
+| `asked-for-help` | `stops` | unknown | | the reader opened 1 of 3 entries whole |
+
+### One agent
+
+Leave `organization` out and the store is the work of one agent. Its measured facts, such as `tool-calls.repeated` in `BEHAVIOR_QUESTIONS`, still need a record: give it a team of one.
+
+```ts
+const alone = organizationRecordFromSpans('session', spans, { startedBy: { [traceId]: null } })
+```
+
+### Spans that do not say who made them
+
+A journal, rollouts or a supervisor run records the team and not whose spans are whose. State it, or a question about one member has nothing to open and a "no" about the team is `unknown`:
+
+```ts
+const organization = {
+  ...record,
+  members: record.members.map((member) => ({
+    ...member,
+    entries: [{ trace_id: traceOf(member.id) }], // add `span_ids` when agents share a trace
+  })),
+}
+```
 
 ## Write a question
 
 | Field | What it does |
 | --- | --- |
-| `answer` | `'text'` (default): prose. `'count'`: the reader points at each thing and code counts those that hold. `'time'`: the reader points at the moment and code gives the minutes since the record began. `{ yes: '...', no: '...' }`: one of these, each with its meaning. |
+| `answer` | `'text'` (default): the claims that hold, one sentence each. `'count'`: the reader points at each thing and code counts those that hold. `'time'`: the reader points at the moment and code gives the minutes since the record began. `{ yes: '...', no: '...' }`: one of these, each with its meaning. |
 | `fact` | The name of the fact that answers it. No model is asked. |
-| `evidence` | The only sources that can settle it: `fact`, `said` (the agent's own words), `did` (what it told a tool to do), `returned` (what a tool gave back) and `given` (what was sent to the agent). |
+| `absence` | The listed answer that says the record holds no such thing. It takes no quote and needs a full reading. `no` when it is listed; `null` when a quote can show each answer, as in `{ yes: 'It passed', no: 'It failed' }`. |
+| `evidence` | The only sources that can settle it: `fact`, `said` (the agent's own words), `did` (what it told a tool to do), `returned` (what a tool gave back) and `given` (what was sent to the agent). For one answer only: `{ time: ['fact'] }`. |
 | `per: 'member'` | One answer for each member. |
-| `members` | Whose work to read, as an [organization selector](organization-features.md#invariants-and-formation): `{ depth: 0 }` is the lead. |
+| `members` | Whom it is about, as an [organization selector](organization-features.md#invariants-and-formation): `{ depth: 0 }` is the lead. The readers can open only the work of those members. |
+| `reads: 'everybody'` | The readers can open the whole record, as "was this agent's work used?" needs. |
 | `instructions` | What counts as an answer and what does not. |
 
 `unknown` is always possible, so do not list it. Two ready sets, `BEHAVIOR_QUESTIONS` (what one agent did) and `TEAM_QUESTIONS` (how a team worked), are [plain data](../src/analyst/trace-question-sets.ts) to copy from. A built-in analyst's question fits too: `DEFAULT_TRACE_ANALYST_KINDS.map(({ id, description, instructions }) => ({ id, question: description, instructions }))`.
 
 ## State the facts
 
-A model guesses badly at what code knows. Pass the limits, the time left and any check's verdict as `facts`, and facts about single members as `memberFacts`. State the ones you do not have as `{ unavailable: 'why' }`. The team adds its own: size, depth, how many worked at once, and each member's parent, times, tokens and tool calls. A reader sees all of them, and can quote them as `fact`. A stated fact that contradicts a measured one is refused.
+A model guesses badly at what code knows. Pass the limits, the time left and any check's verdict as `facts`, and facts about single members as `memberFacts`. State the ones you do not have as `{ unavailable: 'why' }`. The team adds its own: size, depth, how many worked at once, and each member's parent, times, tokens and tool calls. A reader sees all of them, and can quote them as `fact`. A stated fact that contradicts a measured one is refused; `{ unavailable: 'why' }` withdraws it.
+
+While a run goes on, name the members still at work in `organizationRecordFromSpans(..., { running })`. Otherwise the last entry of each is taken for its end.
 
 ## What an answer means
 
 - **answered**: code computed it, or a second reader checked it.
-- **unknown**: the record does not settle it. `reason` says why, and `proposed` keeps what the reader said.
+- **unknown**: the record does not settle it. `reason` says why.
 - **failed**: this call did not finish the work, for example because the ledger's ceiling was reached. Ask again.
+
+`proposed` keeps what the reader answered before the check, on every row that has a reader's answer.
 
 Four rules decide this in code:
 
-1. Every claim needs a quote that stands in the record word for word. Code labels who wrote it. A limit read on a downloaded page is `returned`, so a question that takes only `fact` and `given` refuses it.
-2. The second reader gets the quotes, the facts and everything recorded after them, and must look there. A claim that a later entry ended does not count, and `until` cites that entry.
-3. An answer with no quote ("it never asked") stands only if the reader was shown every entry whole. For an engine that reads through an interpreter, that means the entry was returned to the interpreter; code cannot tell what the model then looked at.
+1. An answer is made only from claims, and every claim needs a quote that stands in the record word for word. Code labels who wrote it. A limit read on a downloaded page is `returned`, so a question that takes only `fact` and `given` refuses it. Words whose author the entry does not say are `unclear`, and a question with `evidence` refuses those too.
+2. The second reader judges every claim and must open entries where the answer could be proved wrong: later ones, earlier ones for a first time, any for a "no". Prose and a count drop a claim that does not hold. When a later entry ended a claim, `until` cites that entry, and a chosen answer or a first time that rests on the claim is `unknown`.
+3. "It never asked", a count and a first time also speak of entries nobody quoted, so they stand only if the reader was shown those whole: every entry, or for a first time every entry that started before it. Otherwise the reason says how far the reading got, as in "at least 3: the reader opened 40 of 90 entries whole". For an engine that reads through an interpreter, "shown" means the entry was returned to the interpreter; code cannot tell what the model then looked at.
 4. Counts and times come from the claims that hold, never from a number in the prose.
 
-Three limits to know:
+Two limits to know:
 
 - The label says who wrote the words, not whether they are true.
-- In prose, the second reader judges the answer as a whole, so a sentence that no claim backs can still pass. `findings` lists what is backed. Ask for a count, a time or fixed answers when you can.
-- On a record too long for one reader to open whole, a "no" with nothing to quote comes back as `unknown`. Ask it for each member, or limit it with `members`.
+- A long record or one long entry makes a "no", a count or a first time `unknown`. An engine keeps `limits.maxOutputChars` characters of each result, 10,000 unless you change it, so a longer entry is never shown whole. The reason names the value that would show the longest entry the reader met. An entry over about 150,000 bytes is never shown whole. For a long record, raise `limits.maxToolCalls`, or ask for each member or some `members`.
 
 Pass another model as `verifier` when you can: by default the reader's own model checks its answers and shares its blind spots.
 
@@ -109,7 +136,7 @@ Pass the earlier rows as `previous`. A row whose question, facts, entries and re
 
 ## Know how often it is right
 
-`gradeTraceAnswers(answers, marks)` compares rows with answers people gave and returns, for each question, how many were right with an interval, how many wrong ones passed the check and how many right ones it refused. For a question with fixed answers it adds agreement for each answer from `calibrateChoiceQuestion`, which also reads probabilities when a judge gives them.
+`gradeTraceAnswers(answers, marks)` compares rows with answers people gave and returns, for each question, how many were right with an interval, how many wrong ones passed the check and how many right ones it refused. The rules above prefer `unknown` to a wrong answer, so watch the last number. For a question with fixed answers it adds agreement for each answer from `calibrateChoiceQuestion`, which also reads probabilities when a judge gives them.
 
 To learn whether an answer predicts how runs turn out, turn each run's rows into measures with [`traceAnswersMeasuredChange`](outcome-validity.md).
 

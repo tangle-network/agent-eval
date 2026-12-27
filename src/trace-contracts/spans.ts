@@ -26,15 +26,20 @@ const EVAL_KIND_TO_CONTRACT_KIND: ReadonlyMap<string, SpanKind> = new Map([
 /**
  * The span's contract kind: a declared kind when recognised, else inferred.
  * A top-level `kind` counts as a declaration only when it names a contract
- * kind; OTLP words such as `SPAN_KIND_INTERNAL` and the eval kinds `sandbox`
- * and `custom` fall through to the span-kind attribute and name signals.
+ * kind; OTLP words such as `SPAN_KIND_INTERNAL`, the eval kinds `sandbox` and
+ * `custom`, and `UNKNOWN`, which the span projection writes when the producer
+ * declared nothing, fall through to the attributes and the name.
  */
 export function contractSpanKind(span: ContractSpan): SpanKind {
   const raw = typeof span.kind === 'string' ? span.kind : undefined
   const mapped =
     raw === undefined ? undefined : (EVAL_KIND_TO_CONTRACT_KIND.get(raw) ?? raw.toUpperCase())
   const declared =
-    mapped !== undefined && (SPAN_KINDS as readonly string[]).includes(mapped) ? mapped : undefined
+    mapped !== undefined &&
+    mapped !== 'UNKNOWN' &&
+    (SPAN_KINDS as readonly string[]).includes(mapped)
+      ? mapped
+      : undefined
   return resolveSpanKind({
     ...(declared === undefined ? {} : { kind: declared }),
     name: span.name,

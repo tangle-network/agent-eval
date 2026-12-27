@@ -49,7 +49,12 @@ import { summarizeExecutionMeasurements } from '../trace/execution-measurements'
 import { projectOtlpFlatLine, spanEpochMillis } from '../trace-analyst/otlp-span'
 import type { TraceEntries } from '../trace-analyst/store-contract'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
-import { contractSpanToolName, isSpanError, spanArguments } from '../trace-contracts/spans'
+import {
+  contractSpanKind,
+  contractSpanToolName,
+  isSpanError,
+  spanArguments,
+} from '../trace-contracts/spans'
 
 export type OrganizationSourceKind = 'runtime-run' | 'journal' | 'rollouts' | 'spans'
 
@@ -97,8 +102,8 @@ export interface OrganizationMember {
   /** The tool calls the member made itself. */
   toolCalls: Measured<OrganizationToolCalls>
   /**
-   * The trace entries that hold the member's own work. Spans fill it. A caller
-   * that knows which trace belongs to which member fills it for other sources.
+   * The trace entries that hold the member's own work. Spans fill it. No other
+   * source can: a caller that knows which trace is whose states it here.
    */
   entries: Measured<readonly TraceEntries[]>
 }
@@ -159,7 +164,7 @@ const NO_STORED_READS = unavailable('the source records no member reading state 
 
 const NO_TOOL_CALLS = unavailable('the source lists no tool calls')
 const NO_ENTRIES = unavailable(
-  'the source does not say which trace entries hold the work of this member',
+  'the source does not say which trace entries hold its work, so state them in the `entries` of the member',
 )
 
 function transfers(
@@ -428,12 +433,14 @@ function instantsOf(stamps: readonly string[]): number[] {
 
 /** What marks a span as an agent instance's: its agent name, or its own name when it is an evaluator. */
 function spanTag(span: TraceAnalystSpan): string | null {
-  if (span.kind === 'EVALUATOR') return JSON.stringify(['judge', span.agent_name ?? span.name])
+  if (contractSpanKind(span) === 'EVALUATOR') {
+    return JSON.stringify(['judge', span.agent_name ?? span.name])
+  }
   return span.agent_name === null ? null : JSON.stringify(['agent', span.agent_name])
 }
 
 function toolCallsOf(spans: readonly TraceAnalystSpan[]): OrganizationToolCalls {
-  const calls = spans.filter((span) => span.kind === 'TOOL')
+  const calls = spans.filter((span) => contractSpanKind(span) === 'TOOL')
   const seen = new Set<string>()
   let repeated = 0
   let unrecorded = 0
@@ -463,6 +470,11 @@ export interface OrganizationSpansOptions {
    * the trace whose agent started it, or null for one nobody started.
    */
   startedBy?: Readonly<Record<string, string | null>>
+  /**
+   * Ids of members still at work when the spans were read. Their last span is
+   * not their end, so the record gives them none.
+   */
+  running?: readonly string[]
 }
 
 /** The spans of one member, in start order, and the topmost span of each of its instances. */
@@ -497,15 +509,16 @@ export function organizationRecordFromSpans(
     if (rows === undefined) byTrace.set(span.trace_id, [span])
     else rows.push(span)
   }
+  const running = new Set(options.running)
   if (options.startedBy !== undefined) {
-    return recordFromTraces(runRecordId, byTrace, options.startedBy)
+    return recordFromTraces(runRecordId, byTrace, options.startedBy, running)
   }
   if (byTrace.size > 1) {
     return fail(
       `spans of ${runRecordId} come from ${byTrace.size} traces; a record reads one, unless startedBy says which trace started which`,
     )
   }
-  return recordFromTrace(runRecordId, spans)
+  return recordFromTrace(runRecordId, spans, running)
 }
 
 /** A team recorded as one trace per agent. */
@@ -513,6 +526,7 @@ function recordFromTraces(
   runRecordId: string,
   byTrace: ReadonlyMap<string, readonly TraceAnalystSpan[]>,
   startedBy: Readonly<Record<string, string | null>>,
+  running: ReadonlySet<string>,
 ): OrganizationRecordOutcome {
   if (byTrace.size === 0) return fail(`no spans for ${runRecordId}`)
   const unrecorded = Object.keys(startedBy).filter((traceId) => !byTrace.has(traceId))
@@ -539,12 +553,14 @@ function recordFromTraces(
         : unavailable(`trace ${parent}, which started it, is not in this capture`),
     )
   }
-  return recordFromMembers(runRecordId, [...byTrace.values()].flat(), drafts, parents, NO_CAVEATS)
+  const spans = [...byTrace.values()].flat()
+  return recordFromMembers(runRecordId, spans, drafts, parents, running, NO_CAVEATS)
 }
 
 function recordFromTrace(
   runRecordId: string,
   spans: readonly TraceAnalystSpan[],
+  running: ReadonlySet<string>,
 ): OrganizationRecordOutcome {
   const byId = new Map(spans.map((span) => [span.span_id, span]))
   if (byId.size !== spans.length) return fail(`duplicate span ids in ${runRecordId}`)
@@ -639,7 +655,7 @@ function recordFromTrace(
     unsplit.set(key, (unsplit.get(key) ?? 0) + 1)
   }
   const ambiguous = [...unsplit.values()].filter((count) => count > 1)
-  return recordFromMembers(runRecordId, spans, drafts, parents, {
+  return recordFromMembers(runRecordId, spans, drafts, parents, running, {
     members:
       ambiguous.length === 0
         ? null
@@ -656,8 +672,13 @@ function recordFromMembers(
   spans: readonly TraceAnalystSpan[],
   drafts: ReadonlyMap<string, MemberSpans>,
   parents: ReadonlyMap<string, Measured<string | null>>,
+  running: ReadonlySet<string>,
   caveats: OrganizationRecord['caveats'],
 ): OrganizationRecordOutcome {
+  const strangers = [...running].filter((id) => !drafts.has(id))
+  if (strangers.length > 0) {
+    return fail(`running of ${runRecordId} names no member: ${strangers.join(', ')}`)
+  }
   const hasChildren = new Set(
     [...parents.values()].flatMap((parent) => (typeof parent === 'string' ? [parent] : [])),
   )
@@ -674,7 +695,7 @@ function recordFromMembers(
         id: span.span_id,
         ...(span.parent_span_id === null ? {} : { parentId: span.parent_span_id }),
         attributes: span.attributes,
-        kind: span.kind,
+        kind: contractSpanKind(span),
       })),
     )
     const starts = instantsOf(draft.spans.map((span) => span.start_time))
@@ -715,10 +736,10 @@ function recordFromMembers(
     return {
       id,
       parent: parents.get(id)!,
-      role: root.kind === 'EVALUATOR' ? 'judge' : null,
+      role: contractSpanKind(root) === 'EVALUATOR' ? 'judge' : null,
       label: root.agent_name ?? root.name,
       startedAt: starts.length === 0 ? null : Math.min(...starts),
-      endedAt: ends.length === 0 ? null : Math.max(...ends),
+      endedAt: ends.length === 0 || running.has(id) ? null : Math.max(...ends),
       tokens,
       subtreeTokens,
       contexts:

@@ -13,7 +13,7 @@ Counts treat showable-none as 0 and unshowable as unavailable (never 0).
 
 ## Members read from spans
 
-`organizationRecordFromSpans` reads one trace by default. For a team recorded as one trace per agent, pass `startedBy`: every trace id, with the id of the trace whose agent started it, or `null`. Each trace is then one member. A member read from spans also carries its `toolCalls` (total, failed, and repeated with the same arguments) and its `entries`, the trace entries that hold its own work. [Ask questions](team-questions.md) about the team with both.
+`organizationRecordFromSpans` reads one trace by default. For a team recorded as one trace per agent, pass `startedBy`: every trace id, with the id of the trace whose agent started it, or `null`. Each trace is then one member; `{ [traceId]: null }` makes one agent a team of one. Name members that were still at work in `running`, and the record gives them no end. A member read from spans also carries its `toolCalls` (total, failed, and repeated with the same arguments) and its `entries`, the trace entries that hold its own work. [Ask questions](team-questions.md) about the team with both.
 
 ## Invariants and formation
 

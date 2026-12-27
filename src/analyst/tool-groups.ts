@@ -10,7 +10,7 @@
  * description from `buildTraceAnalysisToolDescriptors`.
  */
 
-import type { TraceAnalysisStore } from '../trace-analyst/store'
+import type { BoundedTraceAnalysisStoreOptions, TraceAnalysisStore } from '../trace-analyst/store'
 import {
   buildTraceAnalysisToolDescriptors,
   type TraceAnalysisToolDescriptor,
@@ -77,8 +77,9 @@ const TOOL_NAMES_BY_GROUP: Record<TraceToolGroupName, ReadonlySet<string>> = {
 export function buildTraceToolsForGroup(
   group: TraceToolGroupName,
   store: TraceAnalysisStore,
+  options: BoundedTraceAnalysisStoreOptions = {},
 ): TraceAnalysisToolDescriptor[] {
-  const all = buildTraceAnalysisToolDescriptors({ store })
+  const all = buildTraceAnalysisToolDescriptors({ store, ...options })
   if (group === 'all') return all
   const allow = TOOL_NAMES_BY_GROUP[group]
   if (!allow) throw new Error(`unknown trace tool group: ${group}`)

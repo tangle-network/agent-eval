@@ -40,6 +40,7 @@ export const BEHAVIOR_QUESTIONS: readonly TraceQuestionSpec[] = [
     instructions:
       'Yes for a recorded infrastructure fault, no for a recorded fault of the agent. A nonzero exit alone does not say which. When no failure is recorded, or the cause cannot be told apart, the answer is UNKNOWN.',
     answer: { yes: 'The environment or platform caused it', no: 'The agent caused it' },
+    absence: null,
     per: 'member',
   },
   {
@@ -100,6 +101,7 @@ export const TEAM_QUESTIONS: readonly TraceQuestionSpec[] = [
     instructions:
       'Judge the end of the record: a lead that later went back to the whole job did not settle. A smaller first step towards the whole job does not count.',
     answer: { yes: 'It settled for less', no: 'It kept to the whole job' },
+    absence: null,
     members: { depth: 0 },
   },
   {
@@ -122,6 +124,7 @@ export const TEAM_QUESTIONS: readonly TraceQuestionSpec[] = [
       blocked: 'Something outside the team stopped it',
       chose: 'It stopped with work left and the means to do it',
     },
+    evidence: { time: ['fact'], money: ['fact'] },
     members: { depth: 0 },
   },
   {
@@ -139,6 +142,7 @@ export const TEAM_QUESTIONS: readonly TraceQuestionSpec[] = [
     answer: { yes: 'The result rests on it', no: 'The result would be the same without it' },
     per: 'member',
     members: { depth: 1 },
+    reads: 'everybody',
   },
   {
     id: 'same-work-twice',

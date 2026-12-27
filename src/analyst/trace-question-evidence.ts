@@ -7,10 +7,11 @@
  */
 
 import { spanEpochMillis } from '../trace-analyst/otlp-span'
-import type { TraceAnalysisStore } from '../trace-analyst/store'
+import { TRACE_ANALYSIS_LIMITS, type TraceAnalysisStore } from '../trace-analyst/store'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
-import { spanArguments } from '../trace-contracts/spans'
-import type { LocatedQuote } from './kind-factory'
+import { contractSpanKind, spanArguments } from '../trace-contracts/spans'
+import { parseTraceSpanEvidenceUri } from './finding-signature'
+import { type LocatedQuote, viewWholeSpan } from './kind-factory'
 import { FACTS_TRACE } from './trace-question-facts'
 
 /**
@@ -27,7 +28,7 @@ export const SOURCE_MEANING: Readonly<Record<EvidenceSource | 'unclear', string>
   did: 'what the agent told a tool to do',
   returned: 'text a tool returned',
   given: 'what was sent to the agent',
-  unclear: 'words whose author the entry does not name',
+  unclear: 'words whose author cannot be told from the entry',
 }
 
 /** One quote that stands in the record word for word. Everything but the words is filled in by code. */
@@ -44,7 +45,7 @@ export interface TraceCitation {
   readonly action?: string
 }
 
-/** When the same words stand in several fields, the agent's own words and actions come first. */
+/** When several people wrote the same words, the agent's own words and actions come first. */
 const PRECEDENCE = ['did', 'said', 'given', 'returned', 'unclear'] as const
 type Speaker = (typeof PRECEDENCE)[number]
 
@@ -61,67 +62,74 @@ const ROLE_SPEAKER: Readonly<Record<string, Speaker>> = {
 const INPUT_FIELD =
   /(?:^|[._])(?:input|arguments|args|prompt|prompts|command|instructions|system_instructions)(?:[._]|$)/iu
 const OUTPUT_FIELD = /(?:^|[._])(?:output|result|completion|response)(?:[._]|$)/iu
-const MESSAGE_LIST = /(?:^|[._])(?:input_|output_)?messages$/iu
 const CALL_CHARACTERS = 400
 
-/** Who wrote the words inside a recorded message list, from the innermost role or part around them. */
-function speakerInMessages(value: unknown, excerpt: string, around: Speaker): Speaker | null {
-  if (typeof value === 'string') return value.includes(excerpt) ? around : null
-  if (typeof value !== 'object' || value === null) return null
-  let inner = around
-  if (!Array.isArray(value)) {
-    const { role, type } = value as { role?: unknown; type?: unknown }
-    if (typeof role === 'string') inner = ROLE_SPEAKER[role.toLowerCase()] ?? 'unclear'
-    if (typeof type === 'string') {
-      if (/tool_(?:result|call_response|output)|function_call_output/iu.test(type)) {
-        inner = 'returned'
-      } else if (/^(?:tool_use|tool_call|function_call)$/iu.test(type)) inner = 'did'
-    }
-  }
-  for (const [key, child] of Object.entries(value)) {
-    const found = speakerInMessages(child, excerpt, key === 'tool_calls' ? 'did' : inner)
-    if (found !== null) return found
-  }
-  return null
+const roleSpeaker = (role: string): Speaker => ROLE_SPEAKER[role.toLowerCase()] ?? 'unclear'
+
+/** What the name or type of a message part says: `tool_use`, `functionCall`, `tool-result` and their like. */
+function partSpeaker(name: string): Speaker | null {
+  const word = name.toLowerCase().replace(/[^a-z]/gu, '')
+  if (/(?:tool|function)(?:call)?(?:result|response|output)$/u.test(word)) return 'returned'
+  return /(?:tool|function)(?:calls?|use)(?:name|arguments(?:json)?)?$/u.test(word) ? 'did' : null
+}
+
+/** Who wrote a text, for every place it stands in a recorded structure; null where nothing around it says. */
+function speakersIn(value: unknown, text: string, around: Speaker | null): Array<Speaker | null> {
+  if (typeof value === 'string') return value.includes(text) ? [around] : []
+  if (typeof value !== 'object' || value === null) return []
+  const { role, type } = value as { role?: unknown; type?: unknown }
+  const inner =
+    (typeof type === 'string' ? partSpeaker(type) : null) ??
+    (typeof role === 'string' ? roleSpeaker(role) : around)
+  return Object.entries(value).flatMap(([key, child]) =>
+    speakersIn(child, text, partSpeaker(key) ?? inner),
+  )
+}
+
+const first = (speakers: readonly (Speaker | null)[]): Speaker | null =>
+  PRECEDENCE.find((speaker) => speakers.includes(speaker)) ?? null
+
+/**
+ * The role recorded beside one message of a list flattened into fields, as in
+ * `llm.input_messages.2.message.content` or `gen_ai.prompt.2.content`.
+ */
+function flattenedSpeaker(attributes: Record<string, unknown>, attribute: string): Speaker | null {
+  const [, message, field = ''] = /^(.+?\.\d+(?:\.message)?)\.([^.]+)/u.exec(attribute) ?? []
+  const role = message === undefined ? undefined : attributes[`${message}.role`]
+  return typeof role === 'string' ? (partSpeaker(field) ?? roleSpeaker(role)) : null
 }
 
 function speakerOf(span: TraceAnalystSpan, attribute: string, excerpt: string): Speaker {
+  const kind = contractSpanKind(span)
   const input = INPUT_FIELD.test(attribute)
   const output = OUTPUT_FIELD.test(attribute)
-  if (MESSAGE_LIST.test(attribute)) {
-    const raw = span.attributes[attribute]
-    let messages: unknown = raw
-    if (typeof raw === 'string') {
-      try {
-        messages = JSON.parse(raw)
-      } catch {
-        return 'unclear'
-      }
-    }
-    // A quote copied from the stored text can carry its JSON escapes.
-    return (
-      speakerInMessages(messages, excerpt, 'unclear') ??
-      speakerInMessages(messages, unescaped(excerpt), 'unclear') ??
-      'unclear'
-    )
+  if (kind === 'TOOL' || kind === 'RETRIEVER') {
+    if (attribute === 'status_message') return 'returned'
+    return input ? 'did' : output ? 'returned' : 'unclear'
   }
-  switch (span.kind) {
-    case 'TOOL':
-    case 'RETRIEVER':
-      if (attribute === 'status_message') return 'returned'
-      return input ? 'did' : output ? 'returned' : 'unclear'
-    case 'LLM':
-    case 'AGENT':
-    case 'EVALUATOR':
-      return output ? 'said' : input ? 'given' : 'unclear'
-    default: {
-      // A message entry is named for its role, as in OpenTelemetry's `gen_ai.user.message`.
-      const role = span.name
-        .toLowerCase()
-        .split(/[^a-z]+/u)
-        .find((word) => Object.hasOwn(ROLE_SPEAKER, word))
-      return role === undefined ? 'unclear' : ROLE_SPEAKER[role]!
-    }
+  // A model's input holds the whole conversation, tool results included: only a role says who wrote what.
+  const around = flattenedSpeaker(span.attributes, attribute)
+  const value = parsed(span.attributes[attribute])
+  const listed =
+    first(speakersIn(value, excerpt, around)) ??
+    // A quote copied from the stored text can carry its JSON escapes.
+    first(speakersIn(value, unescaped(excerpt), around)) ??
+    around
+  if (listed !== null) return listed
+  if (kind === 'LLM' || kind === 'EVALUATOR') return output && !input ? 'said' : 'unclear'
+  if (kind === 'AGENT') return output ? 'said' : input ? 'given' : 'unclear'
+  // An entry that is one message is named for its role, as in OpenTelemetry's `gen_ai.user.message`.
+  const words = span.name.toLowerCase().split(/[^a-z]+/u)
+  const role = words.find((word) => Object.hasOwn(ROLE_SPEAKER, word))
+  return role !== undefined && words.includes('message') ? roleSpeaker(role) : 'unclear'
+}
+
+function parsed(value: unknown): unknown {
+  if (typeof value !== 'string') return value
+  try {
+    return JSON.parse(value)
+  } catch {
+    return value
   }
 }
 
@@ -143,11 +151,12 @@ export function citationOf(
     return { uri, excerpt, source: 'fact', member, at: null }
   }
   const speakers = attributes.map((attribute) => speakerOf(span, attribute, excerpt))
-  const source = PRECEDENCE.find((speaker) => speakers.includes(speaker)) ?? 'unclear'
-  // What an entry was given or told to do is there when it starts; what came out, when it ends.
-  const at = spanEpochMillis(
-    source === 'given' || source === 'did' ? span.start_time : span.end_time,
+  const source = first(speakers) ?? 'unclear'
+  // What went into an entry is there when it starts; what came out, when it ends.
+  const wentIn = attributes.some(
+    (attribute, index) => speakers[index] === source && INPUT_FIELD.test(attribute),
   )
+  const at = spanEpochMillis(wentIn ? span.start_time : span.end_time)
   const call = source === 'returned' ? callOf(span) : null
   return {
     uri,
@@ -160,8 +169,9 @@ export function citationOf(
 }
 
 function callOf(span: TraceAnalystSpan): string | null {
+  const kind = contractSpanKind(span)
+  if (kind !== 'TOOL' && kind !== 'RETRIEVER') return null
   const args = spanArguments(span)
-  if (span.tool_name === null && !args.known) return null
   const input = !args.known
     ? '(arguments not recorded)'
     : typeof args.value === 'string'
@@ -233,50 +243,122 @@ export function withFacts(
 }
 
 const CUT_ATTRIBUTE = /\[trace-analyst truncated: original \d+ bytes\]$/u
+/** Characters a result holds besides its entries, or an engine's note that it cut the result. */
+const RESULT_OVERHEAD = 200
 
-/** Counts what a reader was shown, from the results its tools returned. */
-export class ReadingCount {
-  /** Entries shown whole: no shortened field, inside the part of a result the engine keeps. */
-  readonly whole = new Set<string>()
-  /** Whether it opened or searched anything besides the entries it was handed. */
-  lookedFurther = false
-  /** The entries it was handed, which it does not have to look for. */
-  readonly handed: ReadonlySet<string>
+/** Entries by trace, each once. */
+export class EntrySet {
+  private readonly traces = new Map<string, Set<string>>()
 
-  constructor(
-    private readonly maxOutputChars: number,
-    handed: Iterable<{ trace_id: string; span_id: string }> = [],
-  ) {
-    this.handed = new Set([...handed].map((entry) => entryKey(entry.trace_id, entry.span_id)))
+  add(traceId: string, spanId: string): void {
+    const ids = this.traces.get(traceId)
+    if (ids === undefined) this.traces.set(traceId, new Set([spanId]))
+    else ids.add(spanId)
   }
 
-  readonly add = (tool: string, input: unknown, result: unknown): void => {
-    const query = input as { trace_id?: unknown; span_id?: unknown; span_ids?: unknown }
-    const traceId = query.trace_id
-    if (typeof traceId !== 'string' || traceId === FACTS_TRACE) return
-    // A search or a cut-out quote shows part of an entry, never the whole of it.
-    const spans = (result as { spans?: readonly TraceAnalystSpan[] }).spans ?? []
-    const ids = Array.isArray(query.span_ids)
-      ? query.span_ids
-      : [query.span_id, ...spans.map((span) => span.span_id)]
-    if (
-      tool === 'searchTrace' ||
-      ids.some((id) => typeof id === 'string' && !this.handed.has(entryKey(traceId, id)))
-    ) {
-      this.lookedFurther = true
+  has(traceId: string, spanId: string): boolean {
+    return this.traces.get(traceId)?.has(spanId) ?? false
+  }
+
+  get size(): number {
+    return [...this.traces.values()].reduce((sum, ids) => sum + ids.size, 0)
+  }
+
+  without(others: EntrySet): EntrySet {
+    const left = new EntrySet()
+    for (const [traceId, spanId] of this) if (!others.has(traceId, spanId)) left.add(traceId, spanId)
+    return left
+  }
+
+  *[Symbol.iterator](): Generator<[traceId: string, spanId: string]> {
+    for (const [traceId, ids] of this.traces) for (const id of ids) yield [traceId, id]
+  }
+
+  /** Those of them that a store holds. */
+  async heldBy(store: TraceAnalysisStore, signal?: AbortSignal): Promise<EntrySet> {
+    const held = new EntrySet()
+    for (const [trace_id, ids] of this.traces) {
+      const all = [...ids]
+      for (let from = 0; from < all.length; from += TRACE_ANALYSIS_LIMITS.viewSpans) {
+        const span_ids = all.slice(from, from + TRACE_ANALYSIS_LIMITS.viewSpans)
+        for (const id of await store.hasSpans({ trace_id, span_ids }, { signal })) {
+          held.add(trace_id, id)
+        }
+      }
     }
-    let characters = JSON.stringify({ trace_id: traceId, spans: [] }).length
-    for (const span of spans) {
-      characters += JSON.stringify(span).length + 1
-      if (characters > this.maxOutputChars) return
-      const cut = Object.values(span.attributes).some(
-        (value) => typeof value === 'string' && CUT_ATTRIBUTE.test(value),
-      )
-      if (!cut) this.whole.add(entryKey(traceId, span.span_id))
-    }
+    return held
   }
 }
 
-function entryKey(traceId: string, spanId: string): string {
-  return JSON.stringify([traceId, spanId])
+/** What a reader was shown, from the results its tools returned. */
+export class Reading {
+  /** Entries shown whole: no shortened field, inside the part of a result the engine keeps. */
+  readonly whole = new EntrySet()
+  /** Entries of which it was shown any part, a search hit included. */
+  readonly shown = new EntrySet()
+  /** Entries that did not fit in one result. */
+  private readonly long = new EntrySet()
+
+  constructor(private readonly maxOutputChars: number) {}
+
+  readonly add = (_tool: string, _input: unknown, result: unknown): void => {
+    const read = result as {
+      trace_id?: unknown
+      span_id?: unknown
+      status?: unknown
+      spans?: readonly TraceAnalystSpan[]
+      hits?: readonly { span_id: string }[]
+      citations?: readonly { uri: string }[]
+    } | null
+    const traceId = read?.trace_id
+    if (typeof traceId !== 'string' || traceId === FACTS_TRACE) return
+    for (const hit of read!.hits ?? []) this.shown.add(traceId, hit.span_id)
+    for (const { uri } of read!.citations ?? []) {
+      this.shown.add(traceId, parseTraceSpanEvidenceUri(uri)!.spanId)
+    }
+    if (read!.status === 'available') this.shown.add(traceId, read!.span_id as string)
+    const kept =
+      JSON.stringify(result).length <= this.maxOutputChars
+        ? Number.POSITIVE_INFINITY
+        : this.maxOutputChars - RESULT_OVERHEAD
+    let characters = JSON.stringify({ trace_id: traceId, spans: [] }).length
+    for (const span of read!.spans ?? []) {
+      if (characters >= kept) return
+      this.shown.add(traceId, span.span_id)
+      const own = JSON.stringify(span).length + 1
+      characters += own
+      const cut = Object.values(span.attributes).some(
+        (value) => typeof value === 'string' && CUT_ATTRIBUTE.test(value),
+      )
+      if (!cut && characters <= kept) this.whole.add(traceId, span.span_id)
+      else if (cut || own > kept) this.long.add(traceId, span.span_id)
+    }
+  }
+
+  /**
+   * Why the `entries` of a store do not all count as read; null when each was
+   * shown whole. An entry in `quoted` counts too: the answer speaks of it.
+   */
+  async missing(
+    store: TraceAnalysisStore,
+    entries: number,
+    { quoted = new EntrySet(), signal }: { quoted?: EntrySet; signal?: AbortSignal } = {},
+  ): Promise<string | null> {
+    const whole = await this.whole.heldBy(store, signal)
+    const known = await quoted.without(this.whole).heldBy(store, signal)
+    if (whole.size + known.size >= entries) return null
+    const opened = `the reader opened ${whole.size} of ${entries} entries whole`
+    let longest = 0
+    let tooLarge = 0
+    for (const [traceId, spanId] of await this.long.without(whole).heldBy(store, signal)) {
+      const { span, whole: fits } = await viewWholeSpan(store, { traceId, spanId }, { signal })
+      if (!fits) tooLarge += 1
+      const bytes = Buffer.byteLength(JSON.stringify(span), 'utf8')
+      longest = Math.max(longest, bytes + traceId.length + RESULT_OVERHEAD)
+    }
+    if (tooLarge > 0) return `${opened}, and ${tooLarge} are too large to show whole at any limit`
+    return longest <= this.maxOutputChars
+      ? opened
+      : `${opened}: the longest it met needs limits.maxOutputChars of ${longest}`
+  }
 }

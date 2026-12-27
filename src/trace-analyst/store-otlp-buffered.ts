@@ -925,22 +925,25 @@ function finishIndex(byTrace: Map<string, TraceIndexEntry>): DatasetIndex {
 }
 
 function limitIndex(index: DatasetIndex, entries: readonly TraceEntries[]): DatasetIndex {
-  const wanted = new Map<string, Array<{ ids: ReadonlySet<string> | null; after: number | null }>>()
-  for (const { trace_id, span_ids, after } of entries) {
+  const wanted = new Map<string, Array<(span: SpanIndexEntry) => boolean>>()
+  for (const { trace_id, span_ids, after, before } of entries) {
+    const ids = span_ids === undefined ? null : new Set(span_ids)
     const rows = wanted.get(trace_id) ?? []
-    rows.push({ ids: span_ids === undefined ? null : new Set(span_ids), after: after ?? null })
+    rows.push((span) => {
+      const from = spanEpochMillis(span.start_time)
+      const to = spanEpochMillis(span.end_time)
+      return (
+        (ids === null || ids.has(span.span_id)) &&
+        (after === undefined || to === null || to > after) &&
+        (before === undefined || from === null || from < before)
+      )
+    })
     wanted.set(trace_id, rows)
   }
   const byTrace = new Map<string, TraceIndexEntry>()
   for (const [traceId, rows] of wanted) {
     for (const span of index.byTrace.get(traceId)?.spans ?? []) {
-      const endedAt = spanEpochMillis(span.end_time)
-      const included = rows.some(
-        ({ ids, after }) =>
-          (ids === null || ids.has(span.span_id)) &&
-          (after === null || endedAt === null || endedAt > after),
-      )
-      if (included) addToIndex(byTrace, traceId, span)
+      if (rows.some((includes) => includes(span))) addToIndex(byTrace, traceId, span)
     }
   }
   return finishIndex(byTrace)

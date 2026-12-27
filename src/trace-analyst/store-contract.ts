@@ -68,13 +68,15 @@ export type SpanSourceReader = (
   context?: TraceAnalysisStoreContext,
 ) => Promise<ReadSpanSourceResult>
 
-/** Entries of one trace: all of them, the named ones, or only what was recorded after an instant. */
+/** Entries of one trace: all of them, the named ones, or only what was recorded before or after an instant. */
 export interface TraceEntries {
   readonly trace_id: string
   /** Absent: every entry of the trace. */
   readonly span_ids?: readonly string[]
   /** Epoch milliseconds. Only entries that ended after it, or whose end carries no readable time. */
   readonly after?: number
+  /** Epoch milliseconds. Only entries that started before it, or whose start carries no readable time. */
+  readonly before?: number
 }
 
 /**

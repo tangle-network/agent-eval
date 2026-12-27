@@ -331,6 +331,7 @@ describe('trajectory monitor', () => {
     runId: 'claims',
     id: 'checker-gap-stated',
     question: 'q',
+    form: ['yes', 'no'],
     member: null,
     status: 'answered',
     reason: null,
