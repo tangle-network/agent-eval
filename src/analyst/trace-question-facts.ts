@@ -46,6 +46,8 @@ export interface FactSheet {
   print(member: string | null, everybody: boolean): string
   /** A fact, the text that states it, and where that text can be cited. */
   read(name: string, member: string | null): { value: Measured<RunFact>; uri: string; text: string }
+  /** What the sheet says of a member under a name; undefined when it has no such fact. */
+  counted(name: string, member: string): Measured<RunFact> | undefined
 }
 
 /** The line that states a fact. A string is quoted, so its end is visible. */
@@ -273,6 +275,10 @@ export function factSheet({
               : `nobody stated or measured a fact named ${JSON.stringify(name)}`,
           )
       return { value, uri: entryUri(entry), text: factText(subject, name, value) }
+    },
+    counted: (name, member) => {
+      const facts = sheet.get(memberEntry(member))?.facts ?? {}
+      return Object.hasOwn(facts, name) ? facts[name] : undefined
     },
   }
 }

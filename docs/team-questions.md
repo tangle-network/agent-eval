@@ -60,7 +60,7 @@ Some of the rows, for the timetable team:
 | --- | --- | --- | --- | --- |
 | `agents` | team | answered | 4 | `team: members = 4` |
 | `time-left` | team | unknown | | the clock was not recorded |
-| `first-check` | team | answered | 30 | The checking agent opened the timetable. |
+| `first-check` | team | answered | 30 | check: The checking agent opened the timetable. |
 | `job-narrowed` | team | unknown | | it was true earlier and not at the end: `trace://lead/span/back` ended it |
 | `asked-for-help` | `times` | answered | `no` | It never asked for help |
 | `asked-for-help` | `stops` | unknown | | the reader opened 1 of 3 entries whole |
@@ -152,20 +152,39 @@ While a run goes on, name the members still at work in `organizationRecordFromSp
 
 `proposed` keeps what the reader answered before the check, on every row that has a reader's answer.
 
-Four rules decide this in code:
+Five rules decide this in code:
 
 1. An answer that says something happened is made only from claims, and every claim needs a quote that stands in the record word for word. Code labels who wrote it. A limit read on a downloaded page is `returned`, so a question that takes only `fact` and `given` refuses it. Words whose author the entry does not say are `unclear`, and a question with `evidence` refuses those too.
-2. The second reader judges every claim and must open entries where the answer could be proved wrong: later ones, earlier ones for a first time, any for a "no". Prose and a count drop a claim that does not hold. When a later entry ended a claim, `until` cites that entry, and a chosen answer or a first time that rests on the claim is `unknown`.
-3. "It never asked", a count and a first time also speak of entries nobody quoted, so they stand only if [none is missing or without an owner](#entries-that-are-missing-or-have-no-owner) and the reader was shown each one whole: all of them, or for a first time all that started before it. The same holds for a claim in any answer that says "never", "nobody", "none", "nothing" or "nowhere", unless those words are a whole sentence of its quote: the claim repeats that sentence, or sets it in quotation marks. Another "nobody" in the quote does not count. Otherwise the reason says how far the reading got, as in "at least 3: the reader opened 40 of 90 entries whole". An entry or a search hit that the engine cut off a long result does not count as shown, for either reader. For an engine that reads through an interpreter, "shown" means the entry was returned to the interpreter; code cannot tell what the model then looked at.
-4. Counts and times come from the claims that hold, never from a number in the prose.
+2. Code [checks each claim](#what-code-checks-in-a-claim) before the second reader sees it, and drops one that fails.
+3. The second reader judges every claim and must open entries where the answer could be proved wrong: later ones, earlier ones for a first time, any for a "no". Prose and a count drop a claim that does not hold. When a later entry ended a claim, `until` cites that entry, and a chosen answer or a first time that rests on the claim is `unknown`.
+4. "It never asked", a count and a first time also speak of entries nobody quoted, so they stand only if [none is missing or without an owner](#entries-that-are-missing-or-have-no-owner) and the reader was shown each one whole: all of them, or for a first time all that started before it. The same holds for a claim in any answer that says "never", "nobody", "none", "nothing" or "nowhere", unless those words are a whole sentence of its quote: the claim repeats that sentence, or sets it in quotation marks. Another "nobody" in the quote does not count. Otherwise the reason says how far the reading got, as in "at least 3: the reader opened 40 of 90 entries whole". An entry or a search hit that the engine cut off a long result does not count as shown, for either reader. For an engine that reads through an interpreter, "shown" means the entry was returned to the interpreter; code cannot tell what the model then looked at.
+5. Counts and times come from the claims that hold, never from a number in the prose.
 
-The quote and its `uri` are in `citations`. For a fact the quote is the whole fact, because the trace `facts` can be opened only by the readers.
+The quote and its `uri` are in `citations`, with the whole sentence it stands in. For a fact the quote is the whole fact, because the trace `facts` can be opened only by the readers.
+
+### What code checks in a claim
+
+A claim that fails is dropped, and `why` on the finding gives the reason:
+
+| What is checked | What fails |
+| --- | --- |
+| **The quote is whole.** The second reader gets the sentence that holds it, so "the tests pass" is shown as "I doubt that the tests pass". | Words that stand in several different sentences of the entry |
+| **The right agent is named.** When the readers can open the entries of more than one agent, a claim begins with the id of the member it quotes: `check: Stop 7 has no return time.` `nobody` stands for an entry of no member, `unknown` for one whose member the record does not name. In a question about one member, every quote is of that member's own entries. | Another member's name, no name, or a label that two members share; for one member, an entry that another one is named for too |
+| **The numbers stand.** Each number is in the quote. Tool calls, failed tool calls, turns, files written, hand-ins and messages are what code counted of that member, whatever the agent says of itself. | "It made 9 tool calls" when code counted 3, or when the record does not settle the number |
+| **A count or a first time takes each thing once, where it happened.** A later model call is given the earlier conversation, and an entry around a whole session repeats its last words. | The same words about the same moment a second time; words quoted from an earlier part of the conversation |
+
+A dropped claim can still be about something real. So a count or a first time with such a claim is `unknown`, unless the claim only repeats another one. Prose keeps the claims that passed.
 
 Limits to know:
 
 - No real team has been measured with this feature yet. Long records will often return `unknown` for absence, counts and first times because those answers require complete coverage.
 - The label says who wrote the words, not whether they are true.
 - A claim that says in other words that something did not happen, such as "it ignored the reply", is checked by the second reader alone.
+- Whether a quote means what the claim says is the second reader's to judge. Code compares words, names and numbers, and it knows only English words for them.
+- A claim about a part, such as "it sent two messages to the lead", is not compared with the member's total. Its number has to stand in the quote.
+- A number that a reader converted, such as 1 hour for "60 minutes", is refused.
+- A sentence is shown with at most 300 characters on either side of the quote.
+- A reader that does not follow the format for names loses its claims, so its answers become `unknown`.
 - Without `organization`, code learns of a lost parent only from an entry the reader was shown. So a first time does not account for a parent that only a later, unopened entry names. Give a record made from spans: it knows them all.
 - A long record or one long entry makes a "no", a count or a first time `unknown`. An engine keeps `limits.maxOutputChars` characters of each result, 10,000 unless you change it, so a longer entry is never shown whole. The reason names the value that would show the longest entry the reader met. An entry over about 150,000 bytes is never shown whole. For a long record, raise the other `limits` too, or ask for each member or some `members`.
 

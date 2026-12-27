@@ -50,6 +50,8 @@ An agent says that something outside its control blocked a step through agent-in
 
 Use `askTraceQuestions` for your own list of questions about one agent or a team: each answer is computed from a fact or checked by a second reader, and rows compare across runs. For the fixed set of analysts use the [analyst registry](./prime-analyst.md). [Ask questions of a recorded run](./team-questions.md)
 
+What code can count needs no reader: `teamLedger` gives each agent's tool calls, files, hand-ins, messages and idle time, turn by turn. [Count what each member did](./organization-features.md#count-what-each-member-did)
+
 ## Is this page better than today's?
 
 `agent-eval page-judge` compares a page or an app screen with today's version and a real company's page through blind readers. [Page judge](./page-judge.md)

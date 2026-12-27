@@ -40,6 +40,7 @@ export interface TraceCitation {
    * can open: `excerpt` is then the whole fact, so there is nothing more to look up.
    */
   readonly uri: string
+  /** The whole sentence that holds the words the reader quoted, or 300 characters on either side of them. */
   readonly excerpt: string
   /** `unclear` when the entry does not say whose words these are. */
   readonly source: EvidenceSource | 'unclear'
@@ -49,6 +50,8 @@ export interface TraceCitation {
   readonly owner?: 'nobody' | 'unknown'
   /** When the words were recorded; null for a fact, or when the entry carries no time to rely on. */
   readonly at: string | null
+  /** The agent wrote the words before this entry, which was given them with the conversation so far. */
+  readonly earlier?: true
   /** For `returned`: the call that brought the text in, shortened. */
   readonly action?: string
 }
@@ -81,16 +84,21 @@ function partSpeaker(name: string): Speaker | null {
   return /(?:tool|function)(?:calls?|use)(?:name|arguments(?:json)?)?$/u.test(word) ? 'did' : null
 }
 
-/** Who wrote a text, for every place it stands in a recorded structure; null where nothing around it says. */
-function speakersIn(value: unknown, text: string, around: Speaker | null): Array<Speaker | null> {
-  if (typeof value === 'string') return value.includes(text) ? [around] : []
+/** One text in a recorded structure, with who wrote it; null where nothing around it says. */
+interface Passage {
+  words: string
+  speaker: Speaker | null
+}
+
+function passagesIn(value: unknown, around: Speaker | null): Passage[] {
+  if (typeof value === 'string') return [{ words: value, speaker: around }]
   if (typeof value !== 'object' || value === null) return []
   const { role, type } = value as { role?: unknown; type?: unknown }
   const inner =
     (typeof type === 'string' ? partSpeaker(type) : null) ??
     (typeof role === 'string' ? roleSpeaker(role) : around)
   return Object.entries(value).flatMap(([key, child]) =>
-    speakersIn(child, text, partSpeaker(key) ?? inner),
+    passagesIn(child, partSpeaker(key) ?? inner),
   )
 }
 
@@ -107,22 +115,44 @@ function flattenedSpeaker(attributes: Record<string, unknown>, attribute: string
   return typeof role === 'string' ? (partSpeaker(field) ?? roleSpeaker(role)) : null
 }
 
-function speakerOf(span: TraceAnalystSpan, attribute: string, excerpt: string): Speaker {
+/** Where an attribute holds a quote. */
+interface Place {
+  attribute: string
+  /** The quote as it stands there. */
+  words: string
+  /** The texts that hold it. None when the store shortened the attribute before it. */
+  passages: readonly Passage[]
+}
+
+function placeOf(span: TraceAnalystSpan, attribute: string, excerpt: string): Place {
+  const stored = attribute === 'status_message' ? span.status_message : span.attributes[attribute]
+  const around = flattenedSpeaker(span.attributes, attribute)
+  const all = passagesIn(parsed(stored), around)
+  // A quote copied from the stored text can carry its JSON escapes.
+  for (const words of [excerpt, unescaped(excerpt)]) {
+    const passages = all.filter((passage) => passage.words.includes(words))
+    if (passages.length > 0) return { attribute, words, passages }
+  }
+  // One that reaches across fields stands only in the text as it was stored.
+  const across = typeof stored === 'string' && stored.includes(excerpt)
+  const passages = across ? [{ words: stored, speaker: around }] : []
+  return { attribute, words: excerpt, passages }
+}
+
+const isCall = (span: TraceAnalystSpan): boolean =>
+  ['TOOL', 'RETRIEVER'].includes(contractSpanKind(span))
+
+function speakerOf(span: TraceAnalystSpan, { attribute, passages }: Place): Speaker {
   const kind = contractSpanKind(span)
   const input = INPUT_FIELD.test(attribute)
   const output = OUTPUT_FIELD.test(attribute)
-  if (kind === 'TOOL' || kind === 'RETRIEVER') {
+  if (isCall(span)) {
     if (attribute === 'status_message') return 'returned'
     return input ? 'did' : output ? 'returned' : 'unclear'
   }
   // A model's input holds the whole conversation, tool results included: only a role says who wrote what.
-  const around = flattenedSpeaker(span.attributes, attribute)
-  const value = parsed(span.attributes[attribute])
   const listed =
-    first(speakersIn(value, excerpt, around)) ??
-    // A quote copied from the stored text can carry its JSON escapes.
-    first(speakersIn(value, unescaped(excerpt), around)) ??
-    around
+    first(passages.map(({ speaker }) => speaker)) ?? flattenedSpeaker(span.attributes, attribute)
   if (listed !== null) return listed
   if (kind === 'LLM' || kind === 'EVALUATOR') return output && !input ? 'said' : 'unclear'
   if (kind === 'AGENT') return output ? 'said' : input ? 'given' : 'unclear'
@@ -149,41 +179,112 @@ function unescaped(excerpt: string): string {
   }
 }
 
+/** Characters kept on either side of a quote whose sentence is longer. */
+const SENTENCE_REACH = 300
+const CLOSING = '["\'”’)\\]*_`]*'
+/** A line ends a sentence only when the next one is empty or begins like one: prose is often wrapped. */
+const NEW_LINE = '\\n(?=\\s*(?:\\n|[-*#>•|\\p{Lu}\\d"\'`{[]))'
+/** After "e.g." the sentence goes on: a small letter follows. */
+const NEXT_SENTENCE = '\\s*$|\\s+[^\\s\\p{Ll}]'
+const SENTENCE_START = `[.!?]${CLOSING}\\s+(?![\\s\\p{Ll}])|${NEW_LINE}\\s*`
+const SENTENCE_END = `[.!?]+${CLOSING}(?=${NEXT_SENTENCE})|${NEW_LINE}`
+/** Where a value begins and ends in a structure that is stored as text and is no JSON. */
+const FIELD_START = '[[{(:,]\\s*["\'`]'
+const FIELD_END = '(?=["\'`]\\s*[,}\\])])'
+
+/** Each sentence of a text that holds some words, whole: a quote may have left out the word that turns it round. */
+function sentencesWith(text: string, words: string): string[] {
+  const fields = /^\s*[[{(]/u.test(text)
+  const starts = new RegExp(fields ? `${SENTENCE_START}|${FIELD_START}` : SENTENCE_START, 'gu')
+  const ends = new RegExp(fields ? `${SENTENCE_END}|${FIELD_END}` : SENTENCE_END, 'u')
+  const ended = new RegExp(`[.!?]${CLOSING}$`, 'u').test(words)
+  const next = new RegExp(`^(?:${NEXT_SENTENCE})`, 'u')
+  const sentences: string[] = []
+  for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + words.length)) {
+    const end = at + words.length
+    let before = text.slice(Math.max(0, at - SENTENCE_REACH), at)
+    let after = text.slice(end, end + SENTENCE_REACH)
+    // The first character of the quote says whether a line before it ended a sentence.
+    const start = [...`${before}${words[0]}`.matchAll(starts)].at(-1)
+    if (start !== undefined) before = before.slice(start.index + start[0].length)
+    else if (before.length < at) before = before.replace(/^\S*\s*/u, '')
+    const stop = ended && next.test(after) ? { index: 0, 0: '' } : ends.exec(after)
+    if (stop !== null) after = after.slice(0, stop.index + stop[0].length)
+    else if (end + after.length < text.length) after = after.replace(/\s*\S*$/u, '')
+    sentences.push(`${before}${words}${after}`.trim())
+  }
+  return sentences
+}
+
+/** A quote with its label, and the entry it stands in. */
+export interface ReadQuote {
+  citation: TraceCitation
+  span: TraceAnalystSpan
+  /** How many different sentences of the entry hold the words. More than one: which is meant is not known. */
+  sentences: number
+}
+
 /** Label a located quote. `owner` is whose entry it stands in; undefined without a team. */
-export function citationOf(
+export function readQuote(
   { uri, excerpt, span, attributes }: LocatedQuote,
   owner: EntryOwner | undefined,
-): TraceCitation {
+): ReadQuote {
   if (span.trace_id === FACTS_TRACE) {
     const member = span.span_id.startsWith('member:') ? span.span_id.slice('member:'.length) : null
     const whole = attributes.map((name) => span.attributes[name]).join('\n')
-    return { uri, excerpt: whole, source: 'fact', member, at: null }
+    const citation = { uri, excerpt: whole, source: 'fact', member, at: null } as const
+    return { citation, span, sentences: 1 }
   }
-  const speakers = attributes.map((attribute) => speakerOf(span, attribute, excerpt))
-  const source = first(speakers) ?? 'unclear'
-  // What went into an entry is there when it starts; what came out, when it ends.
-  const wentIn = attributes.some(
-    (attribute, index) => speakers[index] === source && INPUT_FIELD.test(attribute),
+  const places = attributes.map((attribute) => {
+    const place = placeOf(span, attribute, excerpt)
+    return { ...place, speaker: speakerOf(span, place) }
+  })
+  const source = first(places.map(({ speaker }) => speaker)) ?? 'unclear'
+  const theirs = places.filter(({ speaker }) => speaker === source)
+  const sentences = new Set(
+    theirs.flatMap(({ words, passages }) => {
+      const own = passages.filter(({ speaker }) => speaker === source)
+      return (own.length > 0 ? own : passages).flatMap((one) => sentencesWith(one.words, words))
+    }),
   )
-  const [from, to] = [recordedInstant(span.start_time), recordedInstant(span.end_time)]
-  // On a clock that ran backwards neither instant can be trusted.
-  const at = from !== null && to !== null && to < from ? null : wentIn ? from : to
+  const [sentence] = sentences
+  const attributesOfIt = theirs.map(({ attribute }) => attribute)
   const call = source === 'returned' ? callOf(span) : null
-  return {
+  const citation: TraceCitation = {
     uri,
-    excerpt,
+    excerpt: sentences.size === 1 ? sentence! : excerpt,
     source,
     ...(typeof owner === 'object'
       ? owner
       : { member: null, ...(owner === undefined ? {} : { owner }) }),
-    at: at === null ? null : new Date(at).toISOString(),
+    ...timeOf(span, source, attributesOfIt),
     ...(call === null ? {} : { action: call }),
   }
+  return { citation, span, sentences: Math.max(1, sentences.size) }
+}
+
+/** When words were recorded that stand in some attributes of an entry. */
+function timeOf(
+  span: TraceAnalystSpan,
+  source: Speaker,
+  attributes: readonly string[],
+): Pick<TraceCitation, 'at' | 'earlier'> {
+  const wentIn = attributes.filter(
+    (attribute) => INPUT_FIELD.test(attribute) && !OUTPUT_FIELD.test(attribute),
+  ).length
+  const [from, to] = [recordedInstant(span.start_time), recordedInstant(span.end_time)]
+  const own = !isCall(span) && (source === 'said' || source === 'did')
+  // A model call is given the conversation so far, with what the agent itself said and did in it.
+  if (own && wentIn === attributes.length) return { at: null, earlier: true }
+  // On a clock that runs backwards neither instant can be trusted.
+  if (from !== null && to !== null && to < from) return { at: null }
+  // What went into an entry is there when it starts; what came out, when it ends.
+  const at = wentIn > 0 && !own ? from : to
+  return { at: at === null ? null : new Date(at).toISOString() }
 }
 
 function callOf(span: TraceAnalystSpan): string | null {
-  const kind = contractSpanKind(span)
-  if (kind !== 'TOOL' && kind !== 'RETRIEVER') return null
+  if (!isCall(span)) return null
   const args = spanArguments(span)
   const input = !args.known
     ? '(arguments not recorded)'

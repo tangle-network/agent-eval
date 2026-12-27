@@ -12,13 +12,15 @@ No real team has been measured with this feature yet. Long records will often re
 
 `teamLedger` counts what each agent of a recorded team did, for each of its turns: tool calls, files, hand-ins, messages and idle time. No model takes part, and a count the record cannot show is `unavailable` with the reason: [Count what each member did](docs/organization-features.md#count-what-each-member-did).
 
+Before a second reader sees a claim, code completes its quote to the whole sentence, and checks that the claim names the agent it quotes and that its numbers stand in the quote or are what code counted. A claim that fails is dropped with the reason: [What code checks in a claim](docs/team-questions.md#what-code-checks-in-a-claim).
+
 **What to change when you upgrade**
 
 1. In `askTraceQuestions`, replace `context`: state exact values as `facts`, and put wording in the question's `instructions`.
 2. Drop `verify` and `minimumEvidenceCitations`. Every judged answer is checked, and one quote is enough.
 3. Read `reason` instead of `failure`, and handle the third status `unknown`.
 4. `finding.verifierAnswer` is gone, on supported findings too. `why` says why a claim was refused; there is no text for one that holds.
-5. `citations` are objects with a `uri`, not strings. `answer` is the claims that hold, one on each line, not the reader's prose.
+5. `citations` are objects with a `uri`, not strings. `answer` is the claims that hold, one on each line, not the reader's prose. About a team, each begins with the id of the member it quotes, as in `check: ...`.
 6. A store of your own needs `within`, which limits it to some entries. The built-in stores have it; for another, read its spans into `spanRecordsToTraceAnalysisStore`.
 7. An `OrganizationMember` you build yourself needs two more fields, `toolCalls` and `entries`.
 8. The nine fixed behavior questions are data now, `BEHAVIOR_QUESTIONS`, asked through `askTraceQuestions`. The `traceQuestions` option of `behavioralAnalyst` and `calibrateBehavioralTraceQuestions` are gone.

@@ -160,7 +160,7 @@ describe('questions about a recorded team', () => {
     // Prose is the claims that hold, so the ended one is not in it.
     expect(prose).toMatchObject({
       status: 'answered',
-      answer: 'The job was all twelve stops.',
+      answer: 'lead: The job was all twelve stops.',
       proposed: { answer: 'The lead cut the job of twelve stops to six.' },
       findings,
     })
@@ -209,7 +209,7 @@ describe('questions about a recorded team', () => {
     expect(faults).toMatchObject({
       status: 'answered',
       value: 1,
-      answer: 'Stop 7 has no return time.',
+      answer: 'check: Stop 7 has no return time.',
       findings: [
         { verified: true },
         { verified: false, why: 'both rows are wanted' },
@@ -222,7 +222,7 @@ describe('questions about a recorded team', () => {
     expect(firstCheck).toMatchObject({
       status: 'answered',
       value: 30,
-      answer: 'The checking agent opened the timetable.',
+      answer: 'check: The checking agent opened the timetable.',
       findings: [{ citations: [{ source: 'did', member: 'check' }] }],
     })
   })
