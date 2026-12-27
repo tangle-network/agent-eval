@@ -81,12 +81,12 @@ export function recordMinute(at: number, from: number): number {
 }
 
 function measuredOf(member: OrganizationMember, record: OrganizationRecord): RunFacts {
-  const minute = (at: number | null): Measured<number> =>
-    at === null
-      ? unavailable('the record gives no instant for it')
-      : isUnavailable(record.window)
-        ? record.window
-        : recordMinute(at, record.window.from)
+  const { window, startUnknown } = record
+  const minute = (at: number | null): Measured<number> => {
+    if (at === null) return unavailable('the record gives no instant for it')
+    if (startUnknown !== undefined) return unavailable(startUnknown)
+    return isUnavailable(window) ? window : recordMinute(at, window.from)
+  }
   const calls = member.toolCalls
   return {
     role: member.role,

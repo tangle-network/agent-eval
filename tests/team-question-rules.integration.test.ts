@@ -867,22 +867,28 @@ describe('an answer rests only on what was there and was shown', () => {
     end_time: unset,
   }
   const stillOpen = { ...wrote('session', [0, 0], 'Working.'), end_time: unset }
+  /** An entry starts after the one that holds it. */
+  const heldBy = (parent_span_id: string, span: TraceAnalystSpan) => ({ ...span, parent_span_id })
+  const startUnknown =
+    'the record does not say when the run began: entry timeless of trace one has no known start, and nothing shows that it came later'
 
   /** When the plan was agreed, while both readers open every entry but some. */
   const agreedAt = async (
     others: readonly TraceAnalystSpan[],
     {
+      job = wrote('job', [0, 1], 'Starting.'),
       span = [24, 26],
       unopened,
       from = (spans) => held(spans, spans, { startedBy: { one: null } }),
     }: {
+      job?: TraceAnalystSpan
       span?: [number, number]
       unopened?: string
       from?: (spans: readonly TraceAnalystSpan[]) => Partial<AskTraceQuestionsOptions>
     } = {},
   ) => {
     const spans = [
-      wrote('job', [0, 1], 'Starting.'),
+      job,
       wrote('agreed', span, 'We have now agreed the plan.'),
       ...others,
     ]
@@ -909,7 +915,7 @@ describe('an answer rests only on what was there and was shown', () => {
 
   it.each([
     ['its clock ran backwards', wrote('odd', [50, 20], 'Hello.')],
-    ['it carries no known time', timeless],
+    ['it carries no known time', heldBy('job', timeless)],
   ])('gives no first time while an entry was not read and %s', async (_why, other) => {
     expect(await agreedAt([other], { unopened: other.span_id })).toMatchObject({
       status: 'unknown',
@@ -920,18 +926,71 @@ describe('an answer rests only on what was there and was shown', () => {
     expect(await agreedAt([other])).toMatchObject({ status: 'answered', value: 26 })
   })
 
-  it('counts minutes from the first known time, and from none it cannot be sure of', async () => {
-    // It started after the plan was agreed; that its end is not known changes nothing.
-    const after = { ...wrote('after', [50, 50], 'Hello.'), end_time: unset }
-    expect(await agreedAt([after], { unopened: 'after' })).toMatchObject({
-      status: 'answered',
-      value: 26,
+  it.each([
+    ['came before the first known time', heldBy('timeless', wrote('job', [0, 1], 'Starting.'))],
+    ['may have come before it', wrote('job', [0, 1], 'Starting.')],
+  ])('gives no minute while an entry without a time %s', async (_what, job) => {
+    const row = await agreedAt([timeless], { job })
+    expect(row).toMatchObject({
+      status: 'unknown',
+      value: null,
+      proposed: { value: null },
+      reason: startUnknown,
+      // The time itself still tells what came first.
+      findings: [{ citations: [{ at: at(26) }] }],
     })
+  })
+
+  it('keeps the minute while every entry without a time came later', async () => {
+    const started = {
+      ...entry('two', 'timeless', 'LLM', [0, 0], { 'output.value': 'Hello.' }),
+      start_time: unset,
+      end_time: unset,
+    }
+    const both = (spans: readonly TraceAnalystSpan[]) =>
+      held(spans, spans, { startedBy: { one: null, two: 'one' } })
+    const alsoOpen = { ...wrote('after', [50, 50], 'Hello.'), end_time: unset }
+    for (const row of [
+      await agreedAt([heldBy('job', timeless)]),
+      // It started after the plan was agreed; that its end is not known changes nothing.
+      await agreedAt([alsoOpen], { unopened: 'after' }),
+    ]) {
+      expect(row).toMatchObject({ status: 'answered', value: 26 })
+    }
+    // An agent starts after the one that started it.
+    const reply = wrote('reply', [5, 9], 'Done.')
+    const its = both([wrote('job', [0, 1], 'Starting.'), reply, started])
+    expect(await fact('ended.minute', its, 'member')).toMatchObject({ member: 'one', value: 9 })
+  })
+
+  it('counts nothing from the start of a run while that start is not known', async () => {
+    const reply = entry('two', 'reply', 'LLM', [5, 9], { 'output.value': 'Done.' })
+    const job = wrote('job', [0, 2], 'Starting.')
+    for (const [other, expected] of [
+      [heldBy('job', timeless), { status: 'answered', reason: null }],
+      [timeless, { status: 'unknown', value: null, reason: startUnknown }],
+    ] as const) {
+      const spans = [job, other, reply]
+      const rows = await ask([], scripted({}).engine, {
+        ...held(spans, spans, { startedBy: { one: null, two: 'one' } }),
+        questions: [
+          { id: 'ended', question: 'When did it end?', fact: 'ended.minute', per: 'member' },
+          { id: 'live', question: 'How many worked at once?', fact: 'fan-out.mean-live' },
+        ],
+      })
+      expect(rows.map(({ id, member }) => [id, member])).toEqual([
+        ['ended', 'one'],
+        ['ended', 'two'],
+        ['live', null],
+      ])
+      expect(rows[1]).toMatchObject(expected)
+      expect(rows[2]).toMatchObject(expected)
+    }
     // Without a record of who took part, code knows only the first entry of each trace.
     expect(await agreedAt([timeless], { from: alone })).toMatchObject({
       status: 'unknown',
       value: null,
-      reason: 'the record does not say when it began, since the start of an entry is not known',
+      reason: 'the record does not say when the run began: the start of an entry is not known',
     })
   })
 

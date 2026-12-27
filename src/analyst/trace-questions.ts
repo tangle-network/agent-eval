@@ -384,7 +384,6 @@ function proposedValue(
 }
 
 const UNTIMED = 'a quoted entry carries no time to rely on'
-const UNSTARTED = 'the record does not say when it began, since the start of an entry is not known'
 
 /** Why an answer cannot stand whatever a verifier says of it; null when one is worth asking. */
 async function whyNotToCheck(
@@ -409,7 +408,7 @@ async function whyNotToCheck(
   if (unconfirmed !== null) {
     return `it may have happened earlier, since a claim could not be used: ${unconfirmed}`
   }
-  if (call.run.start === null) return UNSTARTED
+  if (call.run.start === null) return call.run.startUnknown
   return firstMinute(claims, call.run.start) === null ? UNTIMED : null
 }
 
@@ -742,12 +741,15 @@ const OWNER_MEANING = {
 
 function described(citation: TraceCitation, start: number | null): string {
   const { uri, excerpt, source, member, owner, action } = citation
-  const at = instants([citation])[0]
+  // Without a known start there is no minute, and the time still tells what came first.
+  const when = instants([citation]).map((at) =>
+    start === null ? `recorded ${citation.at}` : `minute ${recordMinute(at, start)}`,
+  )
   return [
     SOURCE_MEANING[source],
     ...(member === null ? [] : [`member ${member}`]),
     ...(owner === undefined ? [] : [OWNER_MEANING[owner]]),
-    ...(at === undefined || start === null ? [] : [`minute ${recordMinute(at, start)}`]),
+    ...when,
     ...(action === undefined ? [] : [`from the call ${action}`]),
     `${uri}: ${JSON.stringify(excerpt)}`,
   ].join(', ')

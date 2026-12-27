@@ -39,8 +39,10 @@ export type Places = ReadonlyArray<readonly TraceEntries[]>
 
 export interface RecordedRun extends Pick<HeldRecord, 'coverage' | 'ownersOf'> {
   whole: Subject
-  /** Epoch milliseconds that minutes are counted from. */
+  /** Epoch milliseconds that minutes count from; null while an entry may have come before. */
   start: number | null
+  /** Why no minute can be given while `start` is null. */
+  startUnknown: string
   rowsFor(spec: TraceQuestionSpec): QuestionRow[]
   subjectOf(row: QuestionRow): Promise<Subject>
   /**
@@ -103,11 +105,16 @@ export async function openRun(
     return open || (await ranBackwards(entries, at + 1)) ? [later, entries] : [later]
   }
   const window = organization?.window
+  const startUnknown = organization?.startUnknown
+  const first = window === undefined || isUnavailable(window) ? whole.totals.first : window.from
   return {
     whole,
     before,
     after,
-    start: window === undefined || isUnavailable(window) ? totals.first : window.from,
+    start: startUnknown === undefined ? first : null,
+    startUnknown:
+      startUnknown ??
+      'the record does not say when the run began: the start of an entry is not known',
     coverage,
     ownersOf,
     rowsFor: (spec) => {

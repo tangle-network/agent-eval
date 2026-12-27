@@ -9,7 +9,7 @@ Counts treat showable-none as 0 and unshowable as unavailable (never 0).
 - A fact the record cannot show is `unavailable`. It is never `0`.
 - A share with a zero denominator is `unavailable`.
 - A record with an unplaced member (no parent stated, a parent outside the record, or a parent loop) gives no depth, fan-out or team count: the unplaced member is somebody's child. `members` and the token totals still count what the record holds, so they can miss that parent; [`askTraceQuestions`](team-questions.md#entries-that-are-missing-or-have-no-owner) states them as unknown then.
-- Fan-out over time needs a start and an end for every member under the root. A member with no end would count as live to the end of the run. Time is measured over the record's own window, never from the first to the last member instant.
+- Fan-out over time needs a start and an end for every member under the root. A member with no end would count as live to the end of the run. Time is measured over the record's own window, never from the first to the last member instant. While `startUnknown` says that the run may have begun before that window, `fan-out.mean-live` and `fan-out.peak-at-share` are unavailable.
 
 ## Members read from spans
 

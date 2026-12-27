@@ -119,7 +119,14 @@ A time that is missing, or zero (1970), is not known: exporters write zero when 
 - It can end a claim, and the second reader has to look for it.
 - A member with such an entry of its own has no `started.minute` if the start is not known, and no `ended.minute` if the end is not.
 
-Minutes count from the first known time in the record of the team. Without `organization`, a first time is `unknown` while the start of any entry is not known.
+Minutes count from the start of the run, and that start has to be certain:
+
+| Entries with no known start | A minute |
+| --- | --- |
+| One came before the first known time, or may have | `unknown`, for a first time and for `started.minute` and `ended.minute` of every member. The reason names the entry. `citations` still give the time of a quote, so the order can be read |
+| All of them came later | A number, as always |
+
+An entry came later when an entry with a known start holds it (`parent_span_id`), or when its agent was started by another one (`startedBy`). Its place in a file shows nothing, because many exporters write a span when it ends, and the first one then comes last. Without `organization`, code does not look for this, and a first time is `unknown` while any start is not known.
 
 ## Write a question
 
