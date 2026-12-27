@@ -249,5 +249,5 @@ export function claimedAnswer(
   if (absent) return 'none; the record holds no such thing'
   return form === 'text'
     ? 'the claims below, taken together. Code leaves out those you do not find shown.'
-    : 'each claim below is one separate thing asked for. Code counts those you find shown, so refuse the answer only if they are not what was asked for.'
+    : 'each claim below is one separate thing asked for. Code counts those you find shown: mark one that repeats another NOT SHOWN, and refuse the answer only if they are not what was asked for.'
 }

@@ -389,6 +389,8 @@ function proposedValue(
   return form === 'count' ? claims.length : form === 'time' ? firstMinute(claims, start) : said.value
 }
 
+const UNTIMED = 'a quoted entry carries no readable time'
+
 /** Why an answer cannot stand whatever a verifier says of it; null when one is worth asking. */
 async function whyNotToCheck(
   { call, row, subject, reading }: Asking,
@@ -403,7 +405,7 @@ async function whyNotToCheck(
       : `no claim could be used: ${findings[0]!.why}`
   }
   return row.spec.answer === 'time' && firstMinute(claims, call.run.start) === null
-    ? 'the quoted entries carry no readable time'
+    ? UNTIMED
     : null
 }
 
@@ -623,7 +625,7 @@ async function finalAnswer(
   }
   if (form !== 'time') return { value: said.value, answer }
   const value = firstMinute(holding, call.run.start)
-  if (value === null) return { reason: 'the quoted entries carry no readable time' }
+  if (value === null) return { reason: UNTIMED }
   const at = instants(holding.flatMap(({ citations }) => citations))[0]!
   const earlier = store.within!(entriesBefore(subject.entries, at))
   const totals = await entryTotals(earlier, signal)
@@ -636,10 +638,13 @@ async function finalAnswer(
     : { reason: `it had happened by minute ${value}, and for the time before that ${reason}` }
 }
 
-/** The minute of the earliest quote; null when no quote carries a readable time. */
+/** The minute of the earliest quote; null when that cannot be told, since one carries no readable time. */
 function firstMinute(claims: readonly VerifiedTraceFinding[], start: number | null): number | null {
-  const at = instants(claims.flatMap(({ citations }) => citations))[0]
-  return at === undefined || start === null ? null : recordMinute(at, start)
+  const quotes = claims.flatMap(({ citations }) => citations.filter(({ source }) => source !== 'fact'))
+  const times = instants(quotes)
+  return start === null || times.length === 0 || times.length < quotes.length
+    ? null
+    : recordMinute(times[0]!, start)
 }
 
 function described(citation: TraceCitation, start: number | null): string {
