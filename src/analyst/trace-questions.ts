@@ -3,11 +3,14 @@
  *
  * A question is data. Code answers what code can know: a fact, a count, a time.
  * For the rest a reader investigates each question and a second one, the
- * verifier, checks the answer. Four rules hold in code, whatever a model says:
+ * verifier, checks the answer. Five rules hold in code, whatever a model says:
  *
  *  - an answer is made from claims, and a claim needs a quote that stands in the
  *    record word for word. Code labels whose words those are, and a question may
  *    refuse the kinds that cannot settle it;
+ *  - code checks each claim before the verifier sees it
+ *    (`./trace-question-checks`): it names the member whose entry it quotes, and
+ *    each number in it stands in a quote or is what code counted;
  *  - the verifier can open every entry the question is about, and must look where
  *    the answer could be proved wrong. A claim that a later entry ended names that
  *    entry in `until`, and an answer resting on it does not stand;
@@ -36,8 +39,16 @@ import {
 import { parseTraceSpanEvidenceUri, type RawAnalystFinding } from './finding-signature'
 import { runTraceAnalyst, type TraceAnalystRun } from './kind-factory'
 import {
-  citationOf,
+  type ClaimGround,
+  checkClaims,
+  claimRules,
+  guessesAbsence,
+  statementOf,
+} from './trace-question-checks'
+import {
+  type ReadQuote,
   Reading,
+  readQuote,
   SOURCE_MEANING,
   type TraceCitation,
   withFacts,
@@ -326,6 +337,7 @@ interface Asking {
 async function read(asking: Asking): Promise<Settled> {
   const { call, row, reading } = asking
   const { spec } = row
+  const ground = groundOf(call, row)
   const run = await investigate(asking, {
     id: `question.${spec.id}`,
     phase: 'trace-question',
@@ -333,6 +345,7 @@ async function read(asking: Asking): Promise<Settled> {
     question: `${spec.question.trim()}\n${answerForm(spec)}`,
     instructions: [
       READER_RULES,
+      claimRules(ground),
       sourcesRule(spec),
       spec.evidence === undefined ? '' : 'A quote from anything else is refused.',
       spec.instructions?.trim() ?? '',
@@ -341,30 +354,15 @@ async function read(asking: Asking): Promise<Settled> {
   })
   const said = readAnswer(spec, run.answer)
   const answered = 'value' in said ? said : null
-  const cited = await labelQuotes(call, run)
-  let findings: VerifiedTraceFinding[] = [
-    ...run.findings.map((finding, index) => {
-      const quoted = admitted(spec, answered, finding, cited[index]!)
-      return answered?.absent === true && quoted.verified === null
-        ? { ...quoted, why: 'the answer says there is no such thing, so it rests on no claim' }
-        : quoted
-    }),
-    ...run.refused.map(({ finding, reason }) => ({
-      finding,
-      citations: [],
-      verified: false,
-      why: reason,
-    })),
-  ]
+  const { findings, unconfirmed } = await checkedByCode(asking, ground, run, answered)
   if ('unreadable' in said) return { status: 'failed', reason: said.unreadable, findings }
   if ('unknown' in said) return { status: 'unknown', reason: said.unknown, findings }
-  if (!said.absent) findings = await withoutGuessedAbsence(asking, findings)
   const claims = said.absent ? [] : findings.filter((finding) => finding.verified === null)
   const proposed = { value: proposedValue(spec, said, claims, call.run.start), answer: said.answer }
-  const reason = await whyNotToCheck(asking, said, claims, findings)
+  const reason = await whyNotToCheck(asking, said, claims, findings, unconfirmed)
   if (reason !== null) return { status: 'unknown', reason, proposed, findings }
   try {
-    return { proposed, ...(await verify(asking, said, claims, findings)) }
+    return { proposed, ...(await verify(asking, ground, said, claims, findings)) }
   } catch (error) {
     const reason = `the answer was not checked: ${errorText(error)}`
     return { status: 'failed', reason, proposed, findings }
@@ -384,7 +382,7 @@ function proposedValue(
       : said.value
 }
 
-const UNTIMED = 'a quoted entry carries no readable time'
+const UNTIMED = 'a quoted entry carries no time to rely on'
 
 /** Why an answer cannot stand whatever a verifier says of it; null when one is worth asking. */
 async function whyNotToCheck(
@@ -392,6 +390,8 @@ async function whyNotToCheck(
   { absent }: ReadAnswer,
   claims: readonly VerifiedTraceFinding[],
   findings: readonly VerifiedTraceFinding[],
+  /** Why a claim was dropped that may still be about something real. */
+  unconfirmed: string | null,
 ): Promise<string | null> {
   if (absent) return call.run.whyNotWhole(row, reading)
   if (claims.length === 0) {
@@ -399,46 +399,89 @@ async function whyNotToCheck(
       ? 'the reader gives an answer and quotes nothing that shows it'
       : `no claim could be used: ${findings[0]!.why}`
   }
-  return row.spec.answer === 'time' && firstMinute(claims, call.run.start) === null ? UNTIMED : null
+  const { answer: form } = row.spec
+  if (form === 'count' && unconfirmed !== null) {
+    return `the count may be too low, since a claim could not be used: ${unconfirmed}`
+  }
+  if (form !== 'time') return null
+  if (unconfirmed !== null) {
+    return `it may have happened earlier, since a claim could not be used: ${unconfirmed}`
+  }
+  return firstMinute(claims, call.run.start) === null ? UNTIMED : null
 }
 
-/** Words that speak of the whole record: a quote shows such a claim only when it says so itself. */
-const ABSENCE = /\b(?:never|nobody|no[- ]one|none|nothing|nowhere)\b/iu
-const IN_QUOTATION_MARKS = /"([^"]+)"|“([^”]+)”/gu
-
-/**
- * Whether a claim says in words of its own that something never happened. It does not when what
- * says so is a whole sentence of a quote: the claim itself, or the part it sets in quotation marks.
- * A "nobody" elsewhere in the quote is about something else.
- */
-function guessesAbsence(claim: string, quotes: readonly TraceCitation[]): boolean {
-  const parts = ABSENCE.test(claim.replace(IN_QUOTATION_MARKS, ' '))
-    ? [claim]
-    : [...claim.matchAll(IN_QUOTATION_MARKS)].map((match) => (match[1] ?? match[2])!)
-  return parts
-    .filter((part) => ABSENCE.test(part))
-    .some((part) => !quotes.some(({ excerpt }) => isSentenceOf(part, excerpt)))
+/** What the claims of a row are checked against. */
+function groundOf(call: Call, { spec, read }: QuestionRow): ClaimGround {
+  const { organization } = call.opts
+  const members = (organization?.members ?? []).filter(
+    ({ id }) => read === null || read.includes(id),
+  )
+  // Entries of no member stand beside those of one.
+  const beside =
+    read === null &&
+    ((organization?.otherEntries?.length ?? 0) > 0 ||
+      (organization?.ownerlessEntries?.length ?? 0) > 0)
+  return {
+    form: spec.answer ?? 'text',
+    team: members.length > 1 || (members.length === 1 && beside) ? members : null,
+    member: members.length === 1 ? members[0]!.id : null,
+    sheet: call.sheet,
+    asked: `${spec.question}\n${spec.instructions ?? ''}`,
+    start: call.run.start,
+  }
 }
 
-function isSentenceOf(sentence: string, text: string): boolean {
-  const words = sentence
-    .trim()
-    .replace(/[.!]+$/u, '')
-    .replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&')
-    .replace(/\s+/gu, '\\s+')
-  const starts = '(?:(?:^|\\n|[.!?]\\s)[^\\p{L}\\p{N}]*|["“])'
-  const ends = '(?:["”]|[\\s*_)]*(?:$|\\n|[.!](?![\\p{L}\\p{N}])))'
-  return new RegExp(`${starts}${words}${ends}`, 'iu').test(text)
+/** Every finding of the first reader, with what code holds against it. */
+async function checkedByCode(
+  asking: Asking,
+  ground: ClaimGround,
+  run: TraceAnalystRun,
+  said: ReadAnswer | null,
+): Promise<{ findings: VerifiedTraceFinding[]; unconfirmed: string | null }> {
+  const quotes = await labelQuotes(asking.call, run)
+  const rows = run.findings.map((finding, index) =>
+    admitted(
+      asking.row.spec,
+      said,
+      finding,
+      quotes[index]!.map(({ citation }) => citation),
+    ),
+  )
+  const refused = run.refused.map(({ finding, reason }) => ({
+    finding,
+    citations: [],
+    verified: false,
+    why: reason,
+  }))
+  if (said === null) return { findings: [...rows, ...refused], unconfirmed: null }
+  const open = [...rows.keys()].filter((index) => rows[index]!.verified === null)
+  if (said.absent) {
+    const why = 'the answer says there is no such thing, so it rests on no claim'
+    for (const index of open) rows[index] = { ...rows[index]!, why }
+    return { findings: [...rows, ...refused], unconfirmed: null }
+  }
+  const claims = open.map((index) => ({
+    claim: rows[index]!.finding.claim,
+    quotes: quotes[index]!.filter(({ citation }) => rows[index]!.citations.includes(citation)),
+  }))
+  const { reasons, unconfirmed } = checkClaims(claims, ground)
+  for (const [at, why] of reasons.entries()) {
+    const index = open[at]!
+    if (why !== null) rows[index] = { ...rows[index]!, verified: false, why }
+  }
+  const findings = await withoutGuessedAbsence(asking, ground, [...rows, ...refused])
+  return { findings, unconfirmed }
 }
 
 /** Refuse each claim that something never happened, unless a quote of it says so or the reader may. */
 async function withoutGuessedAbsence(
   { call, row, reading }: Asking,
+  ground: ClaimGround,
   findings: readonly VerifiedTraceFinding[],
 ): Promise<VerifiedTraceFinding[]> {
   const guessed = findings.filter(
     ({ finding, citations, verified }) =>
-      verified === null && guessesAbsence(finding.claim, citations),
+      verified === null && guessesAbsence(statementOf(finding.claim, ground), citations),
   )
   const reason = guessed.length === 0 ? null : await call.run.whyNotWhole(row, reading)
   if (reason === null) return [...findings]
@@ -450,14 +493,14 @@ async function withoutGuessedAbsence(
 async function labelQuotes(
   { opts, run }: Call,
   { quotes }: TraceAnalystRun,
-): Promise<TraceCitation[][]> {
+): Promise<ReadQuote[][]> {
   const entries = new EntrySet()
   for (const { span } of quotes.flat()) {
     if (span.trace_id !== FACTS_TRACE) entries.add(span.trace_id, span.span_id)
   }
   const ownerOf = opts.organization === undefined ? undefined : await run.ownersOf(entries)
   return quotes.map((each) =>
-    each.map((quote) => citationOf(quote, ownerOf?.(quote.span.trace_id, quote.span.span_id))),
+    each.map((quote) => readQuote(quote, ownerOf?.(quote.span.trace_id, quote.span.span_id))),
   )
 }
 
@@ -489,6 +532,7 @@ function admitted(
 
 async function verify(
   asking: Asking,
+  { team }: ClaimGround,
   said: ReadAnswer,
   claims: readonly VerifiedTraceFinding[],
   findings: readonly VerifiedTraceFinding[],
@@ -512,6 +556,7 @@ async function verify(
     ].join('\n'),
     instructions: [
       VERIFIER_RULES,
+      team === null ? '' : 'A claim begins with the id of the member whose entries it quotes.',
       VERIFIER_SEARCH[said.absent ? 'absent' : form],
       sourcesRule(spec),
     ],
@@ -531,7 +576,10 @@ async function verify(
   const cited = await labelQuotes(call, run)
   const checked = claims.map((claim, index): VerifiedTraceFinding => {
     const named = cited.filter((_, at) => run.findings[at]!.subject === `claim-${index + 1}`)
-    const until = endedBy(named.flat(), claim.citations)
+    const until = endedBy(
+      named.flat().map(({ citation }) => citation),
+      claim.citations,
+    )
     if (until !== null) return { ...claim, verified: false, why: 'a later entry ended it', until }
     const judged = verdict.claims.get(index + 1)
     if (judged === undefined) return { ...claim, why: 'the verifier did not judge it' }

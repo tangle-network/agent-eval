@@ -162,8 +162,8 @@ describe('what a quote has to show', () => {
         read: () => ({
           calls: everything('one'),
           answer: 'Several people wrote.',
-          findings: wanted.map(([place, words], index) => ({
-            claim: `Piece ${index + 1}.`,
+          findings: wanted.map(([place, words]) => ({
+            claim: 'These words are recorded.',
             quotes: [[place, words]],
           })),
         }),
@@ -172,13 +172,18 @@ describe('what a quote has to show', () => {
     })
     const [row] = await ask(['who-wrote'], reader.engine, alone(spans))
     expect(row).toMatchObject({ status: 'answered' })
+    // A part of a sentence is cited with the rest of it.
+    const sentence: Record<string, string> = {
+      [asked]: `${asked}.`,
+      'Stops 1 to 12': 'Stops 1 to 12, north to south.',
+    }
     expect(
       row!.findings.map(({ citations: [quote] }) => [
         quote!.uri.replace('trace://', '').replace('/span/', '/'),
         quote!.excerpt,
         quote!.source,
       ]),
-    ).toEqual(wanted)
+    ).toEqual(wanted.map(([place, words, source]) => [place, sentence[words] ?? words, source]))
   })
 })
 
@@ -723,7 +728,7 @@ describe('an answer rests only on what was there and was shown', () => {
     )
     expect(await answered(everything(...EVERYBODY))).toMatchObject({
       status: 'answered',
-      answer: 'The lead never asked whether six stops were enough.',
+      answer: 'lead: The lead never asked whether six stops were enough.',
     })
   })
 

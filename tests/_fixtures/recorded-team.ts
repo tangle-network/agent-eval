@@ -94,11 +94,27 @@ export function team(spans: readonly TraceAnalystSpan[] = SPANS) {
   return outcome.value
 }
 
+interface Finding {
+  claim: string
+  subject?: string
+  quotes: Array<[entry: string, text: string]>
+  /** Whom the claim names where a reader has to name somebody. Default: the agents it quotes. */
+  by?: string
+}
 export interface Reading {
   calls: Array<[tool: string, input: Record<string, unknown>]>
   answer: string
-  findings?: Array<{ claim: string; subject?: string; quotes: Array<[entry: string, text: string]> }>
+  findings?: Finding[]
 }
+
+/** A claim as a reader writes it that was told to begin with a name. */
+function signed({ claim, quotes, by }: Finding): string {
+  const quoted = new Set(quotes.map(([place]) => place.split('/')[0]!))
+  quoted.delete('facts')
+  const names = by ?? [...quoted].join(', ')
+  return names === '' ? claim : `${names}: ${claim}`
+}
+
 export type Script = (task: {
   verifying: boolean
   member: string | null
@@ -146,16 +162,17 @@ export function scripted(scripts: Record<string, { read: Script; verify?: Script
         }
         if (jsonMode === true) {
           investigations.push({ name: name.join(':'), told: `${system}\n${question}`, shown })
+          const naming = system.includes('Begin each claim with the id of the member')
           return {
             ...reply,
             content: JSON.stringify({
               answer: reading.answer,
-              findings: (reading.findings ?? []).map(({ claim, subject, quotes }) => ({
+              findings: (reading.findings ?? []).map((finding) => ({
                 severity: 'medium',
-                claim,
-                ...(subject === undefined ? {} : { subject }),
+                claim: naming ? signed(finding) : finding.claim,
+                ...(finding.subject === undefined ? {} : { subject: finding.subject }),
                 confidence: 0.9,
-                evidence: quotes.map(([place, excerpt]) => ({
+                evidence: finding.quotes.map(([place, excerpt]) => ({
                   uri: `trace://${place.replace('/', '/span/')}`,
                   excerpt,
                 })),
