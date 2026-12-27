@@ -31,7 +31,9 @@ const PRINTED_MEMBERS = 80
 const PRINTED_VALUE_CHARACTERS = 600
 /** Facts of a member that the record names. The others are counted from its entries. */
 const NAMED_FACTS = ['label', 'role', 'parent'] as const
-const BRIEF_MEMBER_FACTS = [...NAMED_FACTS, 'started.minute', 'ended.minute'] as const
+/** Facts of a member that count from the first known time in the record. */
+const MINUTE_FACTS = ['started.minute', 'ended.minute'] as const
+const BRIEF_MEMBER_FACTS = [...NAMED_FACTS, ...MINUTE_FACTS] as const
 
 /**
  * What a reader is given. A question answered from one member's own work gets the
@@ -46,18 +48,27 @@ export interface FactSheet {
   read(name: string, member: string | null): { value: Measured<RunFact>; uri: string; text: string }
 }
 
-/** The line that states a fact. A string is quoted, so its end is visible. */
-function factText(subject: string, name: string, value: Measured<RunFact>): string {
-  return isUnavailable(value)
-    ? `${subject}: ${name} is unknown: ${value.unavailable}`
-    : `${subject}: ${name} = ${JSON.stringify(value)}`
+/** One entry of the sheet. */
+interface FactEntry {
+  subject: string
+  facts: RunFacts
+  /** What a reader has to know beside the value of a fact, by its name. */
+  notes?: ReadonlyMap<string, string>
 }
 
-function printed(subject: string, facts: RunFacts): string[] {
+/** The line that states a fact. A string is quoted, so its end is visible. */
+function factText({ subject, notes }: FactEntry, name: string, value: Measured<RunFact>): string {
+  if (isUnavailable(value)) return `${subject}: ${name} is unknown: ${value.unavailable}`
+  const note = notes?.get(name)
+  return `${subject}: ${name} = ${JSON.stringify(value)}${note === undefined ? '' : `. ${note}`}`
+}
+
+function printed(entry: FactEntry): string[] {
+  const { subject, facts } = entry
   const known = Object.entries(facts).filter(([, value]) => !isUnavailable(value))
   const missing = Object.keys(facts).length - known.length
   const lines = known.slice(0, PRINTED_FACTS).map(([name, value]) => {
-    const text = factText(subject, name, value)
+    const text = factText(entry, name, value)
     return text.length <= PRINTED_VALUE_CHARACTERS
       ? text
       : `${text.slice(0, PRINTED_VALUE_CHARACTERS)}... (shortened here, whole in the facts trace)`
@@ -71,7 +82,7 @@ function printed(subject: string, facts: RunFacts): string[] {
   return lines
 }
 
-/** Minutes from the start of the record, to a tenth. */
+/** Minutes from the first known time in the record, to a tenth. */
 export function recordMinute(at: number, from: number): number {
   return Math.round((at - from) / 6_000) / 10
 }
@@ -144,11 +155,14 @@ export function factSheet({
   facts: run = {},
   memberFacts = {},
   coverage,
+  minuteNote,
 }: {
   organization: OrganizationRecord | undefined
   facts: RunFacts | undefined
   memberFacts: Readonly<Record<string, RunFacts>> | undefined
   coverage: RecordCoverage
+  /** What to say beside a minute that the record gives; null when there is nothing to say. */
+  minuteNote: string | null
 }): FactSheet {
   // A journal or a rollout counts from rows of its own, whatever the trace entries show. Those rows
   // can lack a teammate too, and then no number about the team is certain.
@@ -165,9 +179,7 @@ export function factSheet({
   const team = Object.fromEntries(
     Object.entries(measuredTeam).filter(([name]) => !Object.hasOwn(run, name)),
   )
-  const sheet = new Map<string, { subject: string; facts: RunFacts }>([
-    ['run', { subject: 'run', facts: run }],
-  ])
+  const sheet = new Map<string, FactEntry>([['run', { subject: 'run', facts: run }]])
   if (organization !== undefined) sheet.set('team', { subject: 'team', facts: team })
   for (const member of organization?.members ?? []) {
     const own = { about: [member.id], read: [member.id] }
@@ -176,9 +188,14 @@ export function factSheet({
       organization!.source === 'spans' ? covered(its, own, coverage, NAMED_FACTS) : its
     const stated = Object.hasOwn(memberFacts, member.id) ? memberFacts[member.id]! : {}
     checkStated(member.id, stated, measured)
+    const notes = new Map<string, string>()
+    for (const name of MINUTE_FACTS) {
+      if (minuteNote !== null && !Object.hasOwn(stated, name)) notes.set(name, minuteNote)
+    }
     sheet.set(memberEntry(member.id), {
       subject: member.id,
       facts: { ...measured, ...stated },
+      notes,
     })
   }
   for (const id of Object.keys(memberFacts)) {
@@ -190,11 +207,11 @@ export function factSheet({
     organization === undefined || isUnavailable(organization.window) ? 0 : organization.window.to,
   ).toISOString()
   const store = spanRecordsToTraceAnalysisStore(
-    [...sheet].map(([id, { subject, facts }]) => ({
+    [...sheet].map(([id, entry]) => ({
       trace_id: FACTS_TRACE,
       span_id: id,
       parent_span_id: id === 'run' ? null : 'run',
-      name: `facts about ${subject}`,
+      name: `facts about ${entry.subject}`,
       kind: 'UNKNOWN',
       start_time: at,
       end_time: at,
@@ -205,7 +222,7 @@ export function factSheet({
       model_name: null,
       tool_name: null,
       attributes: Object.fromEntries(
-        Object.entries(facts).map(([name, value]) => [name, factText(subject, name, value)]),
+        Object.entries(entry.facts).map(([name, value]) => [name, factText(entry, name, value)]),
       ),
     })),
   )
@@ -218,14 +235,14 @@ export function factSheet({
       const lines = ['FACTS. Quote one as it is written here, from the entry named above it.']
       const brief: string[] = []
       for (const id of reach(member, everybody)) {
-        const { subject, facts } = sheet.get(id)!
+        const entry = sheet.get(id)!
         if (id === 'run' || id === 'team' || (member !== null && id === memberEntry(member))) {
-          lines.push(entryUri(id), ...printed(subject, facts))
+          lines.push(entryUri(id), ...printed(entry))
           continue
         }
         const known = BRIEF_MEMBER_FACTS.flatMap((name) => {
-          const value = facts[name]
-          return value == null || isUnavailable(value) ? [] : [factText(subject, name, value)]
+          const value = entry.facts[name]
+          return value == null || isUnavailable(value) ? [] : [factText(entry, name, value)]
         })
         brief.push([entryUri(id), ...known].join(' | '))
       }
@@ -237,8 +254,9 @@ export function factSheet({
     },
     read: (name, member) => {
       const own = member === null ? ['run', 'team'] : [memberEntry(member)]
-      const entry = own.find((id) => Object.hasOwn(sheet.get(id)?.facts ?? {}, name)) ?? own[0]!
-      const { subject, facts } = sheet.get(entry)!
+      const id = own.find((one) => Object.hasOwn(sheet.get(one)?.facts ?? {}, name)) ?? own[0]!
+      const entry = sheet.get(id)!
+      const { facts } = entry
       const value = Object.hasOwn(facts, name)
         ? facts[name]!
         : unavailable(
@@ -246,7 +264,7 @@ export function factSheet({
               ? `nobody stated a fact named ${JSON.stringify(name)}; to have it measured, pass \`organization\`: one agent is a team of one`
               : `nobody stated or measured a fact named ${JSON.stringify(name)}`,
           )
-      return { value, uri: entryUri(entry), text: factText(subject, name, value) }
+      return { value, uri: entryUri(id), text: factText(entry, name, value) }
     },
   }
 }

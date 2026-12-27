@@ -127,12 +127,15 @@ export interface TraceQuestionOutcome {
   readonly reason: string | null
   readonly method: 'computed' | 'judged'
   /**
-   * The fact, the chosen answer, the count, or minutes from the start of the
-   * record. Null for prose, for something that never happened, and when not
-   * answered.
+   * The fact, the chosen answer, the count, or minutes from the first known time
+   * in the record. Null for prose, for something that never happened, and when
+   * not answered.
    */
   readonly value: RunFact
-  /** The claims that hold, or what the answer means when it rests on none. */
+  /**
+   * The claims that hold, or what the answer means when it rests on none. A minute that may not count
+   * from the true start says so here, or in `reason` when the row is not answered.
+   */
   readonly answer: string | null
   /** What the reader answered, before the check. Null when no reader gave an answer. */
   readonly proposed: ProposedAnswer | null
@@ -224,7 +227,13 @@ export async function askTraceQuestions(
     opts,
     verifier: opts.verifier ?? opts.engine,
     limits: resolveTraceAnalystLimits(opts.limits),
-    sheet: factSheet({ organization, facts, memberFacts, coverage: run.coverage }),
+    sheet: factSheet({
+      organization,
+      facts,
+      memberFacts,
+      coverage: run.coverage,
+      minuteNote: run.minuteNote,
+    }),
     run,
   }
   const rows = opts.questions.flatMap((spec) => call.run.rowsFor(spec))
@@ -287,10 +296,19 @@ async function answerRow(call: Call, row: QuestionRow): Promise<TraceQuestionOut
       const reason = run.coverage.whyNot(row) ?? 'the record holds no entries'
       return outcome({ status: 'unknown', reason })
     }
-    return outcome(await read({ call, row, subject, reading, spent }))
+    const settled = await read({ call, row, subject, reading, spent })
+    return outcome(spec.answer === 'time' ? withMinuteNote(settled, run.minuteNote) : settled)
   } catch (error) {
     return outcome({ status: 'failed', reason: errorText(error) })
   }
+}
+
+/** Say beside a minute what a reader has to know of it, also when it was only proposed. */
+function withMinuteNote(settled: Settled, note: string | null): Settled {
+  if (note === null || settled.proposed?.value == null) return settled
+  return settled.status === 'answered'
+    ? { ...settled, answer: `${settled.answer}\n${note}` }
+    : { ...settled, reason: `${settled.reason}\n${note}` }
 }
 
 function statedFact(sheet: FactSheet, name: string, member: string | null): Settled {

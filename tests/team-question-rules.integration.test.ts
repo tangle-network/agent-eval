@@ -902,17 +902,42 @@ describe('an answer rests only on what was there and was shown', () => {
     })
   })
 
+  /** What stands beside a minute while the start of an entry is not known. */
+  const unsure =
+    'Minutes count from the first known time; the true start may be earlier, since an entry does not say when it started.'
+
   it.each([
-    ['its clock ran backwards', wrote('odd', [50, 20], 'Hello.')],
-    ['it carries no known time', timeless],
-  ])('gives no first time while an entry was not read and %s', async (_why, other) => {
+    ['its clock ran backwards', wrote('odd', [50, 20], 'Hello.'), ''],
+    ['it carries no known time', timeless, `\n${unsure}`],
+  ])('gives no first time while an entry was not read and %s', async (_why, other, note) => {
     expect(await agreedAt([other], { unopened: other.span_id })).toMatchObject({
       status: 'unknown',
       value: null,
-      reason:
-        'it had happened by minute 26, and for the time before that the reader opened 2 of 3 entries whole',
+      reason: `it had happened by minute 26, and for the time before that the reader opened 2 of 3 entries whole${note}`,
     })
-    expect(await agreedAt([other])).toMatchObject({ status: 'answered', value: 26 })
+    expect(await agreedAt([other])).toMatchObject({
+      status: 'answered',
+      value: 26,
+      answer: `It was agreed.${note}`,
+    })
+  })
+
+  it('says beside a minute of a member that the true start may be earlier', async () => {
+    const reply = entry('two', 'reply', 'LLM', [5, 9], { 'output.value': 'Done.' })
+    const question = { id: 'ended', question: 'When did it end?', fact: 'ended.minute' }
+    for (const [other, note] of [
+      [wrote('job', [0, 1], 'Starting.'), ''],
+      [timeless, `. ${unsure}`],
+    ] as const) {
+      const spans = [wrote('first', [0, 2], 'Working.'), other, reply]
+      const rows = await ask([], scripted({}).engine, {
+        ...held(spans, spans, { startedBy: { one: null, two: 'one' } }),
+        questions: [{ ...question, per: 'member' }],
+      })
+      const answer = `two: ended.minute = 9${note}`
+      expect(rows[1]).toMatchObject({ member: 'two', status: 'answered', value: 9, answer })
+      expect(rows[1]!.findings[0]!.citations[0]!.excerpt).toBe(answer)
+    }
   })
 
   it('counts minutes from the first known time, and from none it cannot be sure of', async () => {
