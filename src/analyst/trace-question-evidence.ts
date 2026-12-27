@@ -266,7 +266,9 @@ export class EntrySet {
 
   without(others: EntrySet): EntrySet {
     const left = new EntrySet()
-    for (const [traceId, spanId] of this) if (!others.has(traceId, spanId)) left.add(traceId, spanId)
+    for (const [traceId, spanId] of this) {
+      if (!others.has(traceId, spanId)) left.add(traceId, spanId)
+    }
     return left
   }
 

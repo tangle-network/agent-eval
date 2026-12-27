@@ -111,12 +111,7 @@ function checkStated(subject: string, stated: RunFacts, measured: RunFacts): voi
       throw new TypeError(`askTraceQuestions: fact ${name} of ${subject} is not a finite number`)
     }
     const known = Object.hasOwn(measured, name) ? measured[name]! : undefined
-    if (
-      known !== undefined &&
-      !isUnavailable(known) &&
-      !isUnavailable(value) &&
-      known !== value
-    ) {
+    if (known !== undefined && !isUnavailable(known) && !isUnavailable(value) && known !== value) {
       throw new TypeError(
         `askTraceQuestions: ${subject} has two values for ${name}: the record shows ${JSON.stringify(known)}, the caller states ${JSON.stringify(value)}`,
       )

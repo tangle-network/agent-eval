@@ -30,7 +30,9 @@ export interface TraceQuestionSpec {
    */
   readonly absence?: string | null
   /** The only sources whose words can settle this question, or that can show each answer. Default: any. */
-  readonly evidence?: readonly EvidenceSource[] | Readonly<Record<string, readonly EvidenceSource[]>>
+  readonly evidence?:
+    | readonly EvidenceSource[]
+    | Readonly<Record<string, readonly EvidenceSource[]>>
   /** Name of the fact that answers it. No model is asked. */
   readonly fact?: string
   /** One answer for each member. Default: one answer. */

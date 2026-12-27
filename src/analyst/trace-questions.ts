@@ -340,7 +340,7 @@ interface Asking {
 
 /** One investigation. What it says is an answer only once the verifier has checked it. */
 async function read(asking: Asking): Promise<Settled> {
-  const { call, row, subject, reading } = asking
+  const { call, row, reading } = asking
   const { spec } = row
   const run = await investigate(asking, {
     id: `question.${spec.id}`,
@@ -386,7 +386,11 @@ function proposedValue(
   claims: readonly VerifiedTraceFinding[],
   start: number | null,
 ): RunFact {
-  return form === 'count' ? claims.length : form === 'time' ? firstMinute(claims, start) : said.value
+  return form === 'count'
+    ? claims.length
+    : form === 'time'
+      ? firstMinute(claims, start)
+      : said.value
 }
 
 const UNTIMED = 'a quoted entry carries no readable time'
@@ -404,9 +408,7 @@ async function whyNotToCheck(
       ? 'the reader gives an answer and quotes nothing that shows it'
       : `no claim could be used: ${findings[0]!.why}`
   }
-  return row.spec.answer === 'time' && firstMinute(claims, call.run.start) === null
-    ? UNTIMED
-    : null
+  return row.spec.answer === 'time' && firstMinute(claims, call.run.start) === null ? UNTIMED : null
 }
 
 /** Why the reader cannot speak for every entry; null when it was shown each one whole. */
@@ -536,7 +538,9 @@ function searchable(
   claims: readonly VerifiedTraceFinding[],
 ): readonly TraceEntries[] | null {
   if (absent) return entries
-  const quotes = claims.flatMap(({ citations }) => citations.filter(({ source }) => source !== 'fact'))
+  const quotes = claims.flatMap(({ citations }) =>
+    citations.filter(({ source }) => source !== 'fact'),
+  )
   if (quotes.length === 0) return null
   // A quote with no readable time could stand before or after anything.
   if (quotes.some((quote) => instants([quote]).length === 0)) return entries
@@ -640,7 +644,9 @@ async function finalAnswer(
 
 /** The minute of the earliest quote; null when that cannot be told, since one carries no readable time. */
 function firstMinute(claims: readonly VerifiedTraceFinding[], start: number | null): number | null {
-  const quotes = claims.flatMap(({ citations }) => citations.filter(({ source }) => source !== 'fact'))
+  const quotes = claims.flatMap(({ citations }) =>
+    citations.filter(({ source }) => source !== 'fact'),
+  )
   const times = instants(quotes)
   return start === null || times.length === 0 || times.length < quotes.length
     ? null
