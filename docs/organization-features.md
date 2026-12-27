@@ -15,6 +15,42 @@ Counts treat showable-none as 0 and unshowable as unavailable (never 0).
 
 `organizationRecordFromSpans` reads one trace by default. For a team recorded as one trace per agent, pass `startedBy`: every trace id, with the id of the trace whose agent started it, or `null`. Each trace is then one member; `{ [traceId]: null }` makes one agent a team of one. Name members that were still at work in `running`, and the record gives them no end. A member also has no start or no end while an entry of its own does not say when it started or ended; [a time of zero says nothing](team-questions.md#entries-whose-time-is-not-known). A member read from spans also carries its `toolCalls` (total, failed, and repeated with the same arguments) and its `entries`, the trace entries that hold its own work. `otherEntries` of the record names those that are nobody's, such as a span above every agent. `ownerlessEntries` names those that may be anybody's: a span whose parent is lost, and that parent. While there is one, no member's `toolCalls` can be counted. `lostParents` names every parent that the spans name and do not hold. A parent that was never part of the run, such as the request that started it, goes in the option `outside`. [Ask questions](team-questions.md) about the team with both.
 
+## Count what each member did
+
+`teamLedger` gives one row for each member, and in it one for each turn: a model call and what followed until the next one. Code counts it and no model touches it. The same spans give the same ledger, in whatever order they arrive.
+
+```ts
+const ledger = await teamLedger({
+  organization: team.value, // from `organizationRecordFromSpans`, as above
+  spans,
+  tools: {
+    write_file: { writes: 'path' }, // the argument that names the file
+    submit: { handsIn: true },
+    message: { tells: 'to' }, // the argument that names a member, by id or label
+    search: {}, // none of these
+    bash: { may: ['writes'] }, // can do it without its arguments saying so
+  },
+})
+```
+
+| Count | What it is |
+| --- | --- |
+| `startedAt`, `lastEventAt` | Start of the first entry and end of the last, in epoch milliseconds |
+| `toolCalls` | Every tool call, failed ones too |
+| `filesWritten` | Different files, written by calls that did not fail |
+| `handIns`, `messagesSent`, `messagesReceived` | Calls that did not fail. A record with messages of its own, such as a journal, gives those when no tool is described with `tells` |
+| `idleMs`, `longestIdleMs` | Time in which no entry of the member was going on |
+
+A count the record cannot show is `unavailable` with the reason, never 0. That holds for
+
+- every count of a member, while an entry is missing or could be its own;
+- its times and turns, while its clock runs backwards or an entry has no time;
+- files, hand-ins and messages, while it called a tool that you did not describe, as in "at least 1: 2 calls of bash could have written a file without the record saying so".
+
+`caveat` says when the record cannot tell one agent from another of the same name.
+
+Pass the ledger to [`askTraceQuestions`](team-questions.md#state-the-facts), and readers can quote its counts as facts.
+
 ## Invariants and formation
 
 ```json

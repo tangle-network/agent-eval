@@ -1,7 +1,8 @@
 /**
  * Organization features: what a run record shows about the organization that
  * ran, the invariants a design declares against it, the join from a search
- * cell to its run record, and the validity plan the feature set has to pass.
+ * cell to its run record, the validity plan the feature set has to pass, and
+ * the ledger of what each member did, turn by turn (`./ledger`).
  * The command that drives them is `agent-eval supervisor-run organization`
  * (`./command`).
  */
@@ -33,6 +34,16 @@ export {
   type OrganizationInvariant,
   parseOrganizationInvariants,
 } from './invariants'
+export {
+  type EffectName,
+  type LedgerMeasures,
+  type LedgerMember,
+  type LedgerTurn,
+  type TeamLedger,
+  type TeamLedgerInput,
+  type ToolEffect,
+  teamLedger,
+} from './ledger'
 export {
   type OrganizationMember,
   type OrganizationMessage,

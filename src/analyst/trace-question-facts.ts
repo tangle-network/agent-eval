@@ -4,8 +4,9 @@
  *
  * It is one small trace, `facts`. Its entry `run` holds what the caller states
  * about the run. A team adds `team`, its measured organization features, and one
- * entry per member. Each fact is one attribute whose text names the fact and its
- * value, so a quote of it stands on its own.
+ * entry per member, with what the ledger counted of it. Each fact is one
+ * attribute whose text names the fact and its value, so a quote of it stands on
+ * its own.
  */
 
 import {
@@ -14,6 +15,7 @@ import {
   organizationFeatures,
 } from '../organization'
 import type { AnswerScope, RecordCoverage } from '../organization/coverage'
+import type { LedgerMember, TeamLedger } from '../organization/ledger'
 import { isUnavailable, type Measured, unavailable } from '../supervisor-run/types'
 import type { TraceAnalysisStore } from '../trace-analyst/store'
 import { spanRecordsToTraceAnalysisStore } from '../trace-analyst/store-otlp'
@@ -106,16 +108,29 @@ function covered(
   coverage: RecordCoverage,
   named: readonly string[] = [],
 ): RunFacts {
-  const why = coverage.whyNot(scope)
-  if (why === null) return facts
   return Object.fromEntries(
     Object.entries(facts).map(([name, value]) => [
       name,
-      isUnavailable(value) || named.includes(name)
-        ? value
-        : unavailable(`the record shows ${JSON.stringify(value)}, but ${why}`),
+      named.includes(name) ? value : coverage.certain(value, scope),
     ]),
   )
+}
+
+/** What the ledger counted of one member. Where it found no usable clock, no time stands. */
+function countedOf(row: LedgerMember): RunFacts {
+  const minutes = (ms: Measured<number>): Measured<number> =>
+    isUnavailable(ms) ? ms : recordMinute(ms, 0)
+  return {
+    turns: isUnavailable(row.turns) ? row.turns : row.turns.length,
+    'files-written': row.filesWritten,
+    'hand-ins': row.handIns,
+    'messages.sent': row.messagesSent,
+    'messages.received': row.messagesReceived,
+    'idle.minutes': minutes(row.idleMs),
+    'idle.longest.minutes': minutes(row.longestIdleMs),
+    ...(isUnavailable(row.startedAt) ? { 'started.minute': row.startedAt } : {}),
+    ...(isUnavailable(row.lastEventAt) ? { 'ended.minute': row.lastEventAt } : {}),
+  }
 }
 
 /**
@@ -143,18 +158,26 @@ export function factSheet({
   organization,
   facts: run = {},
   memberFacts = {},
+  ledger,
   coverage,
 }: {
   organization: OrganizationRecord | undefined
   facts: RunFacts | undefined
   memberFacts: Readonly<Record<string, RunFacts>> | undefined
+  ledger: TeamLedger | undefined
   coverage: RecordCoverage
 }): FactSheet {
+  const members = organization?.members ?? []
+  const rows = new Map((ledger?.members ?? []).map((row) => [row.id, row]))
+  const strangers = rows.size !== members.length || members.some(({ id }) => !rows.has(id))
+  if (ledger !== undefined && strangers) {
+    throw new TypeError('askTraceQuestions: the ledger and the organization name different members')
+  }
   // A journal or a rollout counts from rows of its own, whatever the trace entries show. Those rows
   // can lack a teammate too, and then no number about the team is certain.
   const everybody: AnswerScope =
     organization?.source === 'spans'
-      ? { about: organization.members.map(({ id }) => id), read: null }
+      ? { about: members.map(({ id }) => id), read: null }
       : { about: null, read: [] }
   const measuredTeam: RunFacts =
     organization === undefined
@@ -169,11 +192,14 @@ export function factSheet({
     ['run', { subject: 'run', facts: run }],
   ])
   if (organization !== undefined) sheet.set('team', { subject: 'team', facts: team })
-  for (const member of organization?.members ?? []) {
+  for (const member of members) {
     const own = { about: [member.id], read: [member.id] }
     const its = measuredOf(member, organization!)
-    const measured =
-      organization!.source === 'spans' ? covered(its, own, coverage, NAMED_FACTS) : its
+    const row = rows.get(member.id)
+    const measured = {
+      ...(organization!.source === 'spans' ? covered(its, own, coverage, NAMED_FACTS) : its),
+      ...(row === undefined ? {} : covered(countedOf(row), own, coverage)),
+    }
     const stated = Object.hasOwn(memberFacts, member.id) ? memberFacts[member.id]! : {}
     checkStated(member.id, stated, measured)
     sheet.set(memberEntry(member.id), {

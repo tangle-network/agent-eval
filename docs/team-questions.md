@@ -140,6 +140,8 @@ Minutes count from the first known time in the record of the team. Without `orga
 
 A model guesses badly at what code knows. Pass the limits, the time left and any check's verdict as `facts`, and facts about single members as `memberFacts`. State the ones you do not have as `{ unavailable: 'why' }`. The team adds its own: size, depth, how many worked at once, and each member's parent, times, tokens and tool calls. A reader sees all of them, and can quote them as `fact`. A stated fact that contradicts a measured one is refused; `{ unavailable: 'why' }` withdraws it.
 
+Pass `ledger`, made by [`teamLedger`](organization-features.md#count-what-each-member-did), to add what code counted of each member: `turns`, `files-written`, `hand-ins`, `messages.sent`, `messages.received`, `idle.minutes` and `idle.longest.minutes`.
+
 While a run goes on, name the members still at work in `organizationRecordFromSpans(..., { running })`. Otherwise the last entry of each is taken for its end.
 
 ## What an answer means
