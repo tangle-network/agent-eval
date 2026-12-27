@@ -149,17 +149,16 @@ export function sourcesFor(
   return typeof value === 'string' && Object.hasOwn(byAnswer, value) ? byAnswer[value] : undefined
 }
 
-/** The same rule as both readers are told it. */
+/** The sources that can settle a question, as both readers are told it. */
 export function sourcesRule({ evidence }: TraceQuestionSpec): string {
   if (evidence === undefined) return ''
   const named = (sources: readonly EvidenceSource[]): string =>
     sources.map((source) => SOURCE_MEANING[source]).join('; ')
-  const lines = Array.isArray(evidence)
-    ? [`Only these can settle it: ${named(evidence)}.`]
-    : Object.entries(evidence as Readonly<Record<string, readonly EvidenceSource[]>>).map(
-        ([option, sources]) => `Only these can show ${option}: ${named(sources)}.`,
-      )
-  return [...lines, 'A quote from anything else is refused.'].join('\n')
+  return Array.isArray(evidence)
+    ? `Only these can settle it: ${named(evidence)}.`
+    : Object.entries(evidence as Readonly<Record<string, readonly EvidenceSource[]>>)
+        .map(([option, sources]) => `Only these can show ${option}: ${named(sources)}.`)
+        .join('\n')
 }
 
 const WHOLE = 'when every entry was shown to you whole'

@@ -347,7 +347,12 @@ async function read(asking: Asking): Promise<Settled> {
     phase: 'trace-question',
     engine: call.opts.engine,
     question: `${spec.question.trim()}\n${answerForm(spec)}`,
-    instructions: [READER_RULES, sourcesRule(spec), spec.instructions?.trim() ?? ''],
+    instructions: [
+      READER_RULES,
+      sourcesRule(spec),
+      spec.evidence === undefined ? '' : 'A quote from anything else is refused.',
+      spec.instructions?.trim() ?? '',
+    ],
     reading,
   })
   const said = readAnswer(spec, run.answer)

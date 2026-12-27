@@ -71,6 +71,7 @@ Leave `organization` out and the store is the work of one agent. Its measured fa
 
 ```ts
 const alone = organizationRecordFromSpans('session', spans, { startedBy: { [traceId]: null } })
+// then `organization: alone.value`, as above
 ```
 
 ### Spans that do not say who made them
@@ -118,7 +119,7 @@ While a run goes on, name the members still at work in `organizationRecordFromSp
 
 Four rules decide this in code:
 
-1. An answer is made only from claims, and every claim needs a quote that stands in the record word for word. Code labels who wrote it. A limit read on a downloaded page is `returned`, so a question that takes only `fact` and `given` refuses it. Words whose author the entry does not say are `unclear`, and a question with `evidence` refuses those too.
+1. An answer that says something happened is made only from claims, and every claim needs a quote that stands in the record word for word. Code labels who wrote it. A limit read on a downloaded page is `returned`, so a question that takes only `fact` and `given` refuses it. Words whose author the entry does not say are `unclear`, and a question with `evidence` refuses those too.
 2. The second reader judges every claim and must open entries where the answer could be proved wrong: later ones, earlier ones for a first time, any for a "no". Prose and a count drop a claim that does not hold. When a later entry ended a claim, `until` cites that entry, and a chosen answer or a first time that rests on the claim is `unknown`.
 3. "It never asked", a count and a first time also speak of entries nobody quoted, so they stand only if the reader was shown those whole: every entry, or for a first time every entry that started before it. Otherwise the reason says how far the reading got, as in "at least 3: the reader opened 40 of 90 entries whole". For an engine that reads through an interpreter, "shown" means the entry was returned to the interpreter; code cannot tell what the model then looked at.
 4. Counts and times come from the claims that hold, never from a number in the prose.
@@ -126,13 +127,13 @@ Four rules decide this in code:
 Two limits to know:
 
 - The label says who wrote the words, not whether they are true.
-- A long record or one long entry makes a "no", a count or a first time `unknown`. An engine keeps `limits.maxOutputChars` characters of each result, 10,000 unless you change it, so a longer entry is never shown whole. The reason names the value that would show the longest entry the reader met. An entry over about 150,000 bytes is never shown whole. For a long record, raise `limits.maxToolCalls`, or ask for each member or some `members`.
+- A long record or one long entry makes a "no", a count or a first time `unknown`. An engine keeps `limits.maxOutputChars` characters of each result, 10,000 unless you change it, so a longer entry is never shown whole. The reason names the value that would show the longest entry the reader met. An entry over about 150,000 bytes is never shown whole. For a long record, raise the other `limits` too, or ask for each member or some `members`.
 
 Pass another model as `verifier` when you can: by default the reader's own model checks its answers and shares its blind spots.
 
 ## Ask again while the run goes on
 
-Pass the earlier rows as `previous`. A row whose question, facts, entries and readers are the same comes back as it was, at no cost. A question about one member depends only on that member's entries and facts, and on the run's `facts`: leave a clock that is still running out of those until the run ends. `asOf` is the last instant an answer could see.
+Pass the earlier rows as `previous`. A row whose question, facts, entries and readers are the same comes back as it was, at no cost. Unless it `reads: 'everybody'`, a question about one member depends only on that member's entries and facts, and on the run's `facts`: leave a clock that is still running out of those until the run ends. `asOf` is the last instant an answer could see.
 
 ## Know how often it is right
 
