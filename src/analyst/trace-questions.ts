@@ -127,15 +127,12 @@ export interface TraceQuestionOutcome {
   readonly reason: string | null
   readonly method: 'computed' | 'judged'
   /**
-   * The fact, the chosen answer, the count, or minutes from the first known time
-   * in the record. Null for prose, for something that never happened, and when
-   * not answered.
+   * The fact, the chosen answer, the count, or minutes from the start of the
+   * record. Null for prose, for something that never happened, and when not
+   * answered.
    */
   readonly value: RunFact
-  /**
-   * The claims that hold, or what the answer means when it rests on none. A minute that may not count
-   * from the true start says so here, or in `reason` when the row is not answered.
-   */
+  /** The claims that hold, or what the answer means when it rests on none. */
   readonly answer: string | null
   /** What the reader answered, before the check. Null when no reader gave an answer. */
   readonly proposed: ProposedAnswer | null
@@ -227,13 +224,7 @@ export async function askTraceQuestions(
     opts,
     verifier: opts.verifier ?? opts.engine,
     limits: resolveTraceAnalystLimits(opts.limits),
-    sheet: factSheet({
-      organization,
-      facts,
-      memberFacts,
-      coverage: run.coverage,
-      minuteNote: run.minuteNote,
-    }),
+    sheet: factSheet({ organization, facts, memberFacts, coverage: run.coverage }),
     run,
   }
   const rows = opts.questions.flatMap((spec) => call.run.rowsFor(spec))
@@ -296,19 +287,10 @@ async function answerRow(call: Call, row: QuestionRow): Promise<TraceQuestionOut
       const reason = run.coverage.whyNot(row) ?? 'the record holds no entries'
       return outcome({ status: 'unknown', reason })
     }
-    const settled = await read({ call, row, subject, reading, spent })
-    return outcome(spec.answer === 'time' ? withMinuteNote(settled, run.minuteNote) : settled)
+    return outcome(await read({ call, row, subject, reading, spent }))
   } catch (error) {
     return outcome({ status: 'failed', reason: errorText(error) })
   }
-}
-
-/** Say beside a minute what a reader has to know of it, also when it was only proposed. */
-function withMinuteNote(settled: Settled, note: string | null): Settled {
-  if (note === null || settled.proposed?.value == null) return settled
-  return settled.status === 'answered'
-    ? { ...settled, answer: `${settled.answer}\n${note}` }
-    : { ...settled, reason: `${settled.reason}\n${note}` }
 }
 
 function statedFact(sheet: FactSheet, name: string, member: string | null): Settled {
@@ -402,7 +384,6 @@ function proposedValue(
 }
 
 const UNTIMED = 'a quoted entry carries no time to rely on'
-const UNSTARTED = 'the record does not say when it began, since the start of an entry is not known'
 
 /** Why an answer cannot stand whatever a verifier says of it; null when one is worth asking. */
 async function whyNotToCheck(
@@ -418,7 +399,7 @@ async function whyNotToCheck(
       : `no claim could be used: ${findings[0]!.why}`
   }
   if (row.spec.answer !== 'time') return null
-  if (call.run.start === null) return UNSTARTED
+  if (call.run.start === null) return call.run.startUnknown
   return firstMinute(claims, call.run.start) === null ? UNTIMED : null
 }
 
@@ -696,11 +677,14 @@ function firstMinute(claims: readonly VerifiedTraceFinding[], start: number | nu
 
 function described(citation: TraceCitation, start: number | null): string {
   const { uri, excerpt, source, member, action } = citation
-  const at = instants([citation])[0]
+  // Without a known start there is no minute, and the time still tells what came first.
+  const when = instants([citation]).map((at) =>
+    start === null ? `recorded ${citation.at}` : `minute ${recordMinute(at, start)}`,
+  )
   return [
     SOURCE_MEANING[source],
     ...(member === null ? [] : [`member ${member}`]),
-    ...(at === undefined || start === null ? [] : [`minute ${recordMinute(at, start)}`]),
+    ...when,
     ...(action === undefined ? [] : [`from the call ${action}`]),
     `${uri}: ${JSON.stringify(excerpt)}`,
   ].join(', ')

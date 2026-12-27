@@ -119,13 +119,20 @@ A time that is missing, or zero (1970), is not known: exporters write zero when 
 - It can end a claim, and the second reader has to look for it.
 - A member with such an entry of its own has no `started.minute` if the start is not known, and no `ended.minute` if the end is not.
 
-Minutes count from the first known time in the record of the team. While the start of an entry is not known, the true start may be earlier. Every row that gives a minute then says so: in `answer`, or in `reason` when the minute is only in `proposed`. The fact sheet says it beside `started.minute` and `ended.minute`. Without `organization`, a first time is `unknown` while the start of any entry is not known.
+Minutes count from the start of the run, and that start has to be certain:
+
+| Entries with no known start | A minute |
+| --- | --- |
+| One came before the first known time, or may have | `unknown`, for a first time and for `started.minute` and `ended.minute` of every member. The reason names the entry. `citations` still give the time of a quote, so the order can be read |
+| All of them came later | A number, as always |
+
+An entry came later when an entry with a known start holds it (`parent_span_id`), or when its agent was started by another one (`startedBy`). Its place in a file shows nothing, because many exporters write a span when it ends, and the first one then comes last. Without `organization`, code does not look for this, and a first time is `unknown` while any start is not known.
 
 ## Write a question
 
 | Field | What it does |
 | --- | --- |
-| `answer` | `'text'` (default): the claims that hold, one sentence each. `'count'`: the reader points at each thing and code counts those that hold. `'time'`: the reader points at the moment and code gives the minutes since [the first known time in the record](#entries-whose-time-is-not-known). `{ yes: '...', no: '...' }`: one of these, each with its meaning. |
+| `answer` | `'text'` (default): the claims that hold, one sentence each. `'count'`: the reader points at each thing and code counts those that hold. `'time'`: the reader points at the moment and code gives the minutes since the record began. `{ yes: '...', no: '...' }`: one of these, each with its meaning. |
 | `fact` | The name of the fact that answers it. No model is asked. |
 | `absence` | The listed answer that says the record holds no such thing. It takes no quote and needs a full reading. `no` when it is listed; `null` when a quote can show each answer, as in `{ yes: 'It passed', no: 'It failed' }`. |
 | `evidence` | The only sources that can settle it: `fact`, `said` (the agent's own words), `did` (what it told a tool to do), `returned` (what a tool gave back) and `given` (what was sent to the agent). For one answer only: `{ time: ['fact'] }`. |

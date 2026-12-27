@@ -33,18 +33,15 @@ export interface QuestionRow {
   blocked?: string
 }
 
-const START_UNSURE =
-  'Minutes count from the first known time; the true start may be earlier, since an entry does not say when it started.'
-
 /** Entries to look into, each of them; a later one holds those before it. */
 export type Places = ReadonlyArray<readonly TraceEntries[]>
 
 export interface RecordedRun {
   whole: Subject
-  /** Epoch milliseconds that minutes are counted from: the first known time. */
+  /** Epoch milliseconds that minutes count from; null while an entry may have come before. */
   start: number | null
-  /** What to say beside a minute while the true start may be earlier; null when it is not. */
-  minuteNote: string | null
+  /** Why no minute can be given while `start` is null. */
+  startUnknown: string
   /** What the store holds of the entries the record names, and which have no owner. */
   coverage: RecordCoverage
   rowsFor(spec: TraceQuestionSpec): QuestionRow[]
@@ -112,14 +109,16 @@ export async function openRun(
     return open || (await ranBackwards(entries, at + 1)) ? [later, entries] : [later]
   }
   const window = organization?.window
-  const { entries, first } = whole.totals
-  const start = window === undefined || isUnavailable(window) ? first : window.from
+  const startUnknown = organization?.startUnknown
+  const first = window === undefined || isUnavailable(window) ? whole.totals.first : window.from
   return {
     whole,
     before,
     after,
-    start,
-    minuteNote: start !== null && entries > 0 && first === null ? START_UNSURE : null,
+    start: startUnknown === undefined ? first : null,
+    startUnknown:
+      startUnknown ??
+      'the record does not say when the run began: the start of an entry is not known',
     coverage,
     memberOf: (span) =>
       ownerOfEntry.get(JSON.stringify([span.trace_id, span.span_id])) ??

@@ -131,8 +131,13 @@ export interface OrganizationRecord {
   runRecordId: string
   source: OrganizationSourceKind
   members: readonly OrganizationMember[]
-  /** First and last instant the record covers, in epoch milliseconds. */
+  /** First and last known instant the record covers, in epoch milliseconds. */
   window: Measured<{ from: number; to: number }>
+  /**
+   * Why the run may have begun before `window.from`: an entry with no known start
+   * may have come first. No time counted from the start is certain then.
+   */
+  startUnknown?: string
   messages: Measured<readonly OrganizationMessage[]>
   /** Payloads the run's graph bound from one member's output to another's input. */
   deliveries: Measured<readonly OrganizationTransfer[]>
@@ -454,6 +459,39 @@ function instantsOf(stamps: readonly string[]): number[] {
 function outermost(stamps: readonly string[], pick: (...at: number[]) => number): number | null {
   const known = instantsOf(stamps)
   return known.length === 0 || known.length < stamps.length ? null : pick(...known)
+}
+
+/**
+ * Whether an entry may have come before every known time. One with a known start did not. Of the
+ * others the record shows it by who holds or started whom: an entry starts after the one that holds
+ * it, and an agent after the one that started it. The place in a file shows nothing, because many
+ * exporters write a span when it ends. `starters` gives, for a trace, the one that started it.
+ */
+function couldComeFirst(
+  spans: readonly TraceAnalystSpan[],
+  starters: ReadonlyMap<string, string>,
+): (span: TraceAnalystSpan) => boolean {
+  const keyOf = (traceId: string, spanId: string): string => JSON.stringify([traceId, spanId])
+  const byKey = new Map(spans.map((span) => [keyOf(span.trace_id, span.span_id), span]))
+  const holderOf = ({ trace_id, parent_span_id: id }: TraceAnalystSpan) =>
+    id === null ? undefined : byKey.get(keyOf(trace_id, id))
+  return (span) => {
+    const seen = new Set<TraceAnalystSpan>()
+    for (let one: TraceAnalystSpan | undefined = span; one !== undefined; one = holderOf(one)) {
+      if (recordedInstant(one.start_time) !== null) return false
+      if (seen.has(one)) break
+      seen.add(one)
+    }
+    // An agent that began the run itself, or whose starters form a loop, has nobody before it.
+    const traces = new Set([span.trace_id])
+    let starter = starters.get(span.trace_id)
+    if (starter === undefined) return true
+    for (; starter !== undefined; starter = starters.get(starter)) {
+      if (traces.has(starter)) return true
+      traces.add(starter)
+    }
+    return false
+  }
 }
 
 /** What marks a span as an agent instance's: its agent name, or its own name when it is an evaluator. */
@@ -862,6 +900,14 @@ function recordFromMembers(
     }
   })
   const instants = instantsOf(spans.flatMap((span) => [span.start_time, span.end_time]))
+  const starters = new Map(
+    [...parents].flatMap(([id, parent]) =>
+      typeof parent === 'string' && traceOf(id) !== traceOf(parent)
+        ? [[traceOf(id), traceOf(parent)] as const]
+        : [],
+    ),
+  )
+  const early = spans.find(couldComeFirst(spans, starters))
   const noLinks = 'the span projection keeps no link between spans'
   return {
     succeeded: true,
@@ -876,6 +922,11 @@ function recordFromMembers(
               from: instants.reduce((first, at) => Math.min(first, at)),
               to: instants.reduce((last, at) => Math.max(last, at)),
             },
+      ...(early === undefined
+        ? {}
+        : {
+            startUnknown: `the record does not say when the run began: entry ${early.span_id} of trace ${early.trace_id} has no known start, and nothing shows that it came later`,
+          }),
       messages: unavailable(`${noLinks}, so it cannot show a message between members`),
       deliveries: unavailable(`${noLinks}, so it cannot show a delivery between members`),
       reads: NO_STORED_READS,
