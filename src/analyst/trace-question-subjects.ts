@@ -33,6 +33,9 @@ export interface QuestionRow {
   blocked?: string
 }
 
+/** Entries to look into, each of them; a later one holds those before it. */
+export type Places = ReadonlyArray<readonly TraceEntries[]>
+
 export interface RecordedRun {
   whole: Subject
   /** Epoch milliseconds that minutes are counted from. */
@@ -41,14 +44,21 @@ export interface RecordedRun {
   coverage: RecordCoverage
   rowsFor(spec: TraceQuestionSpec): QuestionRow[]
   subjectOf(row: QuestionRow): Promise<Subject>
+  /**
+   * Where something recorded before an instant (epoch milliseconds) could stand: in the entries that
+   * had started by then. While one could stand on either side of it, everything is a second place.
+   */
+  before(subject: Subject, at: number): Promise<Places>
+  /** The same for something recorded after it. An entry whose end is not known could reach there too. */
+  after(subject: Subject, at: number): Promise<Places>
   /** Whose entry this is. */
   memberOf(span: TraceAnalystSpan): string | null
   /**
    * Why an answer to this row cannot speak for entries nobody quoted: one is
    * missing, has no owner, or was not shown whole. Null when it can. With
-   * `before` (epoch milliseconds) it speaks only for what had started by then.
+   * `until` (epoch milliseconds) it speaks only for what was recorded before.
    */
-  whyNotWhole(row: QuestionRow, reading: Reading, before?: number): Promise<string | null>
+  whyNotWhole(row: QuestionRow, reading: Reading, until?: number): Promise<string | null>
 }
 
 export async function openRun(
@@ -78,9 +88,29 @@ export async function openRun(
     opened.set(key, subject)
     return subject
   }
+  const heldOf = async (...places: Places): Promise<number> =>
+    (await entryTotals(store.within!(places.flat()), signal)).entries
+  /** Whether an entry started after an instant and ended before it: its clock ran backwards. */
+  const ranBackwards = async (entries: readonly TraceEntries[], at: number): Promise<boolean> => {
+    const sooner = entriesBefore(entries, at)
+    // `after: 0` leaves out only an end that is not known, which says nothing against the clock.
+    const known = await heldOf(sooner, entriesAfter(entries, 0))
+    return (await heldOf(sooner, entriesAfter(entries, at - 1))) < known
+  }
+  const before = async ({ entries }: Subject, at: number): Promise<Places> => {
+    const sooner = entriesBefore(entries, at)
+    return (await ranBackwards(entries, at)) ? [sooner, entries] : [sooner]
+  }
+  const after = async ({ entries, totals }: Subject, at: number): Promise<Places> => {
+    const later = entriesAfter(entries, at)
+    const open = (await heldOf(entriesAfter(entries, 0))) < totals.entries
+    return open || (await ranBackwards(entries, at + 1)) ? [later, entries] : [later]
+  }
   const window = organization?.window
   return {
     whole,
+    before,
+    after,
     start: window === undefined || isUnavailable(window) ? whole.totals.first : window.from,
     coverage,
     memberOf: (span) =>
@@ -109,14 +139,14 @@ export async function openRun(
       return spec.per === undefined ? [row(null, ids)] : ids.map((id) => row(id, [id]))
     },
     subjectOf,
-    whyNotWhole: async (row, reading, before) => {
+    whyNotWhole: async (row, reading, until) => {
       const known = coverage.whyNot(row)
       if (known !== null) return known
       const subject = await subjectOf(row)
       const asked =
-        before === undefined
+        until === undefined
           ? subject
-          : await subjectIn(store, entriesBefore(subject.entries, before), signal)
+          : await subjectIn(store, (await before(subject, until)).at(-1)!, signal)
       const unread = await reading.missing(asked.store, asked.totals.entries, signal)
       // A record read from spans states which parents are lost; otherwise the entries shown tell.
       if (unread !== null || organization?.source === 'spans') return unread
@@ -127,8 +157,12 @@ export async function openRun(
 }
 
 /** What started before an instant, of some entries. */
-export const entriesBefore = (entries: readonly TraceEntries[], at: number): TraceEntries[] =>
+const entriesBefore = (entries: readonly TraceEntries[], at: number): TraceEntries[] =>
   entries.map((entry) => ({ ...entry, before: Math.min(entry.before ?? at, at) }))
+
+/** What ended after an instant, of some entries. */
+const entriesAfter = (entries: readonly TraceEntries[], at: number): TraceEntries[] =>
+  entries.map((entry) => ({ ...entry, after: Math.max(entry.after ?? at, at) }))
 
 /** Some entries of a store, or all it holds. */
 async function subjectIn(

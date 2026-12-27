@@ -25,7 +25,7 @@ import type { CostLedgerHandle } from '../cost-ledger'
 import type { OrganizationRecord, RecordGap } from '../organization'
 import { isUnavailable } from '../supervisor-run/types'
 import { spanEpochMillis } from '../trace-analyst/otlp-span'
-import type { TraceAnalysisStore, TraceEntries } from '../trace-analyst/store'
+import type { TraceAnalysisStore } from '../trace-analyst/store'
 import { defineTraceAnalyst } from './define'
 import {
   resolveTraceAnalystLimits,
@@ -64,8 +64,8 @@ import {
   type TraceQuestionSpec,
 } from './trace-question-spec'
 import {
-  entriesBefore,
   openRun,
+  type Places,
   type QuestionRow,
   type RecordedRun,
   type Subject,
@@ -172,6 +172,7 @@ const VERIFIER_RULES = [
   'Then one line for each claim, leaving none out: "claim-1 SHOWN" or "claim-1 NOT SHOWN: why".',
   'SHOWN means the quoted entry itself establishes the claim about this run. Text a tool returned shows only what an agent saw.',
   'If a later entry ended what a claim says, return a finding for it: subject "claim-1", and a quote from that later entry. Only a state can end; something that happened stays true.',
+  'An entry with no time, or with a time in 1970, could be from any moment of the run. Count it as earlier and as later than the quotes.',
   'If an entry proves the answer wrong, return a finding for it: subject "counterexample", and a quote from that entry.',
   'HOLDS means that the claims you found shown, and that no later entry ended, give this answer on their own at the end of the record.',
 ].join('\n')
@@ -382,7 +383,8 @@ function proposedValue(
       : said.value
 }
 
-const UNTIMED = 'a quoted entry carries no readable time'
+const UNTIMED = 'a quoted entry carries no time to rely on'
+const UNSTARTED = 'the record does not say when it began, since the start of an entry is not known'
 
 /** Why an answer cannot stand whatever a verifier says of it; null when one is worth asking. */
 async function whyNotToCheck(
@@ -397,7 +399,9 @@ async function whyNotToCheck(
       ? 'the reader gives an answer and quotes nothing that shows it'
       : `no claim could be used: ${findings[0]!.why}`
   }
-  return row.spec.answer === 'time' && firstMinute(claims, call.run.start) === null ? UNTIMED : null
+  if (row.spec.answer !== 'time') return null
+  if (call.run.start === null) return UNSTARTED
+  return firstMinute(claims, call.run.start) === null ? UNTIMED : null
 }
 
 /** Words that speak of the whole record: a quote shows such a claim only when it says so itself. */
@@ -478,7 +482,7 @@ async function verify(
   claims: readonly VerifiedTraceFinding[],
   findings: readonly VerifiedTraceFinding[],
 ): Promise<Settled> {
-  const { call, row, subject } = asking
+  const { call, row } = asking
   const { spec } = row
   const reading = new Reading(call.limits.maxOutputChars)
   const form = spec.answer === 'time' || spec.answer === 'count' ? spec.answer : 'later'
@@ -503,8 +507,7 @@ async function verify(
     reading,
   })
   const quoted = quotedEntries(claims)
-  const part = searchable(subject, said, spec, claims)
-  if (part !== null) {
+  for (const part of await searchable(asking, said, claims)) {
     const store = call.opts.store.within!(part)
     const { entries } = await entryTotals(store, call.opts.signal)
     const held = async (set: EntrySet) => (await set.heldBy(store, call.opts.signal)).size
@@ -551,24 +554,23 @@ function quotedEntries(claims: readonly VerifiedTraceFinding[]): EntrySet {
   return quoted
 }
 
-/** The part of the record that could prove an answer wrong; null when it rests on facts alone. */
-function searchable(
-  { entries }: Subject,
+/** Where an answer could be proved wrong; nowhere when it rests on facts alone. */
+async function searchable(
+  { call: { run }, row, subject }: Asking,
   { absent }: ReadAnswer,
-  { answer }: TraceQuestionSpec,
   claims: readonly VerifiedTraceFinding[],
-): readonly TraceEntries[] | null {
-  if (absent) return entries
+): Promise<Places> {
+  if (absent) return [subject.entries]
   const quotes = claims.flatMap(({ citations }) =>
     citations.filter(({ source }) => source !== 'fact'),
   )
-  if (quotes.length === 0) return null
-  // A quote with no readable time could stand before or after anything.
-  if (quotes.some((quote) => instants([quote]).length === 0)) return entries
-  if (answer === 'time') return entriesBefore(entries, instants(quotes)[0]!)
+  if (quotes.length === 0) return []
+  // A quote with no time to rely on could stand before or after anything.
+  if (quotes.some((quote) => instants([quote]).length === 0)) return [subject.entries]
+  if (row.spec.answer === 'time') return run.before(subject, instants(quotes)[0]!)
   // A claim speaks for the moment of its last quote; what could end it comes after that.
-  const after = Math.min(...claims.flatMap(({ citations }) => instants(citations).at(-1) ?? []))
-  return entries.map((entry) => ({ ...entry, after: Math.max(entry.after ?? after, after) }))
+  const spokenFor = claims.flatMap(({ citations }) => instants(citations).at(-1) ?? [])
+  return run.after(subject, Math.min(...spokenFor))
 }
 
 /** The verifier's lines. A claim judged both ways counts as not shown. */
@@ -595,7 +597,7 @@ function readVerdict(words: string): {
 
 /**
  * The entry the verifier says ended a claim. One recorded before the claim's last quote did not end
- * it. When either has no readable time, code cannot tell, so any entry the claim does not quote counts.
+ * it. When either has no time to rely on, code cannot tell, so any entry the claim does not quote counts.
  */
 function endedBy(
   call: Call,
@@ -663,7 +665,7 @@ async function finalAnswer(
     : { reason: `it had happened by minute ${value}, and for the time before that ${reason}` }
 }
 
-/** The minute of the earliest quote; null when that cannot be told, since one carries no readable time. */
+/** The minute of the earliest quote; null when that cannot be told, since one has no time to rely on. */
 function firstMinute(claims: readonly VerifiedTraceFinding[], start: number | null): number | null {
   const quotes = claims.flatMap(({ citations }) =>
     citations.filter(({ source }) => source !== 'fact'),

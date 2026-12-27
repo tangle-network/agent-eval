@@ -46,7 +46,8 @@ import {
   LLM_OUTPUT_TOKEN_ATTR_KEYS,
 } from '../trace/attribute-vocabulary'
 import { summarizeExecutionMeasurements } from '../trace/execution-measurements'
-import { projectOtlpFlatLine, spanEpochMillis } from '../trace-analyst/otlp-span'
+import { recordedInstant } from '../trace-analyst/entries'
+import { projectOtlpFlatLine } from '../trace-analyst/otlp-span'
 import type { TraceEntries } from '../trace-analyst/store-contract'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
 import {
@@ -444,9 +445,15 @@ export function organizationRecordFromRollouts(
 
 function instantsOf(stamps: readonly string[]): number[] {
   return stamps.flatMap((stamp) => {
-    const at = spanEpochMillis(stamp)
+    const at = recordedInstant(stamp)
     return at === null ? [] : [at]
   })
+}
+
+/** The first or the last instant of some stamps; null while one is not known, since it could be that one. */
+function outermost(stamps: readonly string[], pick: (...at: number[]) => number): number | null {
+  const known = instantsOf(stamps)
+  return known.length === 0 || known.length < stamps.length ? null : pick(...known)
 }
 
 /** What marks a span as an agent instance's: its agent name, or its own name when it is an evaluator. */
@@ -520,7 +527,7 @@ function lostParents(
 
 const inStartOrder = (spans: readonly TraceAnalystSpan[]): TraceAnalystSpan[] =>
   [...spans].sort(
-    (a, b) => (spanEpochMillis(a.start_time) ?? 0) - (spanEpochMillis(b.start_time) ?? 0),
+    (a, b) => (recordedInstant(a.start_time) ?? 0) - (recordedInstant(b.start_time) ?? 0),
   )
 
 /**
@@ -796,8 +803,8 @@ function recordFromMembers(
         kind: contractSpanKind(span),
       })),
     )
-    const starts = instantsOf(draft.spans.map((span) => span.start_time))
-    const ends = instantsOf(draft.spans.map((span) => span.end_time))
+    const starts = draft.spans.map((span) => span.start_time)
+    const ends = draft.spans.map((span) => span.end_time)
     const conversations = new Set(
       draft.spans.flatMap((span) => {
         const value = span.attributes[ATTR.conversationId]
@@ -836,8 +843,8 @@ function recordFromMembers(
       parent: parents.get(id)!,
       role: contractSpanKind(root) === 'EVALUATOR' ? 'judge' : null,
       label: root.agent_name ?? root.name,
-      startedAt: starts.length === 0 ? null : Math.min(...starts),
-      endedAt: ends.length === 0 || running.has(id) ? null : Math.max(...ends),
+      startedAt: outermost(starts, Math.min),
+      endedAt: running.has(id) ? null : outermost(ends, Math.max),
       tokens,
       subtreeTokens,
       contexts:

@@ -6,7 +6,7 @@
  * an agent saw, and a page about another job is still only a page.
  */
 
-import { spanEpochMillis } from '../trace-analyst/otlp-span'
+import { recordedInstant } from '../trace-analyst/entries'
 import { TRACE_ANALYSIS_LIMITS, type TraceAnalysisStore } from '../trace-analyst/store'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
 import { contractSpanKind, spanArguments } from '../trace-contracts/spans'
@@ -43,7 +43,7 @@ export interface TraceCitation {
   /** `unclear` when the entry does not say whose words these are. */
   readonly source: EvidenceSource | 'unclear'
   readonly member: string | null
-  /** When the words were recorded; null for a fact, or when the entry carries no readable time. */
+  /** When the words were recorded; null for a fact, or when the entry carries no time to rely on. */
   readonly at: string | null
   /** For `returned`: the call that brought the text in, shortened. */
   readonly action?: string
@@ -161,7 +161,9 @@ export function citationOf(
   const wentIn = attributes.some(
     (attribute, index) => speakers[index] === source && INPUT_FIELD.test(attribute),
   )
-  const at = spanEpochMillis(wentIn ? span.start_time : span.end_time)
+  const [from, to] = [recordedInstant(span.start_time), recordedInstant(span.end_time)]
+  // On a clock that ran backwards neither instant can be trusted.
+  const at = from !== null && to !== null && to < from ? null : wentIn ? from : to
   const call = source === 'returned' ? callOf(span) : null
   return {
     uri,
@@ -189,8 +191,9 @@ function callOf(span: TraceAnalystSpan): string | null {
 /** What is in a store. */
 export interface EntryTotals {
   entries: number
-  /** The first and last recorded instants, in epoch milliseconds. */
+  /** The first recorded instant, in epoch milliseconds; null while the start of an entry is not known. */
   first: number | null
+  /** The last recorded instant. */
   last: number | null
   traces: readonly string[]
 }
@@ -208,15 +211,17 @@ export async function entryTotals(
     for (const trace of page.traces) {
       traces.push(trace.trace_id)
       entries += trace.span_count
-      const [start, end] = [spanEpochMillis(trace.start_time), spanEpochMillis(trace.end_time)]
+      const [start, end] = [recordedInstant(trace.start_time), recordedInstant(trace.end_time)]
       if (start !== null) starts.push(start)
       if (end !== null) ends.push(end)
     }
     more = page.has_more && page.traces.length > 0
   }
+  // A store sorts an unknown start before every other, so its trace then names none.
+  const begun = starts.length > 0 && starts.length === traces.length
   return {
     entries,
-    first: starts.length === 0 ? null : starts.reduce((first, at) => Math.min(first, at)),
+    first: begun ? starts.reduce((first, at) => Math.min(first, at)) : null,
     last: ends.length === 0 ? null : ends.reduce((last, at) => Math.max(last, at)),
     traces,
   }

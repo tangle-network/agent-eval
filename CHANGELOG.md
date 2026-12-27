@@ -22,7 +22,7 @@ No real team has been measured with this feature yet. Long records will often re
 8. The nine fixed behavior questions are data now, `BEHAVIOR_QUESTIONS`, asked through `askTraceQuestions`. The `traceQuestions` option of `behavioralAnalyst` and `calibrateBehavioralTraceQuestions` are gone.
 9. `monitorSignal` fires on an answer of `yes` with a verified finding, because its questions are now yes or no.
 10. If a request outside the run started it, pass that request's span id to `organizationRecordFromSpans` in the new option `outside`. Any other parent that is not among the spans counts as a lost entry, and each "no", count and first time it could change is `unknown`.
-11. Expect more `unknown` for a team that is still running. Many exporters write a span only when it ends, so the parents of its latest entries are not there yet. Ask again when they are.
+11. Expect more `unknown` for a record that is still running or incomplete. Many exporters write a span only when it ends, so the parents of its latest entries are not there yet. Ask again when they are. An entry with no known time, which many exporters date 1970, no longer counts as the start of the run or as older than a claim: where the order cannot be known, the answer is `unknown`. In `organizationRecordFromSpans`, a member with such an entry has a `startedAt` or `endedAt` of `null`.
 
 An opened trace entry now also shows the events recorded inside its span, as `span.events`. Analysts that read OTLP lines see more of the record, so compare their results only with ones measured on this version.
 

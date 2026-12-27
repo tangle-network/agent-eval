@@ -110,6 +110,17 @@ A span that names a parent which nobody recorded has lost it, and that parent co
 - You state the team yourself, or leave it out. Then code learns of a lost parent from the entries a reader was shown. Clear `parent_span_id` on a span whose parent was never part of the run.
 - The run still goes on. Many exporters write a span only when it ends, so the parents of the latest entries are not there yet and more answers are `unknown`.
 
+### Entries whose time is not known
+
+A time that is missing, or zero (1970), is not known: exporters write zero when they know none, as for the end of a span that is still open. An entry that ends before it starts has a time nobody can rely on. Such an entry is never taken for the start of the run, nor for older than what a claim quotes:
+
+- Quoted, it gives no first time. The answer is `unknown`.
+- Not quoted, it could stand before the quote if its start is not known or its clock ran backwards across that moment. A first time then stands only if the reader was shown it whole.
+- It can end a claim, and the second reader has to look for it.
+- A member with such an entry of its own has no `started.minute` if the start is not known, and no `ended.minute` if the end is not.
+
+Minutes count from the first known time in the record of the team. Without `organization`, a first time is `unknown` while the start of any entry is not known.
+
 ## Write a question
 
 | Field | What it does |

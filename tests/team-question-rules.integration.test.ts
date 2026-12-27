@@ -854,7 +854,123 @@ describe('an answer rests only on what was there and was shown', () => {
     )
   })
 
-  it('keeps an objection from an entry whose time was not recorded', async () => {
+  // What an exporter writes for a time it does not know, such as the end of a span still open.
+  const unset = new Date(0).toISOString()
+  const timeless = {
+    ...wrote('timeless', [0, 0], 'Hello.'),
+    start_time: unset,
+    end_time: unset,
+  }
+  const stillOpen = { ...wrote('session', [0, 0], 'Working.'), end_time: unset }
+
+  /** When the plan was agreed, while both readers open every entry but some. */
+  const agreedAt = async (
+    others: readonly TraceAnalystSpan[],
+    {
+      span = [24, 26],
+      unopened,
+      from = (spans) => held(spans, spans, { startedBy: { one: null } }),
+    }: {
+      span?: [number, number]
+      unopened?: string
+      from?: (spans: readonly TraceAnalystSpan[]) => Partial<AskTraceQuestionsOptions>
+    } = {},
+  ) => {
+    const spans = [
+      wrote('job', [0, 1], 'Starting.'),
+      wrote('agreed', span, 'We have now agreed the plan.'),
+      ...others,
+    ]
+    const ids = spans.map(({ span_id }) => span_id).filter((id) => id !== unopened)
+    const calls: ReturnType<Script>['calls'] = [['viewSpans', { trace_id: 'one', span_ids: ids }]]
+    const quotes: Array<[string, string]> = [['one/agreed', 'now agreed the plan']]
+    const reader = scripted({
+      'plan-agreed': {
+        read: () => ({ calls, answer: 'FOUND', findings: [{ claim: 'It was agreed.', quotes }] }),
+        verify: () => ({ calls, answer: holds(1) }),
+      },
+    })
+    return (await ask(['plan-agreed'], reader.engine, from(spans)))[0]!
+  }
+
+  it('gives no first time from an entry that ends before it starts', async () => {
+    expect(await agreedAt([], { span: [24, 26] })).toMatchObject({ status: 'answered', value: 26 })
+    expect(await agreedAt([], { span: [26, 24] })).toMatchObject({
+      status: 'unknown',
+      value: null,
+      reason: 'a quoted entry carries no time to rely on',
+    })
+  })
+
+  it.each([
+    ['its clock ran backwards', wrote('odd', [50, 20], 'Hello.')],
+    ['it carries no known time', timeless],
+  ])('gives no first time while an entry was not read and %s', async (_why, other) => {
+    expect(await agreedAt([other], { unopened: other.span_id })).toMatchObject({
+      status: 'unknown',
+      value: null,
+      reason:
+        'it had happened by minute 26, and for the time before that the reader opened 2 of 3 entries whole',
+    })
+    expect(await agreedAt([other])).toMatchObject({ status: 'answered', value: 26 })
+  })
+
+  it('counts minutes from the first known time, and from none it cannot be sure of', async () => {
+    // It started after the plan was agreed; that its end is not known changes nothing.
+    const after = { ...wrote('after', [50, 50], 'Hello.'), end_time: unset }
+    expect(await agreedAt([after], { unopened: 'after' })).toMatchObject({
+      status: 'answered',
+      value: 26,
+    })
+    // Without a record of who took part, code knows only the first entry of each trace.
+    expect(await agreedAt([timeless], { from: alone })).toMatchObject({
+      status: 'unknown',
+      value: null,
+      reason: 'the record does not say when it began, since the start of an entry is not known',
+    })
+  })
+
+  it('gives a member no start and no end while an entry of its own does not say', async () => {
+    const none = { status: 'unknown', value: null, reason: 'the record gives no instant for it' }
+    const reply = wrote('reply', [5, 9], 'Done.')
+    for (const [other, started, ended] of [
+      [wrote('page', [0, 3], 'Hello.'), { value: 0 }, { value: 9 }],
+      [stillOpen, { value: 0 }, none],
+      [timeless, none, none],
+    ] as const) {
+      const spans = [other, reply]
+      const its = held(spans, spans, { startedBy: { one: null } })
+      expect(await fact('started.minute', its, 'member')).toMatchObject(started)
+      expect(await fact('ended.minute', its, 'member')).toMatchObject(ended)
+    }
+  })
+
+  it.each([
+    ['does not say when it ended', { ...wrote('closed', [30, 30], ''), end_time: unset }],
+    ['ends before it starts', wrote('closed', [30, 10], '')],
+  ])('sends the second reader to a later entry that %s', async (_what, closed) => {
+    const spans = [
+      wrote('open', [20, 21], 'The review is open.'),
+      { ...closed, attributes: { 'output.value': 'The review is closed.' } },
+    ]
+    const quoted: ReturnType<Script>['calls'] = [
+      ['viewSpans', { trace_id: 'one', span_ids: ['open'] }],
+    ]
+    const reader = scripted({
+      'review-open': {
+        read: () => ({ calls: quoted, answer: 'yes', findings: [isOpen] }),
+        verify: () => ({ calls: quoted, answer: holds(1) }),
+      },
+    })
+    const [row] = await ask(['review-open'], reader.engine, alone(spans))
+    expect(row!.status).toBe('failed')
+    expect(row!.reason).toContain('did not look where the answer could be proved wrong')
+  })
+
+  it.each<[string, Record<string, string>]>([
+    ['has no time', {}],
+    ['has the time that an exporter writes for none', { start_time: unset, end_time: unset }],
+  ])('keeps an objection from an entry that %s', async (_what, times) => {
     const reader = scripted({
       'review-open': {
         read: () => ({
@@ -886,10 +1002,11 @@ describe('an answer rests only on what was there and was shown', () => {
           end_time: at(2),
           attributes: { 'output.value': 'The review is open.' },
         },
-        // No time on the line that says the opposite.
+        // The line that says the opposite.
         {
           span_id: 'closed',
           name: 'chat',
+          ...times,
           attributes: { 'output.value': 'The review is closed.' },
         },
       ]),
