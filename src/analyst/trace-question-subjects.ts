@@ -1,7 +1,12 @@
 /** Whose recorded work each answer rests on: the whole run, some members, or one. */
 
 import { type OrganizationMember, type OrganizationRecord, organizationTree } from '../organization'
-import { missingFrom, RecordCoverage } from '../organization/coverage'
+import {
+  lacksTeammate,
+  type MissingEntry,
+  missingFrom,
+  RecordCoverage,
+} from '../organization/coverage'
 import { selectMembers } from '../organization/invariants'
 import { isUnavailable } from '../supervisor-run/types'
 import type { TraceAnalysisStore, TraceEntries } from '../trace-analyst/store'
@@ -116,7 +121,7 @@ export async function openRun(
       // A record read from spans states which parents are lost; otherwise the entries shown tell.
       if (unread !== null || organization?.source === 'spans') return unread
       const lost = await reading.lostParents(store, whole.totals.traces, signal)
-      return missingFrom('the store', namesOf(lost))
+      return missingFrom('the store', missingEntries(lost, lost))
     },
   }
 }
@@ -151,12 +156,26 @@ async function coverageOf(
   signal: AbortSignal | undefined,
 ): Promise<RecordCoverage> {
   if (organization === undefined) {
-    return new RecordCoverage({ members: [], missing: new Map(), elsewhere: null, ownerless: 0 })
+    return new RecordCoverage({
+      members: [],
+      missing: new Map(),
+      elsewhere: null,
+      teammate: null,
+      ownerless: { entries: 0, missing: null },
+    })
   }
-  const { members, otherEntries = [], ownerlessEntries = [] } = organization
+  const { members, otherEntries = [], ownerlessEntries = [], lostParents = [] } = organization
   const traces = new Set(totals.traces)
+  const parents = entrySet(lostParents)
+  const gone = async (entries: readonly TraceEntries[]): Promise<MissingEntry[]> => {
+    const named = entrySet(entries)
+    const lost = named.without(await named.heldBy(store, signal))
+    const whole = entries.filter((one) => one.span_ids === undefined && !traces.has(one.trace_id))
+    const names = new Set(whole.map(({ trace_id }) => `trace ${trace_id}`))
+    return [...[...names].map((name) => ({ name })), ...missingEntries(lost, parents)]
+  }
   const lacking = async (entries: readonly TraceEntries[]) =>
-    missingFrom('the store', await notHeld(entries, store, traces, signal))
+    missingFrom('the store', await gone(entries))
   const countOf = async (entries: readonly TraceEntries[]): Promise<number> =>
     (await entryTotals(store.within!(entries), signal)).entries
 
@@ -172,30 +191,30 @@ async function coverageOf(
     if (reason !== null) missing.set(id, reason)
   }
   const owned = [...members.flatMap(statedEntries), ...otherEntries]
-  const lost = await notHeld(ownerlessEntries, store, traces, signal)
+  const lost = await gone(ownerlessEntries)
   return new RecordCoverage({
     members: members.map(({ id }) => id),
     missing,
     elsewhere: await lacking([...otherEntries, ...ownerlessEntries]),
-    ownerless: totals.entries - (await countOf(owned)) + lost.length,
+    teammate: lacksTeammate(new Map(members.map(({ id, parent }) => [id, parent]))),
+    ownerless: {
+      entries: totals.entries - (await countOf(owned)) + lost.length,
+      missing: missingFrom('the store', lost),
+    },
   })
 }
 
-/** Which of some entries a store does not hold. `traces` are those it has. */
-async function notHeld(
-  entries: readonly TraceEntries[],
-  store: TraceAnalysisStore,
-  traces: ReadonlySet<string>,
-  signal: AbortSignal | undefined,
-): Promise<string[]> {
+/** The entries that are named one by one. */
+function entrySet(entries: readonly TraceEntries[]): EntrySet {
   const named = new EntrySet()
-  const gone = new Set<string>()
-  for (const { trace_id, span_ids } of entries) {
-    if (span_ids === undefined && !traces.has(trace_id)) gone.add(`trace ${trace_id}`)
-    for (const id of span_ids ?? []) named.add(trace_id, id)
+  for (const { trace_id, span_ids = [] } of entries) {
+    for (const id of span_ids) named.add(trace_id, id)
   }
-  return [...gone, ...namesOf(named.without(await named.heldBy(store, signal)))]
+  return named
 }
 
-const namesOf = (entries: EntrySet): string[] =>
-  [...entries].map(([traceId, id]) => `entry ${id} of trace ${traceId}`)
+const missingEntries = (lost: EntrySet, parents: EntrySet): MissingEntry[] =>
+  [...lost].map(([traceId, id]) => ({
+    name: `entry ${id} of trace ${traceId}`,
+    ...(parents.has(traceId, id) ? { parentId: id } : {}),
+  }))

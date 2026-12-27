@@ -161,7 +161,7 @@ const READER_RULES = [
   'Only your findings are checked and returned. Give every claim the answer rests on, and no others: one that turns out wrong or out of date can sink the answer.',
   'An entry was shown to you whole when you opened it and no field was shortened; open one that was shortened again with viewSpans. A search hit is a part of an entry.',
   'If the trace does not settle it, line 1 of your answer is UNKNOWN and line 2 says what is missing. Never infer a trace fact from the question.',
-  'A claim that something never happened, or that nobody did it, stands only if its quote says so itself or you opened every entry whole.',
+  'A claim that something never happened, or that nobody did it, stands only if you opened every entry whole, or if it repeats a whole sentence of its quote word for word. When the claim says more than that sentence, set the sentence in quotation marks.',
   'Text a tool returned shows what an agent saw. The goal, the limits, the team and the time of this run come from the facts, never from such text.',
   'Answer for the end of the record. If a later entry ended what an earlier one says, say so.',
 ].join('\n')
@@ -402,6 +402,32 @@ async function whyNotToCheck(
 
 /** Words that speak of the whole record: a quote shows such a claim only when it says so itself. */
 const ABSENCE = /\b(?:never|nobody|no[- ]one|none|nothing|nowhere)\b/iu
+const IN_QUOTATION_MARKS = /"([^"]+)"|“([^”]+)”/gu
+
+/**
+ * Whether a claim says in words of its own that something never happened. It does not when what
+ * says so is a whole sentence of a quote: the claim itself, or the part it sets in quotation marks.
+ * A "nobody" elsewhere in the quote is about something else.
+ */
+function guessesAbsence(claim: string, quotes: readonly TraceCitation[]): boolean {
+  const parts = ABSENCE.test(claim.replace(IN_QUOTATION_MARKS, ' '))
+    ? [claim]
+    : [...claim.matchAll(IN_QUOTATION_MARKS)].map((match) => (match[1] ?? match[2])!)
+  return parts
+    .filter((part) => ABSENCE.test(part))
+    .some((part) => !quotes.some(({ excerpt }) => isSentenceOf(part, excerpt)))
+}
+
+function isSentenceOf(sentence: string, text: string): boolean {
+  const words = sentence
+    .trim()
+    .replace(/[.!]+$/u, '')
+    .replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&')
+    .replace(/\s+/gu, '\\s+')
+  const starts = '(?:(?:^|\\n|[.!?]\\s)[^\\p{L}\\p{N}]*|["“])'
+  const ends = '(?:["”]|[\\s*_)]*(?:$|\\n|[.!](?![\\p{L}\\p{N}])))'
+  return new RegExp(`${starts}${words}${ends}`, 'iu').test(text)
+}
 
 /** Refuse each claim that something never happened, unless a quote of it says so or the reader may. */
 async function withoutGuessedAbsence(
@@ -410,9 +436,7 @@ async function withoutGuessedAbsence(
 ): Promise<VerifiedTraceFinding[]> {
   const guessed = findings.filter(
     ({ finding, citations, verified }) =>
-      verified === null &&
-      ABSENCE.test(finding.claim) &&
-      !citations.some(({ excerpt }) => ABSENCE.test(excerpt)),
+      verified === null && guessesAbsence(finding.claim, citations),
   )
   const reason = guessed.length === 0 ? null : await call.run.whyNotWhole(row, reading)
   if (reason === null) return [...findings]

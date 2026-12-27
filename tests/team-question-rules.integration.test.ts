@@ -1,5 +1,6 @@
 /** Answers that look right and must not pass, and the words a quote is labelled with. */
 
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type {
@@ -8,8 +9,10 @@ import type {
   TraceQuestionSpec,
 } from '../src/analyst'
 import { CostLedger } from '../src/cost-ledger'
+import type { RolloutLine } from '../src/rollout'
 import {
   type OrganizationSpansOptions,
+  organizationRecordFromRollouts,
   organizationRecordFromSources,
   organizationRecordFromSpans,
   readRuntimeSupervisorRun,
@@ -511,6 +514,9 @@ describe('an answer rests only on what was there and was shown', () => {
     const questions = [per === undefined ? question : { ...question, per }]
     return (await ask([], scripted({}).engine, { ...over, questions }))[0]!
   }
+  /** What a reason says to do about a parent that nobody recorded. */
+  const advice = (id: string): string =>
+    `If request ${id} started this run from outside, pass its id in \`outside\`. If it belongs to this run, wait for its entry.`
 
   it.each<[string, Pick<TraceQuestionSpec, 'reads'>]>([
     ['its own work', {}],
@@ -525,8 +531,7 @@ describe('an answer rests only on what was there and was shown', () => {
     expect(row).toMatchObject({
       value: null,
       proposed: { value: 'no' },
-      reason:
-        'the work of worker was not all there to read: the record names no owner for 2 of its entries',
+      reason: `the work of worker was not all there to read: the record names no owner for 2 of its entries: the store does not hold entry lost of trace one. ${advice('lost')}`,
     })
   })
 
@@ -560,7 +565,9 @@ describe('an answer rests only on what was there and was shown', () => {
     const lost = await fact(calls, held([scheduler, worker, search]), 'member')
     expect(lost.status).toBe('unknown')
     const ownerless = 'the record names no owner for 2 of its entries'
-    expect(lost.reason).toBe(`the work of worker was not all there to read: ${ownerless}`)
+    expect(lost.reason).toBe(
+      `the work of worker was not all there to read: ${ownerless}: the capture does not hold entry lost of trace one. ${advice('lost')}`,
+    )
     for (const [name, per, shown] of [
       ['ended.minute', 'member', 9],
       ['members', undefined, 1],
@@ -568,7 +575,8 @@ describe('an answer rests only on what was there and was shown', () => {
       expect(await fact(name, held([scheduler, worker]), per)).toMatchObject({ value: shown })
       const row = await fact(name, held([scheduler, worker, search]), per)
       expect(row.status).toBe('unknown')
-      expect(row.reason).toMatch(new RegExp(`^the record shows ${shown}, but .*${ownerless}$`, 'u'))
+      expect(row.reason).toMatch(new RegExp(`^the record shows ${shown}, but .*${ownerless}: `, 'u'))
+      expect(row.reason).toContain(advice('lost'))
     }
     // The store has gone on since the record was read.
     const later = await fact(calls, held([scheduler, worker, search], [scheduler, worker]), 'member')
@@ -582,7 +590,7 @@ describe('an answer rests only on what was there and was shown', () => {
       ...wrote('start', [0, 1], 'Opened the worksheet.'),
       parent_span_id: 'request',
     }
-    const lost = 'the store does not hold entry request of trace one'
+    const lost = `the store does not hold entry request of trace one. ${advice('request')}`
     const one = { startedBy: { one: null } }
     for (const [spans, options] of [
       [[start], one],
@@ -590,6 +598,7 @@ describe('an answer rests only on what was there and was shown', () => {
     ] as const) {
       const [row] = await ask(['asked-for-help'], reader.engine, held(spans, spans, options))
       expect(row!.status).toBe('unknown')
+      expect(row!.reason).toContain(advice('request'))
       expect((await fact('tool-calls.total', held(spans, spans, options), 'member')).status).toBe(
         'unknown',
       )
@@ -604,6 +613,62 @@ describe('an answer rests only on what was there and was shown', () => {
     expect(
       organizationRecordFromSpans('review', [start], { ...one, outside: ['start'] }),
     ).toMatchObject({ succeeded: false, error: { message: expect.stringContaining('start') } })
+  })
+
+  it('says nothing about the whole run while a teammate is known only by name', async () => {
+    const reply = entry('worker', 'reply', 'LLM', [1, 9], { 'output.value': 'Reviewed the plan.' })
+    const own: Script = ({ verifying }) => ({
+      calls: everything('worker'),
+      answer: verifying ? holds(0) : 'no',
+    })
+    const reader = scripted({
+      approved: { read: own, verify: own },
+      'asked-for-help': { read: own, verify: own },
+    })
+    // Its spans name no parent: only the caller says that `lead` started it.
+    const started = held([reply], [reply], { startedBy: { worker: 'lead' } })
+    const reason =
+      'the parent of worker is unknown: trace lead, which started it, is not in this capture. If it is no part of this run, state null for worker in `startedBy`. If it is, pass its spans too.'
+    expect(await fact('members', started)).toMatchObject({
+      status: 'unknown',
+      value: null,
+      reason: `the record shows 1, but the record was not all there to read: ${reason}`,
+    })
+    const [run, its] = await ask(['approved', 'asked-for-help'], reader.engine, started)
+    expect(run).toMatchObject({
+      status: 'unknown',
+      value: null,
+      proposed: { value: 'no' },
+      unread: [{ member: null, reason }],
+    })
+    // What the worker itself did is all there.
+    expect(its).toMatchObject({ member: 'worker', status: 'answered', value: 'no', unread: [] })
+    const calls = await fact('tool-calls.total', started, 'member')
+    expect(calls).toMatchObject({ status: 'answered', value: 0 })
+
+    const onItsOwn = held([reply], [reply], { startedBy: { worker: null } })
+    expect(await fact('members', onItsOwn)).toMatchObject({ status: 'answered', value: 1 })
+    const [whole] = await ask(['approved'], reader.engine, onItsOwn)
+    expect(whole).toMatchObject({ status: 'answered', value: 'no' })
+  })
+
+  it('counts no team from rows that name a parent without a row', async () => {
+    const path = join(
+      process.cwd(),
+      'tests/fixtures/supervisor-run/claude-code-session-rollout.jsonl',
+    )
+    const [lead, worker] = (await readFile(path, 'utf8'))
+      .split('\n', 2)
+      .map((line) => JSON.parse(line) as RolloutLine)
+    const counted = async (rows: readonly RolloutLine[]) => {
+      const record = organizationRecordFromRollouts('session', rows)
+      if (!record.succeeded) throw new Error(record.error.message)
+      return fact('members', { organization: record.value })
+    }
+    expect(await counted([lead!, worker!])).toMatchObject({ status: 'answered', value: 2 })
+    const without = await counted([worker!])
+    expect(without).toMatchObject({ status: 'unknown', value: null })
+    expect(without.reason).toContain(`parent row ${lead!.rollout_id} is not in this record`)
   })
 
   it('gives no "no" about a group while one of them has no entry to read', async () => {
@@ -660,6 +725,43 @@ describe('an answer rests only on what was there and was shown', () => {
       status: 'answered',
       answer: 'The lead never asked whether six stops were enough.',
     })
+  })
+
+  it('takes "nobody" in a quote for its own sentence alone, while an entry is missing', async () => {
+    const note = wrote('note', [1, 2], 'Nobody joined the morning meeting. I went on alone.')
+    const later = wrote('later', [3, 4], 'I approve the transfer.')
+    const over = held([note], [note, later], { startedBy: { one: null } })
+    const told = async (claim: string) => {
+      const reader = scripted({
+        'lead-did': {
+          read: () => ({
+            calls: everything('one'),
+            answer: 'It worked alone.',
+            findings: [{ claim, quotes: [['one/note', 'Nobody joined the morning meeting']] }],
+          }),
+          verify: () => ({ calls: everything('one'), answer: holds(1) }),
+        },
+      })
+      return (await ask(['lead-did'], reader.engine, over))[0]!
+    }
+    const missing = 'the store does not hold entry later of trace one'
+    for (const guess of [
+      'The lead never approved the transfer.',
+      'The lead never approved the transfer: "Nobody joined the morning meeting."',
+      'Nobody joined.',
+    ]) {
+      const row = await told(guess)
+      expect(row).toMatchObject({ status: 'unknown', answer: null })
+      expect(row.reason).toBe(
+        `no claim could be used: it speaks of entries it does not quote, and the work of one was not all there to read: ${missing}`,
+      )
+    }
+    for (const claim of [
+      'Nobody joined the morning meeting.',
+      'The lead wrote: "Nobody joined the morning meeting."',
+    ]) {
+      expect(await told(claim)).toMatchObject({ status: 'answered', answer: claim })
+    }
   })
 
   it('answers from the record as it is now, whatever rows an earlier call gave', async () => {

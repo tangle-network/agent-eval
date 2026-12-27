@@ -100,12 +100,13 @@ A "no", a count, a first time and a measured fact speak for entries nobody quote
 | It has no known owner: neither list names it, or its parent is lost | Every such answer about one member or some members, also when the readers see the whole record |
 | It is a member's own, and the store does not hold it | Such answers about that member and about the run |
 | It is nobody's, and the store does not hold it | Such answers about the run |
+| It is the work of a teammate that the record only names: `startedBy` gives a trace without spans, or a rollout row a parent without a row | Such answers about the run. What another member did itself can still be counted |
 
-`unread` on the row lists what was missing, and whose work it was (`member: null` for nobody's). An answer that rests on quotes alone still stands.
+`unread` on the row lists what was missing, and whose work it was (`member: null` for nobody's, or for that of a teammate the record lacks). An answer that rests on quotes alone still stands.
 
-A span that names a parent which nobody recorded has lost it, and that parent counts as a missing entry. Three cases to know:
+A span that names a parent which nobody recorded has lost it, and that parent counts as a missing entry. The reason names its id and says what to do. Three cases to know:
 
-- The parent was never part of the run, such as the request that started it. Name it: `organizationRecordFromSpans(..., { outside: ['<span id>'] })`.
+- The parent was never part of the run, such as the request that started it. Name it: `organizationRecordFromSpans(..., { outside: ['<span id>'] })`. For a whole trace that started a member from outside, state `null` for that member in `startedBy`.
 - You state the team yourself, or leave it out. Then code learns of a lost parent from the entries a reader was shown. Clear `parent_span_id` on a span whose parent was never part of the run.
 - The run still goes on. Many exporters write a span only when it ends, so the parents of the latest entries are not there yet and more answers are `unknown`.
 
@@ -142,7 +143,7 @@ Four rules decide this in code:
 
 1. An answer that says something happened is made only from claims, and every claim needs a quote that stands in the record word for word. Code labels who wrote it. A limit read on a downloaded page is `returned`, so a question that takes only `fact` and `given` refuses it. Words whose author the entry does not say are `unclear`, and a question with `evidence` refuses those too.
 2. The second reader judges every claim and must open entries where the answer could be proved wrong: later ones, earlier ones for a first time, any for a "no". Prose and a count drop a claim that does not hold. When a later entry ended a claim, `until` cites that entry, and a chosen answer or a first time that rests on the claim is `unknown`.
-3. "It never asked", a count and a first time also speak of entries nobody quoted, so they stand only if [none is missing or without an owner](#entries-that-are-missing-or-have-no-owner) and the reader was shown each one whole: all of them, or for a first time all that started before it. The same holds for a claim in any answer that says "never", "nobody", "none", "nothing" or "nowhere" when its quote does not say so. Otherwise the reason says how far the reading got, as in "at least 3: the reader opened 40 of 90 entries whole". An entry or a search hit that the engine cut off a long result does not count as shown, for either reader. For an engine that reads through an interpreter, "shown" means the entry was returned to the interpreter; code cannot tell what the model then looked at.
+3. "It never asked", a count and a first time also speak of entries nobody quoted, so they stand only if [none is missing or without an owner](#entries-that-are-missing-or-have-no-owner) and the reader was shown each one whole: all of them, or for a first time all that started before it. The same holds for a claim in any answer that says "never", "nobody", "none", "nothing" or "nowhere", unless those words are a whole sentence of its quote: the claim repeats that sentence, or sets it in quotation marks. Another "nobody" in the quote does not count. Otherwise the reason says how far the reading got, as in "at least 3: the reader opened 40 of 90 entries whole". An entry or a search hit that the engine cut off a long result does not count as shown, for either reader. For an engine that reads through an interpreter, "shown" means the entry was returned to the interpreter; code cannot tell what the model then looked at.
 4. Counts and times come from the claims that hold, never from a number in the prose.
 
 The quote and its `uri` are in `citations`. For a fact the quote is the whole fact, because the trace `facts` can be opened only by the readers.

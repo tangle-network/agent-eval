@@ -55,7 +55,7 @@ import {
   isSpanError,
   spanArguments,
 } from '../trace-contracts/spans'
-import { missingFrom, RecordCoverage } from './coverage'
+import { aboutLostParent, lacksTeammate, missingFrom, RecordCoverage } from './coverage'
 
 export type OrganizationSourceKind = 'runtime-run' | 'journal' | 'rollouts' | 'spans'
 
@@ -153,6 +153,11 @@ export interface OrganizationRecord {
    * count is certain.
    */
   ownerlessEntries?: readonly TraceEntries[]
+  /**
+   * Trace entries that others name as their parent and the record does not hold.
+   * They stand in `ownerlessEntries` or in the `entries` of a member too.
+   */
+  lostParents?: readonly TraceEntries[]
   /**
    * What the reading could not settle about the record as a whole; null when
    * settled. `members`: the record does not say how its activity splits into
@@ -593,7 +598,9 @@ function recordFromTraces(
       traceId,
       parent === null || byTrace.has(parent)
         ? parent
-        : unavailable(`trace ${parent}, which started it, is not in this capture`),
+        : unavailable(
+            `trace ${parent}, which started it, is not in this capture. If it is no part of this run, state null for ${traceId} in \`startedBy\`. If it is, pass its spans too.`,
+          ),
     )
   }
   const spans = [...byTrace.values()].flat()
@@ -614,7 +621,10 @@ function recordFromTrace(
     const seen = new Set<string>([span.span_id])
     for (let parentId = span.parent_span_id; parentId !== null; ) {
       const parent = byId.get(parentId)
-      if (parent === undefined) return { gap: `ancestor span ${parentId} is not in this capture` }
+      if (parent === undefined) {
+        const advice = aboutLostParent(parentId)
+        return { gap: `ancestor span ${parentId} is not in this capture. ${advice}` }
+      }
       if (seen.has(parentId)) return { gap: `the parents of span ${parentId} form a loop` }
       if (spanTag(parent) !== null) return { span: parent }
       seen.add(parentId)
@@ -659,7 +669,8 @@ function recordFromTrace(
   const ownerOf = new Map<string, string>()
   const nobodys: string[] = []
   // A lost entry may be the work of any member: nothing here says who it was.
-  const ownerless = lostParents(spans, byId)
+  const lost = lostParents(spans, byId)
+  const ownerless = [...lost]
   let unownedTokenSpans = 0
   for (const span of inStartOrder(spans)) {
     const holder = holderOf(span)
@@ -714,11 +725,10 @@ function recordFromTrace(
         ? null
         : `${unownedTokenSpans} spans report tokens that the capture places under no agent`,
   }
-  const entriesOf = (span_ids: readonly string[]): TraceEntries[] =>
-    span_ids.length === 0 ? [] : [{ trace_id: spans[0]!.trace_id, span_ids }]
   return recordFromMembers(runRecordId, spans, drafts, parents, running, caveats, {
-    nobodys: entriesOf(nobodys),
-    ownerless: entriesOf(ownerless),
+    nobodys,
+    ownerless,
+    lost,
   })
 }
 
@@ -729,9 +739,11 @@ function recordFromMembers(
   parents: ReadonlyMap<string, Measured<string | null>>,
   running: ReadonlySet<string>,
   caveats: OrganizationRecord['caveats'],
-  unowned: { nobodys: readonly TraceEntries[]; ownerless: readonly TraceEntries[] } = {
+  /** Ids of entries in the one trace that no member owns; `lost` are the `ownerless` not held. */
+  unowned: Record<'nobodys' | 'ownerless' | 'lost', readonly string[]> = {
     nobodys: [],
     ownerless: [],
+    lost: [],
   },
 ): OrganizationRecordOutcome {
   const strangers = [...running].filter((id) => !drafts.has(id))
@@ -747,18 +759,31 @@ function recordFromMembers(
       typeof parent === 'string' && traceOf(id) !== traceOf(parent) ? [parent] : [],
     ),
   )
-  const { nobodys, ownerless } = unowned
+  const lostFrom = (traceId: string, ids: readonly string[]): string | null => {
+    const entries = ids.map((id) => ({ name: `entry ${id} of trace ${traceId}`, parentId: id }))
+    return missingFrom('the capture', entries)
+  }
+  const trace_id = spans[0]!.trace_id
+  const entriesOf = (span_ids: readonly string[]): TraceEntries[] =>
+    span_ids.length === 0 ? [] : [{ trace_id, span_ids }]
+  const nobodys = entriesOf(unowned.nobodys)
+  const ownerless = entriesOf(unowned.ownerless)
+  const unownedLost = lostFrom(trace_id, unowned.lost)
+  const allLost = entriesOf(unowned.lost)
+  for (const [id, { lost }] of drafts) {
+    if (lost.length > 0) allLost.push({ trace_id: traceOf(id), span_ids: lost })
+  }
   const coverage = new RecordCoverage({
     members: [...drafts.keys()],
     missing: new Map(
       [...drafts].flatMap(([id, { lost }]) => {
-        const entries = lost.map((spanId) => `entry ${spanId} of trace ${traceOf(id)}`)
-        const reason = missingFrom('the capture', entries)
+        const reason = lostFrom(traceOf(id), lost)
         return reason === null ? [] : [[id, reason] as const]
       }),
     ),
-    elsewhere: null,
-    ownerless: ownerless.reduce((sum, { span_ids }) => sum + span_ids!.length, 0),
+    elsewhere: unownedLost,
+    teammate: lacksTeammate(parents),
+    ownerless: { entries: unowned.ownerless.length, missing: unownedLost },
   })
   const members = [...drafts].map(([id, draft]): OrganizationMember => {
     const root = draft.roots[0]!
@@ -850,6 +875,7 @@ function recordFromMembers(
       judges: members.filter((member) => member.role === 'judge').map((member) => member.id),
       ...(nobodys.length === 0 ? {} : { otherEntries: nobodys }),
       ...(ownerless.length === 0 ? {} : { ownerlessEntries: ownerless }),
+      ...(allLost.length === 0 ? {} : { lostParents: allLost }),
       caveats,
     },
   }

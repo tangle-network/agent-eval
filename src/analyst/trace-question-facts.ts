@@ -150,16 +150,16 @@ export function factSheet({
   memberFacts: Readonly<Record<string, RunFacts>> | undefined
   coverage: RecordCoverage
 }): FactSheet {
-  // A journal or a rollout counts from rows of its own, whatever the trace entries show.
-  const counted = (facts: RunFacts, scope: AnswerScope, named?: readonly string[]): RunFacts =>
-    organization?.source === 'spans' ? covered(facts, scope, coverage, named) : facts
+  // A journal or a rollout counts from rows of its own, whatever the trace entries show. Those rows
+  // can lack a teammate too, and then no number about the team is certain.
+  const everybody: AnswerScope =
+    organization?.source === 'spans'
+      ? { about: organization.members.map(({ id }) => id), read: null }
+      : { about: null, read: [] }
   const measuredTeam: RunFacts =
     organization === undefined
       ? {}
-      : counted(organizationFeatures(organization).values, {
-          about: organization.members.map(({ id }) => id),
-          read: null,
-        })
+      : covered(organizationFeatures(organization).values, everybody, coverage)
   checkStated('run', run, measuredTeam)
   // What the caller states about the run stands there once, not a second time as measured.
   const team = Object.fromEntries(
@@ -171,7 +171,9 @@ export function factSheet({
   if (organization !== undefined) sheet.set('team', { subject: 'team', facts: team })
   for (const member of organization?.members ?? []) {
     const own = { about: [member.id], read: [member.id] }
-    const measured = counted(measuredOf(member, organization!), own, NAMED_FACTS)
+    const its = measuredOf(member, organization!)
+    const measured =
+      organization!.source === 'spans' ? covered(its, own, coverage, NAMED_FACTS) : its
     const stated = Object.hasOwn(memberFacts, member.id) ? memberFacts[member.id]! : {}
     checkStated(member.id, stated, measured)
     sheet.set(memberEntry(member.id), {
