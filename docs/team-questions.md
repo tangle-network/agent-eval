@@ -95,7 +95,11 @@ Four rules decide this in code:
 3. An answer with no quote ("it never asked") stands only if the reader was shown every entry whole. For an engine that reads through an interpreter, that means the entry was returned to the interpreter; code cannot tell what the model then looked at.
 4. Counts and times come from the claims that hold, never from a number in the prose.
 
-The label says who wrote the words, not whether they are true. The checks lower the number of wrong answers and do not remove them, so measure how many are left.
+Three limits to know:
+
+- The label says who wrote the words, not whether they are true.
+- In prose, the second reader judges the answer as a whole, so a sentence that no claim backs can still pass. `findings` lists what is backed. Ask for a count, a time or fixed answers when you can.
+- On a record too long for one reader to open whole, a "no" with nothing to quote comes back as `unknown`. Ask it for each member, or limit it with `members`.
 
 Pass another model as `verifier` when you can: by default the reader's own model checks its answers and shares its blind spots.
 
