@@ -6,8 +6,10 @@
  * an agent saw, and a page about another job is still only a page.
  */
 
+import type { EntryOwner } from '../organization/coverage'
+import { EntrySet } from '../trace-analyst/entries'
 import { spanEpochMillis } from '../trace-analyst/otlp-span'
-import { TRACE_ANALYSIS_LIMITS, type TraceAnalysisStore } from '../trace-analyst/store'
+import type { TraceAnalysisStore } from '../trace-analyst/store'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
 import { contractSpanKind, spanArguments } from '../trace-contracts/spans'
 import { cutToolResult } from './engine'
@@ -42,7 +44,10 @@ export interface TraceCitation {
   readonly excerpt: string
   /** `unclear` when the entry does not say whose words these are. */
   readonly source: EvidenceSource | 'unclear'
+  /** Whose entry it stands in; null when it is no one member's. */
   readonly member: string | null
+  /** For a team, why `member` is null: the entry is nobody's, or the record does not say whose. */
+  readonly owner?: 'nobody' | 'unknown'
   /** When the words were recorded; null for a fact, or when the entry carries no readable time. */
   readonly at: string | null
   /** For `returned`: the call that brought the text in, shortened. */
@@ -145,10 +150,10 @@ function unescaped(excerpt: string): string {
   }
 }
 
-/** Label a located quote. `memberOf` says whose entry it stands in. */
+/** Label a located quote. `owner` is whose entry it stands in; undefined without a team. */
 export function citationOf(
   { uri, excerpt, span, attributes }: LocatedQuote,
-  memberOf: (span: TraceAnalystSpan) => string | null,
+  owner: EntryOwner | undefined,
 ): TraceCitation {
   if (span.trace_id === FACTS_TRACE) {
     const member = span.span_id.startsWith('member:') ? span.span_id.slice('member:'.length) : null
@@ -167,7 +172,9 @@ export function citationOf(
     uri,
     excerpt,
     source,
-    member: memberOf(span),
+    ...(typeof owner === 'object'
+      ? owner
+      : { member: null, ...(owner === undefined ? {} : { owner }) }),
     at: at === null ? null : new Date(at).toISOString(),
     ...(call === null ? {} : { action: call }),
   }
@@ -184,42 +191,6 @@ function callOf(span: TraceAnalystSpan): string | null {
       : JSON.stringify(args.value)
   const text = `${span.tool_name ?? span.name} ${input}`
   return text.length <= CALL_CHARACTERS ? text : `${text.slice(0, CALL_CHARACTERS)}...`
-}
-
-/** What is in a store. */
-export interface EntryTotals {
-  entries: number
-  /** The first and last recorded instants, in epoch milliseconds. */
-  first: number | null
-  last: number | null
-  traces: readonly string[]
-}
-
-export async function entryTotals(
-  store: TraceAnalysisStore,
-  signal?: AbortSignal,
-): Promise<EntryTotals> {
-  const traces: string[] = []
-  const starts: number[] = []
-  const ends: number[] = []
-  let entries = 0
-  for (let more = true; more; ) {
-    const page = await store.queryTraces({ limit: 200, offset: traces.length }, { signal })
-    for (const trace of page.traces) {
-      traces.push(trace.trace_id)
-      entries += trace.span_count
-      const [start, end] = [spanEpochMillis(trace.start_time), spanEpochMillis(trace.end_time)]
-      if (start !== null) starts.push(start)
-      if (end !== null) ends.push(end)
-    }
-    more = page.has_more && page.traces.length > 0
-  }
-  return {
-    entries,
-    first: starts.length === 0 ? null : starts.reduce((first, at) => Math.min(first, at)),
-    last: ends.length === 0 ? null : ends.reduce((last, at) => Math.max(last, at)),
-    traces,
-  }
 }
 
 /** The entries one reader may open, with the fact sheet beside them as one more trace. */
@@ -247,52 +218,6 @@ export function withFacts(
 const CUT_ATTRIBUTE = /\[trace-analyst truncated: original \d+ bytes\]$/u
 /** Characters a result holds besides its one entry, with room to spare. */
 const RESULT_OVERHEAD = 200
-
-/** Entries by trace, each once. */
-export class EntrySet {
-  private readonly traces = new Map<string, Set<string>>()
-
-  add(traceId: string, spanId: string): void {
-    const ids = this.traces.get(traceId)
-    if (ids === undefined) this.traces.set(traceId, new Set([spanId]))
-    else ids.add(spanId)
-  }
-
-  has(traceId: string, spanId: string): boolean {
-    return this.traces.get(traceId)?.has(spanId) ?? false
-  }
-
-  get size(): number {
-    return [...this.traces.values()].reduce((sum, ids) => sum + ids.size, 0)
-  }
-
-  without(others: EntrySet): EntrySet {
-    const left = new EntrySet()
-    for (const [traceId, spanId] of this) {
-      if (!others.has(traceId, spanId)) left.add(traceId, spanId)
-    }
-    return left
-  }
-
-  *[Symbol.iterator](): Generator<[traceId: string, spanId: string]> {
-    for (const [traceId, ids] of this.traces) for (const id of ids) yield [traceId, id]
-  }
-
-  /** Those of them that a store holds. */
-  async heldBy(store: TraceAnalysisStore, signal?: AbortSignal): Promise<EntrySet> {
-    const held = new EntrySet()
-    for (const [trace_id, ids] of this.traces) {
-      const all = [...ids]
-      for (let from = 0; from < all.length; from += TRACE_ANALYSIS_LIMITS.viewSpans) {
-        const span_ids = all.slice(from, from + TRACE_ANALYSIS_LIMITS.viewSpans)
-        for (const id of await store.hasSpans({ trace_id, span_ids }, { signal })) {
-          held.add(trace_id, id)
-        }
-      }
-    }
-    return held
-  }
-}
 
 /** What a reader was shown: of the results its tools returned, the part that an engine keeps. */
 export class Reading {

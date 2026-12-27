@@ -22,8 +22,9 @@
  */
 
 import type { CostLedgerHandle } from '../cost-ledger'
-import type { OrganizationRecord, RecordGap } from '../organization'
+import type { OrganizationRecord, RecordGap, TeamLedger } from '../organization'
 import { isUnavailable } from '../supervisor-run/types'
+import { EntrySet, entryTotals } from '../trace-analyst/entries'
 import { spanEpochMillis } from '../trace-analyst/otlp-span'
 import type { TraceAnalysisStore, TraceEntries } from '../trace-analyst/store'
 import { defineTraceAnalyst } from './define'
@@ -33,11 +34,9 @@ import {
   type TraceAnalystLimits,
 } from './engine'
 import { parseTraceSpanEvidenceUri, type RawAnalystFinding } from './finding-signature'
-import { type LocatedQuote, runTraceAnalyst, type TraceAnalystRun } from './kind-factory'
+import { runTraceAnalyst, type TraceAnalystRun } from './kind-factory'
 import {
   citationOf,
-  EntrySet,
-  entryTotals,
   Reading,
   SOURCE_MEANING,
   type TraceCitation,
@@ -83,6 +82,8 @@ export interface AskTraceQuestionsOptions {
   readonly runId: string
   /** Who took part. Absent: the store is the work of one agent. */
   readonly organization?: OrganizationRecord
+  /** What code counted of each member (`teamLedger`). Each count joins the facts of that member. */
+  readonly ledger?: TeamLedger
   /** What only the caller knows: the limits given, the time left, a check's verdict. */
   readonly facts?: RunFacts
   /** The same for single members, by member id. */
@@ -207,7 +208,7 @@ export async function askTraceQuestions(
     throw new RangeError('askTraceQuestions: concurrency must be an integer >= 1')
   }
   checkQuestions(opts.questions)
-  const { store, organization, facts, memberFacts } = opts
+  const { store, organization, facts, memberFacts, ledger } = opts
   if (store.within === undefined) {
     throw new TypeError(
       'askTraceQuestions: this store cannot limit itself to some entries (it has no `within`). Read its spans into spanRecordsToTraceAnalysisStore first.',
@@ -223,7 +224,7 @@ export async function askTraceQuestions(
     opts,
     verifier: opts.verifier ?? opts.engine,
     limits: resolveTraceAnalystLimits(opts.limits),
-    sheet: factSheet({ organization, facts, memberFacts, coverage: run.coverage }),
+    sheet: factSheet({ organization, facts, memberFacts, ledger, coverage: run.coverage }),
     run,
   }
   const rows = opts.questions.flatMap((spec) => call.run.rowsFor(spec))
@@ -340,9 +341,10 @@ async function read(asking: Asking): Promise<Settled> {
   })
   const said = readAnswer(spec, run.answer)
   const answered = 'value' in said ? said : null
+  const cited = await labelQuotes(call, run)
   let findings: VerifiedTraceFinding[] = [
     ...run.findings.map((finding, index) => {
-      const quoted = admitted(call, spec, answered, finding, run.quotes[index]!)
+      const quoted = admitted(spec, answered, finding, cited[index]!)
       return answered?.absent === true && quoted.verified === null
         ? { ...quoted, why: 'the answer says there is no such thing, so it rests on no claim' }
         : quoted
@@ -444,15 +446,28 @@ async function withoutGuessedAbsence(
   return findings.map((one) => (guessed.includes(one) ? { ...one, verified: false, why } : one))
 }
 
+/** The quotes of each finding, labelled with whose words they are and whose entry they stand in. */
+async function labelQuotes(
+  { opts, run }: Call,
+  { quotes }: TraceAnalystRun,
+): Promise<TraceCitation[][]> {
+  const entries = new EntrySet()
+  for (const { span } of quotes.flat()) {
+    if (span.trace_id !== FACTS_TRACE) entries.add(span.trace_id, span.span_id)
+  }
+  const ownerOf = opts.organization === undefined ? undefined : await run.ownersOf(entries)
+  return quotes.map((each) =>
+    each.map((quote) => citationOf(quote, ownerOf?.(quote.span.trace_id, quote.span.span_id))),
+  )
+}
+
 /** A finding with the quotes that count for this answer, or why it has none. */
 function admitted(
-  call: Call,
   spec: TraceQuestionSpec,
   said: ReadAnswer | null,
   finding: RawAnalystFinding,
-  quotes: readonly LocatedQuote[],
+  all: readonly TraceCitation[],
 ): VerifiedTraceFinding {
-  const all = quotes.map((quote) => citationOf(quote, call.run.memberOf))
   if (all.length === 0) {
     return { finding, citations: [], verified: false, why: 'it quotes no entry' }
   }
@@ -513,8 +528,10 @@ async function verify(
     }
   }
   const verdict = readVerdict(run.answer)
+  const cited = await labelQuotes(call, run)
   const checked = claims.map((claim, index): VerifiedTraceFinding => {
-    const until = endedBy(call, run, `claim-${index + 1}`, claim.citations)
+    const named = cited.filter((_, at) => run.findings[at]!.subject === `claim-${index + 1}`)
+    const until = endedBy(named.flat(), claim.citations)
     if (until !== null) return { ...claim, verified: false, why: 'a later entry ended it', until }
     const judged = verdict.claims.get(index + 1)
     if (judged === undefined) return { ...claim, why: 'the verifier did not judge it' }
@@ -594,21 +611,16 @@ function readVerdict(words: string): {
 }
 
 /**
- * The entry the verifier says ended a claim. One recorded before the claim's last quote did not end
- * it. When either has no readable time, code cannot tell, so any entry the claim does not quote counts.
+ * The first of the entries that `named` cites that ended a claim. One recorded before the claim's last
+ * quote did not end it. When either has no readable time, code cannot tell, so any entry the claim does
+ * not quote counts.
  */
 function endedBy(
-  call: Call,
-  run: TraceAnalystRun,
-  claim: string,
+  named: readonly TraceCitation[],
   quoted: readonly TraceCitation[],
 ): TraceCitation | null {
   const spokenFor = instants(quoted).at(-1)
-  const named = run.findings.flatMap(({ subject }, index) =>
-    subject === claim ? run.quotes[index]! : [],
-  )
-  for (const quote of named) {
-    const citation = citationOf(quote, call.run.memberOf)
+  for (const citation of named) {
     const at = instants([citation])[0]
     const ended =
       at === undefined || spokenFor === undefined
@@ -674,12 +686,18 @@ function firstMinute(claims: readonly VerifiedTraceFinding[], start: number | nu
     : recordMinute(times[0]!, start)
 }
 
+const OWNER_MEANING = {
+  nobody: 'an entry of no member',
+  unknown: 'an entry whose member the record does not name',
+} as const
+
 function described(citation: TraceCitation, start: number | null): string {
-  const { uri, excerpt, source, member, action } = citation
+  const { uri, excerpt, source, member, owner, action } = citation
   const at = instants([citation])[0]
   return [
     SOURCE_MEANING[source],
     ...(member === null ? [] : [`member ${member}`]),
+    ...(owner === undefined ? [] : [OWNER_MEANING[owner]]),
     ...(at === undefined || start === null ? [] : [`minute ${recordMinute(at, start)}`]),
     ...(action === undefined ? [] : [`from the call ${action}`]),
     `${uri}: ${JSON.stringify(excerpt)}`,

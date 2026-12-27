@@ -10,6 +10,8 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 No real team has been measured with this feature yet. Long records will often return `unknown` for absence, counts and first times because those answers require complete coverage. An entry that is missing, or that has no known owner, has the same effect; the row says which.
 
+`teamLedger` counts what each agent of a recorded team did, for each of its turns: tool calls, files, hand-ins, messages and idle time. No model takes part, and a count the record cannot show is `unavailable` with the reason: [Count what each member did](docs/organization-features.md#count-what-each-member-did).
+
 **What to change when you upgrade**
 
 1. In `askTraceQuestions`, replace `context`: state exact values as `facts`, and put wording in the question's `instructions`.
