@@ -13,6 +13,7 @@ import {
   type OrganizationRecord,
   organizationFeatures,
 } from '../organization'
+import type { AnswerScope, RecordCoverage } from '../organization/coverage'
 import { isUnavailable, type Measured, unavailable } from '../supervisor-run/types'
 import type { TraceAnalysisStore } from '../trace-analyst/store'
 import { spanRecordsToTraceAnalysisStore } from '../trace-analyst/store-otlp'
@@ -28,7 +29,9 @@ export const FACTS_TRACE = 'facts'
 const PRINTED_FACTS = 120
 const PRINTED_MEMBERS = 80
 const PRINTED_VALUE_CHARACTERS = 600
-const BRIEF_MEMBER_FACTS = ['label', 'role', 'parent', 'started.minute', 'ended.minute'] as const
+/** Facts of a member that the record names. The others are counted from its entries. */
+const NAMED_FACTS = ['label', 'role', 'parent'] as const
+const BRIEF_MEMBER_FACTS = [...NAMED_FACTS, 'started.minute', 'ended.minute'] as const
 
 /**
  * What a reader is given. A question answered from one member's own work gets the
@@ -96,6 +99,25 @@ function measuredOf(member: OrganizationMember, record: OrganizationRecord): Run
   }
 }
 
+/** Facts counted from trace entries, each unknown when an entry that could change it is missing or has no owner. */
+function covered(
+  facts: RunFacts,
+  scope: AnswerScope,
+  coverage: RecordCoverage,
+  named: readonly string[] = [],
+): RunFacts {
+  const why = coverage.whyNot(scope)
+  if (why === null) return facts
+  return Object.fromEntries(
+    Object.entries(facts).map(([name, value]) => [
+      name,
+      isUnavailable(value) || named.includes(name)
+        ? value
+        : unavailable(`the record shows ${JSON.stringify(value)}, but ${why}`),
+    ]),
+  )
+}
+
 /**
  * Refuse unusable facts, and one the record measured differently: that is the
  * caller's to settle. A caller may withdraw a measured fact as unavailable.
@@ -121,12 +143,23 @@ export function factSheet({
   organization,
   facts: run = {},
   memberFacts = {},
+  coverage,
 }: {
   organization: OrganizationRecord | undefined
   facts: RunFacts | undefined
   memberFacts: Readonly<Record<string, RunFacts>> | undefined
+  coverage: RecordCoverage
 }): FactSheet {
-  const measuredTeam = organization === undefined ? {} : organizationFeatures(organization).values
+  // A journal or a rollout counts from rows of its own, whatever the trace entries show.
+  const counted = (facts: RunFacts, scope: AnswerScope, named?: readonly string[]): RunFacts =>
+    organization?.source === 'spans' ? covered(facts, scope, coverage, named) : facts
+  const measuredTeam: RunFacts =
+    organization === undefined
+      ? {}
+      : counted(organizationFeatures(organization).values, {
+          about: organization.members.map(({ id }) => id),
+          read: null,
+        })
   checkStated('run', run, measuredTeam)
   // What the caller states about the run stands there once, not a second time as measured.
   const team = Object.fromEntries(
@@ -137,7 +170,8 @@ export function factSheet({
   ])
   if (organization !== undefined) sheet.set('team', { subject: 'team', facts: team })
   for (const member of organization?.members ?? []) {
-    const measured = measuredOf(member, organization!)
+    const own = { about: [member.id], read: [member.id] }
+    const measured = counted(measuredOf(member, organization!), own, NAMED_FACTS)
     const stated = Object.hasOwn(memberFacts, member.id) ? memberFacts[member.id]! : {}
     checkStated(member.id, stated, measured)
     sheet.set(memberEntry(member.id), {

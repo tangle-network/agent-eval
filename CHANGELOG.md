@@ -8,7 +8,7 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 `askTraceQuestions` now takes your own list of questions about a recorded run, of one agent or a team, and returns checked answers: [Ask questions of a recorded run](docs/team-questions.md).
 
-No real team has been measured with this feature yet. Long records will often return `unknown` for absence, counts and first times because those answers require complete coverage.
+No real team has been measured with this feature yet. Long records will often return `unknown` for absence, counts and first times because those answers require complete coverage. An entry that is missing, or that has no known owner, has the same effect; the row says which.
 
 **What to change when you upgrade**
 

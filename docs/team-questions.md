@@ -89,7 +89,25 @@ const organization = {
 }
 ```
 
-State every entry of the store. One that is in neither list could be the work of any member, so while there is one, a "no", a count or a first time about one member or some members is `unknown`. The same holds for a member whose stated entries the store does not all have.
+State every entry of the store. One that is in neither list could be the work of any member.
+
+### Entries that are missing or have no owner
+
+A "no", a count, a first time and a measured fact speak for entries nobody quoted. So each is `unknown` while such an entry is not there to read:
+
+| What is wrong with the entry | What it makes `unknown` |
+| --- | --- |
+| It has no known owner: neither list names it, or its parent is lost | Every such answer about one member or some members, also when the readers see the whole record |
+| It is a member's own, and the store does not hold it | Such answers about that member and about the run |
+| It is nobody's, and the store does not hold it | Such answers about the run |
+
+`unread` on the row lists what was missing, and whose work it was (`member: null` for nobody's). An answer that rests on quotes alone still stands.
+
+A span that names a parent which nobody recorded has lost it, and that parent counts as a missing entry. Three cases to know:
+
+- The parent was never part of the run, such as the request that started it. Name it: `organizationRecordFromSpans(..., { outside: ['<span id>'] })`.
+- You state the team yourself, or leave it out. Then code learns of a lost parent from the entries a reader was shown. Clear `parent_span_id` on a span whose parent was never part of the run.
+- The run still goes on. Many exporters write a span only when it ends, so the parents of the latest entries are not there yet and more answers are `unknown`.
 
 ## Write a question
 
@@ -124,7 +142,7 @@ Four rules decide this in code:
 
 1. An answer that says something happened is made only from claims, and every claim needs a quote that stands in the record word for word. Code labels who wrote it. A limit read on a downloaded page is `returned`, so a question that takes only `fact` and `given` refuses it. Words whose author the entry does not say are `unclear`, and a question with `evidence` refuses those too.
 2. The second reader judges every claim and must open entries where the answer could be proved wrong: later ones, earlier ones for a first time, any for a "no". Prose and a count drop a claim that does not hold. When a later entry ended a claim, `until` cites that entry, and a chosen answer or a first time that rests on the claim is `unknown`.
-3. "It never asked", a count and a first time also speak of entries nobody quoted, so they stand only if the reader was shown each entry whole: all of them, or for a first time all that started before it. Otherwise the reason says how far the reading got, as in "at least 3: the reader opened 40 of 90 entries whole". An entry or a search hit that the engine cut off a long result does not count as shown, for either reader. For an engine that reads through an interpreter, "shown" means the entry was returned to the interpreter; code cannot tell what the model then looked at.
+3. "It never asked", a count and a first time also speak of entries nobody quoted, so they stand only if [none is missing or without an owner](#entries-that-are-missing-or-have-no-owner) and the reader was shown each one whole: all of them, or for a first time all that started before it. The same holds for a claim in any answer that says "never", "nobody", "none", "nothing" or "nowhere" when its quote does not say so. Otherwise the reason says how far the reading got, as in "at least 3: the reader opened 40 of 90 entries whole". An entry or a search hit that the engine cut off a long result does not count as shown, for either reader. For an engine that reads through an interpreter, "shown" means the entry was returned to the interpreter; code cannot tell what the model then looked at.
 4. Counts and times come from the claims that hold, never from a number in the prose.
 
 The quote and its `uri` are in `citations`. For a fact the quote is the whole fact, because the trace `facts` can be opened only by the readers.
@@ -133,6 +151,8 @@ Limits to know:
 
 - No real team has been measured with this feature yet. Long records will often return `unknown` for absence, counts and first times because those answers require complete coverage.
 - The label says who wrote the words, not whether they are true.
+- A claim that says in other words that something did not happen, such as "it ignored the reply", is checked by the second reader alone.
+- Without `organization`, code learns of a lost parent only from an entry the reader was shown. So a first time does not account for a parent that only a later, unopened entry names. Give a record made from spans: it knows them all.
 - A long record or one long entry makes a "no", a count or a first time `unknown`. An engine keeps `limits.maxOutputChars` characters of each result, 10,000 unless you change it, so a longer entry is never shown whole. The reason names the value that would show the longest entry the reader met. An entry over about 150,000 bytes is never shown whole. For a long record, raise the other `limits` too, or ask for each member or some `members`.
 
 Pass another model as `verifier` when you can: by default the reader's own model checks its answers and shares its blind spots.
@@ -149,6 +169,6 @@ To learn whether an answer predicts how runs turn out, turn each run's rows into
 
 ## The store
 
-Any `TraceAnalysisStore` works if it can limit itself to some entries (`within`), as the built-in ones do. For another store, read its spans into `spanRecordsToTraceAnalysisStore`.
+Any `TraceAnalysisStore` works if it can limit itself to some entries (`within`), as the built-in ones do; facts need it too, to find entries without an owner. For another store, read its spans into `spanRecordsToTraceAnalysisStore`.
 
 A reader who opens an entry sees its attributes, its status and, as `span.events`, the events recorded inside it. Nothing else on the line is shown. A store of your own that shortens a field must end it with `[trace-analyst truncated: original <n> bytes]`, or the entry passes for whole.

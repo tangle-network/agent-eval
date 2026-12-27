@@ -55,6 +55,7 @@ import {
   isSpanError,
   spanArguments,
 } from '../trace-contracts/spans'
+import { missingFrom, RecordCoverage } from './coverage'
 
 export type OrganizationSourceKind = 'runtime-run' | 'journal' | 'rollouts' | 'spans'
 
@@ -102,8 +103,9 @@ export interface OrganizationMember {
   /** The tool calls the member made itself. */
   toolCalls: Measured<OrganizationToolCalls>
   /**
-   * The trace entries that hold the member's own work. Spans fill it. No other
-   * source can: a caller that knows which trace is whose states it here.
+   * The trace entries that hold the member's own work, with any the record names
+   * and does not hold. Spans fill it. No other source can: a caller that knows
+   * which trace is whose states it here.
    */
   entries: Measured<readonly TraceEntries[]>
 }
@@ -145,6 +147,12 @@ export interface OrganizationRecord {
    * One that is neither here nor in a member's `entries` may be anybody's.
    */
   otherEntries?: readonly TraceEntries[]
+  /**
+   * Trace entries that may be anybody's: one with a lost parent, and that parent,
+   * which the record names and does not hold. While there is one, no member's
+   * count is certain.
+   */
+  ownerlessEntries?: readonly TraceEntries[]
   /**
    * What the reading could not settle about the record as a whole; null when
    * settled. `members`: the record does not say how its activity splits into
@@ -480,12 +488,29 @@ export interface OrganizationSpansOptions {
    * not their end, so the record gives them none.
    */
   running?: readonly string[]
+  /**
+   * Ids that spans name as their parent and that were never entries of this run,
+   * such as the request that started it. Any other parent that is not among the
+   * spans is taken for a lost entry of the run.
+   */
+  outside?: readonly string[]
 }
 
 /** The spans of one member, in start order, and the topmost span of each of its instances. */
 interface MemberSpans {
   roots: TraceAnalystSpan[]
   spans: TraceAnalystSpan[]
+  /** Ids of entries of its own that the capture names and does not hold. */
+  lost: readonly string[]
+}
+
+/** Ids that spans name as their parent and the capture does not hold. */
+function lostParents(
+  spans: readonly TraceAnalystSpan[],
+  held: { has(spanId: string): boolean },
+): string[] {
+  const named = spans.flatMap(({ parent_span_id: id }) => (id === null ? [] : [id]))
+  return [...new Set(named)].filter((id) => !held.has(id))
 }
 
 const inStartOrder = (spans: readonly TraceAnalystSpan[]): TraceAnalystSpan[] =>
@@ -508,8 +533,18 @@ export function organizationRecordFromSpans(
   spans: readonly TraceAnalystSpan[],
   options: OrganizationSpansOptions = {},
 ): OrganizationRecordOutcome {
+  const outside = new Set(options.outside)
+  const inside = spans.find((span) => outside.has(span.span_id))
+  if (inside !== undefined) {
+    return fail(`outside of ${runRecordId} names ${inside.span_id}, which is one of its spans`)
+  }
+  const recorded = spans.map((span) =>
+    span.parent_span_id !== null && outside.has(span.parent_span_id)
+      ? { ...span, parent_span_id: null }
+      : span,
+  )
   const byTrace = new Map<string, TraceAnalystSpan[]>()
-  for (const span of spans) {
+  for (const span of recorded) {
     const rows = byTrace.get(span.trace_id)
     if (rows === undefined) byTrace.set(span.trace_id, [span])
     else rows.push(span)
@@ -523,7 +558,7 @@ export function organizationRecordFromSpans(
       `spans of ${runRecordId} come from ${byTrace.size} traces; a record reads one, unless startedBy says which trace started which`,
     )
   }
-  return recordFromTrace(runRecordId, spans, running)
+  return recordFromTrace(runRecordId, recorded, running)
 }
 
 /** A team recorded as one trace per agent. */
@@ -549,8 +584,11 @@ function recordFromTraces(
       return fail(`duplicate span ids in trace ${traceId} of ${runRecordId}`)
     }
     const top = ordered.find((span) => span.parent_span_id === null) ?? ordered[0]!
-    drafts.set(traceId, { roots: [top], spans: ordered })
     const parent = startedBy[traceId]!
+    // The first entry of a started agent can name the one that started it, in the other trace.
+    const starter = parent === null ? [] : (byTrace.get(parent) ?? [])
+    const held = new Set([...spans, ...starter].map((span) => span.span_id))
+    drafts.set(traceId, { roots: [top], spans: ordered, lost: lostParents(spans, held) })
     parents.set(
       traceId,
       parent === null || byTrace.has(parent)
@@ -620,12 +658,15 @@ function recordFromTrace(
   const drafts = new Map<string, MemberSpans>()
   const ownerOf = new Map<string, string>()
   const nobodys: string[] = []
+  // A lost entry may be the work of any member: nothing here says who it was.
+  const ownerless = lostParents(spans, byId)
   let unownedTokenSpans = 0
   for (const span of inStartOrder(spans)) {
     const holder = holderOf(span)
     if (holder === null) {
       // With a gap above it, the capture does not say whose it is.
-      if (taggedAbove(span) === null) nobodys.push(span.span_id)
+      const unplaced = taggedAbove(span) === null ? nobodys : ownerless
+      unplaced.push(span.span_id)
       if (
         firstNumberAttr(span.attributes, LLM_INPUT_TOKEN_ATTR_KEYS) !== null ||
         firstNumberAttr(span.attributes, LLM_OUTPUT_TOKEN_ATTR_KEYS) !== null
@@ -636,7 +677,7 @@ function recordFromTrace(
     }
     const root = rootOf(holder)
     const id = memberIdOf(root)
-    const draft = drafts.get(id) ?? { roots: [], spans: [] }
+    const draft = drafts.get(id) ?? { roots: [], spans: [], lost: [] }
     drafts.set(id, draft)
     if (!draft.roots.includes(root)) draft.roots.push(root)
     draft.spans.push(span)
@@ -673,9 +714,12 @@ function recordFromTrace(
         ? null
         : `${unownedTokenSpans} spans report tokens that the capture places under no agent`,
   }
-  const otherEntries =
-    nobodys.length === 0 ? [] : [{ trace_id: spans[0]!.trace_id, span_ids: nobodys }]
-  return recordFromMembers(runRecordId, spans, drafts, parents, running, caveats, otherEntries)
+  const entriesOf = (span_ids: readonly string[]): TraceEntries[] =>
+    span_ids.length === 0 ? [] : [{ trace_id: spans[0]!.trace_id, span_ids }]
+  return recordFromMembers(runRecordId, spans, drafts, parents, running, caveats, {
+    nobodys: entriesOf(nobodys),
+    ownerless: entriesOf(ownerless),
+  })
 }
 
 function recordFromMembers(
@@ -685,7 +729,10 @@ function recordFromMembers(
   parents: ReadonlyMap<string, Measured<string | null>>,
   running: ReadonlySet<string>,
   caveats: OrganizationRecord['caveats'],
-  otherEntries: readonly TraceEntries[] = [],
+  unowned: { nobodys: readonly TraceEntries[]; ownerless: readonly TraceEntries[] } = {
+    nobodys: [],
+    ownerless: [],
+  },
 ): OrganizationRecordOutcome {
   const strangers = [...running].filter((id) => !drafts.has(id))
   if (strangers.length > 0) {
@@ -700,8 +747,22 @@ function recordFromMembers(
       typeof parent === 'string' && traceOf(id) !== traceOf(parent) ? [parent] : [],
     ),
   )
+  const { nobodys, ownerless } = unowned
+  const coverage = new RecordCoverage({
+    members: [...drafts.keys()],
+    missing: new Map(
+      [...drafts].flatMap(([id, { lost }]) => {
+        const entries = lost.map((spanId) => `entry ${spanId} of trace ${traceOf(id)}`)
+        const reason = missingFrom('the capture', entries)
+        return reason === null ? [] : [[id, reason] as const]
+      }),
+    ),
+    elsewhere: null,
+    ownerless: ownerless.reduce((sum, { span_ids }) => sum + span_ids!.length, 0),
+  })
   const members = [...drafts].map(([id, draft]): OrganizationMember => {
     const root = draft.roots[0]!
+    const uncounted = coverage.whyNot({ about: [id], read: [id] })
     const measured = summarizeExecutionMeasurements(
       draft.spans.map((span) => ({
         id: span.span_id,
@@ -759,8 +820,13 @@ function recordFromMembers(
           ? unavailable('no span of this member carries a conversation id')
           : [...conversations],
       output: unavailable('the span projection carries no reference to what a member delivered'),
-      toolCalls: toolCallsOf(draft.spans),
-      entries: [{ trace_id: root.trace_id, span_ids: draft.spans.map((span) => span.span_id) }],
+      toolCalls: uncounted === null ? toolCallsOf(draft.spans) : unavailable(uncounted),
+      entries: [
+        {
+          trace_id: root.trace_id,
+          span_ids: [...draft.spans.map((span) => span.span_id), ...draft.lost],
+        },
+      ],
     }
   })
   const instants = instantsOf(spans.flatMap((span) => [span.start_time, span.end_time]))
@@ -782,7 +848,8 @@ function recordFromMembers(
       deliveries: unavailable(`${noLinks}, so it cannot show a delivery between members`),
       reads: NO_STORED_READS,
       judges: members.filter((member) => member.role === 'judge').map((member) => member.id),
-      ...(otherEntries.length === 0 ? {} : { otherEntries }),
+      ...(nobodys.length === 0 ? {} : { otherEntries: nobodys }),
+      ...(ownerless.length === 0 ? {} : { ownerlessEntries: ownerless }),
       caveats,
     },
   }

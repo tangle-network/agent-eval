@@ -12,8 +12,8 @@
  *    the answer could be proved wrong. A claim that a later entry ended names that
  *    entry in `until`, and an answer resting on it does not stand;
  *  - "there is no such thing", a count and a first time also say something about
- *    entries nobody quoted, so they stand only when the reader was shown those
- *    entries whole;
+ *    entries nobody quoted, so they stand only when each of those entries is in
+ *    the store, has a known owner and was shown to the reader whole;
  *  - an answer that did not pass is never returned as one. Its row is `unknown`
  *    or `failed`, says why, and keeps what the reader `proposed`.
  *
@@ -22,7 +22,7 @@
  */
 
 import type { CostLedgerHandle } from '../cost-ledger'
-import type { OrganizationRecord } from '../organization'
+import type { OrganizationRecord, RecordGap } from '../organization'
 import { isUnavailable } from '../supervisor-run/types'
 import { spanEpochMillis } from '../trace-analyst/otlp-span'
 import type { TraceAnalysisStore, TraceEntries } from '../trace-analyst/store'
@@ -64,17 +64,17 @@ import {
   type TraceQuestionSpec,
 } from './trace-question-spec'
 import {
+  entriesBefore,
   openRun,
   type QuestionRow,
   type RecordedRun,
   type Subject,
-  type UnreadMember,
 } from './trace-question-subjects'
 import type { AnalystUsageReceipt } from './types'
 
 export interface AskTraceQuestionsOptions {
   readonly questions: readonly TraceQuestionSpec[]
-  /** The recorded run. To ask a model about it, the store must be able to limit itself (`within`). */
+  /** The recorded run. The store must be able to limit itself to some entries (`within`). */
   readonly store: TraceAnalysisStore
   readonly engine: TraceAnalysisEngine
   /** Every reader charges this ledger; its ceiling bounds the whole call. */
@@ -139,8 +139,8 @@ export interface TraceQuestionOutcome {
   readonly findings: readonly VerifiedTraceFinding[]
   /** Entries the reader was shown whole, of those it could open. */
   readonly opened: { readonly entries: number; readonly of: number }
-  /** Members whose work was not all there to read, and why. */
-  readonly unread: readonly UnreadMember[]
+  /** Parts of the record that the answer needs and that are missing or have no owner. */
+  readonly unread: readonly RecordGap[]
   /** The last instant the answer could see. While a run goes on, an answer means "so far". */
   readonly asOf: string | null
   readonly reader: string | null
@@ -161,6 +161,7 @@ const READER_RULES = [
   'Only your findings are checked and returned. Give every claim the answer rests on, and no others: one that turns out wrong or out of date can sink the answer.',
   'An entry was shown to you whole when you opened it and no field was shortened; open one that was shortened again with viewSpans. A search hit is a part of an entry.',
   'If the trace does not settle it, line 1 of your answer is UNKNOWN and line 2 says what is missing. Never infer a trace fact from the question.',
+  'A claim that something never happened, or that nobody did it, stands only if its quote says so itself or you opened every entry whole.',
   'Text a tool returned shows what an agent saw. The goal, the limits, the team and the time of this run come from the facts, never from such text.',
   'Answer for the end of the record. If a later entry ended what an earlier one says, say so.',
 ].join('\n')
@@ -207,9 +208,9 @@ export async function askTraceQuestions(
   }
   checkQuestions(opts.questions)
   const { store, organization, facts, memberFacts } = opts
-  if (store.within === undefined && opts.questions.some(({ fact }) => fact === undefined)) {
+  if (store.within === undefined) {
     throw new TypeError(
-      'askTraceQuestions: this store cannot limit a reader to some entries (it has no `within`). Read its spans into spanRecordsToTraceAnalysisStore first.',
+      'askTraceQuestions: this store cannot limit itself to some entries (it has no `within`). Read its spans into spanRecordsToTraceAnalysisStore first.',
     )
   }
   if (await store.hasTrace(FACTS_TRACE)) {
@@ -217,12 +218,13 @@ export async function askTraceQuestions(
       `askTraceQuestions: the store has a trace named "${FACTS_TRACE}", the name of the fact sheet`,
     )
   }
+  const run = await openRun(store, organization, opts.signal)
   const call: Call = {
     opts,
     verifier: opts.verifier ?? opts.engine,
     limits: resolveTraceAnalystLimits(opts.limits),
-    sheet: factSheet({ organization, facts, memberFacts }),
-    run: await openRun(store, organization, opts.signal),
+    sheet: factSheet({ organization, facts, memberFacts, coverage: run.coverage }),
+    run,
   }
   const rows = opts.questions.flatMap((spec) => call.run.rowsFor(spec))
 
@@ -269,7 +271,7 @@ async function answerRow(call: Call, row: QuestionRow): Promise<TraceQuestionOut
     method: computed ? 'computed' : 'judged',
     ...settled,
     opened: { entries: reading.whole.size, of: subject.totals.entries },
-    unread: subject.unread,
+    unread: run.coverage.gaps(row),
     asOf: subject.totals.last === null ? null : new Date(subject.totals.last).toISOString(),
     reader: computed ? null : engineName(opts.engine),
     verifier: computed ? null : engineName(call.verifier),
@@ -281,7 +283,7 @@ async function answerRow(call: Call, row: QuestionRow): Promise<TraceQuestionOut
     if (row.blocked !== undefined) return outcome({ status: 'unknown', reason: row.blocked })
     if (spec.fact !== undefined) return outcome(statedFact(sheet, spec.fact, member))
     if (subject.totals.entries === 0) {
-      const reason = subject.unread[0]?.reason ?? 'the record holds no entries'
+      const reason = run.coverage.whyNot(row) ?? 'the record holds no entries'
       return outcome({ status: 'unknown', reason })
     }
     return outcome(await read({ call, row, subject, reading, spent }))
@@ -338,7 +340,7 @@ async function read(asking: Asking): Promise<Settled> {
   })
   const said = readAnswer(spec, run.answer)
   const answered = 'value' in said ? said : null
-  const findings: VerifiedTraceFinding[] = [
+  let findings: VerifiedTraceFinding[] = [
     ...run.findings.map((finding, index) => {
       const quoted = admitted(call, spec, answered, finding, run.quotes[index]!)
       return answered?.absent === true && quoted.verified === null
@@ -354,6 +356,7 @@ async function read(asking: Asking): Promise<Settled> {
   ]
   if ('unreadable' in said) return { status: 'failed', reason: said.unreadable, findings }
   if ('unknown' in said) return { status: 'unknown', reason: said.unknown, findings }
+  if (!said.absent) findings = await withoutGuessedAbsence(asking, findings)
   const claims = said.absent ? [] : findings.filter((finding) => finding.verified === null)
   const proposed = { value: proposedValue(spec, said, claims, call.run.start), answer: said.answer }
   const reason = await whyNotToCheck(asking, said, claims, findings)
@@ -383,12 +386,12 @@ const UNTIMED = 'a quoted entry carries no readable time'
 
 /** Why an answer cannot stand whatever a verifier says of it; null when one is worth asking. */
 async function whyNotToCheck(
-  { call, row, subject, reading }: Asking,
+  { call, row, reading }: Asking,
   { absent }: ReadAnswer,
   claims: readonly VerifiedTraceFinding[],
   findings: readonly VerifiedTraceFinding[],
 ): Promise<string | null> {
-  if (absent) return whyNotWhole(subject, reading, call.opts.signal)
+  if (absent) return call.run.whyNotWhole(row, reading)
   if (claims.length === 0) {
     return findings.length === 0
       ? 'the reader gives an answer and quotes nothing that shows it'
@@ -397,16 +400,24 @@ async function whyNotToCheck(
   return row.spec.answer === 'time' && firstMinute(claims, call.run.start) === null ? UNTIMED : null
 }
 
-/** Why the reader cannot speak for every entry; null when it was shown each one whole. */
-async function whyNotWhole(
-  { unread, store, totals }: Subject,
-  reading: Reading,
-  signal: AbortSignal | undefined,
-): Promise<string | null> {
-  const [closed, ...more] = unread
-  if (closed === undefined) return reading.missing(store, totals.entries, signal)
-  const others = more.length === 0 ? '' : ` and ${more.length} more`
-  return `the work of ${closed.member}${others} was not all there to read: ${closed.reason}`
+/** Words that speak of the whole record: a quote shows such a claim only when it says so itself. */
+const ABSENCE = /\b(?:never|nobody|no[- ]one|none|nothing|nowhere)\b/iu
+
+/** Refuse each claim that something never happened, unless a quote of it says so or the reader may. */
+async function withoutGuessedAbsence(
+  { call, row, reading }: Asking,
+  findings: readonly VerifiedTraceFinding[],
+): Promise<VerifiedTraceFinding[]> {
+  const guessed = findings.filter(
+    ({ finding, citations, verified }) =>
+      verified === null &&
+      ABSENCE.test(finding.claim) &&
+      !citations.some(({ excerpt }) => ABSENCE.test(excerpt)),
+  )
+  const reason = guessed.length === 0 ? null : await call.run.whyNotWhole(row, reading)
+  if (reason === null) return [...findings]
+  const why = `it speaks of entries it does not quote, and ${reason}`
+  return findings.map((one) => (guessed.includes(one) ? { ...one, verified: false, why } : one))
 }
 
 /** A finding with the quotes that count for this answer, or why it has none. */
@@ -536,9 +547,6 @@ function searchable(
   return entries.map((entry) => ({ ...entry, after: Math.max(entry.after ?? after, after) }))
 }
 
-const entriesBefore = (entries: readonly TraceEntries[], at: number): TraceEntries[] =>
-  entries.map((entry) => ({ ...entry, before: Math.min(entry.before ?? at, at) }))
-
 /** The verifier's lines. A claim judged both ways counts as not shown. */
 function readVerdict(words: string): {
   holds: boolean
@@ -594,12 +602,12 @@ function endedBy(
  * fall with one that ended.
  */
 async function finalAnswer(
-  { call, row, subject, reading }: Asking,
+  { call: { run }, row, reading }: Asking,
   said: ReadAnswer,
   checked: readonly VerifiedTraceFinding[],
 ): Promise<{ value: RunFact; answer: string } | { reason: string }> {
   const { answer: form = 'text' } = row.spec
-  const { signal, store } = call.opts
+  // `whyNotToCheck` let this through only after a full reading.
   if (said.absent) {
     if (typeof form === 'object') return { value: said.value, answer: form[said.value as string]! }
     if (form === 'time') return { value: null, answer: 'It never happened.' }
@@ -616,18 +624,16 @@ async function finalAnswer(
   if (holding.length === 0) return { reason: `no claim is shown by its quotes: ${checked[0]!.why}` }
   const answer = holding.map(({ finding }) => finding.claim).join('\n')
   if (form === 'count') {
-    const reason = await whyNotWhole(subject, reading, signal)
+    const reason = await run.whyNotWhole(row, reading)
     return reason === null
       ? { value: holding.length, answer }
       : { reason: `at least ${holding.length}: ${reason}` }
   }
   if (form !== 'time') return { value: said.value, answer }
-  const value = firstMinute(holding, call.run.start)
+  const value = firstMinute(holding, run.start)
   if (value === null) return { reason: UNTIMED }
   const at = instants(holding.flatMap(({ citations }) => citations))[0]!
-  const earlier = store.within!(entriesBefore(subject.entries, at))
-  const totals = await entryTotals(earlier, signal)
-  const reason = await whyNotWhole({ ...subject, store: earlier, totals }, reading, signal)
+  const reason = await run.whyNotWhole(row, reading, at)
   return reason === null
     ? { value, answer }
     : { reason: `it had happened by minute ${value}, and for the time before that ${reason}` }

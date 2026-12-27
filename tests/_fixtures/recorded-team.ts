@@ -220,6 +220,11 @@ export const QUESTIONS: Record<string, TraceQuestionSpec> = Object.fromEntries(
       absence: null,
     },
     { id: 'review-outcome', question: 'How did the review end?' },
+    {
+      id: 'approved',
+      question: 'Did the scheduler approve the plan?',
+      answer: { yes: 'It approved the plan', no: 'No approval is recorded' },
+    },
     { id: 'plan-agreed', question: 'When was the plan first agreed?', answer: 'time' },
   ].map((spec) => [spec.id, spec as TraceQuestionSpec]),
 )

@@ -302,6 +302,8 @@ export class Reading {
   readonly shown = new EntrySet()
   /** Entries that did not fit in one result. */
   private readonly long = new EntrySet()
+  /** Entries that an entry it was shown names as its parent. */
+  private readonly parents = new EntrySet()
 
   constructor(private readonly maxOutputChars: number) {}
 
@@ -343,6 +345,7 @@ export class Reading {
       const head = { ...span, attributes: field === undefined ? {} : { [field]: '' } }
       if (reached || (index === 0 && start + JSON.stringify(head).length < kept)) {
         this.shown.add(traceId, span.span_id)
+        if (span.parent_span_id !== null) this.parents.add(traceId, span.parent_span_id)
       }
       const shortened = Object.values(span.attributes).some(
         (value) => typeof value === 'string' && CUT_ATTRIBUTE.test(value),
@@ -350,6 +353,28 @@ export class Reading {
       if (reached && !shortened) this.whole.add(traceId, span.span_id)
       else if (shortened || length > kept) this.long.add(traceId, span.span_id)
     }
+  }
+
+  /**
+   * Entries that one it was shown names as its parent, and that no trace of the
+   * store holds: the first entry of a started agent can name one in another trace.
+   */
+  async lostParents(
+    store: TraceAnalysisStore,
+    traces: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<EntrySet> {
+    let lost = this.parents.without(await this.parents.heldBy(store, signal))
+    for (const other of traces) {
+      if (lost.size === 0) break
+      const there = new EntrySet()
+      for (const [, id] of lost) there.add(other, id)
+      const held = await there.heldBy(store, signal)
+      const left = new EntrySet()
+      for (const [traceId, id] of lost) if (!held.has(other, id)) left.add(traceId, id)
+      lost = left
+    }
+    return lost
   }
 
   /** Why the `entries` of a store do not all count as read; null when each was shown whole. */

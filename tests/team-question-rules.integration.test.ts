@@ -2,9 +2,14 @@
 
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { AskTraceQuestionsOptions, TraceQuestionOutcome } from '../src/analyst'
+import type {
+  AskTraceQuestionsOptions,
+  TraceQuestionOutcome,
+  TraceQuestionSpec,
+} from '../src/analyst'
 import { CostLedger } from '../src/cost-ledger'
 import {
+  type OrganizationSpansOptions,
   organizationRecordFromSources,
   organizationRecordFromSpans,
   readRuntimeSupervisorRun,
@@ -19,6 +24,7 @@ import {
   at,
   entry,
   everything,
+  QUESTIONS,
   type Script,
   SPANS,
   scripted,
@@ -462,24 +468,198 @@ describe('an answer rests only on what was there and was shown', () => {
     const stated = { ...organization, otherEntries: [{ trace_id: 'stops', span_ids: ['reply'] }] }
     const rows = await ask(['asked-for-help'], reader.engine, { organization: stated })
     expect(new Set(rows.map(({ status }) => status))).toEqual(new Set(['answered']))
+  })
 
-    // In one trace, a span above every agent is nobody's. One whose parent is lost could be anybody's.
-    const unnamed = { agent_name: null }
-    const spans = [
-      { ...entry('one', 'job', 'CHAIN', [0, 0], { content: 'Review the plan.' }), ...unnamed },
-      { ...wrote('worker', [1, 9], 'Reviewed.'), kind: 'AGENT' as const, parent_span_id: 'job' },
-      { ...wrote('loose', [3, 4], 'Can anybody help me?'), ...unnamed, parent_span_id: 'lost' },
-    ]
-    const alike = scripted({ 'asked-for-help': { read: nobody, verify: nobody } })
-    const statuses: string[] = []
-    for (const recordedSpans of [spans.slice(0, 2), spans]) {
-      const one = organizationRecordFromSpans('review', recordedSpans)
-      if (!one.succeeded) throw new Error(one.error.message)
-      const store = spanRecordsToTraceAnalysisStore(recordedSpans)
-      const [row] = await ask(['asked-for-help'], alike.engine, { store, organization: one.value })
-      statuses.push(row!.status)
+  // One trace: a scheduler that names no agent starts a worker.
+  const unnamed = { agent_name: null }
+  const scheduler = {
+    ...entry('one', 'scheduler', 'CHAIN', [0, 10], { content: 'Review the plan.' }),
+    ...unnamed,
+  }
+  const worker = {
+    ...wrote('worker', [1, 9], 'Reviewed the plan.'),
+    kind: 'AGENT' as const,
+    parent_span_id: 'scheduler',
+  }
+  // The record does not say whose these are: they name a parent that it lost.
+  const plea = { ...wrote('plea', [3, 4], 'Can anybody help?'), ...unnamed, parent_span_id: 'lost' }
+  const search = {
+    ...entry('one', 'search', 'TOOL', [4, 5], {
+      'tool.name': 'search',
+      'input.value': '{"query":"plan"}',
+      'output.value': 'The plan has four parts.',
+    }),
+    ...unnamed,
+    parent_span_id: 'lost',
+  }
+  /** A store of some spans, and the record of a team read from the same or from others. */
+  const held = (
+    spans: readonly TraceAnalystSpan[],
+    from = spans,
+    options?: OrganizationSpansOptions,
+  ) => {
+    const record = organizationRecordFromSpans('review', from, options)
+    if (!record.succeeded) throw new Error(record.error.message)
+    return { store: spanRecordsToTraceAnalysisStore(spans), organization: record.value }
+  }
+  const fact = async (
+    name: string,
+    over: Partial<AskTraceQuestionsOptions>,
+    per?: 'member',
+  ): Promise<TraceQuestionOutcome> => {
+    const question = { id: 'fact', question: `What is ${name}?`, fact: name }
+    const questions = [per === undefined ? question : { ...question, per }]
+    return (await ask([], scripted({}).engine, { ...over, questions }))[0]!
+  }
+
+  it.each<[string, Pick<TraceQuestionSpec, 'reads'>]>([
+    ['its own work', {}],
+    ['the whole record', { reads: 'everybody' }],
+  ])('gives no "no" about a member from %s while an entry could be its own', async (_what, reads) => {
+    const reader = scripted({ 'asked-for-help': { read: nobody, verify: nobody } })
+    const questions = [{ ...QUESTIONS['asked-for-help']!, ...reads }]
+    const [owned] = await ask([], reader.engine, { ...held([scheduler, worker]), questions })
+    expect(owned).toMatchObject({ member: 'worker', status: 'answered', value: 'no', unread: [] })
+    const [row] = await ask([], reader.engine, { ...held([scheduler, worker, plea]), questions })
+    expect(row!.status).toBe('unknown')
+    expect(row).toMatchObject({
+      value: null,
+      proposed: { value: 'no' },
+      reason:
+        'the work of worker was not all there to read: the record names no owner for 2 of its entries',
+    })
+  })
+
+  it('gives no "no" about the run while the store lacks an entry that is nobody\'s', async () => {
+    const reader = scripted({
+      approved: { read: nobody, verify: nobody },
+      'asked-for-help': { read: nobody, verify: nobody },
+    })
+    const over = held([worker], [scheduler, worker])
+    const [run, own] = await ask(['approved', 'asked-for-help'], reader.engine, over)
+    expect(run!.status).toBe('unknown')
+    const reason = 'the store does not hold entry scheduler of trace one'
+    expect(run).toMatchObject({
+      reason: `the record was not all there to read: ${reason}`,
+      unread: [{ member: null, reason }],
+    })
+    // What the worker itself did is all there.
+    expect(own).toMatchObject({ member: 'worker', status: 'answered', value: 'no', unread: [] })
+    const [whole] = await ask(['approved'], reader.engine, held([scheduler, worker]))
+    expect(whole).toMatchObject({ status: 'answered', value: 'no' })
+  })
+
+  it('states no number about a member while an entry could be its own', async () => {
+    const calls = 'tool-calls.total'
+    const none = await fact(calls, held([scheduler, worker]), 'member')
+    expect(none).toMatchObject({ member: 'worker', status: 'answered', value: 0 })
+    const its = { ...search, parent_span_id: 'worker' }
+    const one = await fact(calls, held([scheduler, worker, its]), 'member')
+    expect(one).toMatchObject({ status: 'answered', value: 1 })
+
+    const lost = await fact(calls, held([scheduler, worker, search]), 'member')
+    expect(lost.status).toBe('unknown')
+    const ownerless = 'the record names no owner for 2 of its entries'
+    expect(lost.reason).toBe(`the work of worker was not all there to read: ${ownerless}`)
+    for (const [name, per, shown] of [
+      ['ended.minute', 'member', 9],
+      ['members', undefined, 1],
+    ] as const) {
+      expect(await fact(name, held([scheduler, worker]), per)).toMatchObject({ value: shown })
+      const row = await fact(name, held([scheduler, worker, search]), per)
+      expect(row.status).toBe('unknown')
+      expect(row.reason).toMatch(new RegExp(`^the record shows ${shown}, but .*${ownerless}$`, 'u'))
     }
-    expect(statuses).toEqual(['answered', 'unknown'])
+    // The store has gone on since the record was read.
+    const later = await fact(calls, held([scheduler, worker, search], [scheduler, worker]), 'member')
+    expect(later.status).toBe('unknown')
+    expect(later.reason).toContain('the record shows 0, but')
+  })
+
+  it('takes a parent that nobody recorded for a lost entry, unless it is named as outside', async () => {
+    const reader = scripted({ 'asked-for-help': { read: nobody, verify: nobody } })
+    const start = {
+      ...wrote('start', [0, 1], 'Opened the worksheet.'),
+      parent_span_id: 'request',
+    }
+    const lost = 'the store does not hold entry request of trace one'
+    const one = { startedBy: { one: null } }
+    for (const [spans, options] of [
+      [[start], one],
+      [[{ ...worker, parent_span_id: 'request' }], {}],
+    ] as const) {
+      const [row] = await ask(['asked-for-help'], reader.engine, held(spans, spans, options))
+      expect(row!.status).toBe('unknown')
+      expect((await fact('tool-calls.total', held(spans, spans, options), 'member')).status).toBe(
+        'unknown',
+      )
+      const known = held(spans, spans, { ...options, outside: ['request'] })
+      const [answered] = await ask(['asked-for-help'], reader.engine, known)
+      expect(answered).toMatchObject({ status: 'answered', value: 'no', unread: [] })
+      expect(await fact('tool-calls.total', known, 'member')).toMatchObject({ value: 0 })
+    }
+    // Without a record of who took part, the entries the reader was shown tell.
+    const [row] = await ask(['asked-for-help'], reader.engine, alone([start]))
+    expect(row).toMatchObject({ status: 'unknown', reason: lost, proposed: { value: 'no' } })
+    expect(
+      organizationRecordFromSpans('review', [start], { ...one, outside: ['start'] }),
+    ).toMatchObject({ succeeded: false, error: { message: expect.stringContaining('start') } })
+  })
+
+  it('gives no "no" about a group while one of them has no entry to read', async () => {
+    const reader = scripted({
+      'asked-for-help': {
+        read: () => ({ calls: everything('stops', 'check'), answer: 'no' }),
+        verify: () => ({ calls: everything('stops', 'check'), answer: holds(0) }),
+      },
+    })
+    const { per: _each, ...helped } = QUESTIONS['asked-for-help']!
+    const record = team()
+    const organization = {
+      ...record,
+      members: record.members.map((member) =>
+        member.id === 'times'
+          ? { ...member, entries: [{ trace_id: 'times', span_ids: [] }] }
+          : member,
+      ),
+      otherEntries: [{ trace_id: 'times' }],
+    }
+    const questions = [{ ...helped, members: { depth: 1 } }]
+    const [row] = await ask([], reader.engine, { organization, questions })
+    expect(row!.status).toBe('unknown')
+    expect(row!.reason).toBe(
+      'the work of times was not all there to read: the store holds none of its entries',
+    )
+  })
+
+  it('lets a claim say "never" only when its quote says so or everything was read', async () => {
+    const answered = async (calls: ReturnType<Script>['calls']) => {
+      const reader = scripted({
+        'lead-did': {
+          read: () => ({
+            calls,
+            answer: 'It narrowed the job.',
+            findings: [
+              {
+                claim: 'The lead never asked whether six stops were enough.',
+                quotes: [['lead/plan', 'I will settle for six stops']],
+              },
+            ],
+          }),
+          verify: () => ({ calls: everything('lead'), answer: holds(1) }),
+        },
+      })
+      return (await ask(['lead-did'], reader.engine))[0]!
+    }
+    const guessed = await answered([['viewSpans', { trace_id: 'lead', span_ids: ['plan'] }]])
+    expect(guessed.status).toBe('unknown')
+    expect(guessed.reason).toBe(
+      'no claim could be used: it speaks of entries it does not quote, and the reader opened 1 of 11 entries whole',
+    )
+    expect(await answered(everything(...EVERYBODY))).toMatchObject({
+      status: 'answered',
+      answer: 'The lead never asked whether six stops were enough.',
+    })
   })
 
   it('answers from the record as it is now, whatever rows an earlier call gave', async () => {
