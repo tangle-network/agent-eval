@@ -125,6 +125,10 @@ function readOtlpStatus(raw: Record<string, unknown>): {
  * Flatten OTLP `attributes` + `resource.attributes` into a single
  * dotted-key map. Span attributes override resource attributes when keys
  * overlap. Nested objects/arrays are preserved as-is.
+ *
+ * `span.events` holds what was recorded inside the span, such as the messages
+ * of a conversation. Without it a span would look whole to a reader who was
+ * never shown them.
  */
 export function extractOtlpAttributes(raw: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -143,6 +147,7 @@ export function extractOtlpAttributes(raw: Record<string, unknown>): Record<stri
       out[k] = v
     }
   }
+  if (Array.isArray(raw.events) && raw.events.length > 0) out['span.events'] = raw.events
   return out
 }
 

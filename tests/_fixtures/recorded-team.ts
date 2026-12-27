@@ -213,6 +213,14 @@ export const QUESTIONS: Record<string, TraceQuestionSpec> = Object.fromEntries(
     { id: 'who-wrote', question: 'Which words are recorded, and whose are they?' },
     { id: 'searches', question: 'Which searches were made?', answer: 'count' },
     { id: 'ended', question: 'When did this agent stop?', fact: 'ended.minute', per: 'member' },
+    {
+      id: 'review-open',
+      question: 'Is the review still open?',
+      answer: { yes: 'It is open', no: 'It was closed' },
+      absence: null,
+    },
+    { id: 'review-outcome', question: 'How did the review end?' },
+    { id: 'plan-agreed', question: 'When was the plan first agreed?', answer: 'time' },
   ].map((spec) => [spec.id, spec as TraceQuestionSpec]),
 )
 const asked = (id: string): string => QUESTIONS[id]!.question

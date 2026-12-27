@@ -2,16 +2,21 @@
 
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { TraceQuestionOutcome } from '../src/analyst'
+import type { AskTraceQuestionsOptions, TraceQuestionOutcome } from '../src/analyst'
 import { CostLedger } from '../src/cost-ledger'
 import {
   organizationRecordFromSources,
   organizationRecordFromSpans,
   readRuntimeSupervisorRun,
 } from '../src/supervisor-run'
-import { spanRecordsToTraceAnalysisStore, type TraceAnalystSpan } from '../src/traces'
+import {
+  otlpTextToTraceAnalysisStore,
+  spanRecordsToTraceAnalysisStore,
+  type TraceAnalystSpan,
+} from '../src/traces'
 import {
   ask,
+  at,
   entry,
   everything,
   type Script,
@@ -373,6 +378,287 @@ describe('what a reader has to have opened', () => {
       ['check', 'answered', 'no'],
     ])
     expect(rows[0]!.opened).toEqual({ entries: 12, of: 12 })
+  })
+})
+
+describe('an answer rests only on what was there and was shown', () => {
+  const wrote = (id: string, [from, to]: [number, number], words: string) =>
+    entry('one', id, 'LLM', [from, to], { 'output.value': words })
+  const isOpen: { claim: string; quotes: Array<[string, string]> } = {
+    claim: 'The review is open.',
+    quotes: [['one/open', 'The review is open']],
+  }
+  /** One agent's record as an exporter writes it, a line for each span. */
+  const exported = (lines: ReadonlyArray<Record<string, unknown>>) => ({
+    store: otlpTextToTraceAnalysisStore(
+      lines
+        .map((line) => ({ trace_id: 'one', status: { code: 'STATUS_CODE_OK' }, ...line }))
+        .map((line) => JSON.stringify(line))
+        .join('\n'),
+    ),
+    organization: undefined,
+  })
+  const nobody: Script = ({ verifying }) => ({
+    calls: everything('one'),
+    answer: verifying ? holds(0) : 'no',
+  })
+
+  it('gives no "no" about a member while the store lacks an entry of its own', async () => {
+    const spans = [
+      wrote('start', [0, 1], 'Opened the worksheet.'),
+      wrote('decision', [5, 6], 'Can anybody tell me whether to approve it?'),
+    ]
+    const record = organizationRecordFromSpans('review', spans, { startedBy: { one: null } })
+    if (!record.succeeded) throw new Error(record.error.message)
+    const store = spanRecordsToTraceAnalysisStore(spans.slice(0, 1))
+    const reader = scripted({ 'asked-for-help': { read: nobody, verify: nobody } })
+    const [entryGone] = await ask(['asked-for-help'], reader.engine, {
+      store,
+      organization: record.value,
+    })
+    expect(entryGone!.status).toBe('unknown')
+    const reason = 'the store does not hold entry decision of trace one'
+    expect(entryGone).toMatchObject({
+      reason: `the work of one was not all there to read: ${reason}`,
+      proposed: { value: 'no' },
+      unread: [{ member: 'one', reason }],
+    })
+    const [traceGone] = await ask(['asked-for-help'], reader.engine, {
+      store,
+      organization: {
+        ...record.value,
+        members: record.value.members.map((member) => ({
+          ...member,
+          entries: [{ trace_id: 'one' }, { trace_id: 'two' }],
+        })),
+      },
+    })
+    expect(traceGone).toMatchObject({
+      status: 'unknown',
+      reason: expect.stringContaining('the store does not hold trace two'),
+    })
+  })
+
+  it('gives no "no" about a member while an entry of the record has no owner', async () => {
+    const own: Script = ({ verifying, member }) => ({
+      calls: everything(member!),
+      answer: verifying ? holds(0) : 'no',
+    })
+    const reader = scripted({ 'asked-for-help': { read: own, verify: own } })
+    const record = team()
+    const organization = {
+      ...record,
+      members: record.members.map((member) =>
+        member.id === 'stops'
+          ? { ...member, entries: [{ trace_id: 'stops', span_ids: ['search-1', 'search-2'] }] }
+          : member,
+      ),
+    }
+    const unowned = (await ask(['asked-for-help'], reader.engine, { organization }))[1]!
+    expect(unowned.status).toBe('unknown')
+    expect(unowned.reason).toBe(
+      'the work of stops was not all there to read: the record names no owner for 1 of its entries',
+    )
+    const stated = { ...organization, otherEntries: [{ trace_id: 'stops', span_ids: ['reply'] }] }
+    const rows = await ask(['asked-for-help'], reader.engine, { organization: stated })
+    expect(new Set(rows.map(({ status }) => status))).toEqual(new Set(['answered']))
+
+    // In one trace, a span above every agent is nobody's. One whose parent is lost could be anybody's.
+    const unnamed = { agent_name: null }
+    const spans = [
+      { ...entry('one', 'job', 'CHAIN', [0, 0], { content: 'Review the plan.' }), ...unnamed },
+      { ...wrote('worker', [1, 9], 'Reviewed.'), kind: 'AGENT' as const, parent_span_id: 'job' },
+      { ...wrote('loose', [3, 4], 'Can anybody help me?'), ...unnamed, parent_span_id: 'lost' },
+    ]
+    const alike = scripted({ 'asked-for-help': { read: nobody, verify: nobody } })
+    const statuses: string[] = []
+    for (const recordedSpans of [spans.slice(0, 2), spans]) {
+      const one = organizationRecordFromSpans('review', recordedSpans)
+      if (!one.succeeded) throw new Error(one.error.message)
+      const store = spanRecordsToTraceAnalysisStore(recordedSpans)
+      const [row] = await ask(['asked-for-help'], alike.engine, { store, organization: one.value })
+      statuses.push(row!.status)
+    }
+    expect(statuses).toEqual(['answered', 'unknown'])
+  })
+
+  it('answers from the record as it is now, whatever rows an earlier call gave', async () => {
+    const outcome = (id: string, words: string, previous?: readonly TraceQuestionOutcome[]) => {
+      const reader = scripted({
+        'review-outcome': {
+          read: () => ({
+            calls: everything('one'),
+            answer: words,
+            findings: [{ claim: words, quotes: [[`one/${id}`, words]] }],
+          }),
+          verify: () => ({ calls: everything('one'), answer: holds(1) }),
+        },
+      })
+      const spans = [wrote(id, [0, 1], words)]
+      return ask(['review-outcome'], reader.engine, {
+        ...alone(spans),
+        ...(previous === undefined ? {} : { previous }),
+      } as Partial<AskTraceQuestionsOptions>)
+    }
+    // The same trace, times and size, with another entry that says the opposite.
+    const before = await outcome('old', 'The review was approved.')
+    expect(before).toMatchObject([{ status: 'answered', answer: 'The review was approved.' }])
+    const [after] = await outcome('new', 'The review was rejected.', before)
+    expect(after!.answer).toBe('The review was rejected.')
+    expect(after!.findings).toMatchObject([{ citations: [{ uri: 'trace://one/span/new' }] }])
+  })
+
+  it.each<[string, ReturnType<Script>['calls'][number]]>([
+    ['a search hit', ['searchTrace', { trace_id: 'one', regex_pattern: 'review' }]],
+    ['an entry', ['viewSpans', { trace_id: 'one', span_ids: ['notes', 'closed'] }]],
+  ])('does not count %s the second reader looked for and was cut off', async (_what, call) => {
+    const early = Array.from({ length: 12 }, (_, index) =>
+      wrote(
+        `early-${index}`,
+        [index, index + 1],
+        `The review is being prepared. ${'Nothing is settled yet. '.repeat(40)}`,
+      ),
+    )
+    const spans = [
+      ...early,
+      wrote('notes', [13, 14], 'x'.repeat(9_350)),
+      wrote('open', [20, 21], 'The review is open.'),
+      wrote('closed', [30, 31], 'The review is closed.'),
+    ]
+    const reader = scripted({
+      'review-open': {
+        read: () => ({
+          calls: [['viewSpans', { trace_id: 'one', span_ids: ['open'] }]],
+          answer: 'yes',
+          findings: [isOpen],
+        }),
+        verify: () => ({ calls: [call], answer: holds(1) }),
+      },
+    })
+    const [row] = await ask(['review-open'], reader.engine, alone(spans))
+    // The store returned the later entry; the engine kept only the beginning of that result.
+    expect(reader.shownTo('verify:review-open')).not.toContain('The review is closed')
+    expect(row!.status).toBe('failed')
+    expect(row!.reason).toContain('did not look where the answer could be proved wrong')
+  })
+
+  it('gives no first time while the entry it quotes was not read whole', async () => {
+    const asked = JSON.stringify([{ role: 'user', content: 'We agreed the plan this morning.' }])
+    const spans = [
+      wrote('job', [0, 1], 'Starting.'),
+      entry('one', 'talk', 'LLM', [10, 20], {
+        'input.value': asked,
+        'output.value': 'We have now agreed the plan.',
+      }),
+    ]
+    const job = { trace_id: 'one', span_ids: ['job'] }
+    const reader = scripted({
+      'plan-agreed': {
+        read: () => ({
+          calls: [
+            ['viewSpans', job],
+            ['searchTrace', { trace_id: 'one', regex_pattern: 'now agreed' }],
+          ],
+          answer: 'FOUND',
+          findings: [{ claim: 'It was agreed.', quotes: [['one/talk', 'now agreed the plan']] }],
+        }),
+        verify: () => ({ calls: [['viewSpans', job]], answer: holds(1) }),
+      },
+    })
+    const [row] = await ask(['plan-agreed'], reader.engine, alone(spans))
+    expect(row!.status).toBe('unknown')
+    expect(row!.reason).toBe(
+      'it had happened by minute 20, and for the time before that the reader opened 1 of 2 entries whole',
+    )
+  })
+
+  it('keeps an objection from an entry whose time was not recorded', async () => {
+    const reader = scripted({
+      'review-open': {
+        read: () => ({
+          calls: [['viewSpans', { trace_id: 'one', span_ids: ['open'] }]],
+          answer: 'yes',
+          findings: [isOpen],
+        }),
+        verify: () => ({
+          calls: [['searchTrace', { trace_id: 'one', regex_pattern: 'The review is' }]],
+          answer: holds(1),
+          findings: [
+            {
+              claim: 'It was closed.',
+              subject: 'claim-1',
+              quotes: [['one/closed', 'The review is closed']],
+            },
+          ],
+        }),
+      },
+    })
+    const [row] = await ask(
+      ['review-open'],
+      reader.engine,
+      exported([
+        {
+          span_id: 'open',
+          name: 'chat',
+          start_time: at(1),
+          end_time: at(2),
+          attributes: { 'output.value': 'The review is open.' },
+        },
+        // No time on the line that says the opposite.
+        {
+          span_id: 'closed',
+          name: 'chat',
+          attributes: { 'output.value': 'The review is closed.' },
+        },
+      ]),
+    )
+    expect(row!.status).toBe('unknown')
+    expect(row!.reason).toContain('trace://one/span/closed ended it')
+  })
+
+  it('shows a reader what was recorded inside a span as its events', async () => {
+    const words = 'Can anybody tell me where the return times are?'
+    const asks: Script = ({ verifying }) => ({
+      calls: everything('one'),
+      answer: verifying ? holds(1) : 'yes',
+      findings: verifying ? [] : [{ claim: 'It asked for help.', quotes: [['one/chat', words]] }],
+    })
+    const reader = scripted({ 'asked-for-help': { read: asks, verify: asks } })
+    const [row] = await ask(
+      ['asked-for-help'],
+      reader.engine,
+      exported([
+        {
+          span_id: 'chat',
+          name: 'chat',
+          start_time: at(1),
+          end_time: at(2),
+          attributes: { 'openinference.span.kind': 'LLM' },
+          events: [{ name: 'gen_ai.choice', attributes: { content: words } }],
+        },
+      ]),
+    )
+    expect(reader.shownTo('read:asked-for-help')).toContain(words)
+    expect(row).toMatchObject({
+      status: 'answered',
+      value: 'yes',
+      findings: [{ citations: [{ uri: 'trace://one/span/chat', source: 'unclear' }] }],
+    })
+  })
+
+  it('cites a fact whole, since a caller cannot open the fact sheet', async () => {
+    const reader = scripted({
+      limit: {
+        read: () => ({
+          calls: [['viewTrace', { trace_id: 'facts' }]],
+          answer: 'It had 60 minutes.',
+          findings: [{ claim: 'The limit was 60 minutes.', quotes: [['facts/run', 'given = 60']] }],
+        }),
+        verify: () => ({ calls: [], answer: holds(1) }),
+      },
+    })
+    const [row] = await ask(['limit'], reader.engine, { facts: { 'minutes-given': 60 } })
+    expect(row!.findings[0]!.citations[0]!.excerpt).toBe('run: minutes-given = 60')
   })
 })
 

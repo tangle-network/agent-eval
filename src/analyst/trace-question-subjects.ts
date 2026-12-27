@@ -5,9 +5,10 @@ import { selectMembers } from '../organization/invariants'
 import { isUnavailable } from '../supervisor-run/types'
 import type { TraceAnalysisStore, TraceEntries } from '../trace-analyst/store'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
-import { type EntryTotals, entryTotals } from './trace-question-evidence'
+import { EntrySet, type EntryTotals, entryTotals } from './trace-question-evidence'
 import type { TraceQuestionSpec } from './trace-question-spec'
 
+/** A member whose work was not all there to read, and why. */
 export interface UnreadMember {
   readonly member: string
   readonly reason: string
@@ -51,7 +52,7 @@ export async function openRun(
   const members = organization?.members ?? []
   const tree = organization === undefined ? null : organizationTree(organization)
   const totals = await entryTotals(store, signal)
-  const recorded = new Set(totals.traces.map((trace) => trace.id))
+  const recorded = new Set(totals.traces)
 
   const ownerOfTrace = new Map<string, string>()
   const ownerOfEntry = new Map<string, string>()
@@ -61,18 +62,28 @@ export async function openRun(
       else for (const span of span_ids) ownerOfEntry.set(JSON.stringify([trace_id, span]), id)
     }
   }
-  const unread = members.flatMap(({ id, entries }): UnreadMember[] => {
-    if (isUnavailable(entries)) return [{ member: id, reason: entries.unavailable }]
-    return entries.some((entry) => recorded.has(entry.trace_id))
-      ? []
-      : [{ member: id, reason: 'the store holds none of its entries' }]
-  })
+  const unread: UnreadMember[] = []
+  for (const { id, entries } of members) {
+    const reason = isUnavailable(entries)
+      ? entries.unavailable
+      : await notHeld(entries, store, recorded, signal)
+    if (reason !== null) unread.push({ member: id, reason })
+  }
   const whole: Subject = {
-    entries: totals.traces.map((trace) => ({ trace_id: trace.id })),
+    entries: totals.traces.map((trace_id) => ({ trace_id })),
     store,
     totals,
     unread,
   }
+  // An entry with no stated owner could be the work of any member asked about.
+  const stated = [
+    ...members.flatMap(({ entries }) => (isUnavailable(entries) ? [] : entries)),
+    ...(organization?.otherEntries ?? []),
+  ]
+  const ownerless =
+    store.within === undefined
+      ? 0
+      : totals.entries - (await entryTotals(store.within(stated), signal)).entries
   const open = async (ids: readonly string[]): Promise<Subject> => {
     const entries = ids.flatMap((id) => {
       const own = tree!.byId.get(id)!.entries
@@ -83,7 +94,12 @@ export async function openRun(
       entries,
       store: limited,
       totals: await entryTotals(limited, signal),
-      unread: unread.filter(({ member }) => ids.includes(member)),
+      unread: ids.flatMap((member): UnreadMember[] => {
+        const known = unread.find((one) => one.member === member)
+        if (known !== undefined) return [known]
+        const reason = `the record names no owner for ${ownerless} of its entries`
+        return ownerless === 0 ? [] : [{ member, reason }]
+      }),
     }
   }
   const opened = new Map<string, Promise<Subject>>()
@@ -124,4 +140,31 @@ export async function openRun(
       return subject
     },
   }
+}
+
+/** Which of a member's entries the store does not hold; null when it holds them all. */
+async function notHeld(
+  entries: readonly TraceEntries[],
+  store: TraceAnalysisStore,
+  traces: ReadonlySet<string>,
+  signal: AbortSignal | undefined,
+): Promise<string | null> {
+  const named = new EntrySet()
+  for (const { trace_id, span_ids } of entries) {
+    for (const id of span_ids ?? []) named.add(trace_id, id)
+  }
+  const missing = [
+    ...entries
+      .filter(({ trace_id, span_ids }) => span_ids === undefined && !traces.has(trace_id))
+      .map(({ trace_id }) => `trace ${trace_id}`),
+    ...[...named.without(await named.heldBy(store, signal))].map(
+      ([traceId, id]) => `entry ${id} of trace ${traceId}`,
+    ),
+  ]
+  if (!entries.some(({ trace_id }) => traces.has(trace_id))) {
+    return 'the store holds none of its entries'
+  }
+  const [first, ...more] = missing
+  if (first === undefined) return null
+  return `the store does not hold ${first}${more.length === 0 ? '' : ` and ${more.length} more`}`
 }

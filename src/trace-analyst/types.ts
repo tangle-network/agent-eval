@@ -43,7 +43,8 @@ export interface TraceAnalystSpan {
   model_name: string | null
   tool_name: string | null
   /** Raw JSON-serialisable attribute map. May contain large strings;
-   *  callers must respect the per-attribute byte cap. */
+   *  callers must respect the per-attribute byte cap. A line's own events are
+   *  in `span.events`. */
   attributes: Record<string, unknown>
 }
 

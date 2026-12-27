@@ -10,7 +10,10 @@ export interface TraceAnalystLimits {
   maxLlmCalls: number
   /** Maximum trace-store reads. */
   maxToolCalls: number
-  /** Maximum controller output retained between iterations. A longer entry is never shown whole. */
+  /**
+   * Maximum controller output retained between iterations. A longer entry is never shown whole:
+   * of a longer tool result an engine keeps the beginning.
+   */
   maxOutputChars: number
 }
 
@@ -19,6 +22,22 @@ const DEFAULT_TRACE_ANALYST_LIMITS: Readonly<TraceAnalystLimits> = {
   maxLlmCalls: 8,
   maxToolCalls: 48,
   maxOutputChars: 10_000,
+}
+
+/** Ends a tool result that was cut. */
+const CUT_NOTICE = '\n…[truncated to the analyst maxOutputChars budget]'
+
+/**
+ * A tool result as a model gets it, and how many of its own characters are in that. An engine that
+ * puts results into a conversation cuts them here, and what a reader was shown is told from here.
+ */
+export function cutToolResult(
+  text: string,
+  maxOutputChars: number,
+): { text: string; kept: number } {
+  if (text.length <= maxOutputChars) return { text, kept: text.length }
+  const kept = Math.max(0, maxOutputChars - CUT_NOTICE.length)
+  return { text: `${text.slice(0, kept)}${CUT_NOTICE}`, kept }
 }
 
 /**

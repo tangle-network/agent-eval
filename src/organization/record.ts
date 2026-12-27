@@ -141,6 +141,11 @@ export interface OrganizationRecord {
   /** Members the source marks as judges of the run's work. */
   judges: Measured<readonly string[]>
   /**
+   * Trace entries that are no member's work, such as a span above every agent.
+   * One that is neither here nor in a member's `entries` may be anybody's.
+   */
+  otherEntries?: readonly TraceEntries[]
+  /**
    * What the reading could not settle about the record as a whole; null when
    * settled. `members`: the record does not say how its activity splits into
    * members, so every feature that depends on the split is unavailable.
@@ -614,10 +619,13 @@ function recordFromTrace(
 
   const drafts = new Map<string, MemberSpans>()
   const ownerOf = new Map<string, string>()
+  const nobodys: string[] = []
   let unownedTokenSpans = 0
   for (const span of inStartOrder(spans)) {
     const holder = holderOf(span)
     if (holder === null) {
+      // With a gap above it, the capture does not say whose it is.
+      if (taggedAbove(span) === null) nobodys.push(span.span_id)
       if (
         firstNumberAttr(span.attributes, LLM_INPUT_TOKEN_ATTR_KEYS) !== null ||
         firstNumberAttr(span.attributes, LLM_OUTPUT_TOKEN_ATTR_KEYS) !== null
@@ -655,7 +663,7 @@ function recordFromTrace(
     unsplit.set(key, (unsplit.get(key) ?? 0) + 1)
   }
   const ambiguous = [...unsplit.values()].filter((count) => count > 1)
-  return recordFromMembers(runRecordId, spans, drafts, parents, running, {
+  const caveats = {
     members:
       ambiguous.length === 0
         ? null
@@ -664,7 +672,10 @@ function recordFromTrace(
       unownedTokenSpans === 0
         ? null
         : `${unownedTokenSpans} spans report tokens that the capture places under no agent`,
-  })
+  }
+  const otherEntries =
+    nobodys.length === 0 ? [] : [{ trace_id: spans[0]!.trace_id, span_ids: nobodys }]
+  return recordFromMembers(runRecordId, spans, drafts, parents, running, caveats, otherEntries)
 }
 
 function recordFromMembers(
@@ -674,6 +685,7 @@ function recordFromMembers(
   parents: ReadonlyMap<string, Measured<string | null>>,
   running: ReadonlySet<string>,
   caveats: OrganizationRecord['caveats'],
+  otherEntries: readonly TraceEntries[] = [],
 ): OrganizationRecordOutcome {
   const strangers = [...running].filter((id) => !drafts.has(id))
   if (strangers.length > 0) {
@@ -770,6 +782,7 @@ function recordFromMembers(
       deliveries: unavailable(`${noLinks}, so it cannot show a delivery between members`),
       reads: NO_STORED_READS,
       judges: members.filter((member) => member.role === 'judge').map((member) => member.id),
+      ...(otherEntries.length === 0 ? {} : { otherEntries }),
       caveats,
     },
   }

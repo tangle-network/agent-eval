@@ -10,6 +10,7 @@ import { spanEpochMillis } from '../trace-analyst/otlp-span'
 import { TRACE_ANALYSIS_LIMITS, type TraceAnalysisStore } from '../trace-analyst/store'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
 import { contractSpanKind, spanArguments } from '../trace-contracts/spans'
+import { cutToolResult } from './engine'
 import { parseTraceSpanEvidenceUri } from './finding-signature'
 import { type LocatedQuote, viewWholeSpan } from './kind-factory'
 import { FACTS_TRACE } from './trace-question-facts'
@@ -33,7 +34,10 @@ export const SOURCE_MEANING: Readonly<Record<EvidenceSource | 'unclear', string>
 
 /** One quote that stands in the record word for word. Everything but the words is filled in by code. */
 export interface TraceCitation {
-  /** `trace://<trace id>/span/<entry id>`; the trace `facts` is the fact sheet. */
+  /**
+   * `trace://<trace id>/span/<entry id>`. The trace `facts` is the fact sheet, which only the readers
+   * can open: `excerpt` is then the whole fact, so there is nothing more to look up.
+   */
   readonly uri: string
   readonly excerpt: string
   /** `unclear` when the entry does not say whose words these are. */
@@ -148,7 +152,8 @@ export function citationOf(
 ): TraceCitation {
   if (span.trace_id === FACTS_TRACE) {
     const member = span.span_id.startsWith('member:') ? span.span_id.slice('member:'.length) : null
-    return { uri, excerpt, source: 'fact', member, at: null }
+    const whole = attributes.map((name) => span.attributes[name]).join('\n')
+    return { uri, excerpt: whole, source: 'fact', member, at: null }
   }
   const speakers = attributes.map((attribute) => speakerOf(span, attribute, excerpt))
   const source = first(speakers) ?? 'unclear'
@@ -181,31 +186,28 @@ function callOf(span: TraceAnalystSpan): string | null {
   return text.length <= CALL_CHARACTERS ? text : `${text.slice(0, CALL_CHARACTERS)}...`
 }
 
-/** What is in a store: its traces with their size and last instant. Compared to tell whether entries were added. */
+/** What is in a store. */
 export interface EntryTotals {
   entries: number
   /** The first and last recorded instants, in epoch milliseconds. */
   first: number | null
   last: number | null
-  traces: ReadonlyArray<{ id: string; entries: number; bytes: number; end: string }>
+  traces: readonly string[]
 }
 
 export async function entryTotals(
   store: TraceAnalysisStore,
   signal?: AbortSignal,
 ): Promise<EntryTotals> {
-  const traces: Array<EntryTotals['traces'][number]> = []
+  const traces: string[] = []
   const starts: number[] = []
   const ends: number[] = []
+  let entries = 0
   for (let more = true; more; ) {
     const page = await store.queryTraces({ limit: 200, offset: traces.length }, { signal })
     for (const trace of page.traces) {
-      traces.push({
-        id: trace.trace_id,
-        entries: trace.span_count,
-        bytes: trace.raw_jsonl_bytes,
-        end: trace.end_time,
-      })
+      traces.push(trace.trace_id)
+      entries += trace.span_count
       const [start, end] = [spanEpochMillis(trace.start_time), spanEpochMillis(trace.end_time)]
       if (start !== null) starts.push(start)
       if (end !== null) ends.push(end)
@@ -213,7 +215,7 @@ export async function entryTotals(
     more = page.has_more && page.traces.length > 0
   }
   return {
-    entries: traces.reduce((sum, trace) => sum + trace.entries, 0),
+    entries,
     first: starts.length === 0 ? null : starts.reduce((first, at) => Math.min(first, at)),
     last: ends.length === 0 ? null : ends.reduce((last, at) => Math.max(last, at)),
     traces,
@@ -243,7 +245,7 @@ export function withFacts(
 }
 
 const CUT_ATTRIBUTE = /\[trace-analyst truncated: original \d+ bytes\]$/u
-/** Characters a result holds besides its entries, or an engine's note that it cut the result. */
+/** Characters a result holds besides its one entry, with room to spare. */
 const RESULT_OVERHEAD = 200
 
 /** Entries by trace, each once. */
@@ -292,11 +294,11 @@ export class EntrySet {
   }
 }
 
-/** What a reader was shown, from the results its tools returned. */
+/** What a reader was shown: of the results its tools returned, the part that an engine keeps. */
 export class Reading {
-  /** Entries shown whole: no shortened field, inside the part of a result the engine keeps. */
+  /** Entries shown whole: every field, and none shortened. */
   readonly whole = new EntrySet()
-  /** Entries of which it was shown any part, a search hit included. */
+  /** Entries whose words it was shown: whole, in a search hit or a quote, or the beginning of a long one. */
   readonly shown = new EntrySet()
   /** Entries that did not fit in one result. */
   private readonly long = new EntrySet()
@@ -306,49 +308,58 @@ export class Reading {
   readonly add = (_tool: string, _input: unknown, result: unknown): void => {
     const read = result as {
       trace_id?: unknown
-      span_id?: unknown
-      status?: unknown
+      span_id?: string
+      text?: string
       spans?: readonly TraceAnalystSpan[]
       hits?: readonly { span_id: string }[]
       citations?: readonly { uri: string }[]
     } | null
     const traceId = read?.trace_id
     if (typeof traceId !== 'string' || traceId === FACTS_TRACE) return
-    for (const hit of read!.hits ?? []) this.shown.add(traceId, hit.span_id)
-    for (const { uri } of read!.citations ?? []) {
-      this.shown.add(traceId, parseTraceSpanEvidenceUri(uri)!.spanId)
+    const text = JSON.stringify(result)
+    const { kept } = cutToolResult(text, this.maxOutputChars)
+    let end = 0
+    // Where a part stands in the result. Parts come in order, so each is looked for after the last.
+    const place = (part: unknown): { start: number; length: number; reached: boolean } => {
+      const own = JSON.stringify(part)
+      const start = text.indexOf(own, end)
+      end = start + own.length
+      return { start, length: own.length, reached: start >= 0 && end <= kept }
     }
-    if (read!.status === 'available') this.shown.add(traceId, read!.span_id as string)
-    const kept =
-      JSON.stringify(result).length <= this.maxOutputChars
-        ? Number.POSITIVE_INFINITY
-        : this.maxOutputChars - RESULT_OVERHEAD
-    let characters = JSON.stringify({ trace_id: traceId, spans: [] }).length
-    for (const span of read!.spans ?? []) {
-      if (characters >= kept) return
-      this.shown.add(traceId, span.span_id)
-      const own = JSON.stringify(span).length + 1
-      characters += own
-      const cut = Object.values(span.attributes).some(
+    for (const hit of read!.hits ?? []) {
+      if (place(hit).reached) this.shown.add(traceId, hit.span_id)
+    }
+    for (const citation of read!.citations ?? []) {
+      const { spanId } = parseTraceSpanEvidenceUri(citation.uri)!
+      if (place(citation).reached) this.shown.add(traceId, spanId)
+    }
+    if (read!.text && place(read!.text).start + 1 < kept) this.shown.add(traceId, read!.span_id!)
+    for (const [index, span] of (read!.spans ?? []).entries()) {
+      const { start, length, reached } = place(span)
+      if (start >= kept) return
+      // A long entry counts by its beginning when nothing stood before it.
+      // One cut off behind others can still be opened alone.
+      const [field] = Object.keys(span.attributes)
+      const head = { ...span, attributes: field === undefined ? {} : { [field]: '' } }
+      if (reached || (index === 0 && start + JSON.stringify(head).length < kept)) {
+        this.shown.add(traceId, span.span_id)
+      }
+      const shortened = Object.values(span.attributes).some(
         (value) => typeof value === 'string' && CUT_ATTRIBUTE.test(value),
       )
-      if (!cut && characters <= kept) this.whole.add(traceId, span.span_id)
-      else if (cut || own > kept) this.long.add(traceId, span.span_id)
+      if (reached && !shortened) this.whole.add(traceId, span.span_id)
+      else if (shortened || length > kept) this.long.add(traceId, span.span_id)
     }
   }
 
-  /**
-   * Why the `entries` of a store do not all count as read; null when each was
-   * shown whole. An entry in `quoted` counts too: the answer speaks of it.
-   */
+  /** Why the `entries` of a store do not all count as read; null when each was shown whole. */
   async missing(
     store: TraceAnalysisStore,
     entries: number,
-    { quoted = new EntrySet(), signal }: { quoted?: EntrySet; signal?: AbortSignal } = {},
+    signal?: AbortSignal,
   ): Promise<string | null> {
     const whole = await this.whole.heldBy(store, signal)
-    const known = await quoted.without(this.whole).heldBy(store, signal)
-    if (whole.size + known.size >= entries) return null
+    if (whole.size >= entries) return null
     const opened = `the reader opened ${whole.size} of ${entries} entries whole`
     let longest = 0
     let tooLarge = 0

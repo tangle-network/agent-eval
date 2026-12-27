@@ -41,8 +41,6 @@ export interface FactSheet {
   print(member: string | null, everybody: boolean): string
   /** A fact, the text that states it, and where that text can be cited. */
   read(name: string, member: string | null): { value: Measured<RunFact>; uri: string; text: string }
-  /** Every fact in reach, for telling whether one changed. */
-  facts(member: string | null, everybody: boolean): Readonly<Record<string, RunFacts>>
 }
 
 /** The line that states a fact. A string is quoted, so its end is visible. */
@@ -214,8 +212,6 @@ export function factSheet({
           )
       return { value, uri: entryUri(entry), text: factText(subject, name, value) }
     },
-    facts: (member, everybody) =>
-      Object.fromEntries(reach(member, everybody).map((id) => [id, sheet.get(id)!.facts])),
   }
 }
 

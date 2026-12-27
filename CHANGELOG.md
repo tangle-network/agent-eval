@@ -4,6 +4,26 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## Unreleased
+
+`askTraceQuestions` now takes your own list of questions about a recorded run, of one agent or a team, and returns checked answers: [Ask questions of a recorded run](docs/team-questions.md).
+
+No real team has been measured with this feature yet. Long records will often return `unknown` for absence, counts and first times because those answers require complete coverage.
+
+**What to change when you upgrade**
+
+1. In `askTraceQuestions`, replace `context`: state exact values as `facts`, and put wording in the question's `instructions`.
+2. Drop `verify` and `minimumEvidenceCitations`. Every judged answer is checked, and one quote is enough.
+3. Read `reason` instead of `failure`, and handle the third status `unknown`.
+4. `finding.verifierAnswer` is gone, on supported findings too. `why` says why a claim was refused; there is no text for one that holds.
+5. `citations` are objects with a `uri`, not strings. `answer` is the claims that hold, one on each line, not the reader's prose.
+6. A store of your own needs `within`, which limits it to some entries. The built-in stores have it; for another, read its spans into `spanRecordsToTraceAnalysisStore`.
+7. An `OrganizationMember` you build yourself needs two more fields, `toolCalls` and `entries`.
+8. The nine fixed behavior questions are data now, `BEHAVIOR_QUESTIONS`, asked through `askTraceQuestions`. The `traceQuestions` option of `behavioralAnalyst` and `calibrateBehavioralTraceQuestions` are gone.
+9. `monitorSignal` fires on an answer of `yes` with a verified finding, because its questions are now yes or no.
+
+An opened trace entry now also shows the events recorded inside its span, as `span.events`. Analysts that read OTLP lines see more of the record, so compare their results only with ones measured on this version.
+
 ## [4.0.0] — 2026-12-26
 
 Older Claude Code scores can't be compared with new ones: a `claude -p` run that reports an error now counts as failed, even with exit code 0.

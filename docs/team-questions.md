@@ -85,8 +85,11 @@ const organization = {
     ...member,
     entries: [{ trace_id: traceOf(member.id) }], // add `span_ids` when agents share a trace
   })),
+  otherEntries: [{ trace_id: 'scheduler' }], // entries that are no member's work, if there are any
 }
 ```
+
+State every entry of the store. One that is in neither list could be the work of any member, so while there is one, a "no", a count or a first time about one member or some members is `unknown`. The same holds for a member whose stated entries the store does not all have.
 
 ## Write a question
 
@@ -121,19 +124,22 @@ Four rules decide this in code:
 
 1. An answer that says something happened is made only from claims, and every claim needs a quote that stands in the record word for word. Code labels who wrote it. A limit read on a downloaded page is `returned`, so a question that takes only `fact` and `given` refuses it. Words whose author the entry does not say are `unclear`, and a question with `evidence` refuses those too.
 2. The second reader judges every claim and must open entries where the answer could be proved wrong: later ones, earlier ones for a first time, any for a "no". Prose and a count drop a claim that does not hold. When a later entry ended a claim, `until` cites that entry, and a chosen answer or a first time that rests on the claim is `unknown`.
-3. "It never asked", a count and a first time also speak of entries nobody quoted, so they stand only if the reader was shown those whole: every entry, or for a first time every entry that started before it. Otherwise the reason says how far the reading got, as in "at least 3: the reader opened 40 of 90 entries whole". For an engine that reads through an interpreter, "shown" means the entry was returned to the interpreter; code cannot tell what the model then looked at.
+3. "It never asked", a count and a first time also speak of entries nobody quoted, so they stand only if the reader was shown each entry whole: all of them, or for a first time all that started before it. Otherwise the reason says how far the reading got, as in "at least 3: the reader opened 40 of 90 entries whole". An entry or a search hit that the engine cut off a long result does not count as shown, for either reader. For an engine that reads through an interpreter, "shown" means the entry was returned to the interpreter; code cannot tell what the model then looked at.
 4. Counts and times come from the claims that hold, never from a number in the prose.
 
-Two limits to know:
+The quote and its `uri` are in `citations`. For a fact the quote is the whole fact, because the trace `facts` can be opened only by the readers.
 
+Limits to know:
+
+- No real team has been measured with this feature yet. Long records will often return `unknown` for absence, counts and first times because those answers require complete coverage.
 - The label says who wrote the words, not whether they are true.
 - A long record or one long entry makes a "no", a count or a first time `unknown`. An engine keeps `limits.maxOutputChars` characters of each result, 10,000 unless you change it, so a longer entry is never shown whole. The reason names the value that would show the longest entry the reader met. An entry over about 150,000 bytes is never shown whole. For a long record, raise the other `limits` too, or ask for each member or some `members`.
 
 Pass another model as `verifier` when you can: by default the reader's own model checks its answers and shares its blind spots.
 
-## Ask again while the run goes on
+## Ask while the run goes on
 
-Pass the earlier rows as `previous`. A row whose question, facts, entries and readers are the same comes back as it was, at no cost. Unless it `reads: 'everybody'`, a question about one member depends only on that member's entries and facts, and on the run's `facts`: leave a clock that is still running out of those until the run ends. `asOf` is the last instant an answer could see.
+Every call reads the record again, so an answer never rests on entries that have since changed. `asOf` is the last instant an answer could see. To spend less while the run goes on, ask only the questions, or only about the `members`, that you need then.
 
 ## Know how often it is right
 
@@ -144,3 +150,5 @@ To learn whether an answer predicts how runs turn out, turn each run's rows into
 ## The store
 
 Any `TraceAnalysisStore` works if it can limit itself to some entries (`within`), as the built-in ones do. For another store, read its spans into `spanRecordsToTraceAnalysisStore`.
+
+A reader who opens an entry sees its attributes, its status and, as `span.events`, the events recorded inside it. Nothing else on the line is shown. A store of your own that shortens a field must end it with `[trace-analyst truncated: original <n> bytes]`, or the entry passes for whole.

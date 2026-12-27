@@ -47,6 +47,7 @@ import {
 import type { TraceAnalysisToolDescriptor } from '../trace-analyst/tools'
 import { assertChatAppliesReasoningEffort, type ChatClient } from './chat-client'
 import {
+  cutToolResult,
   DEFAULT_TRACE_ANALYST_OUTPUT_TOKENS,
   type TraceAnalysisActivity,
   type TraceAnalysisEngine,
@@ -59,9 +60,6 @@ import { RawAnalystFindingSchema } from './finding-signature'
 /** Bumped whenever this engine's execution behavior changes. */
 const CHAT_TRACE_ENGINE_VERSION = '1.0.1'
 const ENGINE_ID = 'chat-trace'
-
-/** Marker appended to a tool result cut down to the retained-output budget. */
-const TRUNCATION_MARKER = '\n…[truncated to the analyst maxOutputChars budget]'
 
 export interface ChatTraceEngineOptions {
   /**
@@ -457,7 +455,9 @@ async function executeTool(
       args,
       request.signal ? { signal: request.signal } : undefined,
     )
-    return truncateToolPayload(JSON.stringify(value ?? null), request.limits.maxOutputChars)
+    const result = JSON.stringify(value ?? null)
+    const { text, kept } = cutToolResult(result, request.limits.maxOutputChars)
+    return { ok: true, truncated: kept < result.length, payload: text }
   } catch (error) {
     // A bounded store refuses an oversized or malformed read by design. That
     // refusal is the model's next instruction, not the run's failure.
@@ -470,12 +470,6 @@ async function executeTool(
     })
     return { ok: false, truncated: false, payload: toolError(messageOf(error)) }
   }
-}
-
-function truncateToolPayload(payload: string, maxOutputChars: number): ExecutedTool {
-  if (payload.length <= maxOutputChars) return { ok: true, truncated: false, payload }
-  const keep = Math.max(0, maxOutputChars - TRUNCATION_MARKER.length)
-  return { ok: true, truncated: true, payload: `${payload.slice(0, keep)}${TRUNCATION_MARKER}` }
 }
 
 function toolMessage(call: LlmToolCall, content: string): LlmMessage {

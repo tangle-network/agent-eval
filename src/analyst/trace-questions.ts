@@ -22,7 +22,6 @@
  */
 
 import type { CostLedgerHandle } from '../cost-ledger'
-import { hashCanonical } from '../ledger-core/canonical'
 import type { OrganizationRecord } from '../organization'
 import { isUnavailable } from '../supervisor-run/types'
 import { spanEpochMillis } from '../trace-analyst/otlp-span'
@@ -90,11 +89,6 @@ export interface AskTraceQuestionsOptions {
   readonly memberFacts?: Readonly<Record<string, RunFacts>>
   /** The second reader. Default: `engine`, which shares its blind spots. */
   readonly verifier?: TraceAnalysisEngine
-  /**
-   * Rows of an earlier call about this run. A row that did not fail is returned
-   * as it was, with no model call, while its `digest` is unchanged.
-   */
-  readonly previous?: readonly TraceQuestionOutcome[]
   /** Investigations running at once. Default 4. */
   readonly concurrency?: number
   readonly limits?: Partial<TraceAnalystLimits>
@@ -145,12 +139,10 @@ export interface TraceQuestionOutcome {
   readonly findings: readonly VerifiedTraceFinding[]
   /** Entries the reader was shown whole, of those it could open. */
   readonly opened: { readonly entries: number; readonly of: number }
-  /** Members whose work the record does not hold. */
+  /** Members whose work was not all there to read, and why. */
   readonly unread: readonly UnreadMember[]
   /** The last instant the answer could see. While a run goes on, an answer means "so far". */
   readonly asOf: string | null
-  /** Changes with the question, the facts, the entries, the limits or the readers. */
-  readonly digest: string
   readonly reader: string | null
   readonly verifier: string | null
   /** Null when an engine failed before reporting. */
@@ -260,7 +252,6 @@ async function answerRow(call: Call, row: QuestionRow): Promise<TraceQuestionOut
   const spent = new Spending()
   const reading = new Reading(call.limits.maxOutputChars)
   let subject = run.whole
-  let digest = ''
   const outcome = (settled: Settled): TraceQuestionOutcome => ({
     runId: opts.runId,
     id: spec.id,
@@ -280,7 +271,6 @@ async function answerRow(call: Call, row: QuestionRow): Promise<TraceQuestionOut
     opened: { entries: reading.whole.size, of: subject.totals.entries },
     unread: subject.unread,
     asOf: subject.totals.last === null ? null : new Date(subject.totals.last).toISOString(),
-    digest,
     reader: computed ? null : engineName(opts.engine),
     verifier: computed ? null : engineName(call.verifier),
     ...spent.totals(),
@@ -288,22 +278,13 @@ async function answerRow(call: Call, row: QuestionRow): Promise<TraceQuestionOut
   })
   try {
     if (!computed) subject = await run.subjectOf(row)
-    digest = digestOf(call, row, subject)
     if (row.blocked !== undefined) return outcome({ status: 'unknown', reason: row.blocked })
     if (spec.fact !== undefined) return outcome(statedFact(sheet, spec.fact, member))
     if (subject.totals.entries === 0) {
       const reason = subject.unread[0]?.reason ?? 'the record holds no entries'
       return outcome({ status: 'unknown', reason })
     }
-    const before = opts.previous?.find(
-      (known) =>
-        known.runId === opts.runId &&
-        known.id === spec.id &&
-        known.member === member &&
-        known.digest === digest &&
-        known.status !== 'failed',
-    )
-    return before ?? outcome(await read({ call, row, subject, reading, spent }))
+    return outcome(await read({ call, row, subject, reading, spent }))
   } catch (error) {
     return outcome({ status: 'failed', reason: errorText(error) })
   }
@@ -407,7 +388,7 @@ async function whyNotToCheck(
   claims: readonly VerifiedTraceFinding[],
   findings: readonly VerifiedTraceFinding[],
 ): Promise<string | null> {
-  if (absent) return whyNotWhole(subject, reading, call.opts)
+  if (absent) return whyNotWhole(subject, reading, call.opts.signal)
   if (claims.length === 0) {
     return findings.length === 0
       ? 'the reader gives an answer and quotes nothing that shows it'
@@ -420,12 +401,12 @@ async function whyNotToCheck(
 async function whyNotWhole(
   { unread, store, totals }: Subject,
   reading: Reading,
-  options: { quoted?: EntrySet; signal?: AbortSignal },
+  signal: AbortSignal | undefined,
 ): Promise<string | null> {
   const [closed, ...more] = unread
-  if (closed === undefined) return reading.missing(store, totals.entries, options)
+  if (closed === undefined) return reading.missing(store, totals.entries, signal)
   const others = more.length === 0 ? '' : ` and ${more.length} more`
-  return `the work of ${closed.member}${others} could not be opened: ${closed.reason}`
+  return `the work of ${closed.member}${others} was not all there to read: ${closed.reason}`
 }
 
 /** A finding with the quotes that count for this answer, or why it has none. */
@@ -498,7 +479,7 @@ async function verify(
   }
   const verdict = readVerdict(run.answer)
   const checked = claims.map((claim, index): VerifiedTraceFinding => {
-    const until = endedBy(call, run, `claim-${index + 1}`, instants(claim.citations).at(-1))
+    const until = endedBy(call, run, `claim-${index + 1}`, claim.citations)
     if (until !== null) return { ...claim, verified: false, why: 'a later entry ended it', until }
     const judged = verdict.claims.get(index + 1)
     if (judged === undefined) return { ...claim, why: 'the verifier did not judge it' }
@@ -580,22 +561,30 @@ function readVerdict(words: string): {
   }
 }
 
-/** The entry the verifier says ended a claim, when it is real and later than the claim's last quote. */
+/**
+ * The entry the verifier says ended a claim. One recorded before the claim's last quote did not end
+ * it. When either has no readable time, code cannot tell, so any entry the claim does not quote counts.
+ */
 function endedBy(
   call: Call,
   run: TraceAnalystRun,
   claim: string,
-  spokenFor: number | undefined,
+  quoted: readonly TraceCitation[],
 ): TraceCitation | null {
-  if (spokenFor === undefined) return null
-  const quotes = run.findings.flatMap(({ subject }, index) =>
+  const spokenFor = instants(quoted).at(-1)
+  const named = run.findings.flatMap(({ subject }, index) =>
     subject === claim ? run.quotes[index]! : [],
   )
-  return (
-    quotes
-      .map((quote) => citationOf(quote, call.run.memberOf))
-      .find((citation) => instants([citation]).some((at) => at > spokenFor)) ?? null
-  )
+  for (const quote of named) {
+    const citation = citationOf(quote, call.run.memberOf)
+    const at = instants([citation])[0]
+    const ended =
+      at === undefined || spokenFor === undefined
+        ? quoted.every(({ uri }) => uri !== citation.uri)
+        : at > spokenFor
+    if (ended) return citation
+  }
+  return null
 }
 
 /**
@@ -627,7 +616,7 @@ async function finalAnswer(
   if (holding.length === 0) return { reason: `no claim is shown by its quotes: ${checked[0]!.why}` }
   const answer = holding.map(({ finding }) => finding.claim).join('\n')
   if (form === 'count') {
-    const reason = await whyNotWhole(subject, reading, { signal })
+    const reason = await whyNotWhole(subject, reading, signal)
     return reason === null
       ? { value: holding.length, answer }
       : { reason: `at least ${holding.length}: ${reason}` }
@@ -638,10 +627,7 @@ async function finalAnswer(
   const at = instants(holding.flatMap(({ citations }) => citations))[0]!
   const earlier = store.within!(entriesBefore(subject.entries, at))
   const totals = await entryTotals(earlier, signal)
-  const reason = await whyNotWhole({ ...subject, store: earlier, totals }, reading, {
-    quoted: quotedEntries(holding),
-    signal,
-  })
+  const reason = await whyNotWhole({ ...subject, store: earlier, totals }, reading, signal)
   return reason === null
     ? { value, answer }
     : { reason: `it had happened by minute ${value}, and for the time before that ${reason}` }
@@ -755,35 +741,6 @@ class Spending {
 
 const engineName = (engine: TraceAnalysisEngine): string =>
   engine.model === undefined ? engine.id : `${engine.id}:${engine.model}`
-
-function digestOf(
-  { opts, verifier, limits, sheet }: Call,
-  { spec, member, about, read }: QuestionRow,
-  subject: Subject,
-): string {
-  const engines = [opts.engine, verifier].map(({ id, model, version, executionConfig }) => ({
-    id,
-    model,
-    version,
-    executionConfig,
-  }))
-  const parts = {
-    question: spec,
-    facts: sheet.facts(member, read === null),
-    ...(spec.fact === undefined
-      ? {
-          about,
-          entries: subject.totals.traces,
-          unread: subject.unread,
-          rules: [READER_RULES, VERIFIER_RULES, VERIFIER_SEARCH],
-          engines,
-          limits,
-        }
-      : {}),
-  }
-  // A field left undefined is absent, as it is once a row is stored as JSON.
-  return hashCanonical(JSON.parse(JSON.stringify(parts)))
-}
 
 function errorText(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error)

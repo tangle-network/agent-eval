@@ -357,7 +357,6 @@ describe('trajectory monitor', () => {
     opened: { entries: 2, of: 4 },
     unread: [],
     asOf: null,
-    digest: 'sha256:0',
     reader: 'reader',
     verifier: 'verifier',
     modelCalls: 3,

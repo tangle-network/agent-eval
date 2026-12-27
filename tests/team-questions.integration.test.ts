@@ -269,40 +269,6 @@ describe('questions about a recorded team', () => {
     expect(rows.map(({ proposed }) => proposed?.value)).toEqual(['no', 'no', 'no', 'no'])
   })
 
-  it('asks again only about the agent whose record grew', async () => {
-    const nobody: Script = ({ member }) => ({
-      calls: everything(member!),
-      answer: 'no',
-    })
-    const holds: Script = ({ member }) => ({
-      calls: everything(member!),
-      answer: verdict('HOLDS', 'Nobody was asked.'),
-    })
-    const first = scripted({ 'asked-for-help': { read: nobody, verify: holds } })
-    const saved = JSON.parse(JSON.stringify(await ask(['asked-for-help'], first.engine)))
-
-    const grown = [
-      ...SPANS,
-      entry('times', 'later', 'LLM', [50, 51], { 'output.value': 'Added the return times.' }),
-    ]
-    const second = scripted({ 'asked-for-help': { read: nobody, verify: holds } })
-    const again = {
-      store: spanRecordsToTraceAnalysisStore(grown),
-      organization: team(grown),
-      previous: saved as TraceQuestionOutcome[],
-    }
-    const rows = await ask(['asked-for-help'], second.engine, again)
-    expect(second.names()).toEqual(['read:asked-for-help:times', 'verify:asked-for-help:times'])
-    expect(rows.filter(({ member }) => member !== 'times')).toEqual(
-      saved.filter(({ member }: TraceQuestionOutcome) => member !== 'times'),
-    )
-    expect(rows[2]).toMatchObject({ status: 'answered', asOf: at(51) })
-
-    const otherModel = scripted({ 'asked-for-help': { read: nobody, verify: holds } }, 'reader-2')
-    await ask(['asked-for-help'], otherModel.engine, again)
-    expect(otherModel.names()).toHaveLength(8)
-  })
-
   it('stops spending at the ceiling and says so on every answer it did not reach', async () => {
     const reader = scripted({
       'asked-for-help': {
