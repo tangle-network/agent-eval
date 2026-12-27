@@ -158,7 +158,7 @@ A claim that fails is dropped, and `why` on the finding gives the reason:
 | What is checked | What fails |
 | --- | --- |
 | **The quote is whole.** The second reader gets the sentence that holds it, so "the tests pass" is shown as "I doubt that the tests pass". | Words that stand in several different sentences of the entry |
-| **The right agent is named.** When the readers can open the entries of more than one agent, a claim begins with the id of the member it quotes: `check: Stop 7 has no return time.` `nobody` stands for an entry of no member, `unknown` for one whose member the record does not name. | Another member's name, no name, or a label that two members share |
+| **The right agent is named.** When the readers can open the entries of more than one agent, a claim begins with the id of the member it quotes: `check: Stop 7 has no return time.` `nobody` stands for an entry of no member, `unknown` for one whose member the record does not name. In a question about one member, every quote is of that member's own entries. | Another member's name, no name, or a label that two members share; for one member, an entry that another one is named for too |
 | **The numbers stand.** Each number is in the quote. Tool calls, failed tool calls, turns, files written, hand-ins and messages are what code counted of that member, whatever the agent says of itself. | "It made 9 tool calls" when code counted 3, or when the record does not settle the number |
 | **A count or a first time takes each thing once, where it happened.** A later model call is given the earlier conversation, and an entry around a whole session repeats its last words. | The same words about the same moment a second time; words quoted from an earlier part of the conversation |
 

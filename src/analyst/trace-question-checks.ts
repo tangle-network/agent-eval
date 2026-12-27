@@ -22,7 +22,7 @@ export interface ClaimGround {
   readonly form: TraceAnswerForm
   /** Whom a claim has to choose from; null when the readers can open the entries of one agent alone. */
   readonly team: readonly OrganizationMember[] | null
-  /** Whose claims these are when no claim has to name anybody. */
+  /** Whom every claim is about when none has to name anybody; null when no record says who took part. */
   readonly member: string | null
   readonly sheet: FactSheet
   /** The question with its instructions: a number in it is no invention of the reader. */
@@ -89,6 +89,21 @@ export function statementOf(claim: string, { team }: ClaimGround): string {
 
 const ownerOf = ({ member, owner }: TraceCitation): string => member ?? owner ?? UNKNOWN
 
+/** The first quoted entry that is the work of none of these, and whose it is. */
+function quotedFromElsewhere(
+  entries: readonly TraceCitation[],
+  who: readonly string[],
+): string | null {
+  const strange = entries.find((citation) => !who.includes(ownerOf(citation)))
+  if (strange === undefined) return null
+  const owner = ownerOf(strange)
+  const whose =
+    owner === UNKNOWN
+      ? 'the record does not say whose entry that is'
+      : `that is an entry of ${owner === NOBODY ? 'no member' : owner}`
+  return `quotes ${strange.uri}, and ${whose}`
+}
+
 /** Why one claim cannot go to the second reader; null when code finds nothing against it. */
 function whyNotAsClaimed(
   claim: string,
@@ -103,20 +118,16 @@ function whyNotAsClaimed(
   const citations = quotes.map(({ citation }) => citation)
   const entries = citations.filter(({ source }) => source !== 'fact')
   if (team === null || entries.length === 0) {
-    return whyNotTheseNumbers(claim, citations, member, ground)
+    const strange = member === null ? null : quotedFromElsewhere(entries, [member])
+    return strange === null
+      ? whyNotTheseNumbers(claim, citations, member, ground)
+      : `it is about ${member} and ${strange}`
   }
   const read = named(claim, team)
   if ('why' in read) return read.why
   const { who, statement } = read
-  for (const citation of entries) {
-    const owner = ownerOf(citation)
-    if (who.includes(owner)) continue
-    const whose =
-      owner === UNKNOWN
-        ? 'the record does not say whose entry that is'
-        : `that is an entry of ${owner === NOBODY ? 'no member' : owner}`
-    return `it names ${who.join(' and ')} and quotes ${citation.uri}, and ${whose}`
-  }
+  const strange = quotedFromElsewhere(entries, who)
+  if (strange !== null) return `it names ${who.join(' and ')} and ${strange}`
   const silent = who.find((id) => !citations.some((citation) => ownerOf(citation) === id))
   if (silent !== undefined) return `it names ${silent} and quotes no entry of theirs`
   return whyNotTheseNumbers(statement, citations, who.length === 1 ? who[0]! : null, ground)

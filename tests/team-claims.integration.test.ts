@@ -162,6 +162,30 @@ describe('a claim before the second reader sees it', () => {
     })
   })
 
+  it('quotes, in a question about one agent, no entry that another one claims too', async () => {
+    const cut: Finding = { claim: 'It cut the job.', quotes: [['lead/plan', 'settle for six stops']] }
+    const about = async (organization = team()) => {
+      const question = 'What did the lead do about the job it was given?'
+      const questions = [{ id: 'lead-did', question, members: { depth: 0 } }]
+      const calls = everything('lead')
+      const verify: Script = () => ({ calls, answer: holds(1) })
+      return (await claimed([cut], { organization, questions, calls, verify })).row
+    }
+    expect(await about()).toMatchObject({ status: 'answered', answer: 'It cut the job.' })
+    const record = team()
+    const contested = {
+      ...record,
+      members: record.members.map((member) =>
+        member.id === 'stops'
+          ? { ...member, entries: [{ trace_id: 'stops' }, { trace_id: 'lead', span_ids: ['plan'] }] }
+          : member,
+      ),
+    }
+    expect(why(await about(contested))).toEqual([
+      'it is about lead and quotes trace://lead/span/plan, and the record does not say whose entry that is',
+    ])
+  })
+
   it('is shown with the whole sentence that its quote was cut from', async () => {
     const spans = [
       ...SPANS,
