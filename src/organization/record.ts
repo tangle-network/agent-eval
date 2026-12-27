@@ -46,6 +46,7 @@ import {
   LLM_OUTPUT_TOKEN_ATTR_KEYS,
 } from '../trace/attribute-vocabulary'
 import { summarizeExecutionMeasurements } from '../trace/execution-measurements'
+import { recordedInstant } from '../trace-analyst/entries'
 import { projectOtlpFlatLine, spanEpochMillis } from '../trace-analyst/otlp-span'
 import type { TraceEntries } from '../trace-analyst/store-contract'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
@@ -444,7 +445,7 @@ export function organizationRecordFromRollouts(
 
 function instantsOf(stamps: readonly string[]): number[] {
   return stamps.flatMap((stamp) => {
-    const at = spanEpochMillis(stamp)
+    const at = recordedInstant(stamp)
     return at === null ? [] : [at]
   })
 }

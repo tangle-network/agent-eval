@@ -7,8 +7,7 @@
  */
 
 import type { EntryOwner } from '../organization/coverage'
-import { EntrySet } from '../trace-analyst/entries'
-import { spanEpochMillis } from '../trace-analyst/otlp-span'
+import { EntrySet, recordedInstant } from '../trace-analyst/entries'
 import type { TraceAnalysisStore } from '../trace-analyst/store'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
 import { contractSpanKind, spanArguments } from '../trace-contracts/spans'
@@ -273,7 +272,7 @@ function timeOf(
   const wentIn = attributes.filter(
     (attribute) => INPUT_FIELD.test(attribute) && !OUTPUT_FIELD.test(attribute),
   ).length
-  const [from, to] = [spanEpochMillis(span.start_time), spanEpochMillis(span.end_time)]
+  const [from, to] = [recordedInstant(span.start_time), recordedInstant(span.end_time)]
   const own = !isCall(span) && (source === 'said' || source === 'did')
   // A model call is given the conversation so far, with what the agent itself said and did in it.
   if (own && wentIn === attributes.length) return { at: null, earlier: true }

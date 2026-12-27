@@ -859,7 +859,11 @@ describe('an answer rests only on what was there and was shown', () => {
     )
   })
 
-  it('keeps an objection from an entry whose time was not recorded', async () => {
+  const epoch = '1970-01-01T00:00:00.000Z'
+  it.each<[string, Record<string, string>]>([
+    ['has no time', {}],
+    ['has the zero that an exporter writes for no time', { start_time: epoch, end_time: epoch }],
+  ])('keeps an objection from an entry that %s', async (_what, times) => {
     const reader = scripted({
       'review-open': {
         read: () => ({
@@ -891,10 +895,11 @@ describe('an answer rests only on what was there and was shown', () => {
           end_time: at(2),
           attributes: { 'output.value': 'The review is open.' },
         },
-        // No time on the line that says the opposite.
+        // The line that says the opposite.
         {
           span_id: 'closed',
           name: 'chat',
+          ...times,
           attributes: { 'output.value': 'The review is closed.' },
         },
       ]),

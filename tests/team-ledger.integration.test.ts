@@ -225,7 +225,10 @@ describe('the ledger of a recorded team', () => {
       parent_span_id: 'reply',
     }
     const untimed = { ...entry('check', 'later', 'LLM', [34, 35], {}), start_time: '' }
+    // What an exporter writes for a time it does not know.
+    const unset = { ...untimed, start_time: '1970-01-01T00:00:00.000Z' }
     for (const [odd, reason, calls] of [
+      [unset, '1 of its 3 entries carry no readable time', 1],
       [back, 'the clock runs backwards in entry later of trace check', 1],
       [child, 'entry inner of trace check starts before the entry that holds it', 2],
       [untimed, '1 of its 3 entries carry no readable time', 1],

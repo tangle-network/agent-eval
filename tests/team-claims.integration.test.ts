@@ -45,19 +45,22 @@ async function claimed(
     form = 'text',
     spans = SPANS,
     organization = team(spans),
+    calls,
     verify,
     ...over
   }: {
     form?: TraceAnswerForm
     spans?: readonly TraceAnalystSpan[]
+    /** What the first reader opens. Default: everything, as the second one does. */
+    calls?: Reading['calls']
     verify?: Script
   } & Partial<AskTraceQuestionsOptions> = {},
 ) {
-  const calls = everything(...new Set(spans.map(({ trace_id }) => trace_id)))
+  const all = everything(...new Set(spans.map(({ trace_id }) => trace_id)))
   const reader = scripted({
     'lead-did': {
-      read: () => ({ calls, answer: 'FOUND', findings }),
-      verify: verify ?? (() => ({ calls, answer: holds(findings.length) })),
+      read: () => ({ calls: calls ?? all, answer: 'FOUND', findings }),
+      verify: verify ?? (() => ({ calls: all, answer: holds(findings.length) })),
     },
   })
   const [row] = await ask(['lead-did'], reader.engine, {
@@ -360,17 +363,41 @@ describe('the numbers of a claim', () => {
   })
 })
 
-it('takes no first time from an entry whose clock runs backwards', async () => {
-  const claim = 'The plan was agreed.'
-  const timed = async (span: [number, number]) => {
-    const spans = [...SPANS, said('agreed', span, 'The plan is agreed.', 'lead')]
+describe('a first time on a clock that jumps', () => {
+  const agreed = (span: [number, number]) => said('agreed', span, 'The plan is agreed.', 'lead')
+  const timed = async (spans: readonly TraceAnalystSpan[], calls?: Reading['calls']) => {
     const quotes: Finding['quotes'] = [['lead/agreed', 'The plan is agreed']]
-    return (await claimed([{ claim, quotes }], { form: 'time', spans })).row
+    const claim = { claim: 'The plan was agreed.', quotes }
+    return (await claimed([claim], { form: 'time', spans: [...SPANS, ...spans], calls })).row
   }
-  expect(await timed([24, 26])).toMatchObject({ status: 'answered', value: 26 })
-  expect(await timed([26, 24])).toMatchObject({
-    status: 'unknown',
-    value: null,
-    reason: 'a quoted entry carries no time to rely on',
+
+  it('is not taken from an entry that ends before it starts', async () => {
+    expect(await timed([agreed([24, 26])])).toMatchObject({ status: 'answered', value: 26 })
+    expect(await timed([agreed([26, 24])])).toMatchObject({
+      status: 'unknown',
+      value: null,
+      reason: 'a quoted entry carries no time to rely on',
+    })
+  })
+
+  it('waits for an entry that could have come before it', async () => {
+    // It says that it started at 50 and ended at 20.
+    const spans = [agreed([24, 26]), said('odd', [50, 20], 'We agree.', 'lead')]
+    const without: Reading['calls'] = [
+      ...everything('stops', 'times', 'check'),
+      ['viewSpans', { trace_id: 'lead', span_ids: ['job', 'page', 'plan', 'back', 'end', 'agreed'] }],
+    ]
+    expect(await timed(spans, without)).toMatchObject({
+      status: 'unknown',
+      reason:
+        'it had happened by minute 26, and for the time before that the reader opened 12 of 13 entries whole',
+    })
+    expect(await timed(spans)).toMatchObject({ status: 'answered', value: 26 })
+  })
+
+  it('is counted from the first known time, not from the zero an exporter writes for none', async () => {
+    const epoch = '1970-01-01T00:00:00.000Z'
+    const unset = { ...said('unset', [0, 0], 'Hello.', 'lead'), start_time: epoch, end_time: epoch }
+    expect(await timed([agreed([24, 26]), unset])).toMatchObject({ status: 'answered', value: 26 })
   })
 })

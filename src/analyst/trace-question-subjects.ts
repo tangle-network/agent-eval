@@ -73,6 +73,14 @@ export async function openRun(
     opened.set(key, subject)
     return subject
   }
+  /** What had started by an instant, or everything while an entry could stand on either side of it. */
+  const startedBefore = async (subject: Subject, at: number): Promise<Subject> => {
+    const sooner = await subjectIn(entriesBefore(subject.entries, at))
+    const later = subject.entries.map((entry) => ({ ...entry, after: at - 1 }))
+    // Only one whose clock ran backwards both started after the instant and ended before it.
+    const placed = await subjectIn([...sooner.entries, ...later])
+    return placed.totals.entries < subject.totals.entries ? subject : sooner
+  }
   const window = organization?.window
   return {
     whole,
@@ -105,8 +113,7 @@ export async function openRun(
       const known = coverage.whyNot(row)
       if (known !== null) return known
       const subject = await subjectOf(row)
-      const asked =
-        before === undefined ? subject : await subjectIn(entriesBefore(subject.entries, before))
+      const asked = before === undefined ? subject : await startedBefore(subject, before)
       const unread = await reading.missing(asked.store, asked.totals.entries, signal)
       // A record read from spans states which parents are lost; otherwise the entries shown tell.
       if (unread !== null || organization?.source === 'spans') return unread

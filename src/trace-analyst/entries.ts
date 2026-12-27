@@ -1,7 +1,15 @@
-/** Which entries a trace store holds. */
+/** Which entries a trace store holds, and when they were recorded. */
 
 import { spanEpochMillis } from './otlp-span'
 import { TRACE_ANALYSIS_LIMITS, type TraceAnalysisStore } from './store'
+
+/**
+ * When something was recorded, in epoch milliseconds; null when its stamp does not say. Exporters,
+ * the OTLP readers of this package among them, write the epoch itself for a time they do not know.
+ */
+export function recordedInstant(stamp: string): number | null {
+  return spanEpochMillis(stamp) || null
+}
 
 /** What is in a store. */
 export interface EntryTotals {
@@ -25,7 +33,7 @@ export async function entryTotals(
     for (const trace of page.traces) {
       traces.push(trace.trace_id)
       entries += trace.span_count
-      const [start, end] = [spanEpochMillis(trace.start_time), spanEpochMillis(trace.end_time)]
+      const [start, end] = [recordedInstant(trace.start_time), recordedInstant(trace.end_time)]
       if (start !== null) starts.push(start)
       if (end !== null) ends.push(end)
     }

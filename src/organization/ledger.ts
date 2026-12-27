@@ -15,8 +15,7 @@ import { posix } from 'node:path'
 import { CaptureIntegrityError } from '../errors'
 import { isUnavailable, type Measured, unavailable } from '../supervisor-run/types'
 import { summarizeExecutionMeasurements } from '../trace/execution-measurements'
-import { EntrySet } from '../trace-analyst/entries'
-import { spanEpochMillis } from '../trace-analyst/otlp-span'
+import { EntrySet, recordedInstant } from '../trace-analyst/entries'
 import type { TraceAnalysisStore } from '../trace-analyst/store'
 import { otlpTextToTraceAnalysisStore } from '../trace-analyst/store-otlp'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
@@ -215,8 +214,8 @@ function entriesOf(spans: readonly TraceAnalystSpan[]): Entry[] {
         span,
         key,
         turn: calls.has(key) && contractSpanKind(span) === 'LLM',
-        from: spanEpochMillis(span.start_time),
-        to: spanEpochMillis(span.end_time),
+        from: recordedInstant(span.start_time),
+        to: recordedInstant(span.end_time),
       }
     })
     .sort(
@@ -356,8 +355,8 @@ class ToolBook {
     this.messages = sent.map((call) => ({
       from: senderOf(call),
       to: this.recipientsOf(call),
-      sentAt: spanEpochMillis(call.start_time),
-      at: spanEpochMillis(call.end_time),
+      sentAt: recordedInstant(call.start_time),
+      at: recordedInstant(call.end_time),
     }))
     const lost = this.messages.filter(({ to }) => to.includes(null)).length
     this.unheard =

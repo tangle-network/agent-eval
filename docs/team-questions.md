@@ -162,6 +162,8 @@ A claim that fails is dropped, and `why` on the finding gives the reason:
 | **The numbers stand.** Each number is in the quote. Tool calls, failed tool calls, turns, files written, hand-ins and messages are what code counted of that member, whatever the agent says of itself. | "It made 9 tool calls" when code counted 3, or when the record does not settle the number |
 | **A count or a first time takes each thing once, where it happened.** A later model call is given the earlier conversation, and an entry around a whole session repeats its last words. | The same words about the same moment a second time; words quoted from an earlier part of the conversation |
 
+A first time is never taken from an entry that carries no time or that ends before it starts. A time of zero (1970) counts as no time, because exporters write it when they know none.
+
 A dropped claim can still be about something real. So a count or a first time with such a claim is `unknown`, unless the claim only repeats another one. Prose keeps the claims that passed.
 
 Limits to know:
