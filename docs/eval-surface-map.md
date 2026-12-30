@@ -30,6 +30,8 @@ For development search, choose an [optimization method or proposer](./campaign-p
 
 Declare the independent unit before pairing observations. Preserve source identity across renames. Choose [registered experiments](./experiment.md) for admission and decisions, [evaluation integrity](./evaluation-integrity.md) for fresh final evidence and [evaluator construction](./evaluator-construction.md) to assess errors against verified controls. To test a judge against choices people made, checker results or deployed outcomes, pair the works as [outcome contrasts](./contrasts.md). Specify the expected direction when testing an association with future outcomes. An association motivates a causal experiment. [Outcome validity](./outcome-validity.md)
 
+To improve the rubric itself, `learnedRubricMethod` fits it on attempts from some task families and keeps it only when it orders pairs from other families better. Only the independent outcome accepts an agent. `rubricMethod: null` gives the frozen-rubric control. [Learned rubrics](./learned-rubrics.md)
+
 ## Specialist imports
 
 Start with [session intake](./code-agent-intake.md) for existing transcripts, [stages and paths](./stages-and-paths.md) for product-flow measurements, or [multi-turn optimization](./multi-turn-optimization.md) for whole conversations. The [package exports](../package.json) own the full list of entry points.

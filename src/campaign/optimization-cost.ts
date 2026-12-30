@@ -50,9 +50,12 @@ export function createMethodCostScope(
         )
       }
       const recorded = costFromLedgerSummary(summary)
-      const totalCostUsd = Math.max(reported.totalCostUsd, recorded.totalCostUsd)
-      const roundingToleranceUsd =
-        Number.EPSILON * Math.max(1, totalCostUsd) * (summary.totalCalls + 1)
+      const larger = Math.max(reported.totalCostUsd, recorded.totalCostUsd)
+      const roundingToleranceUsd = Number.EPSILON * Math.max(1, larger) * (summary.totalCalls + 1)
+      const underreported = recorded.totalCostUsd - reported.totalCostUsd > roundingToleranceUsd
+      // Within rounding the report stands: a composition's total must equal the sum of its stages,
+      // which the ledger adds up in another order.
+      const totalCostUsd = underreported ? recorded.totalCostUsd : reported.totalCostUsd
       const combined = combineComparisonCosts([
         { label: 'reported', cost: reported },
         { label: 'recorded', cost: recorded },
@@ -60,7 +63,7 @@ export function createMethodCostScope(
       const incompleteReasons = [
         ...reported.incompleteReasons,
         ...recorded.incompleteReasons.map((reason) => `recorded: ${reason}`),
-        ...(recorded.totalCostUsd - reported.totalCostUsd > roundingToleranceUsd
+        ...(underreported
           ? [`reported ${reported.totalCostUsd} USD below recorded ${recorded.totalCostUsd} USD`]
           : []),
       ]
