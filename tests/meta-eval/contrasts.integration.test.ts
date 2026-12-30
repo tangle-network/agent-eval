@@ -63,7 +63,7 @@ async function read(reader: ContrastReader<Draft>, contrasts: readonly Contrast<
     expectUsage: 'off',
   })
   const scores = campaign.cells.map((cell) => {
-    expect(cell.error).toBeUndefined()
+    if (cell.error) throw new Error(cell.error)
     return cell.judgeScores['contrast-outcome']!
   })
   const mean = (key: string) =>
@@ -131,6 +131,11 @@ it('separates knowing, guessing by position, abstaining and false confidence', a
   expect(certain.composite).toBe(0)
   expect(hedged.composite).toBeCloseTo(1 - 0.36)
   expect(hedged.composite).toBeLessThan(abstains.composite)
+
+  // An unreadable vote fails its cell instead of passing for an abstention.
+  await expect(read(async () => ({ pick: 'left' as 'A' }), [metadata])).rejects.toThrow(
+    'is not a contrast pick',
+  )
 
   // Renamed work is a tie, so any side taken with certainty is an error of 0.5.
   expect(await read(async () => ({ pick: 'tie' }), [metadata])).toMatchObject({

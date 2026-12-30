@@ -223,8 +223,12 @@ function otherSide(pick: ContrastPick): ContrastPick {
   return pick === 'A' ? 'B' : pick === 'B' ? 'A' : pick
 }
 
+/** P(A is better) that a pick stands for. A word outside the vocabulary is no reading at all. */
 function sideProbability(pick: ContrastPick): number {
-  return pick === 'A' ? 1 : pick === 'B' ? 0 : 0.5
+  if (pick === 'A') return 1
+  if (pick === 'B') return 0
+  if (pick === 'tie' || pick === 'both' || pick === 'neither' || pick === 'unsure') return 0.5
+  throw new ValidationError(`'${String(pick)}' is not a contrast pick`)
 }
 
 function statedProbability({ pick, pA }: ContrastVote): number {
