@@ -203,7 +203,8 @@ class StageEngine:
         remaining = None if max_evals is None else max_evals - budget.used
         paced = self.name == "gepa"
         if self._shared_limit is None or not paced:
-            stage = self._new_stage(self.label, remaining)
+            stage = self._new_stage(self.label, max_evals)
+            stage.charged = budget.used
         else:
             # A slice of a shared budget paces the scheduler; only the shared
             # budget itself decides whether a whole round fits.
