@@ -4,7 +4,15 @@
  * `analyzeProfileMatrix`, so the page shows exactly the numbers a caller reads.
  */
 
-import { escapeHtml as esc } from '../../reporting-html'
+import {
+  escapeHtml as esc,
+  extent,
+  grouped,
+  htmlPage,
+  plural,
+  section,
+  ticks,
+} from '../../reporting-html'
 import {
   analyzeProfileMatrix,
   intervalSide,
@@ -39,58 +47,22 @@ export function renderProfileMatrixReport(options: ProfileMatrixReportOptions): 
     section('Power', `<p>${powerSentence(a)}</p>`),
     ...(race ? [section('Race', raceSection(race))] : []),
   ]
-  return [
-    '<!doctype html>',
-    '<html lang="en">',
-    '<head>',
-    '<meta charset="utf-8">',
-    '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<title>${esc(a.title)}</title>`,
-    `<meta name="description" content="${esc(description(a))}">`,
-    `<style>${STYLE}</style>`,
-    '</head>',
-    '<body><main>',
-    `<h1>${esc(a.title)}</h1>`,
-    `<div class="decision">${decision(a, race)}</div>`,
-    ...sections,
-    '</main></body></html>',
-  ].join('\n')
+  return htmlPage({
+    title: a.title,
+    description: description(a),
+    style: STYLE,
+    body: [
+      `<h1>${esc(a.title)}</h1>`,
+      `<div class="decision">${decision(a, race)}</div>`,
+      ...sections,
+    ].join('\n'),
+  })
 }
 
 const STYLE = `
-:root{color-scheme:light;--surface:#fcfcfb;--panel:#ffffff;--border:#e4e3de;--grid:#ecebe7;
---text:#0b0b0b;--text-2:#52514e;--text-3:#7a7974;--accent:#2a78d6;--base:#eb6834;--better:#2a78d6;
---worse:#e34948;--flat:#9b9a95;--seq:#1c5cab;--seq-2:#eb6834;--on-seq:#ffffff;--thin:#efeeea}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--surface:#1a1a19;
---panel:#222221;--border:#383835;--grid:#2c2c2a;--text:#f0efec;--text-2:#c3c2b7;--text-3:#8f8e86;
---accent:#3987e5;--base:#d95926;--better:#3987e5;--worse:#e66767;--flat:#77766f;--seq:#6da7ec;
---seq-2:#d95926;--on-seq:#0b0b0b;--thin:#2a2a28}}
-:root[data-theme="dark"]{color-scheme:dark;--surface:#1a1a19;--panel:#222221;--border:#383835;
---grid:#2c2c2a;--text:#f0efec;--text-2:#c3c2b7;--text-3:#8f8e86;--accent:#3987e5;--base:#d95926;
---better:#3987e5;--worse:#e66767;--flat:#77766f;--seq:#6da7ec;--seq-2:#d95926;--on-seq:#0b0b0b;--thin:#2a2a28}
-*{box-sizing:border-box}
-body{margin:0;background:var(--surface);color:var(--text);
-font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:1120px;margin:0 auto;padding:32px 16px 64px}
-h1{font-size:28px;line-height:1.2;margin:0 0 16px}
-h2{font-size:19px;margin:40px 0 8px;padding-top:20px;border-top:1px solid var(--border)}
-p{margin:8px 0}.muted{color:var(--text-3)}.note{color:var(--text-2);font-size:13px}
-.decision{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 16px}
-.decision p{margin:6px 0}
-.scroll{overflow-x:auto;margin:12px 0}
-table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
-th,td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap}
-th{color:var(--text-2);font-weight:600}th:first-child,td:first-child{text-align:left}
-td .sub{display:block;color:var(--text-3);font-size:11px}
 td.cell{text-align:center;min-width:64px}td.cell .sub{color:inherit;opacity:.75}
 td.tight{min-width:40px;padding:6px 3px}td.thin{background:var(--thin);color:var(--text-3)}
 td.diag{color:var(--text-3)}
-.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:16px}
-figure{margin:12px 0;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:8px}
-figcaption{font-size:12px;color:var(--text-2);padding:4px 6px}
-svg{display:block;width:100%;height:auto}svg text{fill:var(--text-2);font-size:11px}
-svg .title{fill:var(--text);font-size:12px;font-weight:600}
-.grid{stroke:var(--grid);stroke-width:1}.zero{stroke:var(--text-3);stroke-width:1}
 .whisker{stroke:var(--flat);stroke-width:1.5;stroke-opacity:.45}
 .leader{stroke:var(--text-2);stroke-width:.75;stroke-opacity:.6}.step{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:4 3}
 .pt{fill:var(--flat);stroke:var(--panel);stroke-width:2}.pt.front{fill:var(--accent)}
@@ -104,10 +76,6 @@ svg .title{fill:var(--text);font-size:12px;font-weight:600}
 .callout{border-left:3px solid var(--base);padding:6px 12px;background:var(--panel)}
 .small-multiples{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
 `
-
-function section(title: string, body: string): string {
-  return `<section><h2>${esc(title)}</h2>\n${body}\n</section>`
-}
 
 function num(value: number | null | undefined, digits = 3): string {
   return value === null || value === undefined || !Number.isFinite(value)
@@ -130,12 +98,6 @@ function bounds(i: { low: number | null; high: number | null }, f = signed): str
   return i.low === i.high ? 'no spread across clusters' : `[${f(i.low)}, ${f(i.high)}]`
 }
 
-function grouped(value: number): string {
-  return Math.round(value)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-}
-
 function cost(axis: ProfileMatrixCostAxis, value: number | null): string {
   if (value === null) return '—'
   if (axis === 'usd') return `$${value < 0.1 ? value.toFixed(4) : value.toFixed(2)}`
@@ -145,10 +107,6 @@ function cost(axis: ProfileMatrixCostAxis, value: number | null): string {
 
 function pct1(value: number): string {
   return `${(value * 100).toFixed(1)}%`
-}
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`
 }
 
 /** One value, or the lowest to the highest of several. */
@@ -331,31 +289,6 @@ const AXIS_TITLE: Record<ProfileMatrixCostAxis, string> = {
   usd: 'Dollars per case',
   tokens: 'Tokens per case',
   seconds: 'Median seconds per case',
-}
-
-function ticks(min: number, max: number, count = 5): number[] {
-  const span = max - min
-  const raw = span / count
-  const power = 10 ** Math.floor(Math.log10(raw))
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => span / s <= count)!
-  const out: number[] = []
-  for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-9; v += step) {
-    out.push(Number(v.toFixed(10)))
-  }
-  return out
-}
-
-function extent(values: readonly number[], clamp?: readonly [number, number]): [number, number] {
-  let low = Math.min(...values)
-  let high = Math.max(...values)
-  if (low === high) {
-    low -= Math.abs(low) * 0.1 || 0.5
-    high += Math.abs(high) * 0.1 || 0.5
-  }
-  const pad = (high - low) * 0.08
-  low -= pad
-  high += pad
-  return clamp ? [Math.max(clamp[0], low), Math.min(clamp[1], high)] : [low, high]
 }
 
 function tickLabel(axis: ProfileMatrixCostAxis | 'quality', value: number): string {
