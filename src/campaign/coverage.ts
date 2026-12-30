@@ -210,18 +210,20 @@ function designedCellIds<TScenario extends Scenario>(
   return ids
 }
 
-/** Require the complete designed denominator before a final comparison. */
+/** Require the complete designed denominator before a final comparison. `next` ends the error with
+ *  what the caller can do about it. */
 export function assertCompleteCampaign<TArtifact, TScenario extends Scenario>(
   campaign: CampaignResult<TArtifact, TScenario>,
   scenarios: readonly TScenario[],
   reps: number,
   requireJudgeScore: boolean,
   label: string,
+  next?: string,
 ): void {
   const coverage = campaignCoverage(campaign.cells, scenarios, reps, requireJudgeScore)
   if (!coverage.complete) {
     throw new Error(
-      `${label} is incomplete (${coverage.scorableCellIds.length}/${coverage.expectedCellIds.length} designed cells scorable) — ${formatCoverageFailures(coverage)}. Refusing to compare unequal results.`,
+      `${label} is incomplete (${coverage.scorableCellIds.length}/${coverage.expectedCellIds.length} designed cells scorable) — ${formatCoverageFailures(coverage)}. Refusing to compare unequal results.${next ? ` ${next}` : ''}`,
     )
   }
 }

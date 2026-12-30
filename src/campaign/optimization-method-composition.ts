@@ -79,9 +79,10 @@ export function proposalOptimizationMethod<S extends Scenario, A>(
 
 /** What a composition declares because a method it composes does, so the entry points
  *  refuse a caller who does not meet it before the first stage spends. */
-function composedDeclarations(
-  methods: readonly Pick<OptimizationMethod, 'ownsArtifactDescription' | 'requiresNewUnits'>[],
-): Pick<OptimizationMethod, 'ownsArtifactDescription' | 'requiresNewUnits'> {
+function composedDeclarations<S extends Scenario, A>(
+  methods: readonly OptimizationMethod<S, A>[],
+): Pick<OptimizationMethod<S, A>, 'ownsArtifactDescription' | 'requiresNewUnits' | 'taskKeys'> {
+  const taskKeys = methods.flatMap((method) => method.taskKeys ?? [])
   return {
     ...(methods.some((method) => method.ownsArtifactDescription === true)
       ? { ownsArtifactDescription: true }
@@ -89,6 +90,7 @@ function composedDeclarations(
     ...(methods.some((method) => method.requiresNewUnits === true)
       ? { requiresNewUnits: true }
       : {}),
+    ...(taskKeys.length > 0 ? { taskKeys } : {}),
   }
 }
 

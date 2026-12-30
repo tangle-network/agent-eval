@@ -444,7 +444,7 @@ async function optimizeAllMethods<TScenario extends Scenario, TArtifact>(
       opts.claim,
       opts.testScenarios,
       [...opts.trainScenarios, ...opts.selectionScenarios],
-      opts.methods.some(({ requiresNewUnits }) => requiresNewUnits === true),
+      opts.methods.flatMap(({ taskKeys }) => taskKeys ?? []),
     )
   }
   if (opts.finalEvidence) {

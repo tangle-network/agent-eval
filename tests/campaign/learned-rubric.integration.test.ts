@@ -407,6 +407,7 @@ describe('learnedRubricMethod', () => {
             }),
             readWith: read,
             question: () => question,
+            taskKey: ({ id }) => id,
             familyOf: ({ family }) => family,
             minGap: 0.5,
             rubricMethod: tries('rubric search', [candidate]),
@@ -579,7 +580,10 @@ describe('learnedRubricMethod', () => {
           return answer(surface, question, ctx)
         },
       })
-    await expect(run()).rejects.toThrow(/is incomplete \(11\/12 .*long outage/)
+    const stopped = run()
+    await expect(stopped).rejects.toThrow(/is incomplete \(11\/12 .*long outage/)
+    const kept = join(runDir, 'optimization', 'learned')
+    await expect(stopped).rejects.toThrow(`kept in '${kept}'. Run again with the same runDir`)
     expect(decisions(runDir).agents).toEqual([])
 
     expect((await run()).scores[0]!.winnerSurface).toBe(CAREFUL)
@@ -671,29 +675,65 @@ describe('learnedRubricMethod', () => {
 
     // Wrong about every pair it read. The one it could not read is no reason to search with it.
     const unread = await arms(turned(/./), unreadable(certain))
-    expect(unread.read).toMatchObject({ correct: 0, answered: 1 })
+    expect(unread.read).toMatchObject({ correct: 0, answered: 0.75 })
     expect(unread.agent).toMatchObject({ accepted: false, outcome: { coverage: null } })
   })
 
-  it('replaces a rubric that can never read one of the pairs', async () => {
-    const runDir = directory()
-    const rubricMethod: LearnedRubricMethodOptions<Question, Answer>['rubricMethod'] = {
-      name: 'one rubric',
-      optimize: async () => ({ winnerSurface: RIGHT, cost: free }),
+  it('replaces a rubric that cannot read the pairs it would get wrong, and only by a better one', async () => {
+    const longerWins = new Set(['selection-family-0', 'selection-family-1'])
+    // Longer is right in two families of six. Those are the only pairs the first rubric can read.
+    const mostlyShort: JudgeConfig<Answer, Question> = {
+      ...checker,
+      name: 'mostly short',
+      judgeVersion: 'mostly-short/1',
+      score({ artifact, scenario }) {
+        const right = Number(artifact.text.length > 40 === longerWins.has(scenario.family))
+        return { composite: right, dimensions: { right }, notes: '' }
+      },
     }
-    const { scores } = await compareOptimizationMethods(
-      comparing(runDir, [learned({ readWith: unreadable(readWith), rubricMethod })]),
-    )
-    const { rubrics } = decisions(runDir)
-    // While it leads on the pairs it read, the unread ones count for it.
-    expect(rubrics[1]).toMatchObject({
-      kept: false,
-      reason: 'it orders selection pairs no better',
-      selection: { before: { correct: 1 }, coverage: { unscored: { after: 0 } } },
+    const agentMethod: OptimizationMethod<Question, Answer> = {
+      name: 'one proposal',
+      optimize: async () => ({ winnerSurface: CAREFUL, cost: free }),
+    }
+    const selection = questions('selection', 6)
+    const readable = selection.filter(({ family }) => longerWins.has(family)).map(ask)
+    // Every other rubric is a list of the questions where it prefers the longer answer.
+    const reader: typeof readWith = async (rubric, { question, A, B }) => {
+      if (rubric === LONGER && !readable.includes(question)) throw new Error('too hard to read')
+      const longer = rubric === LONGER || String(rubric).split('\n').includes(question)
+      return A.text.length > B.text.length === longer ? { pick: 'A', pA: 1 } : { pick: 'B', pA: 0 }
+    }
+    const revised = async (rubric: string) => {
+      const runDir = directory()
+      const rubricMethod: LearnedRubricMethodOptions<Question, Answer>['rubricMethod'] = {
+        name: 'one rubric',
+        optimize: async () => ({ winnerSurface: rubric, cost: free }),
+      }
+      const method = learned({ readWith: reader, rubricMethod, agentMethod, rounds: 1 })
+      await compareOptimizationMethods({
+        ...comparing(runDir, [method], mostlyShort),
+        selectionScenarios: selection,
+      })
+      const { rubrics, agents } = decisions(runDir)
+      return { ...rubrics[1]!, searched: agents[0]!.outcome.coverage !== null }
+    }
+    // Four of six families went unread, and an unread pair counts for neither side.
+    expect(await revised(readable.join('\n'))).toMatchObject({
+      reason: 'it orders pairs from unseen families better',
+      kept: true,
+      selection: {
+        before: { correct: 1 / 3, answered: 1 / 3 },
+        after: { correct: 1, answered: 1 },
+        coverage: { unscored: { after: 0 } },
+      },
     })
-    expect(rubrics[1]!.selection.coverage!.unscored.before).toBeGreaterThan(0)
-    expect(rubrics[2]).toMatchObject({ rubric: RIGHT, kept: true })
-    expect(scores[0]!.winnerSurface).toBe(CAREFUL)
+    // Right about five of six, and wrong about one that the rubric in force gets right. That one
+    // leads on what it read, so it goes on steering.
+    expect(await revised(readable[0]!)).toMatchObject({
+      reason: 'it orders the pairs that both rubrics read worse',
+      kept: false,
+      searched: true,
+    })
   })
 
   it('does not report a search cancelled in its last outcome stage as finished', async () => {
@@ -763,21 +803,31 @@ describe('learnedRubricMethod', () => {
     await expect(
       compareOptimizationMethods({
         ...comparing(directory(), [learned()]),
-        testScenarios: [{ ...first!, a, b, seedGroup: 'its own' }, ...rest],
+        testScenarios: [{ ...first!, a, b, tags: ['final'] }, ...rest],
       }),
-    ).rejects.toThrow(/'final-0' and development case 'train-0' are the same apart from their id/)
+    ).rejects.toThrow(/final case 'final-0' asks the same as development case 'train-0'/)
 
-    // Cases that only name their task cannot be told to share one. The next check refuses these.
+    // Tasks told apart by their id share a repository, and are not one task. The next check
+    // refuses these cases, so nothing is paid for here either.
     const named = (split: string, families: number) =>
-      questions(split, families).map(({ id, kind, family }) => ({ id, kind, family }) as Question)
-    await expect(
+      questions(split, families).map(
+        ({ id, kind, family }) => ({ id, kind, family, repo: 'one' }) as unknown as Question,
+      )
+    const inOneRepository = (over: Partial<LearnedRubricMethodOptions<Question, Answer>>) =>
       compareOptimizationMethods({
-        ...comparing(directory(), [learned({ familyOf: () => 'one family' })]),
+        ...comparing(directory(), [learned({ familyOf: () => 'one family', ...over })]),
         trainScenarios: named('train', 8),
         selectionScenarios: named('selection', 4),
         testScenarios: named('final', 6),
-      }),
-    ).rejects.toThrow(/both train and selection cases/)
+      })
+    await expect(inOneRepository({ question: ({ id }) => `Which fix of ${id}?` })).rejects.toThrow(
+      /both train and selection cases/,
+    )
+    const vague = { question: () => 'Which fix is better?' }
+    await expect(inOneRepository(vague)).rejects.toThrow(/asks the same as development case/)
+    await expect(inOneRepository({ ...vague, taskKey: ({ id }) => id })).rejects.toThrow(
+      /both train and selection cases/,
+    )
     expect(calls.made).toBe(0)
   })
 

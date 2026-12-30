@@ -17,7 +17,6 @@ import {
   LEDGER_HASH_PATTERN,
   type LedgerHash,
 } from '../ledger-core/canonical'
-import { contentHash } from '../verdict-cache'
 import type { SearchClaimPlan } from './search-claim'
 import { CLAIM_OPERATION, type RunSearchOptions } from './search-kernel-contract'
 import type { SearchRecorder } from './search-ledger-recording'
@@ -99,13 +98,13 @@ export function evaluationUnitMap<TScenario extends Scenario>(
   return map
 }
 
-/** Shared source variants cannot serve as unseen-unit evidence after development. A method that
- *  `learnsByUnit` may not meet a final case again under another unit name either. */
+/** Shared source variants cannot serve as unseen-unit evidence after development. Each of
+ *  `taskKeys` names the task of a case, so one task may not return under another unit name. */
 export function assertIndependentEvaluationSplit<TScenario extends Scenario>(
   claim: EvaluationClaim,
   finalScenarios: readonly TScenario[],
   developmentScenarios: readonly TScenario[],
-  learnsByUnit = false,
+  taskKeys: readonly ((scenario: TScenario) => string)[] = [],
 ): void {
   const finalUnitIds = new Set(evaluationUnitMap(claim, finalScenarios).values())
   const developmentUnits = summarizeEvaluationUnits(claim, developmentScenarios)
@@ -115,34 +114,18 @@ export function assertIndependentEvaluationSplit<TScenario extends Scenario>(
       `development and final evidence share independent units: ${overlap.map((unit) => unit.id).join(', ')}`,
     )
   }
-  if (!learnsByUnit) return
-  const taught = new Map(
-    developmentScenarios.map((scenario) => [taskDigest(scenario, claim), scenario.id]),
-  )
-  for (const scenario of finalScenarios) {
-    const digest = taskDigest(scenario, claim)
-    const same = digest === undefined ? undefined : taught.get(digest)
-    if (same !== undefined) {
+  for (const taskKey of taskKeys) {
+    const developed = new Map(
+      developmentScenarios.map((scenario) => [taskKey(scenario), scenario.id]),
+    )
+    for (const scenario of finalScenarios) {
+      const same = developed.get(taskKey(scenario))
+      if (same === undefined) continue
       throw new ValidationError(
-        `final case '${scenario.id}' and development case '${same}' are the same apart from their id and '${claim.independentUnit}'; keep one, or give each case what tells its task apart`,
+        `final case '${scenario.id}' asks the same as development case '${same}'; keep one, or give the method a task key that tells them apart`,
       )
     }
   }
-}
-
-/** What a case asks, without the names it goes by. Undefined for one that only names its task. */
-function taskDigest(scenario: Scenario, claim: EvaluationClaim): string | undefined {
-  const { id: _id, seedGroup: _seedGroup, ...named } = scenario
-  const task = withoutField(named, claim.independentUnit.split('.'))
-  const asks = Object.keys(task).some((key) => key !== 'kind' && key !== 'tags')
-  return asks ? contentHash(task) : undefined
-}
-
-/** A record without one field, or the parents that field leaves empty. */
-function withoutField(record: object, [key = '', ...rest]: string[]): Record<string, unknown> {
-  const { [key]: value, ...others } = record as Record<string, unknown>
-  const left = rest.length > 0 ? withoutField(value as object, rest) : {}
-  return Object.keys(left).length > 0 ? { ...others, [key]: left } : others
 }
 
 function finalEvidenceReservation<TScenario extends Scenario>(

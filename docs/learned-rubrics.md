@@ -62,9 +62,24 @@ The first three are selection. Only the last is a claim, and a continuous score 
 Agents are compared on every planned selection attempt or not at all. A missing score is never counted as zero and never left out.
 
 - A new agent with a missing score is refused, and its decision row counts what is missing.
-- If the agent in force still has one after its retries, the run stops with an error that names the attempts. No candidate could be compared with it, so going on would report a lift of zero for a search that decided nothing. `runOptimization` does the same with its baseline.
+- If the agent in force still has one after its retries, the run stops with an error that names the attempts and the directory of the finished ones. No candidate could be compared with it, so going on would report a lift of zero for a search that decided nothing. `runOptimization` does the same with its baseline.
 
-Gaps are ordinary. If 1% of attempts end without a score and nothing is repeated, 3 attempts per case leave both agents complete in 48% of comparisons with 12 cases, 16% with 30 and 0.2% with 100. So set `cellRetry` in `optimizationRunOptions`, or resume the run, which repeats the attempts that failed. `transientDispatchFailure()` repeats only failed dispatches; to repeat after a judge failure, let `retryable` accept `stage: 'judge'` too. That runs the agent again. A judge that returns `failed` or names `failedJudges` counts as a failed judge here, as if it had thrown.
+Gaps are ordinary. If 1% of attempts end without a score and nothing is repeated, 3 attempts per case leave both agents complete in 48% of comparisons with 12 cases, 16% with 30 and 0.2% with 100. One arm that stops ends the whole comparison. At the same rate, that happens to 30% of arms with 12 cases, 60% with 30 and 95% with 100; if every failure is repeated once, to 0.4%, 0.9% and 3%. So repeat failures:
+
+```ts
+const transient = transientDispatchFailure()
+
+const optimizationRunOptions = {
+  cellRetry: {
+    attempts: 2,
+    retryable: (failure) => failure.stage === 'judge' || transient(failure),
+  },
+}
+```
+
+`transientDispatchFailure()` alone never repeats after a failed judge. This does, and it runs the agent again. A judge that returns `failed` or names `failedJudges` counts as a failed judge here, as if it had thrown.
+
+A stopped run keeps its finished attempts in its `runDir`. Run it again with the same `runDir` and only the failed attempts are repeated. Set one for `selfImprove`: by default each call gets a new directory and pays for everything again.
 
 Repeats favor an agent that fails often. They replace only what failed, so one that crashes on 30% of attempts scores as if it never did. Each decision row therefore counts, per side, the attempts that ran more than once (`coverage.retried`), and its reason says so. Read a score beside that count. Where crashing is part of what you measure, let the agent return what it has, and let one with nothing return an explicit empty answer the judge can score. An attempt that returns `null` has no score, even if a judge gave it 0.
 
@@ -72,9 +87,15 @@ A tie refuses the new agent. Where the outcome cannot tell two agents apart, acc
 
 The arm to beat is `agentMethod` alone. A learned rubric measures every agent several times to teach itself, so it costs more; it earns that only where the rubric tells the search something the bare outcome does not.
 
-A rubric is judged by how it orders pairs: the share it gets right less the share it gets wrong. A new rubric is kept when it read every selection pair and its lead is positive and larger than the lead of the rubric in force. A rubric in force without a positive lead does not steer a search in that round.
+A rubric is judged by how it orders pairs: the share it gets right less the share it gets wrong. A new rubric is kept when it read every selection pair, its lead is positive and larger than the lead of the rubric in force, and it does no worse on the pairs both of them read. A rubric in force without a positive lead does not steer a search in that round.
 
-A pair the rubric in force could not read is missing evidence, and the pairs it did read still count. Its lead over those decides whether it steers, and one that could read none does not. Against a new rubric, one that steers is given every pair it left unread. Only when there is no pair at all does a rubric steer untested; the outcome still decides.
+A pair a rubric could not read counts as one where it took no side. That is better for it than a wrong answer and worse than a right one:
+
+- A new rubric gains nothing by being unreadable on hard pairs, because one unread pair refuses it.
+- The rubric in force can avoid wrong answers that way and go on steering, but its lead shrinks with every unread pair, so a better rubric can replace it. One that could read no pair does not steer.
+- The comparison on shared pairs protects a good rubric during an outage. With few shared pairs it says little, and then a single pair can refuse a rubric that is better overall. With none it says nothing, and a positive lead is enough. `coverage.unscored.before` shows how many pairs were not shared; retries and a resumed run read them again.
+
+Only when there is no pair at all does a rubric steer untested; the outcome still decides.
 
 The frozen arm follows the same rules. It reads the same kind of pairs and stops steering on the same evidence, so the two arms differ only in whether the rubric is revised.
 
@@ -138,6 +159,6 @@ The unit is the family and the cost is the reader's tokens for it.
 
 - Keep `runDir` away from the agents and from both methods: outcomes are stored there, and after a first run the final ones too.
 - Pass the `claim` shown above. `compareOptimizationMethods` and `selfImprove` refuse this method without a claim on `new-units`, and a `fixed-roster` claim does not do: only `new-units` refuses a final case from a unit the rubric learned from. Neither can see `familyOf`, so `independentUnit` must name the field it returns.
-- Put the task itself in each case. The same two calls refuse a final case that equals a train or selection case apart from `id`, `seedGroup` and that field. A case that only names its task by `id` cannot be checked, and a reworded question is not recognized.
+- Let `question` name the task. The same two calls refuse a final case whose `question` equals that of a train or selection case, whatever its family, tags or split are called. If different tasks get the same question, set `taskKey` to what tells them apart. A reworded question is not recognized.
 - Judge the outcome with an instrument the rubric's author does not control. If the independent judge is a model with the same taste as the reader, this loop only makes them agree.
 - `readWith` should answer a pair as `judgeWith` would score it. The first is what gets tested and the second is what steers.

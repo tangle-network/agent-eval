@@ -191,11 +191,16 @@ export interface OptimizationMethod<TScenario extends Scenario = Scenario, TArti
    * True when the method learns from outcomes grouped by independent unit, so a
    * final case from a unit it learned on would not test it. The entry points
    * refuse such a method, before any spend, without a claim on new units, and
-   * that claim refuses the shared unit. They also refuse a final case that is a
-   * development case under another unit name. A composition declares it when a
+   * that claim refuses the shared unit. A composition declares it when a
    * method it composes does.
    */
   requiresNewUnits?: boolean
+  /**
+   * Each names the task a case asks. With a claim on new units, the entry points
+   * refuse a final case that shares a name with a development case, whatever
+   * their units are called. A composition carries those of every method it composes.
+   */
+  taskKeys?: readonly ((scenario: TScenario) => string)[]
   optimize: (
     input: OptimizationMethodInput<TScenario, TArtifact>,
   ) => Promise<OptimizationMethodResult>
