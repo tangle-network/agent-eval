@@ -55,7 +55,7 @@ Link a conclusion to the run, analyst definition, execution identity and dataset
 
 ## Measure analyst quality
 
-Before using findings to change software automatically, measure missed issues, incorrect findings, exact evidence accuracy, false positives on trusted negatives, repeat agreement and failures. Compare these with calls, tokens, spend and elapsed time. Develop on fresh development cases, then report the untouched holdout. [Preregistered comparison and results](../benchmarks/trace-analysis/codetracebench-glm52-certified-20260801/) · [Comparison tool](../benchmarks/trace-analysis/tools/compare-analyst-runs.mjs)
+Before using findings to change software automatically, measure missed issues, incorrect findings, exact evidence accuracy, false positives on trusted negatives, repeat agreement and failures. Compare these with calls, tokens, spend and elapsed time. Develop on fresh development cases, then report the untouched holdout. [Preregistered comparison and results](../benchmarks/trace-analysis/codetracebench-glm52-certified-20260801/)
 
 ## Run the analyst benchmark
 
