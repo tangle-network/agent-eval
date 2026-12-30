@@ -6,8 +6,9 @@
 // Peer ranges append only the tested new-major caret, never untested intervening majors.
 // Existing 0.x widening preserves the last lower bound; prerelease latest is refused.
 // Every open proposal is re-gated on the captured default, retaining its normally merged history.
-// Only the exact gated head/base may merge. Failed gates and refused release evidence leave
-// updater-owned drafts; manual holds, changed refs, unknown state, conflicts and hook edits
+// When the install or gate fails, the packages that cause it are held back and the rest is adopted.
+// Only the exact gated head/base may merge. A gate nothing can pass and refused release evidence
+// leave updater-owned drafts; manual holds, changed refs, unknown state, conflicts and hook edits
 // prevent promotion or merge. Post-pin changes join the commit and plan hash. Cohort sources
 // follow actual lock versions. No dependencies are installed to plan.
 //
@@ -39,6 +40,8 @@ const POLICY = /base branch policy prohibits the merge/
 const POLL_MS = Number(process.env.ADOPT_STACK_POLL_MS || 20_000)
 const WAIT_MS = Number(process.env.ADOPT_STACK_WAIT_MS || 15 * 60_000)
 const GH = process.env.ADOPT_STACK_GH || 'gh'
+// The workflow job stops at 75 minutes; no new trial starts that would leave too little time to deliver.
+const ISOLATE_MS = Number(process.env.ADOPT_STACK_ISOLATE_MS || 50 * 60_000)
 
 // ---- semver: release versions and the range grammar package.json uses ----
 
@@ -469,7 +472,7 @@ export async function plan(dir, requested = [], { consumer } = {}) {
   const moved = [...expected].filter(([name, version]) => version !== before(name))
 
   return {
-    packages: names.map((name) => ({ name, ...targets.get(name), effective: expected.get(name) ?? null })),
+    packages: names.map((name) => ({ name, ...targets.get(name), locked: before(name), effective: expected.get(name) ?? null })),
     expected: [...expected],
     evidence: (await Promise.all(moved.map(([name, version]) => releaseEvidence(name, version)))).filter(Boolean),
     unmanaged: [...callerOwned].map((name) => ({ name, verified: false, reason: 'caller-owned protocol retained; no registry target' })),
@@ -643,6 +646,7 @@ function body(result, gate, hash, outcome, head, synced) {
     ...(synced.command ? [`Post-pin: \`${synced.command}\` ${synced.files.length ? `changed ${synced.files.map((file) => `\`${file}\``).join(', ')}` : 'changed no files'}.`, ''] : []),
     `Gate: \`${gate}\` on ${head.slice(0, 12)}: ${outcome === 'gate-fail' ? 'failed' : 'passed'}.`,
     ...result.evidence.map((entry) => `${verdict(entry)}.`),
+    ...(result.isolated ?? []).map(({ name, target, why }) => `Held back: \`${name}@${target}\`, ${why}.`),
     '',
     `<!-- adopt-stack:plan=${hash} result=${outcome} -->`,
   ].join('\n')
@@ -704,6 +708,9 @@ export async function readPushedProposal(dir, number, expectedHead, defaultBranc
   throw new Error(`#${number} PR head did not settle (expected ${expectedHead}, last PR ${observed}, branch remained expected); no metadata or merge attempted`)
 }
 
+/** Whether this updater alone wrote every commit after `base`, so the branch may be rebuilt. */
+const updaterWrote = (dir, base, head) => out('git', ['log', '--format=%ae', `${base}..${head}`], dir).split('\n').every((email) => !email || email === BOT_EMAIL)
+
 /** Preserve an open proposal's history. Restart from the default (`replaces` leases the push) when no PR is open, since the branch outlived another's squash merge, or when an open proposal only this updater wrote no longer merges. */
 export function prepareBranch(dir, defaultBranch, proposalOpen = true) {
   if (out('git', ['status', '--porcelain'], dir)) throw new Error('caller checkout is dirty; nothing was reset or discarded')
@@ -716,7 +723,7 @@ export function prepareBranch(dir, defaultBranch, proposalOpen = true) {
     && run('git', ['switch', '--detach', 'FETCH_HEAD'], dir) && run('git', [...BOT, 'merge', '--no-edit', base], dir)
   if (existing && proposalOpen && !merged) {
     run('git', ['merge', '--abort'], dir)
-    if (out('git', ['log', '--format=%ae', `${base}..${existing}`], dir).split('\n').some((email) => email !== BOT_EMAIL)) {
+    if (!updaterWrote(dir, base, existing)) {
       throw new Error(`could not normally merge ${defaultBranch} into ${BRANCH}; resolve its retained conflicts before retrying, no history was rewritten`)
     }
   }
@@ -724,29 +731,123 @@ export function prepareBranch(dir, defaultBranch, proposalOpen = true) {
   return { base, proposal: Boolean(out('git', ['diff', '--name-only', base], dir)), replaces: merged ? '' : existing }
 }
 
-async function deliver(dir, result, { consumer, gate, postPin: command, defaultBranch, merge, base, deployWorkflow, replaces }) {
-  const title = titleOf(result.edits)
-  const hash = planHash(result.edits, command)
-  const gh = (argv) => out(GH, argv, dir)
-  const open = JSON.parse(gh(['pr', 'list', '--head', BRANCH, '--base', defaultBranch, '--state', 'open', '--json', 'number,body,isDraft']))[0]
-
-  writePlan(dir, result)
-  install(dir, result)
-  const synced = { command, files: command ? postPin(dir, command) : [] }
-  result.resolved = resolvedVersions(dir, new Map(result.expected), { consumer })
+/** Write, install and commit one plan, then gate that commit. `error` says why it never reached the gate. */
+function qualify(dir, result, { consumer, gate, postPin: command }) {
+  const synced = { command, files: [] }
+  try {
+    writePlan(dir, result)
+    install(dir, result)
+    if (command) synced.files = postPin(dir, command)
+    result.resolved = resolvedVersions(dir, new Map(result.expected), { consumer })
+  } catch (error) {
+    return { synced, gated: false, error }
+  }
   for (const row of result.resolved) log(`resolved ${row.file} ${row.name}: ${row.verified ? `lock=${row.locked} installed=${row.installed}` : row.reason}`)
   preparePlaywrightBrowsers(dir)
   const files = [...result.files.members.map(({ file }) => file), 'pnpm-workspace.yaml', COHORT, 'pnpm-lock.yaml', 'package-lock.json'].filter((file) => existsSync(join(dir, file)))
   // -A stages a file the post-pin command deleted.
   if (!run('git', ['add', '-A', '--', ...new Set([...files, ...synced.files])], dir)) throw new Error('could not stage the adoption')
   const committedTree = trackedDigest(dir)
-  if (out('git', ['diff', '--cached', '--name-only'], dir) && !run('git', [...BOT, 'commit', '-q', '-m', title], dir)) throw new Error('commit failed')
+  if (out('git', ['diff', '--cached', '--name-only'], dir) && !run('git', [...BOT, 'commit', '-q', '-m', titleOf(result.edits)], dir)) throw new Error('commit failed')
   if (out('git', ['status', '--porcelain', '--untracked-files=no'], dir) || trackedDigest(dir) !== committedTree) throw new Error('commit hooks changed the planned tree; retained locally, no push or merge was attempted')
   const head = out('git', ['rev-parse', 'HEAD'], dir)
   log(`gate: ${gate}`)
   const gated = run('bash', ['-c', gate], dir)
   if (out('git', ['status', '--porcelain', '--untracked-files=no'], dir) || trackedDigest(dir) !== committedTree || out('git', ['rev-parse', 'HEAD'], dir) !== head) throw new Error('gate changed the committed head or tree; retained locally, no push or merge was attempted')
   if (gated) result.resolved = resolvedVersions(dir, new Map(result.expected), { consumer })
+  return { synced, head, gated }
+}
+
+/**
+ * Split `names`, which fail together, into those that work and those held back. A half that works is
+ * kept and the next half is tried on top of it, so k bad names among n cost about k*log2(n) trials,
+ * and a name that fails only beside a kept one is still held.
+ */
+async function split(names, works) {
+  const held = []
+  const add = async (kept, group, fails) => {
+    if (!fails && await works([...kept, ...group])) return [...kept, ...group]
+    if (group.length === 1) {
+      held.push(group[0])
+      return kept
+    }
+    const half = group.length >> 1
+    const first = await add(kept, group.slice(0, half), false)
+    return add(first, group.slice(half), first.length === kept.length + half)
+  }
+  await add([], names, true)
+  return held
+}
+
+/**
+ * The part of a failed plan that passes, committed and gated on `base`, or null when that is nothing.
+ * The checkout was clean when the run began, so each trial may reset to `base`. A person's commits on
+ * the proposal, or a base that fails its own gate, leave the whole plan as the caller found it.
+ */
+export async function adoptRest(dir, whole, { base, packages, consumer, gate, postPin: command }, start) {
+  if (!updaterWrote(dir, base, start)) return null
+  const reset = (to) => {
+    if (!run('git', ['reset', '-q', '--hard', to], dir) || !run('git', ['clean', '-fdq'], dir)) throw new Error(`could not reset the checkout to ${to}`)
+  }
+  reset(base)
+  const plain = start === base ? whole : await plan(dir, packages, { consumer })
+  const asked = new Map(packages.map((entry) => [entry.replace(/(?<=.)@[^@]+$/, ''), entry]))
+  const candidates = plain.packages.filter(({ name, locked, effective }) => effective !== locked || plain.edits.some((edit) => edit.name === name))
+  if (candidates.length < 2) return null
+  log(`${candidates.length} packages fail together; finding which`)
+  const frozen = existsSync(join(dir, 'pnpm-lock.yaml')) ? ['pnpm', ['install', '--frozen-lockfile']] : ['npm', ['ci']]
+  if (!run(...frozen, dir) || !run('bash', ['-c', gate], dir)) {
+    log(`${base.slice(0, 12)} fails the gate with nothing adopted, so no package is to blame`)
+    return null
+  }
+  let best = null
+  let longest = 0
+  const untried = new Set()
+  const works = async (names) => {
+    const began = process.uptime() * 1000
+    if (began + longest > ISOLATE_MS) {
+      names.forEach((name) => untried.add(name))
+      return false
+    }
+    reset(base)
+    const result = await plan(dir, names.map((name) => asked.get(name) ?? name), { consumer })
+    if (!result.edits.length && !result.installRequired) return true
+    const state = qualify(dir, result, { consumer, gate, postPin: command })
+    longest = Math.max(longest, process.uptime() * 1000 - began)
+    if (state.gated) best = { result, ...state }
+    log(`${names.join(', ')}: ${state.gated ? 'passed' : state.error?.message ?? 'failed the gate'}`)
+    return state.gated
+  }
+  const held = await split(candidates.map(({ name }) => name), works)
+  if (!best) return null
+  reset(best.head)
+  best.result.isolated = candidates.filter(({ name }) => held.includes(name)).map(({ name, target }) => ({ name, target, why: untried.has(name) ? 'which this run had no time to try' : 'because its install or the gate fails with it' }))
+  return best
+}
+
+async function deliver(dir, result, opts) {
+  const { gate, postPin: command, defaultBranch, merge, base, deployWorkflow } = opts
+  let { replaces } = opts
+  const gh = (argv) => out(GH, argv, dir)
+  const open = JSON.parse(gh(['pr', 'list', '--head', BRANCH, '--base', defaultBranch, '--state', 'open', '--json', 'number,body,isDraft']))[0]
+  const start = out('git', ['rev-parse', 'HEAD'], dir)
+  const remote = out('git', ['ls-remote', 'origin', `refs/heads/${BRANCH}`], dir).split(/\s/)[0]
+
+  let tried = qualify(dir, result, opts)
+  if (!tried.gated) {
+    const rest = await adoptRest(dir, result, opts, start)
+    if (rest) {
+      tried = rest
+      result = rest.result
+      // Trials start from the default branch, so an open proposal is rebuilt under a lease.
+      replaces = remote
+      for (const { name, target, why } of result.isolated) console.error(`adopt-stack: warning: held back ${name}@${target}, ${why}`)
+    } else if (tried.error) throw tried.error
+    else if (!run('git', ['reset', '-q', '--hard', tried.head], dir)) throw new Error(`could not return to the failed candidate ${tried.head}`)
+  }
+  const { head, synced, gated } = tried
+  const title = titleOf(result.edits)
+  const hash = planHash(result.edits, command)
   // Refused release evidence holds a passing candidate as a draft, like a failed gate.
   const refused = result.evidence.filter((entry) => entry.refused)
   const green = gated && !refused.length
