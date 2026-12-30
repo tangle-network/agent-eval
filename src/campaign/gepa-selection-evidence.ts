@@ -1,5 +1,7 @@
+import { isRecord } from '../llm-client/json'
 import { decidePairedPromotion } from '../paired-promotion-decision'
 import { bonferroniConfidence } from '../statistics/multiplicity'
+import type { ExternalOptimizerEvaluationObservation } from './external-optimizer-contracts'
 import type {
   GepaCandidatePopulationArtifact,
   GepaCandidatePopulationCandidate,
@@ -17,7 +19,7 @@ export interface GepaSelectionComparison {
   against: 'baseline' | 'runner-up'
   /** Population index of the other candidate. */
   candidateIndex: number
-  /** Selection cases both candidates were scored on. */
+  /** Selection cases on which this attempt measured both candidates. */
   cases: number
   /** Mean selected-minus-other score over those cases. */
   delta: number
@@ -45,13 +47,21 @@ const CONFIDENCE = 0.95
  * candidates by case, and the confidence is divided among every candidate the
  * winner was chosen from. The selection itself is unchanged: the caller's
  * final comparison on unseen cases decides promotion.
+ *
+ * GEPA keeps a zero for a case that failed to run. Only cases the observations
+ * show as scored are compared, so a resumed run counts none from before it
+ * resumed. A recipe whose first engine keeps no pool has no baseline scores,
+ * and then only the runner-up is compared.
  */
 export function gepaSelectionEvidence(
   population: Pick<GepaCandidatePopulationArtifact, 'bestIndex' | 'candidates'>,
+  baselineHash: string,
+  observations: readonly ExternalOptimizerEvaluationObservation[],
 ): GepaSelectionEvidence | undefined {
-  const [baseline] = population.candidates
   const best = population.candidates.find(({ index }) => index === population.bestIndex)
-  if (!baseline || !best || best.index === baseline.index) return undefined
+  if (!best || best.candidateHash === baselineHash) return undefined
+  const baseline = population.candidates.find((entry) => entry.candidateHash === baselineHash)
+  const measured = measuredCases(observations)
   const runnerUp = population.candidates
     .filter(({ index, aggregateScore }) => index !== best.index && aggregateScore !== null)
     .reduce<GepaCandidatePopulationCandidate | undefined>(
@@ -60,9 +70,17 @@ export function gepaSelectionEvidence(
       undefined,
     )
   const comparisons: GepaSelectionComparison[] = []
-  const compare = (against: GepaSelectionComparison['against'], other: typeof baseline): void => {
+  const compare = (
+    against: GepaSelectionComparison['against'],
+    other: GepaCandidatePopulationCandidate,
+  ): void => {
     const otherScores = new Map(other.selectionScores.map((row) => [row.scenarioId, row.score]))
-    const paired = best.selectionScores.filter(({ scenarioId }) => otherScores.has(scenarioId))
+    const paired = best.selectionScores.filter(
+      ({ scenarioId }) =>
+        otherScores.has(scenarioId) &&
+        measured.has(caseKey(best.candidateHash, scenarioId)) &&
+        measured.has(caseKey(other.candidateHash, scenarioId)),
+    )
     if (paired.length === 0) return
     const decision = decidePairedPromotion(
       paired.map(({ scenarioId }) => otherScores.get(scenarioId)!),
@@ -86,9 +104,28 @@ export function gepaSelectionEvidence(
             : 'within-noise',
     })
   }
-  compare('baseline', baseline)
-  if (runnerUp && runnerUp.index !== baseline.index) compare('runner-up', runnerUp)
+  if (baseline) compare('baseline', baseline)
+  if (runnerUp && runnerUp.index !== baseline?.index) compare('runner-up', runnerUp)
   return comparisons.length === 0 ? undefined : { confidence: CONFIDENCE, comparisons }
+}
+
+const caseKey = (candidateHash: string, scenarioId: string) => `${candidateHash}:${scenarioId}`
+
+/** Every candidate and case with a score and no failed run, so no penalty is read as quality. */
+function measuredCases(
+  observations: readonly ExternalOptimizerEvaluationObservation[],
+): ReadonlySet<string> {
+  const scored = new Set<string>()
+  const failed = new Set<string>()
+  for (const observation of observations) {
+    if (observation.kind !== 'evaluation') continue
+    const { response, candidateHash, exampleId } = observation
+    const info = isRecord(response) ? response.info : undefined
+    const status = isRecord(info) ? info.status : undefined
+    if (status === 'scored') scored.add(caseKey(candidateHash, exampleId))
+    if (status === 'failed') failed.add(caseKey(candidateHash, exampleId))
+  }
+  return new Set([...scored].filter((key) => !failed.has(key)))
 }
 
 /** One plain sentence per comparison the selection cases cannot settle. */

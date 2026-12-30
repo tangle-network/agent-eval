@@ -789,7 +789,14 @@ export function buildGepaOutcome<TScenario extends Scenario, TArtifact>(
     callback.evaluations(),
     callback.reusedEvaluations(),
   )
-  const selectionEvidence = population ? gepaSelectionEvidence(population) : undefined
+  const selectionEvidence = population
+    ? gepaSelectionEvidence(
+        population,
+        contentHash({ kind: 'external-text-candidate', candidate: ctx.seedCandidate }),
+        readExternalOptimizerObservationArtifact({ summary: observations, storage: ctx.storage })
+          .observations,
+      )
+    : undefined
   const attempts = modelProxy?.requestAttempts() ?? 0
   const proposals = modelProxy?.successfulCompletions() ?? 0
   const warnings = [

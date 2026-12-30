@@ -59,6 +59,8 @@ async function tune(args: {
   reply?: (call: number) => string
   optimizer?: (model: OpenAICompatibleOptimizerModel) => OpenAICompatibleOptimizerModel
   runnerArgs?: string[]
+  /** True for an evaluation that fails to run instead of returning an answer. */
+  fails?: (candidate: string, scenarioId: string) => boolean
 }) {
   const runDir = await mkdtemp(join(tmpdir(), 'agent-eval-gepa-faults-'))
   const model = await startModelServer(args.reply ?? ((call) => `\`\`\`\nversion ${call}\n\`\`\``))
@@ -98,6 +100,7 @@ async function tune(args: {
       dispatchWithSurface: async (surface, scenario) => {
         const answer = { candidate: String(surface), scenarioId: scenario.id }
         measured.push(answer)
+        if (args.fails?.(answer.candidate, answer.scenarioId)) throw new Error('scripted failure')
         return answer
       },
       judges: [judge],
@@ -106,7 +109,10 @@ async function tune(args: {
       seed: 7,
       resamples: 40,
       expectUsage: 'off',
-      optimizationRunOptions: { expectUsage: 'off' },
+      optimizationRunOptions: {
+        expectUsage: 'off',
+        ...(args.fails ? { abortOnCellError: false } : {}),
+      },
     }).then(
       (result) => ({ best: result.best }),
       (error: unknown) => ({ failure: describeError(error) }),
@@ -220,7 +226,7 @@ officialIt(
 /** Mean 0.0025, and positive on half the cases. */
 const NOISE = [0.1, -0.09, 0.1, -0.09, 0.05, -0.055]
 
-for (const { lead, cases, verdict, says } of [
+for (const { lead, cases, failing = 0, verdict, says } of [
   {
     lead: (index: number) => NOISE[index % NOISE.length]!,
     cases: 24,
@@ -234,6 +240,14 @@ for (const { lead, cases, verdict, says } of [
     says: undefined,
   },
   {
+    // GEPA scores a failed run zero. Counted, these would look like a lead of the winner.
+    lead: (index: number) => 0.6 + (index % 5) * 0.02,
+    cases: 24,
+    failing: 6,
+    verdict: 'too-few-cases',
+    says: /over the baseline on 18 selection cases is untested.*needs 20 cases/,
+  },
+  {
     lead: (index: number) => 0.6 + (index % 5) * 0.02,
     cases: 18,
     verdict: 'too-few-cases',
@@ -241,7 +255,7 @@ for (const { lead, cases, verdict, says } of [
   },
 ] as const) {
   officialIt(
-    `reports a lead as ${verdict} on ${cases} selection cases`,
+    `reports a lead as ${verdict} on ${cases} selection cases, ${failing} of them failed`,
     async () => {
       const run = await tune({
         // The baseline's selection scores and one whole round.
@@ -253,11 +267,19 @@ for (const { lead, cases, verdict, says } of [
           if (split === 'train') return { correctness: 0.3 + version * 0.01 }
           return { correctness: 0.3 + (version > 0 ? lead(Number(index)) : 0) }
         },
+        ...(failing
+          ? {
+              fails: (candidate: string, scenarioId: string) =>
+                versionOf(candidate) === 0 &&
+                scenarioId.startsWith('selection-') &&
+                Number(scenarioId.split('-')[1]) < failing,
+            }
+          : {}),
       })
 
       expect(run.provenance!.gepaSelectionEvidence!.comparisons[0]).toMatchObject({
         against: 'baseline',
-        cases,
+        cases: cases - failing,
         minimumCases: 20,
         verdict,
       })
