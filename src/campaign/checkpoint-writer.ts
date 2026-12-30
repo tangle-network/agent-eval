@@ -9,7 +9,13 @@ import { ValidationError } from '../errors'
 import { canonicalString, hashCanonical, jsonDocument } from '../ledger-core/canonical'
 import { optimizationTokenUsageFromSummary } from './optimization-cost'
 import type { CampaignStorage } from './storage'
-import type { CampaignCheckpoint, CheckpointNote, CheckpointSpend, DispatchContext } from './types'
+import type {
+  CampaignCellResult,
+  CampaignCheckpoint,
+  CheckpointNote,
+  CheckpointSpend,
+  DispatchContext,
+} from './types'
 
 /** Rows of one attempt's checkpoints, in the order they were acknowledged. */
 export const CHECKPOINT_ROWS = 'checkpoints.jsonl'
@@ -21,9 +27,29 @@ export function unknownSpend(unknown: string): CheckpointSpend {
 }
 
 /**
+ * Why a meter and settled receipts cannot both be right: the executor used more than the ledger
+ * was charged, so work went unrecorded or the meter counted something else.
+ */
+export function meterExcess(
+  meter: { source: string; tokens?: number | null; usd?: number | null },
+  charged: Pick<CheckpointSpend, 'tokens' | 'usd'>,
+): string | undefined {
+  for (const axis of ['tokens', 'usd'] as const) {
+    const read = meter[axis] ?? null
+    const total = charged[axis]
+    // Dollar sums differ in their last bits by the order they were added in.
+    if (read !== null && total !== null && read > total * (1 + 1e-9)) {
+      return `the executor's meter '${meter.source}' read ${read} ${axis}, above the ${total} its settled receipts total`
+    }
+  }
+  return undefined
+}
+
+/**
  * What the calls under `tags` have spent. Settled receipts answer when at least one exists, none
- * is pending and every one reports its usage; otherwise the executor's own meter does, and
- * without one the spend is unknown with the reason. No receipt at all is unknown, not zero.
+ * is pending, every one reports its usage and no meter read more than they total; otherwise the
+ * executor's own meter does, and without one the spend is unknown with the reason. No receipt at
+ * all is unknown, not zero.
  */
 export function attemptSpend(
   ledger: CostLedgerHandle,
@@ -39,8 +65,11 @@ export function attemptSpend(
       : undefined
   if (usage) {
     const usd = summary.costProvenance.usd
+    const tokens = usage.totalTokens
+    const excess = meter && meterExcess(meter, { tokens, usd })
+    if (excess) return unknownSpend(excess)
     return {
-      tokens: usage.totalTokens,
+      tokens,
       usd,
       source: 'receipts',
       ...(usd === null ? { unknown: summary.incompleteReasons.join('; ') } : {}),
@@ -62,6 +91,25 @@ export function attemptSpend(
     ...(absent.length > 0
       ? { unknown: `${missing}, and the executor's meter reported no ${absent.join(' or ')}` }
       : {}),
+  }
+}
+
+/**
+ * What an attempt spent and returned, fixed as it settles. A later change to the stored result
+ * cannot pass for the returned work, and work JSON cannot carry says so instead of being judged
+ * as whatever the file made of it.
+ */
+export function sealAttempt(
+  ledger: CostLedgerHandle,
+  tags: Record<string, string>,
+  artifact: unknown,
+): NonNullable<CampaignCellResult<unknown>['attemptEnd']> {
+  const spend = attemptSpend(ledger, tags)
+  if (artifact === undefined || artifact === null) return { spend }
+  try {
+    return { spend, returned: hashCanonical(jsonDocument(artifact)) }
+  } catch (cause) {
+    return { spend, unretained: (cause as Error).message }
   }
 }
 

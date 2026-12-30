@@ -6,7 +6,12 @@
 
 import { join } from 'node:path'
 import { ValidationError } from '../errors'
-import { canonicalString, hashCanonical, jsonDocument } from '../ledger-core/canonical'
+import {
+  canonicalString,
+  compareCodeUnits,
+  hashCanonical,
+  jsonDocument,
+} from '../ledger-core/canonical'
 import { buildCellSchedule } from './cell-schedule'
 import { assertCampaignDesign, campaignScenarioIdentity } from './coverage'
 import { type RunCampaignOptions, runCampaign } from './run-campaign'
@@ -51,8 +56,10 @@ export interface ArmRoster {
 }
 
 /**
- * Run every arm on every task and repetition. Each arm meets a task under the same seed, the arm
- * that goes first rotates by task, and all arms draw on one spend ledger. The plan is written
+ * Run every arm on every task and repetition. Each arm meets a task under the same seed, and all
+ * arms draw on one spend ledger. Every arm takes its turn at a task before any arm repeats it, and
+ * the arm that goes first rotates by task and repetition, so provider drift and an exhausted
+ * ceiling fall on all arms alike. The plan is written
  * before the first dispatch and a run directory accepts only that plan: a new arm, task, revision
  * or budget needs a new directory. There are no judges here: `scoreCheckpoints` judges afterwards,
  * so an arm never sees a score or pays for one.
@@ -60,7 +67,7 @@ export interface ArmRoster {
 export async function runArms<S extends Scenario, A>(
   options: Omit<
     RunCampaignOptions<ArmScenario<S>, A>,
-    'dispatch' | 'dispatchRef' | 'scenarios' | 'judges' | 'cellFilter' | 'measurement'
+    'dispatch' | 'dispatchRef' | 'scenarios' | 'judges' | 'cellFilter' | 'cellOrder' | 'measurement'
   > & {
     /** `ref` names the exact strategy, harness and configuration revision. */
     arms: Readonly<Record<string, { ref: string; run: DispatchFn<S, A> }>>
@@ -75,7 +82,8 @@ export async function runArms<S extends Scenario, A>(
   const seed = options.seed ?? 42
   const reps = options.reps ?? 1
   const storage = options.storage ?? fsCampaignStorage()
-  const names = Object.keys(arms)
+  // Sorted, so the order a script lists its arms in is no part of the plan.
+  const names = Object.keys(arms).sort(compareCodeUnits)
   assertCampaignDesign(tasks, reps)
   if (!names.includes(baseline)) {
     throw new ValidationError(`runArms: baseline '${baseline}' is not one of the arms`)
@@ -87,10 +95,9 @@ export async function runArms<S extends Scenario, A>(
   }
   if (budget) assertBudget(budget)
 
-  const scenarios = tasks.flatMap((task, index) =>
-    names.map((_, offset): ArmScenario<S> => {
-      const arm = names[(index + offset) % names.length]!
-      return {
+  const scenarios = tasks.flatMap((task) =>
+    names.map(
+      (arm): ArmScenario<S> => ({
         // Opaque, so an arm's name reaches no path, prompt or span through its cell id.
         id: hashCanonical([arm, task.id]).slice('sha256:'.length),
         kind: 'arm',
@@ -98,9 +105,10 @@ export async function runArms<S extends Scenario, A>(
         arm,
         ref: arms[arm]!.ref,
         task,
-      }
-    }),
+      }),
+    ),
   )
+  const places = new Map(scenarios.map(({ id }, place) => [id, place]))
   const roster = jsonDocument({
     schemaVersion: 1,
     baseline,
@@ -132,6 +140,13 @@ export async function runArms<S extends Scenario, A>(
     ...campaign,
     runDir,
     scenarios,
+    cellOrder: ({ scenario, rep }) => {
+      const place = places.get(scenario.id)!
+      const arm = place % names.length
+      const task = (place - arm) / names.length
+      const turn = (arm + (names.length - 1) * (task + rep)) % names.length
+      return rep * scenarios.length + task * names.length + turn
+    },
     dispatchRef: 'runArms',
     dispatch: (scenario, ctx) => arms[scenario.arm]!.run(scenario.task, ctx),
   })

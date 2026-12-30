@@ -11,11 +11,13 @@ import { ValidationError } from '../errors'
 import { hashCanonical } from '../ledger-core/canonical'
 import { partitionHeldOut } from '../partition-held-out'
 
-export type ContrastPick = 'A' | 'B' | 'tie' | 'both' | 'neither' | 'unsure'
+/** Every answer a reader of a pair may give. */
+export const CONTRAST_PICKS = ['A', 'B', 'tie', 'both', 'neither', 'unsure'] as const
+export type ContrastPick = (typeof CONTRAST_PICKS)[number]
 
 export interface ContrastVote {
   pick: ContrastPick
-  /** Stated probability that A is better. */
+  /** Stated probability that A is better. The outcome judge requires it beside a side. */
   pA?: number
   reason?: string
 }
@@ -24,7 +26,7 @@ export interface Contrast<T> {
   /** Readers and optimizers see it, so it must not hint at the outcome. */
   id: string
   question: string
-  /** Independent unit: the task or idea family. Splits and intervals use this. */
+  /** Independent unit: the task or idea family. Splits keep it whole. */
   family: string
   A: T
   B: T
@@ -79,9 +81,14 @@ export async function readBothOrders<T>(
 /**
  * Campaign scenarios without their answers, and the judge that holds them. Which work is A is
  * drawn from the seed, so position carries no answer. The composite is the mean over both orders
- * of `1 - (pA - y)^2`: `y` is 1 or 0 for a decided pair and 0.5 for a tie, both or neither. A bare
- * side is full confidence and any other pick is 0.5, so a confident error costs more than
- * abstaining. `choseFirst` is 0.5 for a reader without a position habit.
+ * of `1 - (pA - y)^2`: `y` is 1 or 0 for a decided pair and 0.5 for a tie, both or neither, and a
+ * pick of no side states 0.5. A reader gains most by stating what it believes, and one whose
+ * stated confidence matches how often it is right beats one that abstains. A side without its
+ * probability, or against it, is refused: its confidence would be this module's guess.
+ * `choseFirst` is 0.5 for a reader without a position habit.
+ *
+ * One call takes one kind of authority and the judge carries its name, so agreement with
+ * constructed pairs never enters a mean of agreement with people.
  */
 export function contrastCases<T>(
   contrasts: readonly Contrast<T>[],
@@ -96,6 +103,13 @@ export function contrastCases<T>(
   // Keyed by the exact pair as drawn, so a pair this key never held cannot be scored.
   const answers = new Map<string, ContrastPick>()
   const ids = new Set<string>()
+  const kinds = new Set(contrasts.map(({ authority }) => authority.kind))
+  if (kinds.size !== 1) {
+    throw new ValidationError(
+      `contrastCases: needs contrasts of one authority kind, got ${[...kinds].sort().join(', ') || 'none'}; score each kind apart`,
+    )
+  }
+  const [kind] = kinds
   for (const { id, question, family, A, B, outcome } of contrasts) {
     if (ids.has(id)) throw new ValidationError(`contrastCases: duplicate contrast '${id}'`)
     ids.add(id)
@@ -113,7 +127,7 @@ export function contrastCases<T>(
     scenarios,
     excluded,
     judge: {
-      name: 'contrast-outcome',
+      name: `${kind}-outcome`,
       judgeVersion: `contrast-outcome/1:${hashCanonical([...answers].sort())}`,
       dimensions: [
         { key: 'correct', description: 'Share of the two orders whose pick matches the outcome' },
@@ -127,7 +141,7 @@ export function contrastCases<T>(
           throw new ValidationError(`contrast '${scenario.id}' is not one this judge holds`)
         }
         const { asShown, swapped } = artifact
-        const y = sideProbability(outcome)
+        const y = outcome === 'A' ? 1 : outcome === 'B' ? 0 : 0.5
         const mean = (value: (vote: ContrastVote, first: 'A' | 'B') => number) =>
           (value(asShown, 'A') + value(swapped, 'B')) / 2
         return {
@@ -222,18 +236,16 @@ function otherSide(pick: ContrastPick): ContrastPick {
   return pick === 'A' ? 'B' : pick === 'B' ? 'A' : pick
 }
 
-/** P(A is better) that a pick stands for. A word outside the vocabulary is no reading at all. */
-function sideProbability(pick: ContrastPick): number {
-  if (pick === 'A') return 1
-  if (pick === 'B') return 0
-  if (pick === 'tie' || pick === 'both' || pick === 'neither' || pick === 'unsure') return 0.5
-  throw new ValidationError(`'${String(pick)}' is not a contrast pick`)
-}
-
+/** P(A is better) as the reader stated it. An answer that contradicts itself is no reading. */
 function statedProbability({ pick, pA }: ContrastVote): number {
-  if (!isSide(pick) || pA === undefined) return sideProbability(pick)
-  if (!(pA >= 0 && pA <= 1)) {
-    throw new ValidationError(`contrast vote states a probability of ${pA}`)
+  if (!CONTRAST_PICKS.includes(pick)) {
+    throw new ValidationError(`'${String(pick)}' is not a contrast pick`)
+  }
+  if (!isSide(pick)) return 0.5
+  if (pA === undefined || !(pick === 'A' ? pA >= 0.5 && pA <= 1 : pA >= 0 && pA <= 0.5)) {
+    throw new ValidationError(
+      `contrast vote picks ${pick} and states ${pA === undefined ? 'no probability' : `a probability of ${pA}`} that A is better`,
+    )
   }
   return pA
 }

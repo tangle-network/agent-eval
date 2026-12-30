@@ -6,6 +6,10 @@ Start with the [workflow guide](../README.md#choose-a-workflow). The choice turn
 
 Use `runCampaign` for a judged scenario grid and `runEval` for a single surface. Choose a profile matrix when profiles are a comparison axis; `expandProfileAxes` crosses harness, model and, with `efforts`, reasoning effort, and `profileAxisFactors` hands those levels to the matrix analysis. Keep the same scenarios and per-repetition randomness across paired variants. A race can save calls during selection; reserve separate evidence for confirming its winner. [Campaign example](../examples/plan-before-you-spend/) · [Profile matrix and racing](../examples/profile-matrix-report/)
 
+## Several ways of doing one task
+
+`runArms` runs any functions (one agent, a relay, a team, an external command) on the same tasks and seeds as one campaign. `ctx.checkpoint` keeps each version of the work, failed and killed attempts included, and `scoreCheckpoints` judges those versions afterwards, so a new judge reruns no agent. [Retained work](./retained-work.md)
+
 ## Which structure can go
 
 `runHarnessAblation` takes one profile and the components a caller declares removable (a prompt section, a tool, a sub-agent policy, an effort level, a budget), each as a function that returns the profile without it. It runs the full profile, one leave-one-out variant per component and an all-off variant through the profile matrix, on the same scenarios, seed and repetitions. Each component gets `remove`, `keep` or `inconclusive` from `decideStructureRemoval`: the paired score must hold within a declared non-inferiority margin and the paired cost (dollars by default, or tokens or seconds) must drop. Every axis is reported as a removed-minus-full interval, verdicts share a Bonferroni-split error rate by default, and a cost no receipt established is never read as zero. The `factors` it returns feed `analyzeProfileMatrix`. [Preset](../src/campaign/presets/run-harness-ablation.ts) · [Decision](../src/paired-promotion-decision.ts)
@@ -18,7 +22,7 @@ For development search, choose an [optimization method or proposer](./campaign-p
 
 ## Claims, evaluator checks, and final evidence
 
-Declare the independent unit before pairing observations. Preserve source identity across renames. Choose [registered experiments](./experiment.md) for admission and decisions, [evaluation integrity](./evaluation-integrity.md) for fresh final evidence and [evaluator construction](./evaluator-construction.md) to assess errors against verified controls. Specify the expected direction when testing an association with future outcomes. An association motivates a causal experiment. [Outcome validity](./outcome-validity.md)
+Declare the independent unit before pairing observations. Preserve source identity across renames. Choose [registered experiments](./experiment.md) for admission and decisions, [evaluation integrity](./evaluation-integrity.md) for fresh final evidence and [evaluator construction](./evaluator-construction.md) to assess errors against verified controls. To test a judge against choices people made, checker results or deployed outcomes, pair the works as [outcome contrasts](./contrasts.md). Specify the expected direction when testing an association with future outcomes. An association motivates a causal experiment. [Outcome validity](./outcome-validity.md)
 
 ## Specialist imports
 

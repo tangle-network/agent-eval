@@ -64,7 +64,7 @@ async function read(reader: ContrastReader<Draft>, contrasts: readonly Contrast<
   })
   const scores = campaign.cells.map((cell) => {
     if (cell.error) throw new Error(cell.error)
-    return cell.judgeScores['contrast-outcome']!
+    return cell.judgeScores[cases.judge.name]!
   })
   const mean = (key: string) =>
     scores.reduce((sum, { dimensions }) => sum + dimensions[key]!, 0) / scores.length
@@ -96,18 +96,23 @@ it('gives readers the pair and never its answer', () => {
   const flipped = [{ ...pairs[0]!, outcome: 'tie' as const }, ...pairs.slice(1)]
   expect(contrastCases(flipped, { seed: 'draw' }).judge.judgeVersion).not.toBe(judge.judgeVersion)
   expect(() => contrastCases([pairs[0]!, pairs[0]!], { seed: 'draw' })).toThrow('duplicate')
+  // Agreement with a constructed pair and with a checker cannot share a mean or a name.
+  expect(() => contrastCases([...pairs, metadata], { seed: 'draw' })).toThrow('checker, constructed')
+  expect(judge.name).toBe('checker-outcome')
+  expect(contrastCases([metadata], { seed: 'draw' }).judge.name).toBe('constructed-outcome')
 })
 
 it('separates knowing, guessing by position, abstaining and false confidence', async () => {
-  const side = (A: Draft, wanted: boolean) => (A.good === wanted ? ('A' as const) : ('B' as const))
-  expect(await read(async ({ A }) => ({ pick: side(A, true) }), pairs)).toEqual({
+  const sure = (first: boolean, confidence = 1) =>
+    first ? { pick: 'A' as const, pA: confidence } : { pick: 'B' as const, pA: 1 - confidence }
+  expect(await read(async ({ A }) => sure(A.good), pairs)).toEqual({
     composite: 1,
     correct: 1,
     answered: 1,
     sameBothOrders: 1,
     choseFirst: 0.5,
   })
-  expect(await read(async () => ({ pick: 'A' }), pairs)).toEqual({
+  expect(await read(async () => sure(true), pairs)).toEqual({
     composite: 0.5,
     correct: 0.5,
     answered: 1,
@@ -122,20 +127,27 @@ it('separates knowing, guessing by position, abstaining and false confidence', a
     sameBothOrders: 1,
     choseFirst: 0.5,
   })
-  const wrong = (confidence: number) =>
-    read(async ({ A }) => {
-      const pick = side(A, false)
-      return { pick, pA: pick === 'A' ? confidence : 1 - confidence }
-    }, pairs)
+  const wrong = (confidence: number) => read(async ({ A }) => sure(!A.good, confidence), pairs)
   const [certain, hedged] = [await wrong(1), await wrong(0.6)]
   expect(certain.composite).toBe(0)
   expect(hedged.composite).toBeCloseTo(1 - 0.36)
   expect(hedged.composite).toBeLessThan(abstains.composite)
+  // Right three times in four and saying so beats silence.
+  const calibrated = await read(async ({ A }) => {
+    const slips = Number(A.text.split(' ')[1]) % 4 === 0
+    return sure(A.good !== slips, 0.75)
+  }, pairs)
+  expect(calibrated).toMatchObject({ composite: 0.8125, correct: 0.75 })
 
-  // An unreadable vote fails its cell instead of passing for an abstention.
-  await expect(read(async () => ({ pick: 'left' as 'A' }), [metadata])).rejects.toThrow(
-    'is not a contrast pick',
-  )
+  // A vote that cannot be read, or contradicts itself, fails its cell: it is no abstention.
+  for (const [vote, problem] of [
+    [{ pick: 'left' as 'A' }, 'is not a contrast pick'],
+    [{ pick: 'A' }, 'states no probability'],
+    [{ pick: 'A', pA: 0.1 }, 'states a probability of'],
+    [{ pick: 'B', pA: Number.NaN }, 'states a probability of'],
+  ] as const) {
+    await expect(read(async () => vote, [metadata])).rejects.toThrow(problem)
+  }
 
   // Renamed work is a tie, so any side taken with certainty is an error of 0.5.
   expect(await read(async () => ({ pick: 'tie' }), [metadata])).toMatchObject({
@@ -146,7 +158,7 @@ it('separates knowing, guessing by position, abstaining and false confidence', a
     composite: 1,
     correct: 0,
   })
-  expect(await read(async () => ({ pick: 'A' }), [metadata])).toMatchObject({
+  expect(await read(async () => sure(true), [metadata])).toMatchObject({
     composite: 0.75,
     correct: 0,
   })

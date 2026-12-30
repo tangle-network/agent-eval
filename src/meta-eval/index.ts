@@ -33,6 +33,7 @@ export {
   sealErrata,
 } from './consensus-failure-audit'
 export {
+  CONTRAST_PICKS,
   type Contrast,
   type ContrastPick,
   type ContrastReader,

@@ -42,11 +42,27 @@ const scores = readCheckpointScores({ runDir })
 - `submitted: false` retains work the arm does not offer as its answer. It is still judged, so a comparison can tell what an arm had from what it offered.
 - `checkpoint` returns the position and digest. It never returns a score.
 - After the dispatch settles, times out or is cancelled, a checkpoint is refused.
-- `readAttempts` adds the returned artifact as the last version, labelled `returned`.
+- `readAttempts` adds the returned artifact as the last version, labelled `returned`. Its digest is taken as the attempt settles.
+- Returned work that JSON cannot carry faithfully, such as a class instance or text cut through an emoji, spoils only its own attempt: `unretained` gives the reason, and so does `scoreCheckpoints`.
 
 ## What a kill preserves
 
 Each version's bytes are written before the row that names them, and the row before `checkpoint` resolves. A killed process therefore leaves every acknowledged version readable; work it had not checkpointed is lost. `readAttempts` lists that attempt as `unsettled`, and a resumed run adds a new attempt beside it. An attempt still running also reads as `unsettled`. `readCheckpointArtifact` refuses bytes that no longer match their digest.
+
+### After a kill during a paid call
+
+The spend ledger does not know what an interrupted call cost, so it refuses new paid work in that run directory: every arm that needs a model fails with `must be reconciled before new paid work`. Settle each interrupted call with what the provider charged, then run again.
+
+```ts
+import { createRunCostLedger, fsCampaignStorage } from '@tangle-network/agent-eval/campaign'
+
+const ledger = createRunCostLedger({ storage: fsCampaignStorage(), runDir })
+for (const call of ledger.listPending()) {
+  ledger.reconcile(call.callId, await chargedByProvider(call), { failed: true })
+}
+```
+
+`chargedByProvider` is yours: it returns the call's receipt, with `costUnknown: true` and `usageUnknown: true` when the provider cannot say. The new run adds its attempts beside the interrupted ones.
 
 ## When spend is null
 
@@ -54,11 +70,11 @@ Each version's bytes are written before the row that names them, and the row bef
 
 | Situation | Reading |
 |---|---|
-| Every paid call has settled and reported its usage | the receipts' totals, `source: 'receipts'` |
+| Every paid call has settled and reported its usage, and no `meter` reads more | the receipts' totals, `source: 'receipts'` |
 | A call is open, or a receipt lacks usage, and the checkpoint carries a `meter` | the meter, `source: 'executor'` |
 | The same without a `meter` | null, with the reason in `unknown` |
 | No paid call yet, or an agent paid outside the ledger | null: this is not zero |
-| The meter read more than the finished attempt was charged | null: the meter counted something else |
+| The `meter` read more than the settled receipts, then or once the attempt finished | null, with both numbers: work was paid outside the ledger, or the meter counted something else |
 
 An executor that wraps a whole run in one paid call has no receipt until the end, so pass its own cumulative reading as `meter`. `usd` can be null beside known tokens when a model has no price.
 
@@ -72,4 +88,8 @@ If the agents optimize against a checker, judge with a different one.
 
 - **Keep `runDir` out of the agents' reach.** Scores land beside arms that may still be running, and other arms' work is in the same tree. This package cannot isolate a directory from a process that can read it.
 - **Enforce the budget.** `budget` declares the comparison before the run; it stops nothing.
-- **Use a new run directory for a new plan.** `arms.json` fixes the arms, their revisions, tasks, repetitions, seed and budget. Adding an arm changes the campaign, so the old directory refuses it.
+- **Use a new run directory for a new plan.** `arms.json` fixes the arms, their revisions, tasks and their order, repetitions, seed and budget. Adding an arm changes the campaign, so the old directory refuses it. The order the arms are listed in does not matter.
+
+## Order of the runs
+
+Every arm takes its turn at a task before any arm repeats it, and the arm that goes first rotates by task and repetition. A provider that slows down, or a shared `costCeiling` that runs out, then falls on all arms rather than on the last one listed.

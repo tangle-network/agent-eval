@@ -789,9 +789,16 @@ export interface CampaignCellResult<TArtifact> {
    *  Missing when the first attempt produced this result. Each earlier
    *  attempt keeps its own artifacts, trace, result, and failure receipt. */
   retryAttempts?: number
-  /** What the producing attempt alone spent, present when earlier attempts are
-   *  included in `costUsd` and `tokenUsage`. */
-  attemptSpend?: CheckpointSpend
+  /** What the producing attempt alone spent and returned. `costUsd` and
+   *  `tokenUsage` cover the earlier attempts too. Absent on records written
+   *  before attempts were sealed. */
+  attemptEnd?: {
+    spend: CheckpointSpend
+    /** SHA-256 of the returned artifact's canonical JSON, taken as the attempt settled. */
+    returned?: `sha256:${string}`
+    /** Why the returned artifact has no digest: JSON cannot carry it faithfully. */
+    unretained?: string
+  }
   /** The versions the producing attempt retained through `ctx.checkpoint`, on
    *  failed cells too. Absent when it retained none. */
   checkpoints?: CampaignCheckpoint[]

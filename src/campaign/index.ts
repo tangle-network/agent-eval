@@ -77,6 +77,7 @@ export {
   readCheckpointArtifact,
   readCheckpointScores,
   scoreCheckpoints,
+  type UnscoredWork,
 } from './checkpoints'
 export { measureCampaignCost } from './cost-breakdown'
 export {

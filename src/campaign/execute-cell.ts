@@ -32,7 +32,7 @@ import {
   withCurrentAgentEvidence,
 } from './cell-cache'
 import { cellAttemptDirectory, cellDirectory, stableCostTagsFor } from './cell-schedule'
-import { attemptSpend, openCheckpoints } from './checkpoint-writer'
+import { openCheckpoints, sealAttempt } from './checkpoint-writer'
 import { campaignScenarioIdentity } from './coverage'
 import { runJudgeCell } from './judge-cell'
 import type {
@@ -632,12 +632,8 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
       ...harnessEvidence(run.observedHarnesses),
       traceRef,
       ...judgeServedEvidence(args.costLedger.list({ channel: 'judge', tags: attemptCostTags })),
-      ...(args.attempt > 1
-        ? {
-            retryAttempts: args.attempt - 1,
-            attemptSpend: attemptSpend(args.costLedger, attemptCostTags),
-          }
-        : {}),
+      ...(args.attempt > 1 ? { retryAttempts: args.attempt - 1 } : {}),
+      attemptEnd: sealAttempt(args.costLedger, attemptCostTags, artifact),
       ...(retained.taken.length > 0 ? { checkpoints: retained.taken } : {}),
       ...(agentReport ? { agentReport } : {}),
       ...(failure ? { errorStage: failure.stage } : {}),

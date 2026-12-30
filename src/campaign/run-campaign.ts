@@ -75,6 +75,12 @@ export interface RunCampaignOptions<TScenario extends Scenario, TArtifact> {
    */
   cellFilter?: (input: { scenario: TScenario; rep: number }) => boolean
   /**
+   * Where a cell stands in the run order: lower starts first, and equal cells keep the declared
+   * order, which finishes every repetition of a scenario before the next one. Ids, seeds and the
+   * manifest do not depend on it.
+   */
+  cellOrder?: (input: { scenario: TScenario; rep: number }) => number
+  /**
    * Reuse a cached cell that has an error instead of dispatching it again.
    * The default retries failed cells, preserving normal campaign behaviour.
    */
@@ -388,6 +394,8 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
   const schedule = buildCellSchedule(opts.scenarios, seed, reps).filter((slot) =>
     opts.cellFilter ? opts.cellFilter({ scenario: slot.scenario, rep: slot.rep }) : true,
   )
+  const { cellOrder } = opts
+  if (cellOrder) schedule.sort((a, b) => cellOrder(a) - cellOrder(b))
 
   const liveJudgeServedModels = resumable
     ? await liveJudgeServedModelsForResume({

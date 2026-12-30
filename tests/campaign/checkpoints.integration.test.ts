@@ -5,7 +5,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it, onTestFinished } from 'vitest'
 import {
+  createRunCostLedger,
   type DispatchContext,
+  fsCampaignStorage,
   inMemoryCampaignStorage,
   type JudgeConfig,
   readArmRoster,
@@ -74,12 +76,29 @@ it('keeps every acknowledged version of a killed run and lists it after the run 
     )
   }
 
+  // The kill cut two paid calls short. Nothing new is paid for until each is accounted for.
+  const refused = await runDrafts(dir)
+  expect(refused.cells.map(({ error }) => error)).toEqual(
+    Array(2).fill(expect.stringContaining('must be reconciled')),
+  )
+  const ledger = createRunCostLedger({ storage: fsCampaignStorage(), runDir: dir })
+  const interrupted = ledger.listPending()
+  expect(interrupted).toHaveLength(2)
+  for (const { callId, model } of interrupted) {
+    const unknown = { costUnknown: true, usageUnknown: true, inputTokens: 0, outputTokens: 0 }
+    ledger.reconcile(callId, { model, ...unknown }, { failed: true })
+  }
+
   const resumed = await runDrafts(dir)
   expect(resumed.cells.every((cell) => cell.error === undefined && !cell.cached)).toBe(true)
   const all = readAttempts({ runDir: dir })
-  expect(all.map(({ ended }) => ended)).toEqual(['unsettled', 'unsettled', 'finished', 'finished'])
+  expect(all.map(({ ended }) => ended)).toEqual([
+    ...['unsettled', 'unsettled', 'dispatch-failed', 'dispatch-failed'],
+    ...['finished', 'finished'],
+  ])
   expect(all.slice(0, 2)).toEqual(killed)
-  for (const attempt of all.slice(2)) {
+  for (const attempt of all.slice(4)) {
+    expect(attempt.end.spend).toEqual({ tokens: 10, usd: 0.01, source: 'receipts' })
     expect(attempt.checkpoints.map(({ label }) => label)).toEqual([
       undefined,
       'revision',
@@ -91,18 +110,22 @@ it('keeps every acknowledged version of a killed run and lists it after the run 
     })
   }
 
-  // One changed byte is refused, in a retained version and in the returned work.
-  const attempt = all[2]!
+  // One changed byte is refused, in a retained version and in the returned work, also by a
+  // reader that first looks after the change.
+  const attempt = all[4]!
   for (const { seq, path } of attempt.checkpoints) {
     const file = join(attempt.dir, path)
     const text = readFileSync(file, 'utf8')
     const changed = path === 'result.json' ? text.replace(': final', ': fInal') : `${text} `
     writeFileSync(file, changed)
-    expect(() => readCheckpointArtifact(attempt, seq)).toThrow('does not match its digest')
+    const late = readAttempts({ runDir: dir }).find((read) => read.dir === attempt.dir)!
+    for (const read of [attempt, late]) {
+      expect(() => readCheckpointArtifact(read, seq)).toThrow('does not match its digest')
+    }
   }
 })
 
-it('reports spend from settled receipts, else a meter, else unknown', async () => {
+it('reports spend from settled receipts, else a meter, else unknown, and never the smaller of two', async () => {
   const runDir = directory()
   const meter = (tokens: number) => ({ meter: { tokens, source: 'synthetic meter' } })
   let late: Promise<unknown> | undefined
@@ -130,6 +153,7 @@ it('reports spend from settled receipts, else a meter, else unknown', async () =
         await checkpoint('call open, meter counts something else', meter(5_000))
       })
       await checkpoint('call settled', meter(1))
+      await checkpoint('call settled, more was paid elsewhere', meter(500_000))
       await expect(checkpoint(new Uint8Array([1]))).rejects.toThrow('ctx.artifacts')
       await expect(checkpoint({ nested: [undefined] })).rejects.toThrow('ctx.artifacts')
       await expect(checkpoint(undefined)).rejects.toThrow('ctx.artifacts')
@@ -151,6 +175,7 @@ it('reports spend from settled receipts, else a meter, else unknown', async () =
     },
     { tokens: null, usd: null, source: null, unknown: expect.stringContaining('5000 tokens') },
     settled,
+    { tokens: null, usd: null, source: null, unknown: expect.stringMatching(/500000 .*18/) },
     settled,
   ])
   expect(metered.end.spend).toEqual(settled)
@@ -219,14 +244,12 @@ it('judges retained work apart from the run, once per version, without naming th
 
   expect(Object.values(seeds).map((set) => set.size)).toEqual([1, 1, 1, 1])
   expect(new Set(Object.values(seeds).flatMap((set) => [...set])).size).toBe(4)
-  expect(order[0]).toBe('steady')
+  // Every arm answers a task before any repeats it, and each round starts with another arm.
   expect(order.filter((name, index) => name !== order[index - 1])).toEqual([
-    'steady',
-    'breaks',
-    'flaky',
-    'breaks',
-    'flaky',
-    'steady',
+    ...['breaks', 'flaky', 'steady'],
+    ...['flaky', 'steady', 'breaks'],
+    ...['flaky', 'steady', 'breaks'],
+    ...['steady', 'breaks', 'flaky'],
   ])
   expect(Object.keys(answers[0] as object).sort()).toEqual(['seq', 'sha256'])
 
@@ -329,6 +352,60 @@ it('judges retained work apart from the run, once per version, without naming th
   expect(dispatches).toBe(before)
 })
 
+it('loses only the work JSON cannot carry, and takes the arms in any order', async () => {
+  let dispatches = 0
+  const arm = (ref: string, answer: unknown) => ({
+    ref,
+    run: async () => {
+      dispatches += 1
+      return answer
+    },
+  })
+  const tasks = [{ id: 'one', kind: 'synthetic' }]
+  const options = {
+    runDir: 'mem://unretained',
+    storage: inMemoryCampaignStorage(),
+    tasks,
+    baseline: 'whole',
+    expectUsage: 'off' as const,
+  }
+  const [whole, cut, odd] = [
+    arm('whole@1', 'party \u{1f389}'),
+    arm('cut@1', 'party \u{1f389}'.slice(0, 7)),
+    arm('odd@1', new Map([['answer', 1]])),
+  ]
+  const campaign = await runArms({ ...options, arms: { whole, cut, odd } })
+  expect(campaign.cells.map(({ error }) => error)).toEqual([undefined, undefined, undefined])
+
+  const judged: unknown[] = []
+  const judges: JudgeConfig<unknown, Scenario>[] = [
+    {
+      name: 'fixed',
+      judgeVersion: 'v1',
+      dimensions: [],
+      score: ({ artifact }) => {
+        judged.push(artifact)
+        return { composite: 1, dimensions: {}, notes: '' }
+      },
+    },
+  ]
+  const pass = await scoreCheckpoints({ ...options, judges })
+  expect(judged).toEqual(['party \u{1f389}'])
+  expect(pass).toMatchObject({ scored: 1, reused: 0 })
+  expect(pass.unscored).toHaveLength(2)
+  for (const problem of ['unpaired surrogate', 'Map instance']) {
+    expect(pass.unscored).toContainEqual({
+      sha256: null,
+      judge: 'fixed',
+      reason: expect.stringContaining(problem),
+    })
+  }
+
+  const again = await runArms({ ...options, arms: { odd, cut, whole } })
+  expect(again.cells.every(({ cached }) => cached)).toBe(true)
+  expect(dispatches).toBe(3)
+})
+
 it('changes nothing for a campaign that never checkpoints', async () => {
   let dispatches = 0
   const options = {
@@ -359,7 +436,7 @@ it('changes nothing for a campaign that never checkpoints', async () => {
   expect(readdirSync(dir).sort()).toEqual(['artifacts', 'identity.json', 'result.json', 'trace'])
   const cached = JSON.parse(readFileSync(join(dir, '../../../cached-result.json'), 'utf8'))
   expect(Object.keys(cached)).not.toContain('checkpoints')
-  expect(Object.keys(cached)).not.toContain('attemptSpend')
+  expect(cached.attemptEnd).toMatchObject({ spend: { tokens: null, usd: null, source: null } })
   expect((await runCampaign(options)).cells.every((cell) => cell.cached)).toBe(true)
   expect(dispatches).toBe(2)
 

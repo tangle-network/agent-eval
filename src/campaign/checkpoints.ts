@@ -10,7 +10,7 @@ import { CostAccountingIncompleteError } from '../cost-ledger'
 import { ValidationError } from '../errors'
 import { canonicalString, compareCodeUnits, hashCanonical } from '../ledger-core/canonical'
 import { judgeVersionFor } from './campaign-manifest'
-import { CHECKPOINT_ROWS, RETURNED_LABEL, unknownSpend } from './checkpoint-writer'
+import { CHECKPOINT_ROWS, meterExcess, RETURNED_LABEL, unknownSpend } from './checkpoint-writer'
 import { campaignScenarioIdentity, judgeScoreProblems } from './coverage'
 import { runJudgeCell } from './judge-cell'
 import { readArmRoster } from './run-arms'
@@ -46,12 +46,14 @@ export interface RetainedAttempt {
   /** Every acknowledged version, then the returned artifact, labelled `returned`. */
   checkpoints: CampaignCheckpoint[]
   end: { elapsedMs: number | null; spend: CheckpointSpend }
+  /** Why the returned artifact is not among `checkpoints`, when one was returned. */
+  unretained?: string
   traceRef?: SearchTraceRef
 }
 
 type AttemptIdentity = Omit<
   RetainedAttempt,
-  'dir' | 'ended' | 'error' | 'checkpoints' | 'end' | 'traceRef'
+  'dir' | 'ended' | 'error' | 'checkpoints' | 'end' | 'unretained' | 'traceRef'
 >
 
 /** Every attempt on disk, retries and interrupted ones included, oldest first. */
@@ -102,7 +104,8 @@ function readAttempt(storage: CampaignStorage, dir: string): RetainedAttempt | u
   const result = readJson(storage, join(dir, RESULT)) as CampaignCellResult<unknown> | undefined
   if (!result) return attempt
 
-  const spend = resultSpend(result)
+  const sealed = result.attemptEnd
+  const spend = sealed?.spend ?? unknownSpend('the result records no spend of its own attempt')
   attempt.ended =
     result.error === undefined
       ? 'finished'
@@ -113,52 +116,28 @@ function readAttempt(storage: CampaignStorage, dir: string): RetainedAttempt | u
   if (result.traceRef) attempt.traceRef = result.traceRef
   attempt.end = { elapsedMs: result.dispatchMs ?? null, spend }
   attempt.checkpoints = attempt.checkpoints.map((row) => withinTotal(row, spend))
-  if (result.artifact !== null && result.artifact !== undefined) {
+  if (sealed?.returned) {
     attempt.checkpoints.push({
       seq: attempt.checkpoints.length + 1,
-      sha256: hashCanonical(result.artifact),
+      sha256: sealed.returned,
       path: RESULT,
       elapsedMs: result.dispatchMs ?? result.durationMs,
       spend,
       submitted: true,
       label: RETURNED_LABEL,
     })
+  } else if (result.artifact !== null && result.artifact !== undefined) {
+    attempt.unretained = sealed?.unretained ?? 'the result records no digest of its artifact'
   }
   return attempt
 }
 
-/** A retried attempt records its own spend: its cell's totals cover the earlier tries too. */
-function resultSpend(result: CampaignCellResult<unknown>): CheckpointSpend {
-  if (result.attemptSpend) return result.attemptSpend
-  const { tokenUsage, costProvenance } = result
-  if (tokenUsage.tokensKnown === false) {
-    return unknownSpend('the attempt settled without complete paid-call receipts')
-  }
-  const { input, output, cached = 0, cacheWrite = 0 } = tokenUsage
-  return {
-    tokens: input + output + cached + cacheWrite,
-    usd: costProvenance.usd,
-    source: 'receipts',
-    ...(costProvenance.usd === null ? { unknown: 'a paid call reported no price' } : {}),
-  }
-}
-
-/** A meter that read more than the whole attempt was charged counted something else. */
+/** A meter read during the attempt is checked again against what the attempt was charged. */
 function withinTotal(row: CampaignCheckpoint, total: CheckpointSpend): CampaignCheckpoint {
-  if (row.spend.source !== 'executor' || total.source !== 'receipts') return row
-  for (const axis of ['tokens', 'usd'] as const) {
-    const read = row.spend[axis]
-    const charged = total[axis]
-    if (read !== null && charged !== null && read > charged) {
-      return {
-        ...row,
-        spend: unknownSpend(
-          `the executor's meter '${row.spend.meter}' read ${read} ${axis}, above the ${charged} the attempt's receipts total`,
-        ),
-      }
-    }
-  }
-  return row
+  const { source, meter, tokens, usd } = row.spend
+  if (source !== 'executor' || total.source !== 'receipts') return row
+  const excess = meterExcess({ source: meter ?? 'unnamed', tokens, usd }, total)
+  return excess ? { ...row, spend: unknownSpend(excess) } : row
 }
 
 /** The exact work a checkpoint retained. Throws when its bytes no longer match its digest. */
@@ -176,13 +155,21 @@ export function readCheckpointArtifact<A>(
   const returned = checkpoint.path === RESULT
   const artifact = returned ? (stored as { artifact?: unknown } | undefined)?.artifact : stored
   if (
-    artifact === undefined ||
-    hashCanonical(artifact) !== checkpoint.sha256 ||
+    digestOf(artifact) !== checkpoint.sha256 ||
     (!returned && storage.read(path) !== canonicalString(artifact))
   ) {
     throw new ValidationError(`retained work ${path} does not match its digest`)
   }
   return artifact as A
+}
+
+/** Undefined for bytes that are no longer a document with a digest. */
+function digestOf(artifact: unknown): string | undefined {
+  try {
+    return hashCanonical(artifact)
+  } catch {
+    return undefined
+  }
 }
 
 export interface CheckpointScore {
@@ -192,6 +179,13 @@ export interface CheckpointScore {
   judge: string
   judgeVersion: string
   score: JudgeScore
+}
+
+export interface UnscoredWork {
+  /** Null for returned work that has no digest because JSON cannot carry it. */
+  sha256: string | null
+  judge: string
+  reason: string
 }
 
 /**
@@ -214,7 +208,7 @@ export async function scoreCheckpoints<S extends Scenario, A>(options: {
 }): Promise<{
   scored: number
   reused: number
-  unscored: Array<{ sha256: string; judge: string; reason: string }>
+  unscored: UnscoredWork[]
 }> {
   const storage = options.storage ?? fsCampaignStorage()
   const runDir = resolveRunDir(options.runDir)
@@ -227,7 +221,7 @@ export async function scoreCheckpoints<S extends Scenario, A>(options: {
   )
   const judges = options.judges.map((judge) => ({ judge, judgeVersion: judgeVersionFor(judge) }))
   const rosterCells = new Map((roster?.cells ?? []).map((cell) => [cell.cellId, cell]))
-  const unscored: Array<{ sha256: string; judge: string; reason: string }> = []
+  const unscored: UnscoredWork[] = []
   const seen = new Set<string>()
   const jobs: Array<{
     path: string
@@ -251,6 +245,12 @@ export async function scoreCheckpoints<S extends Scenario, A>(options: {
       : given === undefined
         ? 'the attempt recorded no task identity'
         : `task '${taskId}' differs from the one the attempt was given`
+    if (attempt.unretained !== undefined) {
+      const lost = `the work returned in ${attempt.dir} is not retained: ${attempt.unretained}`
+      unscored.push(
+        ...judges.map(({ judge }) => ({ sha256: null, judge: judge.name, reason: lost })),
+      )
+    }
     for (const { seq, sha256 } of attempt.checkpoints) {
       for (const { judge, judgeVersion } of judges) {
         if (!supplied) {
