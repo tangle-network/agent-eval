@@ -223,28 +223,28 @@ test('refuses published source from another branch instead of ranging from an ol
 
 test('refuses a patch that drops a published export, and lets a major drop it', async () => {
   const { root } = repository()
-  const surface = (barrel) => {
+  const surface = (barrel, tools) => {
     const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
     const exports = { '.': { import: './dist/index.js' }, './tools': { import: './dist/tools/index.js' } }
     write(root, 'package.json', `${JSON.stringify({ ...manifest, exports }, null, 2)}\n`)
     write(root, 'scripts/build-entries.mjs', "export const buildEntries = {\n  index: 'src/index.ts',\n  'tools/index': 'src/tools.ts',\n}\n")
-    write(root, 'src/index.ts', barrel)
+    write(root, 'src/index.ts', `${barrel}export * as tools from './tools'\n`)
     write(root, 'src/score.ts', 'export const score = 1\nexport interface Score { value: number }\nexport class Judge {}\n')
-    write(root, 'src/tools.ts', "export { score as rate } from './score'\n")
+    write(root, 'src/tools.ts', tools)
   }
   copyFileSync(new URL('public-surface.mjs', import.meta.url), join(root, 'scripts/public-surface.mjs'))
-  surface("export * from './score'\n")
+  surface("export * from './score'\n", "export { score as rate } from './score'\nexport type Rate = number\n")
   const published = commit(root, 'feat: publish the score')
-  // A new name is fine; a dropped type and a class left as a type only are not.
-  surface("export { score } from './score'\nexport type { Judge } from './score'\nexport const added = 1\n")
+  // A new name is fine. A dropped type, a class left as a type only and a dropped member are not.
+  surface("export { score } from './score'\nexport type { Judge } from './score'\nexport const added = 1\n", "export type Rate = number\n")
   commit(root, 'refactor: narrow the root entry')
   symlinkSync(join(process.cwd(), 'node_modules'), join(root, 'node_modules'))
   const before = snapshot(root)
   const { origin } = await registry({ name, version: '1.0.0', gitHead: published })
   const patch = await prepare(root, origin)
   expect(patch.code).not.toBe(0)
-  expect(patch.stderr).toContain('1.0.1 would drop 2 export(s) that 1.0.0 publishes')
-  expect(patch.stderr).toMatch(/\n {2}\. Judge\n {2}\. Score\n/)
+  expect(patch.stderr).toContain('1.0.1 would drop 4 export(s) that 1.0.0 publishes')
+  expect(patch.stderr).toMatch(/\n {2}\. Judge\n {2}\. Score\n {2}\. tools\.rate\n {2}\.\/tools rate\n/)
   expect(snapshot(root)).toEqual(before)
   const major = await prepare(root, origin, '2.0.0')
   expect(major.code, major.stderr).toBe(0)

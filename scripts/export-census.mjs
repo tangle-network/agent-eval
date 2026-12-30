@@ -45,6 +45,9 @@ const CONSUMERS_PATH = join(REPOSITORY_ROOT, 'scripts/public-api-consumers.json'
 const DOCUMENT_PATH = join(REPOSITORY_ROOT, 'docs/public-api.md')
 const PACKAGE_NAME = '@tangle-network/agent-eval'
 
+/** The values a caller can import by name. */
+const publicValues = () => publicSurface(REPOSITORY_ROOT).filter(({ name, kind }) => kind === 'value' && !name.includes('.'))
+
 /** Markdown front doors: a symbol named here is documented surface. */
 const DOC_ROOTS = ['docs', 'examples']
 const DOC_FILES = ['README.md', 'AGENTS.md', 'clients/python/README.md']
@@ -248,7 +251,7 @@ function defaultBranchSources(root, commit) {
 }
 
 function runSweep(specifications) {
-  const names = new Set(publicSurface(REPOSITORY_ROOT).filter(({ kind }) => kind === 'value').map((row) => row.name))
+  const names = new Set(publicValues().map((row) => row.name))
   let previous
   try {
     previous = JSON.parse(readFileSync(CONSUMERS_PATH, 'utf8'))
@@ -440,6 +443,6 @@ const argv = process.argv.slice(2)
 if (argv[0] === '--sweep') {
   runSweep(argv.slice(1))
 } else {
-  writeFileSync(DOCUMENT_PATH, render(classify(publicSurface(REPOSITORY_ROOT).filter(({ kind }) => kind === 'value'))))
+  writeFileSync(DOCUMENT_PATH, render(classify(publicValues())))
   process.stdout.write(`wrote ${relative(REPOSITORY_ROOT, DOCUMENT_PATH)}\n`)
 }

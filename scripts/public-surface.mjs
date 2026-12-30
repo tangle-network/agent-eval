@@ -100,13 +100,11 @@ function moduleExports(file, visiting = new Set()) {
         add(specifier.exported.name ?? specifier.exported.value, kind)
       }
     } else if (node.type === 'ExportAllDeclaration') {
-      if (node.exported) {
-        add(node.exported.name, node.exportKind === 'type' ? 'type' : 'value')
-      } else {
-        const target = resolveModule(file, node.source.value)
-        for (const [name, kind] of moduleExports(target, visiting)) {
-          add(name, node.exportKind === 'type' ? 'type' : kind)
-        }
+      // A caller reaches a namespace's members through it, so each is public as `namespace.member`.
+      const prefix = node.exported ? `${node.exported.name}.` : ''
+      if (node.exported) add(node.exported.name, node.exportKind === 'type' ? 'type' : 'value')
+      for (const [name, kind] of moduleExports(resolveModule(file, node.source.value), visiting)) {
+        add(prefix + name, node.exportKind === 'type' ? 'type' : kind)
       }
     } else if (node.type === 'ExportDefaultDeclaration') {
       add('default', 'value')
