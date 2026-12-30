@@ -72,6 +72,9 @@ function nestedNumber(
  * Pull `{ input, output, cached?, cacheWrite? }` from a parsed response
  * body. Accepts a top-level `usage` object (the common case) or a body that IS
  * the usage object. Returns null only when none of those categories is present.
+ *
+ * The counts are the provider's own. OpenAI-style responses include cache reads in `input` and
+ * Anthropic-style responses do not; a `CostLedger` receipt needs `inputTokens` without them.
  */
 export function extractUsage(body: unknown): RunTokenUsage | null {
   if (!body || typeof body !== 'object') return null
