@@ -93,7 +93,6 @@ export {
   type OutcomeMetrics,
   type PatchStats,
   type PerWorkerRow,
-  type WorkerPlacement,
   type ResourceSpendRecord,
   type RoleSpend,
   type RollupCellRow,
@@ -117,5 +116,6 @@ export {
   type WallDistribution,
   type WorkerLogSource,
   type WorkerNativeSession,
+  type WorkerPlacement,
   type WorkerTurnCoverage,
 } from './types'

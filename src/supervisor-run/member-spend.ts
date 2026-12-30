@@ -1,3 +1,4 @@
+import { readSettledAccount, type SpendTotals, settledOver, settles } from './settled-account'
 import {
   type CloseRow,
   foldSpend,
@@ -6,7 +7,6 @@ import {
   type SpawnRow,
   type SupervisorTreeFacts,
 } from './source-facts'
-import { readSettledAccount, type SpendTotals, settledOver, settles } from './settled-account'
 import type { SupervisorRunSources, WorkerLogSource } from './types'
 
 function measuredUsage(

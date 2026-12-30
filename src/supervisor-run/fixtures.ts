@@ -90,11 +90,7 @@ export function fixtureJournal(plan: JournalPlan): string {
   return `${[...lines, ...timed.map((t) => t.line)].join('\n')}\n`
 }
 
-export function fixtureState(plan: {
-  startSec: number
-  endSec: number
-  verdict?: string
-}): string {
+export function fixtureState(plan: { startSec: number; endSec: number; verdict?: string }): string {
   return JSON.stringify({
     id: 'sup-1-test',
     status: 'completed',
