@@ -7,7 +7,7 @@ import {
   readCachedCell,
 } from './cell-cache'
 import { buildCellSchedule, cellCachePath, stableCostTagsFor } from './cell-schedule'
-import { assertCampaignDesign, campaignSplitDigest } from './coverage'
+import { assertCampaignDesign, campaignSplitDigest, judgeFailedOn } from './coverage'
 import type { CampaignMeasurement } from './measurement'
 import { resolveRunDir } from './run-dir'
 import { type CampaignStorage, createRunCostLedger, fsCampaignStorage } from './storage'
@@ -20,7 +20,8 @@ export interface CampaignRunPlanCell {
   seed: number
   cachePath: string
   status: 'cached' | 'run' | 'blocked'
-  reason?: CacheIssueReason | 'resumable-off'
+  /** `judge-failed` on a cached cell: the worker is not run, but its failed judges are asked. */
+  reason?: CacheIssueReason | 'resumable-off' | 'judge-failed'
 }
 
 export interface CampaignRunPlan {
@@ -134,6 +135,9 @@ export function planCampaignRun<TScenario extends Scenario, TArtifact>(
         seed: slot.cellSeed,
         cachePath,
         status: 'cached',
+        ...((opts.judges ?? []).some(({ name }) => judgeFailedOn(cached.cell, name))
+          ? { reason: 'judge-failed' as const }
+          : {}),
       }
     }
 

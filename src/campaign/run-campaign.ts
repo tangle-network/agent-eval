@@ -66,7 +66,8 @@ export interface RunCampaignOptions<TScenario extends Scenario, TArtifact> {
    *  bootstrap-tight intervals on critical eval. */
   reps?: number
   /** When true (default), completed cells are cached by
-   *  (manifestHash, scenarioId, rep, generation). Re-runs skip cached cells. */
+   *  (manifestHash, scenarioId, rep, generation). Re-runs skip cached cells. A judge that
+   *  reported a failure on one is asked again about the stored output; the worker is not run. */
   resumable?: boolean
   /**
    * Optional explicit cell selection. The campaign manifest and split digest
@@ -81,7 +82,8 @@ export interface RunCampaignOptions<TScenario extends Scenario, TArtifact> {
    */
   cellOrder?: (input: { scenario: TScenario; rep: number }) => number
   /**
-   * Reuse a cached cell that has an error instead of dispatching it again.
+   * Reuse a cached cell that has an error instead of dispatching it again, and
+   * a cell with a judge's reported failure without asking that judge again.
    * The default retries failed cells, preserving normal campaign behaviour.
    */
   reuseFailedCells?: boolean

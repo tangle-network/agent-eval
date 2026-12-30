@@ -20,6 +20,7 @@ import {
   BackendIntegrityError,
   summarizeAgentReceiptIntegrity,
 } from '../integrity/backend-integrity'
+import { hashCanonical } from '../ledger-core/canonical'
 import { checkReportedProblems } from './agent-problems'
 import {
   cachedCellReceiptProblem,
@@ -33,7 +34,7 @@ import {
 } from './cell-cache'
 import { cellAttemptDirectory, cellDirectory, stableCostTagsFor } from './cell-schedule'
 import { openCheckpoints, sealAttempt } from './checkpoint-writer'
-import { campaignScenarioIdentity } from './coverage'
+import { campaignScenarioIdentity, judgeFailedOn } from './coverage'
 import { runJudgeCell } from './judge-cell'
 import type {
   CampaignCellFailureReceipt,
@@ -149,6 +150,56 @@ function reuseCachedCell<TScenario extends Scenario, TArtifact>(
     }
   }
   return undefined
+}
+
+/**
+ * A judge can report a failure instead of throwing: a panel that lost one of its models does. The
+ * worker's output is good, so the cell is stored, and a later run asks those judges again about
+ * the stored output without running the worker. While one still fails, the next run asks again.
+ */
+async function askFailedJudgesAgain<TScenario extends Scenario, TArtifact>(
+  args: CellArgs<TScenario, TArtifact>,
+  reused: ExecuteCellResult<TArtifact>,
+  cachePath: string,
+  stableCostTags: ReturnType<typeof stableCostTagsFor>,
+): Promise<ExecuteCellResult<TArtifact>> {
+  const { cell } = reused
+  const failed = (args.opts.judges ?? []).filter(({ name }) => judgeFailedOn(cell, name))
+  if (failed.length === 0 || args.opts.reuseFailedCells || args.signal.aborted) return reused
+  // Without its digest, or with another one, the stored output may not be what the worker returned.
+  const returned = cell.attemptEnd?.returned
+  if (returned === undefined || returned !== hashCanonical(cell.artifact)) return reused
+
+  const costTags = { ...stableCostTags, runAttemptId: args.runAttemptId }
+  const asked = { ...args, opts: { ...args.opts, judges: failed } }
+  const judged = await judgeArtifact(asked, cell.artifact, {
+    ...costTags,
+    attemptNumber: String(args.attempt),
+  })
+  if (judged.failure) {
+    await waitForFailedCellCostSettlement({
+      costLedger: args.costLedger,
+      costPhase: args.costPhase,
+      costTags,
+      cellId: args.slot.cellId,
+      timeoutMs: args.dispatchShutdownTimeoutMs,
+    })
+  }
+  const receipts = args.costLedger.list({ channel: 'judge', tags: costTags })
+  const callIds = receipts.map(({ callId }) => callId)
+  const { judgeServedModels } = judgeServedEvidence(receipts)
+  // A judge that threw this time keeps the failure it reported before.
+  const settled: CampaignCellResult<TArtifact> = {
+    ...cell,
+    judgeScores: { ...cell.judgeScores, ...judged.judgeScores },
+    costCallIds: [...new Set([...(cell.costCallIds ?? []), ...callIds])].sort(),
+    ...(judgeServedModels
+      ? { judgeServedModels: { ...cell.judgeServedModels, ...judgeServedModels } }
+      : {}),
+  }
+  args.storage.write(cachePath, JSON.stringify({ ...settled, cached: false }))
+  if (judged.fatalCellError !== undefined) throw judged.fatalCellError
+  return { ...reused, cell: settled }
 }
 
 /** The directories, writers, abort chain and dispatch context of one execution attempt. */
@@ -551,7 +602,9 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
   if (args.resumable) {
     const reused = reuseCachedCell(args, cachePath, stableCostTags)
     if (reused && (reused.cell.error || !args.cellRetry?.retryResult?.(reused.cell.artifact))) {
-      return reused
+      return reused.cell.error
+        ? reused
+        : askFailedJudgesAgain(args, reused, cachePath, stableCostTags)
     }
   }
 
