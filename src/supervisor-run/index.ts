@@ -116,5 +116,6 @@ export {
   type WallDistribution,
   type WorkerLogSource,
   type WorkerNativeSession,
+  type WorkerPlacement,
   type WorkerTurnCoverage,
 } from './types'
