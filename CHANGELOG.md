@@ -8,16 +8,16 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 - Supervisor reports take a settled Runtime run's tokens and prices from the account Runtime wrote in `result.json`, so every nested worker shows its own use. The run's total is stated only when every part is priced and the root metered its own turns; otherwise it says what is missing. If you build `SupervisorRunSources` yourself, put the settled price in `result.json` as `spentTotal`: `result.spentUsd` in the state document is no longer read.
 
-5.0.0 removes every deprecated name and every second name for the same thing. Stored run records, campaign cells, ledgers, search records, multishot files and findings load as before; no record format changed.
+5.0.0 removes every deprecated name and most second names for the same thing. Stored run records, campaign cells, ledgers, search records, multishot files and findings load as before; no record format changed.
 
 **What to change when you upgrade**
 
 | Old name | Use | What differs |
 |---|---|---|
-| `runEvalCampaign` and its types | `runCampaign`, or `runArms` to compare variants (`/campaign`) | A dispatch returns its artifact and pays through `ctx.cost.runPaidCall`. Under a cost ceiling every paid call states `maximumCharge`. For the old capture check, open a `TraceEmitter` and a raw provider sink in the dispatch and call `assertRunCaptured`. `campaignToRunRecords` (`/rl`) and `researchReport` (`/reporting`) make the records and the report. |
-| `runRLCampaign` and its types (`/rl`) | `runCampaign`, then `campaignToRunRecords`, `extractPreferences`, `buildRlDataset` | You call the steps yourself. |
-| `runAgentMatrix` and the `/matrix` entry | `runArms`, or `runProfileMatrix` for profile × scenario grids | The ceiling reserves each call's maximum before it starts instead of adding up spend afterwards. `withCellSpend`, `CellSpend`, `MatrixResult`, `CellResult`, `MatrixCell` and `AxisSummary` are now in `/multishot`. |
-| `CostTracker`, `CostEntry`, `CostSummary`, `ScenarioCost` | `CostLedger` | Record a call with `runPaidCall`; label it with `tags: { scenarioId }` and read `summary({ tags })`. An unpriced model is in `unpricedModels`, a missing usage makes `usageComplete` false. |
+| `runEvalCampaign` and its types | one `runCampaign` (`/campaign`) per variant, then `campaignToRunRecords` (`/rl`) and `researchReport` (`/reporting`) | A rewrite, not a rename. See "Moving off `runEvalCampaign`" below. |
+| `runRLCampaign` and its types (`/rl`) | the same, then `mintRolloutRows` (`/rollout`), `extractPreferences` and `buildRlDataset` | You call the steps yourself. See "Moving off `runRLCampaign`" below. |
+| `runAgentMatrix` and the `/matrix` entry | `runArms`, or `runProfileMatrix` for profile × scenario grids (`/campaign`) | The ceiling reserves each call's maximum before it starts instead of adding up spend afterwards. A second run in the same `runDir` returns the saved cells, even when an arm's code changed but its `ref` did not: change `ref` and use a new directory, or pass `resumable: false`. `withCellSpend`, `CellSpend`, `MatrixResult`, `CellResult`, `MatrixCell` and `AxisSummary` are now in `/multishot`. |
+| `CostTracker`, `CostEntry`, `CostSummary`, `ScenarioCost` | `CostLedger` | See "Moving off `CostTracker`" below. |
 | `ProductClient`, `ProductClientConfig`, `RouteMap` | Your app's own HTTP client | No replacement here. |
 | `MultiLayerVerifier` | `StageVerifier` | Name only. Certificates keep the checker name `agent-eval:multi-layer-verifier`. |
 | `deployGateLayer`, `DeployGateLayerInput` | `deployGateStage`, `DeployGateStageInput` | Name only. |
@@ -25,10 +25,41 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 | `treatmentArm` option of `pairArms` and `comparePairedArms` | `candidateArm` | Name only. Result fields keep their names. |
 | `CandidateArmSelection`, `CompareCandidateArmsOptions` | `PairArmsOptions`, `ComparePairedArmsOptions` | Name only. |
 | `pairRunRecords`, `PairRunRecordsResult`, `MatchedRunRecordPair` | `pairCandidateRunRecords` | A pair holds `candidate` and the leftovers are `unpairedCandidate`, not `treatment` and `unpairedTreatment`. Its result has no named type; use `ReturnType`. |
-| `ExtractedUsage`, `CampaignTokenUsage` | `RunTokenUsage` | Type name only. |
-| `WallDistribution`, `SearchClaimPlantRate`, `RoutingPayload`, `RuntimeResolution` | `SeriesDistribution`, `JudgePlantRate`, `RoutingItem`, `AgentProfileRuntimeReceipt` | Type name only. |
-| `SftExportOptions`, `TrainingLineSelectionOptions` | `TrainingExportOptions` (`/rollout`) | Type name only. |
-| `DpoLineContext`, `VerifiableRewardSource` | `RolloutLineContext`, `VerificationStrategySource` | Type name only. |
+| `CampaignTokenUsage` (`/campaign`), `ExtractedUsage` (root and `/traces`) | `RunTokenUsage` (root only) | Name and entry. |
+| `SearchClaimPlantRate` (`/campaign`) | `JudgePlantRate` (`/meta-eval`) | Name and entry. |
+| `WallDistribution` (`/supervisor-run`) | `SeriesDistribution` (root and `/campaign`) | Name and entry. |
+| `VerifiableRewardSource` (`/rl`) | `VerificationStrategySource` (root only) | Name and entry. |
+| `SftExportOptions` (`/rollout`), `TrainingLineSelectionOptions` (`/rl`) | `TrainingExportOptions` (`/rollout`) | Name; the entry too for the `/rl` one. |
+| `DpoLineContext` (`/rl`), `RoutingPayload`, `RuntimeResolution` | `RolloutLineContext`, `RoutingItem`, `AgentProfileRuntimeReceipt` | Name only, same entry. |
+
+Two checks are stricter:
+
+- `researchReport` and `summaryTable` throw when they are given runs and none is on the split they read. They used to return an empty report. `campaignToRunRecords` writes `search` by default and the reports read `holdout` by default, so set both.
+- `evaluateInterimReleaseConfidence` needs `dealt` beside `deltas`: every pair the comparison was given, scored or not. While any is unscored its decision is `withheld`. `minCoverage` lowers that share, and `pairedDeltaSeries(records, comparator)` makes the input from run records.
+
+**Moving off `runEvalCampaign`**
+
+[`examples/compare-variants`](./examples/compare-variants/) is the whole route, with a test. What changes for a caller:
+
+- Run one `runCampaign` per variant, each with its own `runDir`, the same scenarios and the same seed. Then call `campaignToRunRecords(result, { candidateId, splitTag: 'holdout', ... })` for each. `runArms` does not lead there: it takes no judge and hides the arm in the cell id, so read it with `scoreCheckpoints` and `readArmRoster`.
+- The score comes from a judge, not from the dispatch.
+- Failed cells are now records without a score. They used to be left out of `runs`. A mean over `score ?? 0` therefore drops: 8 cells at 1 and 2 that failed give 0.8, not 1.
+- `model`, `promptHash` and `configHash` are given once per `campaignToRunRecords` call, not returned by each run. If they differ by scenario, use one campaign for each.
+- `reps` replaces `seeds`. It is 1 unless you set it; `seeds` was `[0, 1, 2]`.
+- A second run in the same `runDir` returns the saved cells unless `dispatchRef` changed or you pass `resumable: false`.
+- With a cost ceiling, every paid call states `maximumCharge`.
+- For the old capture check, open a `TraceEmitter` and a raw provider sink in the dispatch and call `assertRunCaptured`.
+
+**Moving off `runRLCampaign`**
+
+After the records, call `mintRolloutRows(records, traceStore)`, then `extractPreferences(rows)` and `buildRlDataset(rows, ...)`; the last two take rollout rows, not run records. The dispatch has to write its trace to that store under the run id the record gets, `${candidateId}:${cellId}`. Mint only scored records, on the `search` split. The interim verdict is `evaluateInterimReleaseConfidence({ deltaSeries: pairedDeltaSeries(records, comparator) })`; pass the failed records too, because they are what withholds it. The example above has each step.
+
+**Moving off `CostTracker`**
+
+- Record a call with `runPaidCall`, label it with `tags: { scenarioId }` and read `summary({ tags })`.
+- Subtract `cachedTokens` from `inputTokens` when the provider counts cached tokens inside its prompt tokens. The ledger prices the two apart and adds them; `CostTracker` counted `cachedTokens` but did not price them.
+- Set `usageUnknown: true` on a call without usage. It then shows both as `usageComplete: false` and in `unpricedModels`, so find unpriced calls with `list({ tags })` where `costUnknown && !usageUnknown`.
+- Call `markCompleted()` once per completed task and read `costPerCompletedTask()`. `markOutcome(id, true)` could be repeated; `markCompleted()` adds one each time.
 
 ## [4.0.0] — 2026-12-26
 
