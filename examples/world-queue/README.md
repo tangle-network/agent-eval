@@ -20,8 +20,8 @@ The result compares these scripts on invented days. It does not say how people o
 How the comparison was kept fair:
 
 - The size of the surge and the budget were set after a first look showed every policy spending all of its budget.
-- Each script is the best of those tried on seeds 1 to 30. A lead and a manager that also lent servers from sites that seemed quiet did worse there (28.8 and 27.9 minutes per job against 22.5 and 22.1), so both only rent.
-- The comparison runs on other seeds, from 101.
+- Each script is the best of those tried on 30 trial days. A lead and a manager that also lent servers from sites that seemed quiet took about six minutes longer per job there, so both only rent.
+- The comparison runs on other days, from seed 101.
 - Three peers can make three changes in ten minutes where a lead or a manager makes one. That is part of what is compared, and it is one reason they may win.
 
 ## Checked against real waits

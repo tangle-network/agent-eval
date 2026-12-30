@@ -12,11 +12,13 @@ Simulated environments in which agents act and the consequences are measured. Th
 A world is one `WorldModel`: plain functions over a JSON state. This one is complete.
 
 ```ts
-import { playWorld, renderWorldReplay, verifyWorldReplay, type WorldModel } from '@tangle-network/agent-eval/world'
+import { playWorld, renderWorldReplay, verifyWorldReplay, type WorldActor, type WorldModel } from '@tangle-network/agent-eval/world'
 
 interface Well { day: number; water: number; drawn: Record<string, number> }
+type Draw = { take: number }
+type Seen = { water: number; mine: number }
 
-const well: WorldModel<Well, { take: number }, { water: number; mine: number }> = {
+const well: WorldModel<Well, Draw, Seen> = {
   id: 'village-well',
   version: '1',
   assumptions: ['Rain is uniform between 0 and 6. Fitted to nothing.'],
@@ -37,7 +39,7 @@ const well: WorldModel<Well, { take: number }, { water: number; mine: number }> 
   outcome: (state) => ({ drawn: Object.values(state.drawn).reduce((a, b) => a + b, 0) }),
 }
 
-const greedy = ({ act }) => void act({ take: 5 })
+const greedy: WorldActor<Draw, Seen> = ({ act }) => void act({ take: 5 })
 const replay = await playWorld({ model: well, seed: 1, actors: { ann: greedy, ben: greedy, cho: greedy } })
 await verifyWorldReplay(well, replay)
 const page = await renderWorldReplay(well, replay)

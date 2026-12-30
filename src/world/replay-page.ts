@@ -129,17 +129,20 @@ function readable(step: Step) {
   }
 }
 
-/** `{ do: 'enter', pool: 'cedar' }` reads as `enter, pool cedar`. */
+/** `{ do: 'say', to: 'ann', text: 'Come in.' }` reads as `say, to ann: "Come in."`. */
 function phrase(action: unknown): string {
   if (typeof action === 'string') return action
   if (action === null || typeof action !== 'object') return JSON.stringify(action)
-  return Object.entries(action)
-    .sort(([a], [b]) => Number(VERB.has(b)) - Number(VERB.has(a)))
-    .map(([key, value]) => {
-      const text = typeof value === 'string' ? value : JSON.stringify(value)
-      return VERB.has(key) ? text : `${key} ${text}`
-    })
-    .join(', ')
+  const verbs: string[] = []
+  const details: string[] = []
+  const words: string[] = []
+  for (const [key, value] of Object.entries(action)) {
+    const text = typeof value === 'string' ? value : JSON.stringify(value)
+    if (VERB.has(key)) verbs.push(text)
+    else if (typeof value === 'string' && value.includes(' ')) words.push(`"${value}"`)
+    else details.push(`${key} ${text}`)
+  }
+  return [[...verbs, ...details].join(', '), ...words].filter(Boolean).join(': ')
 }
 
 const VERB: ReadonlySet<string> = new Set(['do', 'kind', 'type'])

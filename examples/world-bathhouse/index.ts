@@ -5,7 +5,7 @@
  * Run: pnpm tsx examples/world-bathhouse/index.ts
  *   OUT_DIR=<dir>   keep the runs and write replay.html, mended.html and
  *                   model-replay.html (default: a new temporary directory)
- *   SEEDS=24        worlds per comparison
+ *   SEEDS=24        worlds per comparison, from seed 101, on which no script was chosen
  *
  * To let a model play every guest of a smaller world, also set:
  *   LLM_BASE_URL=<OpenAI-compatible endpoint, up to its API prefix>
@@ -26,7 +26,7 @@ import { type BathhouseState, bathhouse, guestNames } from './model'
 
 const outDir = process.env.OUT_DIR?.trim() || mkdtempSync(join(tmpdir(), 'bathhouse-'))
 mkdirSync(outDir, { recursive: true })
-const seeds = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
+const seeds = (count: number) => Array.from({ length: count }, (_, index) => index + 101)
 const town = (size: { guests: number }, play: (name: string, index: number) => GuestActor) =>
   Object.fromEntries(guestNames(size.guests).map((name, index) => [name, play(name, index)]))
 const pleasure = {

@@ -4,7 +4,7 @@
  *
  * Run: pnpm tsx examples/world-queue/index.ts
  *   OUT_DIR=<dir>   keep the runs and write replay.html (default: a new temporary directory)
- *   SEEDS=30        days per organization, from seed 101: the scripts were chosen on seeds 1 to 30
+ *   SEEDS=30        days per organization, from seed 101, on which no script was chosen
  */
 
 // IN-REPO: relative imports so the example typechecks against the workspace.
