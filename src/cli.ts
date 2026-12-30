@@ -22,6 +22,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { runAnalystBenchmarkCommand } from './analyst/benchmark-command'
+import { runBlindPairs } from './blind-pairs'
 import { resolveCliLlmConfig } from './cli-config'
 import { runPageJudgeCommand } from './page-judge'
 import { runProcedureRegistryCommand } from './procedure-registry/command'
@@ -141,6 +142,8 @@ Commands:
         fix words decide (no model call); with it, the command reads each blame
         pair ({system, user} JSON on stdin, the reply on stdout), and a failed,
         capped or unparseable reading, or an open window, is unknown (null).
+  blind-pairs <manifest.json> <new-folder> [votes.json ...]
+        Prepare masked PNG pairs offline or replay separate human and judge ballots.
   page-judge <cases.json | run folder> [--with new=<address or folder>] [--reader <name>=<command>] [--out <folder>]
         Blind readers score today's page, its replacement and a real company's page, with two broken copies among
         them: faults with their place, scores and an advisory verdict. Run with --help for every option.
@@ -164,6 +167,7 @@ async function main(): Promise<number> {
   }
   if (command === 'search') return await runSearchCommand(process.argv.slice(3))
   if (command === 'real-work') return await runRealWorkCommand(process.argv.slice(3))
+  if (command === 'blind-pairs' && !flags.help) return runBlindPairs(positional)
   if (command === 'page-judge') return await runPageJudgeCommand(process.argv.slice(3))
   if (command === 'later-fix') return await runLaterFixCommand(process.argv.slice(3))
   if (flags.help === 'true') {
@@ -284,6 +288,7 @@ const FLAGS_BY_COMMAND: Record<string, ReadonlySet<string>> = {
   help: new Set(),
   '--help': new Set(),
   '-h': new Set(),
+  'blind-pairs': new Set(['help']),
   '--version': new Set(),
   '': new Set(),
 }
