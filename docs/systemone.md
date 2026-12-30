@@ -220,7 +220,10 @@ and records nothing, so the same invocation or resume name can be used again:
 - `budget-exhausted`: the call does not fit the budget. Ask again with a ledger that has budget.
 - `unavailable`: with a persisted `costLedger`, a killed call is still pending there, and
   blocks all new paid work. The message names its call id. Look the call up with the
-  provider, settle it with `costLedger.reconcile(callId, usage)`, and ask again.
+  provider, settle it with `costLedger.reconcile(callId, usage)`, and ask again. A call you
+  cancelled that is still running settles itself: the message says to wait for it.
+
+Cancelling a decision before its model call also records no result.
 
 For batches, reuse one open ledger. It looks up a result and its reservation in
 the same verified journal prefix. Only a full ledger read computes the Merkle

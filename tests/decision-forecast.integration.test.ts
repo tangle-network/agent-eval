@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createChatClient } from '../src/analyst/chat-client'
 import { openFindingsLedger } from '../src/analyst/index'
 import { chatSystemOneTransport } from '../src/app-grade'
-import { CostLedger } from '../src/cost-ledger'
+import { CostLedger, type RunPaidCallInput } from '../src/cost-ledger'
 import { decisionMeasuredChange } from '../src/meta-eval'
 import {
   answers,
@@ -224,6 +224,67 @@ describe('a reserved decision without a result', () => {
       replayed: false,
     })
     expect(calls).toBe(1)
+  })
+
+  it('stays open when it is cancelled before the model is called', async () => {
+    let calls = 0
+    const point = forecast(path, async () => {
+      calls += 1
+      return answers(0.75, [1, 0, 0])
+    })
+    const stop = new AbortController()
+    class CancelledAtAdmission extends CostLedger {
+      override runPaidCall<T>(call: RunPaidCallInput<T>) {
+        stop.abort()
+        return super.runPaidCall(call)
+      }
+    }
+    const input = invocation('cancelled')
+    expect(
+      await point.decide(input, { signal: stop.signal, costLedger: new CancelledAtAdmission() }),
+    ).toMatchObject({ succeeded: false, error: { kind: 'unavailable' } })
+    expect(calls).toBe(0)
+    expect(ok(await point.decide(input))).toMatchObject({ action: 'act', replayed: false })
+    expect(calls).toBe(1)
+  })
+
+  it('waits for a cancelled call that is still running, which cannot be settled by hand', async () => {
+    const input = invocation('behind-late-call')
+    const reserved = Promise.withResolvers<void>()
+    void forecast(path, () => {
+      reserved.resolve()
+      return new Promise(() => undefined)
+    }).decide(input)
+    await reserved.promise
+
+    const costs = new CostLedger()
+    const answer = Promise.withResolvers<null>()
+    const stop = new AbortController()
+    const late = costs.runPaidCall({
+      callId: 'late-call',
+      actor: 'other',
+      channel: 'evaluation',
+      phase: 'other',
+      signal: stop.signal,
+      execute: () => {
+        queueMicrotask(() => stop.abort())
+        return answer.promise
+      },
+      receipt: () => ({ model: 'forecaster', inputTokens: 1, outputTokens: 1, actualCostUsd: 0 }),
+    })
+    expect((await late).succeeded).toBe(false)
+    expect(costs.listPending()).toMatchObject([{ callId: 'late-call', state: 'late' }])
+    const point = forecast(path, async () => answers(0.75, [1, 0, 0]), {}, costs)
+    const refused = await point.decide(input, { resume: 'after-late-call' })
+    expect(refused).toMatchObject({
+      error: { kind: 'unavailable', message: expect.stringContaining("Wait for 'late-call'") },
+    })
+    answer.resolve(null)
+    expect(await costs.waitForIdle()).toBe(true)
+    expect(ok(await point.decide(input, { resume: 'after-late-call' }))).toMatchObject({
+      action: 'act',
+      replayed: false,
+    })
   })
 
   it('decides by the first recorded result and keeps the receipt of a later one', async () => {

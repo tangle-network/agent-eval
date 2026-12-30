@@ -96,7 +96,7 @@ export interface DecisionPointResult {
 /**
  * A call the cost ledger refuses reserves and records nothing, so the same decision can be asked
  * for again: with `budget-exhausted`, once a ledger has budget; with `unavailable`, once the calls
- * its message names are settled.
+ * its message names are settled. A call cancelled before the model is called is not recorded either.
  */
 export type DecisionOutcome =
   | FindingsLedgerOutcome<DecisionPointResult>
@@ -119,11 +119,11 @@ const invalid = (message: string): FindingsLedgerOutcome<never> => ({
   error: { kind: 'invalid', message },
 })
 
-const cancelled = (): FindingsLedgerOutcome<never> => ({
+const cancelled = (next = ''): FindingsLedgerOutcome<never> => ({
   succeeded: false,
   error: {
     kind: 'unavailable',
-    message: 'Decision delivery cancelled; any durable observation is retained',
+    message: `Decision delivery cancelled; any durable observation is retained. ${next}`.trim(),
   },
 })
 
@@ -138,11 +138,21 @@ function refused(cause: unknown, costs: CostLedgerHandle): DecisionOutcome {
         message: `${reason} Ask again with a cost ledger that has budget.`,
       },
     }
-  const unsettled = (costs.listPending?.() ?? []).filter(({ state }) => state !== 'active')
-  const settle = unsettled.length
-    ? ` Settle ${unsettled.map(({ callId }) => `'${callId}'`).join(', ')} with the cost ledger's reconcile(), then ask again.`
-    : ''
-  return { succeeded: false, error: { kind: 'unavailable', message: `${reason}${settle}` } }
+  const pending = costs.listPending?.() ?? []
+  const named = (wanted: string) =>
+    pending
+      .filter(({ state }) => state === wanted)
+      .map(({ callId }) => `'${callId}'`)
+      .join(', ')
+  const [interrupted, late] = [named('interrupted'), named('late')]
+  const message = [
+    reason,
+    ...(interrupted ? [`Settle ${interrupted} with the cost ledger's reconcile().`] : []),
+    // reconcile() refuses a cancelled call whose provider may still answer.
+    ...(late ? [`Wait for ${late}: cancelled, but still running.`] : []),
+    'Then ask again.',
+  ].join(' ')
+  return { succeeded: false, error: { kind: 'unavailable', message } }
 }
 
 function decisionErrorKind(
@@ -498,6 +508,8 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
           if (current && !(unresolved && attempt !== undefined)) return current
           return refused(cause, context.costLedger ?? transport.costLedger!)
         }
+        // The intent was written as the caller cancelled. Nothing was evaluated, so a resume can be.
+        if (!called) return cancelled('Pass a resume name to decide it.')
         error = decisionErrorKind(cause, context.signal)
       }
       const routes = Object.values(answers).map((answer) => answer.recommendation.action)
