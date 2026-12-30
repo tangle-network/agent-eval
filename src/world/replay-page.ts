@@ -15,6 +15,9 @@ export interface RenderWorldReplayOptions {
 }
 
 interface Step {
+  /** How many instants had been played. */
+  played: number
+  /** Null for a state no instant left: the opening, or a world changed by a fork. */
   at: number | null
   actions: Array<{ actor: string; action: unknown }>
   refused: Array<{ actor: string; action: unknown; reason: string }>
@@ -35,13 +38,19 @@ export async function renderWorldReplay<State, Action, View>(
     steps.push({ ...step, outcome: model.outcome(state) })
     if (model.draw) drawings.push(model.draw(state))
   }
+  const untouched = (state: State, played: number) =>
+    show(state, { played, at: null, actions: [], refused: [], failed: [] })
+  const total = replay.turns.length
+  const changedAfter = new Set(
+    (replay.forks ?? []).flatMap(({ turn, state }) => (state === undefined ? [] : [turn])),
+  )
   const opening = await retraceWorld(model, replay, 0)
-  if (opening.verified) {
-    show(opening.state, { at: null, actions: [], refused: [], failed: [] })
-  }
-  const traced = await retraceWorld(model, replay, replay.turns.length, (step) => {
+  if (opening.verified) untouched(opening.state, 0)
+  const traced = await retraceWorld(model, replay, total, (step) => {
     const { at, actions, refused, failed } = step.turn
+    if (step.index > 0 && changedAfter.has(step.index)) untouched(step.before, step.index)
     show(step.after, {
+      played: step.index + 1,
       at,
       actions: [...actions],
       refused: [...refused],
@@ -56,6 +65,8 @@ export async function renderWorldReplay<State, Action, View>(
       `renderWorldReplay: the replay fails at turn ${traced.turn}: ${traced.reason}`,
     )
   }
+  // A world changed after its last instant ends in a state no instant left.
+  if (total > 0 && changedAfter.has(total)) untouched(traced.state, total)
 
   // A drawing is markup, so only the words in it are redacted, not its numbers.
   const markup = drawings.map((svg) => svg.split(/(<[^>]*>)/))
@@ -75,7 +86,10 @@ export async function renderWorldReplay<State, Action, View>(
     ({ turn, seed, state }) =>
       `Forked after instant ${turn}, seed ${seed}${state === undefined ? '' : ', with the world changed there'}.`,
   )
-  const data = JSON.stringify({ frames, steps: page.steps.map(readable) }).replace(/</g, '\\u003c')
+  const data = JSON.stringify({
+    frames,
+    steps: page.steps.map((step) => readable(step, total)),
+  }).replace(/</g, '\\u003c')
   const policy = `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-${createHash('sha256').update(SCRIPT).digest('base64')}'`
   const last = steps.length - 1
   return `<!doctype html>
@@ -85,7 +99,7 @@ export async function renderWorldReplay<State, Action, View>(
 <title>${esc(page.title)}</title><style>${STYLE}</style></head>
 <body><main>
 <header><h1>${esc(page.title)}</h1>
-<p>${esc(replay.model.id)} ${esc(replay.model.version)}, seed ${replay.seed}, ${last} instants, ${replay.ended}. ${esc(forks.join(' '))}</p></header>
+<p>${esc(replay.model.id)} ${esc(replay.model.version)}, seed ${replay.seed}, ${total} instants, ${replay.ended}. ${esc(forks.join(' '))}</p></header>
 <div class="stage">
 ${drawings.length > 0 ? '<img id="scene" alt="The state of the world at this instant">' : ''}
 <section class="log" aria-live="polite"><h2 id="when"></h2><ol id="did"></ol></section>
@@ -108,9 +122,15 @@ function shareable<T>(page: T, isPrivate: boolean): T {
   )
 }
 
-function readable(step: Step) {
+function readable(step: Step, total: number) {
+  const { played, at } = step
   return {
-    at: step.at,
+    when:
+      at !== null
+        ? `Instant ${played} of ${total}, at ${at}`
+        : played === 0
+          ? 'Before the first instant'
+          : `The world was changed after instant ${played}`,
     lines: [
       ...step.actions.map(({ actor, action }) => ({ actor, text: phrase(action), kind: 'did' })),
       ...step.refused.map(({ actor, action, reason }) => ({
@@ -178,7 +198,7 @@ const slider=at('turn'),play=at('play'),scene=at('scene');let timer
 const add=(parent,tag,text,kind)=>{const e=document.createElement(tag);e.textContent=text;if(kind)e.className=kind;parent.append(e);return e}
 function show(i){const s=data.steps[i];slider.value=i
 if(scene)scene.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(data.frames[i])
-at('when').textContent=s.at===null?'Before the first instant':'Instant '+i+' of '+(data.steps.length-1)+', at '+s.at
+at('when').textContent=s.when
 const did=at('did');did.replaceChildren()
 if(!s.lines.length)add(did,'li','Nobody acted.','saw')
 for(const l of s.lines){const li=add(did,'li','',l.kind);add(li,'b',l.actor);li.append(l.text)}

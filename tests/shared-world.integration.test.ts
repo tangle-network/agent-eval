@@ -144,6 +144,7 @@ describe('playWorld', () => {
       [3, altered(3, () => ({ at: 77 })), 'next instant'],
       [9, { ...replay, outcome: { taken: 9, neverMeasured: null } }, 'outcome'],
       [9, { ...replay, ended: 'paused' }, 'finished'],
+      [9, { ...replay, forks: [{ replaySha256: 'any', turn: 99, seed: 1 }] }, 'no turn 99'],
       [0, { ...replay, model: { ...replay.model, version: '2' } }, 'another world'],
     ]
     for (const [turn, changed, reason] of cases) {
@@ -153,6 +154,24 @@ describe('playWorld', () => {
         reason: expect.stringContaining(reason),
       })
     }
+  })
+
+  it('re-derives a run from a store that gave its keys back in another order', async () => {
+    const walking: typeof desk = {
+      ...desk,
+      step: async (state, turn) => ({
+        ...(await desk.step(state, turn)),
+        evaluatorOnly: turn.actions.map(({ action }) => Object.keys(action).join()).join(),
+      }),
+    }
+    const noting: WorldActor<Move, Seen> = ({ act }) => void act({ do: 'note', text: 'hello' })
+    const replay = await play({ model: walking, actors: { ann: noting, ben: after(0) } })
+    const reordered = JSON.parse(JSON.stringify(replay), (_key, value) =>
+      value === null || typeof value !== 'object' || Array.isArray(value)
+        ? value
+        : Object.fromEntries(Object.entries(value).reverse()),
+    )
+    expect(await verifyWorldReplay(walking, reordered)).toEqual({ verified: true })
   })
 
   it('pauses and resumes to the same run, with each actor given its own past again', async () => {
@@ -172,6 +191,18 @@ describe('playWorld', () => {
     expect(await play({ actors: both('resumed'), from: { replay: stored } })).toEqual(whole)
     expect(pasts.resumed).toEqual(pasts.whole)
     expect(pasts.whole).toHaveLength(2)
+
+    // Its past is the record itself, so an actor that rewrites it must change nothing.
+    const rewriting: WorldActor<Move, Seen> = ({ past, act }) => {
+      try {
+        for (const { actions } of past) {
+          for (const action of actions) (action as { do: string }).do = 'note'
+        }
+      } catch {}
+      act({ do: 'take' })
+    }
+    const rewritten = { ann: rewriting, ben: rewriting }
+    expect(await play({ actors: rewritten, from: { replay: stored } })).toEqual(whole)
   })
 
   it('forks where asked: other actors, another world or other luck, each on its own', async () => {
@@ -224,12 +255,12 @@ describe('playWorld', () => {
         ann: ({ act }) => {
           act({ do: 'note', text: 'before it broke' })
           act({ do: 'take' })
-          throw new Error('ann broke')
+          throw new Error('ann broke \ud83d')
         },
         ben: ({ at, act, signal }) => {
           if (at === 2) return
           late = new Promise((resolve) => {
-            signal.addEventListener('abort', () => setTimeout(() => resolve(act({ do: 'take' }))))
+            signal.addEventListener('abort', () => resolve(act({ do: 'take' })))
           })
           return new Promise(() => {})
         },
@@ -242,11 +273,14 @@ describe('playWorld', () => {
     expect(replay.turns[0]!.refused).toMatchObject([{ actor: 'ann', reason: 'one move each' }])
     const failed = [...replay.turns[0]!.failed].sort((a, b) => (a.actor < b.actor ? -1 : 1))
     expect(failed).toEqual([
-      { actor: 'ann', error: 'ann broke' },
+      { actor: 'ann', error: 'ann broke \ufffd' },
       { actor: 'ben', error: 'no answer within 30 ms' },
     ])
     expect(await late).toEqual({ accepted: false, reason: 'this turn has closed' })
     expect(await verifyWorldReplay(desk, replay)).toEqual({ verified: true })
+    // Half an emoji in an error message must not make the run impossible to continue.
+    const forked = await play({ until: 2, from: { replay, turn: 1 } })
+    expect(forked.forks).toMatchObject([{ turn: 1, seed: 1 }])
 
     const cancelled = new AbortController()
     await expect(
@@ -256,6 +290,24 @@ describe('playWorld', () => {
       }),
     ).rejects.toThrow('stopped by the owner')
     await expect(play({ actors: { ann: after(0) } })).rejects.toThrow("nobody plays 'ben'")
+  })
+
+  it('stops at once when a rule breaks, even if an actor hides it and nobody answers', async () => {
+    const model: typeof desk = {
+      ...desk,
+      refuse: () => {
+        throw new Error('the rule broke')
+      },
+    }
+    const hiding: WorldActor<Move, Seen> = ({ act }) => {
+      try {
+        act({ do: 'take' })
+      } catch {}
+      return new Promise(() => {})
+    }
+    const silent: WorldActor<Move, Seen> = () => new Promise(() => {})
+    const run = play({ model, actors: { ann: hiding, ben: silent } })
+    await expect(run).rejects.toThrow('the rule broke')
   })
 
   it('renders one page that hides views, redacts words and runs no drawing', async () => {
@@ -280,18 +332,36 @@ describe('playWorld', () => {
     const altered = { ...replay, turns: replay.turns.map((turn) => ({ ...turn, actions: [] })) }
     await expect(renderWorldReplay(desk, altered)).rejects.toThrow('fails at turn 0')
   })
+
+  it('shows a world a fork changed, also when no instant follows the change', async () => {
+    const whole = await play()
+    const labels = async (turn: number) => {
+      const change = (state: Desk) => ({ ...state, holder: 'cleo', taken: { cleo: 1 } })
+      const forked = await play({ from: { replay: whole, turn, change } })
+      const page = await renderWorldReplay(desk, forked)
+      const { steps, frames } = JSON.parse(page.match(/id="data">(.*?)<\/script>/s)![1]!)
+      expect(steps).toHaveLength(11)
+      expect(frames[turn + 1]).toContain('cleo holds it')
+      expect(steps[turn + 1]).toMatchObject({ lines: [], outcome: { taken: 1 } })
+      return steps.map(({ when }: { when: string }) => when)
+    }
+    expect((await labels(9)).slice(-2)).toEqual([
+      'Instant 9 of 9, at 9',
+      'The world was changed after instant 9',
+    ])
+    expect((await labels(4)).slice(4, 7)).toEqual([
+      'Instant 4 of 9, at 4',
+      'The world was changed after instant 4',
+      'Instant 5 of 9, at 5',
+    ])
+  })
 })
 
-it('lets a chat model act only through legal moves, and stops asking once it has moved', async () => {
-  // Synthetic replies, one per model call.
-  const replies = [
-    [['fly', '{}']],
-    [['take', '{"do":']],
-    [
-      ['take', '{}'],
-      ['note', '{"text":"too late"}'],
-    ],
-  ]
+/** Ann, played by synthetic replies, one per model call: words, or tool calls. */
+function chatAnn(
+  replies: ReadonlyArray<string | ReadonlyArray<readonly [name: string, args: string]>>,
+  oneActionPerTurn = false,
+) {
   const requests: ChatRequest[] = []
   const transcripts: ChatWorldTurnTranscript[] = []
   const client = createChatClient({
@@ -299,13 +369,14 @@ it('lets a chat model act only through legal moves, and stops asking once it has
     defaultModel: 'synthetic',
     chat: async (request) => {
       requests.push(structuredClone(request))
-      const calls = replies[requests.length - 1] ?? []
+      const reply = replies[requests.length - 1]!
+      const calls = typeof reply === 'string' ? [] : reply
       return {
-        content: calls.length === 0 ? 'I will wait.' : '',
+        content: typeof reply === 'string' ? reply : '',
         toolCalls: calls.map(([name, argumentsJson], index) => ({
           id: `call-${requests.length}-${index}`,
-          name: name!,
-          argumentsJson: argumentsJson!,
+          name,
+          argumentsJson,
         })),
         usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
         model: 'synthetic',
@@ -320,9 +391,25 @@ it('lets a chat model act only through legal moves, and stops asking once it has
     tools: [tool('take'), tool('note')],
     prompt: ({ view, past }) => `Held by ${view.holder}. You have had ${past.length} turns.`,
     toAction: (name, input) => ({ ...(input as object), do: name }) as Move,
-    oneActionPerTurn: true,
+    oneActionPerTurn,
     onTranscript: (transcript) => void transcripts.push(transcript),
   })
+  return { ann, requests, transcripts }
+}
+
+it('lets a chat model act only through legal moves, and stops asking once it has moved', async () => {
+  const { ann, requests, transcripts } = chatAnn(
+    [
+      [['fly', '{}']],
+      [['take', '{"do":']],
+      [
+        ['take', '{}'],
+        ['note', '{"text":"too late"}'],
+      ],
+      'I will wait.',
+    ],
+    true,
+  )
   const replay = await play({ actors: { ann, ben: () => {} }, until: 2 })
   expect(replay.turns.map(({ actions }) => actions)).toEqual([
     [{ actor: 'ann', action: { do: 'take' } }],
@@ -342,6 +429,22 @@ it('lets a chat model act only through legal moves, and stops asking once it has
     expect.stringContaining('already acted'),
   ])
   expect(requests[3]!.messages.at(-1)!.content).toBe('Held by ann. You have had 1 turns.')
+})
+
+it('records a chat model that returns nothing as a failure, unless it had already acted', async () => {
+  const { ann, transcripts } = chatAnn(['', '', '', [['take', '{}']], '', '', ''])
+  const replay = await play({ actors: { ann, ben: () => {} }, until: 2 })
+  expect(replay.turns.map(({ actions, failed }) => ({ actions, failed }))).toEqual([
+    {
+      actions: [],
+      failed: [{ actor: 'ann', error: expect.stringContaining('neither words nor a tool call') }],
+    },
+    { actions: [{ actor: 'ann', action: { do: 'take' } }], failed: [] },
+  ])
+  expect(transcripts.map(({ ended, responses }) => [ended, responses.length])).toEqual([
+    ['empty', 3],
+    ['empty', 4],
+  ])
 })
 
 describe('worlds built on it', () => {
@@ -389,6 +492,11 @@ describe('worlds built on it', () => {
     onTestFinished(() => rmSync(runDir, { recursive: true, force: true }))
     const solo = queueWorld({ organization: 'solo' })
     const peers = queueWorld({ organization: 'peers' })
+    // Breaks off after each move, so its moves stand and its failures are counted.
+    const lead: (typeof desksOf.solo)[string] = async (turn) => {
+      await desksOf.solo.lead!(turn)
+      throw new Error('broke off')
+    }
     const { arms, decisions, unscored } = await compareWorldArms<QueueState>({
       runDir,
       seeds: [1, 2, 3],
@@ -398,7 +506,7 @@ describe('worlds built on it', () => {
       arms: {
         solo: {
           ref: 'solo@1',
-          play: (options) => playWorld({ ...options, model: solo, actors: desksOf.solo }),
+          play: (options) => playWorld({ ...options, model: solo, actors: { lead } }),
         },
         peers: {
           ref: 'peers@1',
@@ -411,6 +519,8 @@ describe('worlds built on it', () => {
       ['solo', 3, false],
       ['peers', 3, true],
     ])
+    expect(arms[0]!.failedTurns).toBe(Math.round(arms[0]!.outcome.turns! * 3))
+    expect(arms.map(({ failedTurns }) => failedTurns > 0)).toEqual([true, false])
     expect(decisions).toMatchObject([{ arm: 'peers', n: 3, verdict: 'not enough seeds: 3 of 20' }])
     expect(existsSync(join(runDir, 'arms.json'))).toBe(true)
   })

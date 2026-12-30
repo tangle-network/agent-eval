@@ -132,7 +132,8 @@ export const clock = (now: number) => {
   return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
 }
 export const guestNames = (count: number): readonly string[] => NAMES.slice(0, count)
-const isPool = (place: string): place is PoolId => place in OPENING_POOLS
+const isPool = (place: unknown): place is PoolId =>
+  typeof place === 'string' && Object.hasOwn(OPENING_POOLS, place)
 const inside = (guest: Guest) => guest.where !== 'home'
 
 const OPENING_POOLS: Record<PoolId, Pool> = {
@@ -228,7 +229,7 @@ export function bathhouse(size: { guests: number; days: number } = { guests: 16,
           return null
         case 'invite':
           if (!wellSaid(action.text)) return 'write something, in under 240 characters'
-          return me.ties[action.friend] === undefined ? `you do not know '${action.friend}'` : null
+          return Object.hasOwn(me.ties, action.friend) ? null : `you do not know '${action.friend}'`
         default:
           return 'nobody can do that here'
       }

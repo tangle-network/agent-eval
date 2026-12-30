@@ -165,7 +165,8 @@ export function queueWorld(options: QueueOptions): WorldModel<QueueState, QueueA
       if (action.do === 'release') return site.rented > 0 ? null : 'nothing there is rented'
       if (action.do === 'rent') return state.budget > 0 ? null : 'the budget is spent'
       if (action.do !== 'move') return 'nobody can do that here'
-      if (!state.sites[action.to] || action.to === action.site) return 'move it to another site'
+      if (!Object.hasOwn(state.sites, action.to) || action.to === action.site)
+        return 'move it to another site'
       return site.servers > 1 ? null : 'a site keeps one server'
     },
 

@@ -223,6 +223,12 @@ export function chatWorldActor<Action, View>(
         },
         transcript,
       )
+      if (transcript.ended === 'empty' && !acted) {
+        // Silence from the provider is not the actor choosing to do nothing.
+        throw new Error(
+          `the model returned neither words nor a tool call ${limits.emptyRetries + 1} times in a row`,
+        )
+      }
     } finally {
       await onTranscript?.(transcript)
     }

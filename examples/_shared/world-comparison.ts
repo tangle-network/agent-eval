@@ -37,7 +37,13 @@ export interface WorldArm<State> {
 }
 
 export interface WorldComparison {
-  arms: Array<{ arm: string; played: number; outcome: Record<string, number | null> }>
+  arms: Array<{
+    arm: string
+    played: number
+    /** Turns, over all seeds, in which an actor threw, timed out or never answered. */
+    failedTurns: number
+    outcome: Record<string, number | null>
+  }>
   decisions: Array<{
     arm: string
     against: string
@@ -101,7 +107,7 @@ export async function compareWorldArms<State>(options: {
 
   const judge: JudgeConfig<Replay<State>, WorldSeed> = {
     name: measure.name,
-    judgeVersion: `${measure.name}@1`,
+    judgeVersion: `${measure.name}@2`,
     dimensions: [{ key: measure.name, description: `${measure.name}, re-derived from the replay` }],
     score: async ({ artifact }) => {
       const model = models.find(
@@ -117,7 +123,10 @@ export async function compareWorldArms<State>(options: {
         composite: value,
         dimensions: { [measure.name]: value },
         notes: `${artifact.turns.length} instants, ${artifact.ended}`,
-        evidence: { outcome: artifact.outcome },
+        evidence: {
+          outcome: artifact.outcome,
+          failedTurns: artifact.turns.reduce((sum, { failed }) => sum + failed.length, 0),
+        },
       }
     },
   }
@@ -146,6 +155,10 @@ export async function compareWorldArms<State>(options: {
       return {
         arm,
         played: outcomes.length,
+        failedTurns: of(arm).reduce(
+          (sum, { score }) => sum + (score.evidence!.failedTurns as number),
+          0,
+        ),
         outcome: Object.fromEntries(
           Object.keys(outcomes[0] ?? {}).map((key) => [
             key,
@@ -200,6 +213,9 @@ export function printComparison(
     console.log(
       [key.padEnd(20), ...arms.map(({ outcome }) => show(outcome[key]).padStart(18))].join(''),
     )
+  }
+  for (const { arm, failedTurns } of arms) {
+    if (failedTurns > 0) console.log(`${arm}: ${failedTurns} turns failed and count as played`)
   }
   for (const { arm, against, n, delta, low, high, verdict } of decisions) {
     console.log(

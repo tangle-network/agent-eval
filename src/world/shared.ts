@@ -150,7 +150,9 @@ export async function playWorld<State, Action, View>(
   const forks: Array<WorldFork<State>> = []
   let state: State
   if (from) {
-    const { replay, change } = from
+    const { change } = from
+    // Its own frozen copy: an actor reads its past out of these very turns.
+    const replay = settle(from.replay, model.id, 'the replay')
     const keep = from.turn ?? replay.turns.length
     if (!Number.isSafeInteger(keep) || keep < 0 || keep > replay.turns.length) {
       throw new ValidationError(
@@ -212,7 +214,7 @@ export async function playWorld<State, Action, View>(
     )
     const actions = taken.flatMap(({ actor, done }) => done.map((action) => ({ actor, action })))
     state = await advance(model, current, at, actions, seed)
-    turns.push({
+    const turn: WorldReplayTurn<Action> = {
       at,
       actions,
       refused: taken.flatMap(({ actor, refused }) =>
@@ -220,7 +222,8 @@ export async function playWorld<State, Action, View>(
       ),
       failed: taken.flatMap(({ actor, error }) => (error === undefined ? [] : [{ actor, error }])),
       stateSha256: hashCanonical(state),
-    })
+    }
+    turns.push(freeze(turn))
     for (const [index, { actor, view }] of seats.entries()) {
       keepPast(past, actor, { at, view, actions: taken[index]!.done })
     }
@@ -267,20 +270,27 @@ async function takeTurn<State, Action, View>(
     try {
       reason = model.refuse?.(state, actor, action, [...done]) ?? null
     } catch (cause) {
-      fault = { error: cause }
+      // Closes the turn now: an actor that swallows this would keep the others waiting.
+      fault ??= { error: cause }
+      closing.abort(cause)
       throw cause
     }
     if (reason === null) {
       done.push(action)
       return { accepted: true }
     }
-    refused.push({ action, reason })
+    refused.push({ action, reason: wellFormed(reason) })
     return { accepted: false, reason }
   }
 
   try {
     await new Promise<void>((resolve, reject) => {
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      // Shut here, before the actor's own abort listeners run and could still act.
+      const shut = () => {
+        open = false
+        reject(signal.reason)
+      }
+      signal.addEventListener('abort', shut, { once: true })
       if (timeoutMs !== undefined) {
         timer = setTimeout(
           () => closing.abort(new Error(`no answer within ${timeoutMs} ms`)),
@@ -327,6 +337,11 @@ export async function retraceWorld<State, Action, View>(
     const made = `${replay.model.id}@${replay.model.version}`
     return { verified: false, turn: 0, reason: `it was made by ${made}, another world` }
   }
+  const { length } = replay.turns
+  for (const { turn } of replay.forks ?? []) {
+    if (Number.isSafeInteger(turn) && turn >= 0 && turn <= length) continue
+    return { verified: false, turn: length, reason: `it has no turn ${turn} to fork at` }
+  }
   let seed = replay.seed
   let state = opening(model, seed)
   const continueFork = (index: number) => {
@@ -336,9 +351,11 @@ export async function retraceWorld<State, Action, View>(
       if (fork.state !== undefined) state = settle(fork.state, model.id, 'a forked state')
     }
   }
-  for (const [index, turn] of replay.turns.slice(0, count).entries()) {
+  for (const [index, recorded] of replay.turns.slice(0, count).entries()) {
     const wrong = (reason: string): Retraced<State> => ({ verified: false, turn: index, reason })
     try {
+      // A store may have reordered its keys, which a rule that walks them would notice.
+      const turn = settle(recorded, model.id, 'a recorded turn')
       continueFork(index)
       const next = upcoming(model, state, replay.turns[index - 1]?.at)
       if (next?.at !== turn.at) {
@@ -470,8 +487,8 @@ function keepPast<Action, View>(
   turn: WorldPastTurn<Action, View>,
 ): void {
   const own = past.get(actor)
-  if (own) own.push(turn)
-  else past.set(actor, [turn])
+  if (own) own.push(freeze(turn))
+  else past.set(actor, [freeze(turn)])
 }
 
 /**
@@ -481,7 +498,7 @@ function keepPast<Action, View>(
  */
 function settle<T>(value: T, world: string, what: string): T {
   try {
-    return freeze(JSON.parse(canonicalString(jsonDocument(value)))) as T
+    return freeze(JSON.parse(canonicalString(jsonDocument(value))))
   } catch (cause) {
     throw new ValidationError(`world '${world}': ${what} is not plain JSON: ${messageOf(cause)}`, {
       cause,
@@ -489,7 +506,7 @@ function settle<T>(value: T, world: string, what: string): T {
   }
 }
 
-function freeze(value: unknown): unknown {
+function freeze<T>(value: T): T {
   if (value !== null && typeof value === 'object') {
     for (const entry of Object.values(value)) freeze(entry)
     Object.freeze(value)
@@ -498,5 +515,11 @@ function freeze(value: unknown): unknown {
 }
 
 function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return wellFormed(error instanceof Error ? error.message : String(error))
+}
+
+/** Text cut through an emoji has no canonical form, so one such error message
+ *  would leave the whole run impossible to hash or keep. */
+function wellFormed(text: string): string {
+  return new TextDecoder().decode(new TextEncoder().encode(text))
 }

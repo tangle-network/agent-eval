@@ -53,13 +53,13 @@ What the driver guarantees:
 - **`accepted` means legal now.** Whether the action won a contest shows in the actor's next view.
 - **Nobody is asked for nothing.** `next` names who may act. An instant with no actors costs no inference, so a world may tick as finely as it needs.
 - **Luck is named.** `draw('rain', 12)` is the same stream however often anyone looked, and two runs on one seed meet the same luck.
-- **A failure is a consequence.** An actor that throws or exceeds `turnTimeoutMs` is recorded in `failed`, and what it had done by then stands. A call after its turn closed is refused. An error in the world's own rules stops the run.
+- **A failure is a consequence.** An actor that throws or exceeds `turnTimeoutMs` is recorded in `failed`, and what it had done by then stands. A call after its turn closed is refused. A chat model that returns nothing at all is a failure too, not a choice to wait. An error in the world's own rules stops the run at once. Without `turnTimeoutMs` an actor that never answers holds the instant open, so set it for models and people.
 - **Messages are actions.** The world decides who hears them, so word can be lost, late or overheard.
 - **The evaluator's facts stay with the evaluator.** An actor gets what `view` returns and nothing else. `outcome` reads the full state and is never given to an actor; null in it means not observed.
 
 ### Replay, pause and fork
 
-A `WorldReplay` holds the seed, every action in the order it was resolved, and the digest of every state. `verifyWorldReplay` re-derives the run and names the first turn that does not follow. It shows that the record obeys the rules. It does not sample a model again, and it does not prove which model chose an action. A state that a fork changed is taken as given; the replay carries it and the page says so.
+A `WorldReplay` holds the seed, every action in the order it was resolved, and the digest of every state. `verifyWorldReplay` re-derives the run and names the first turn that does not follow. It shows that the record obeys the rules. It does not sample a model again, and it does not prove which model chose an action. A state that a fork changed is taken as given; the replay carries it, and the page shows the changed state as a step of its own.
 
 - **Pause:** `until` stops before the first later instant. Pass the replay back as `from` to go on; the result equals an unbroken run when the actors are deterministic.
 - **Fork:** `from: { replay, turn: 12 }` shares the first 12 turns. Give it another actor to change one decision maker, `change` to change the world, or another `seed` to change the luck. The replay lists its forks and carries the shared turns, so it still verifies alone.
