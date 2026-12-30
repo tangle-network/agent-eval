@@ -7,14 +7,14 @@ import { type Measured, type SpendMeasurements, unavailable } from './types'
 /** Spend records of the root and its children, split into reporting and unreporting. */
 export function collectSpendFacts(a: Analysis) {
   const { tree, rootId } = a
-  const { account, rootChildCloses, childMeters, missingChildMeters, ambiguous } = a.spend
+  const { account, rootChildCloses, childMeters, missingChildMeters, repeated } = a.spend
   // Runtime marks a spend record `usdKnown: false` / `tokensKnown: false` when the work
   // HAPPENED but no provider receipt covered its price or its tokens. Folding such a record
   // in prices unreported work at zero; dropping the whole channel discards every record that
   // DID report. So each channel sums only the reporting records and names the rest.
   const childMeterGap =
-    ambiguous.size > 0
-      ? `${ambiguous.size} invocation(s) have repeated journal records`
+    repeated.size > 0
+      ? `${repeated.size} invocation(s) have repeated journal records`
       : missingChildMeters.size > 0
         ? `${missingChildMeters.size} child driver(s) lack a meter in the parent tree`
         : null

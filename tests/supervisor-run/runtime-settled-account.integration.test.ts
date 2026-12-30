@@ -1,4 +1,4 @@
-import { cp, mkdtemp, rm } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
@@ -77,6 +77,24 @@ it('falls back to the journal when the process died before it settled', async ()
     ['lead', 700, 70, 0.007],
     ['sub-lead', 300, 30, 0.003],
   ])
+})
+
+it('keeps the journal account open when a repeated row makes it short', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'repeated-'))
+  onTestFinished(() => rm(dir, { recursive: true, force: true }))
+  await cp(join(FIXTURES, 'runtime-run-nested-settled'), dir, { recursive: true })
+  const journal = join(dir, 'spawn-journal.jsonl')
+  const rows = (await readFile(journal, 'utf8')).trimEnd().split('\n')
+  const meter = JSON.parse(rows.find((row) => row.includes('"kind":"metered"')) ?? '')
+  const root = { ...meter, root: 'nested-settled', event: { ...meter.event, id: 'nested-settled' } }
+  const added = [root, meter].map((row) => JSON.stringify(row))
+  await writeFile(journal, `${[...rows, ...added].join('\n')}\n`)
+  const { economics, own } = await read(dir)
+  expect(economics.totalUsd).toBe(0.01)
+  expect(own[0]).toEqual(['lead', 700, 70, 0.007])
+  expect(economics.spend.journalDerived).toMatchObject({
+    usd: { unavailable: '1 invocation(s) have repeated journal records' },
+  })
 })
 
 it('says where each worker ran', async () => {

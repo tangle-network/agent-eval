@@ -142,12 +142,14 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
       driver,
     })
   }
+  const repeated = new Set(ambiguous)
   for (const [id, member] of members) {
     const node = account?.nodes.get(id)
     if (node === undefined) continue
     member.own = settledUsage(node.own, member.own)
     member.subtree = settledUsage(node.subtree, member.subtree)
-    // Repeated journal rows leave a cost open only while Runtime has not settled it.
+    // Repeated journal rows leave this member's cost open only while Runtime has not settled it.
+    // The journal's own account still lacks them, which `repeated` keeps.
     if (settles(node.own, 'tokens') && settles(node.own, 'usd')) ambiguous.delete(id)
   }
   return {
@@ -158,6 +160,7 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
     rootChildCloses,
     childMeters,
     missingChildMeters,
+    repeated,
     ambiguous,
   }
 }
