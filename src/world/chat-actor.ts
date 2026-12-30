@@ -25,9 +25,9 @@ export interface ChatToolLoopTranscript {
   /** One entry per model call, empty completions included. */
   responses: ChatWorldResponse[]
   /** `answered`: the model replied in words without a tool call. `acted`: the
-   *  caller stopped it after an accepted action. `turn_limit`: it was cut off.
-   *  `empty`: it kept returning neither words nor a tool call. `failed`: a
-   *  model call threw, and the driver records the error. */
+   *  caller stopped it after an accepted action. `turn_limit`: it was still
+   *  calling tools at its last call. `empty`: its last reply held neither words
+   *  nor a tool call. `failed`: it threw, and the driver records the error. */
   ended: 'answered' | 'acted' | 'turn_limit' | 'empty' | 'failed'
 }
 
@@ -116,10 +116,7 @@ export async function runChatToolLoop(
         // Neither an answer nor an action. Ending here would score a provider
         // hiccup as the agent choosing to do nothing.
         emptyInARow += 1
-        if (emptyInARow > options.emptyRetries) {
-          transcript.ended = 'empty'
-          return
-        }
+        if (emptyInARow > options.emptyRetries) break
         continue
       }
       emptyInARow = 0
@@ -154,6 +151,8 @@ export async function runChatToolLoop(
         return
       }
     }
+    // The calls can run out before the retries do, so the last reply decides.
+    transcript.ended = emptyInARow > 0 ? 'empty' : 'turn_limit'
   } catch (error) {
     transcript.ended = 'failed'
     throw error
@@ -178,7 +177,21 @@ export interface ChatWorldActorOptions<Action, View> extends ChatToolLoopOptions
   onTranscript?: (transcript: ChatWorldTurnTranscript) => Promise<void> | void
 }
 
-/** An actor that plays each of its turns as a tool loop against a chat model. */
+/** Why a turn without an accepted action was not the model's choice; null when
+ *  it chose to wait, which only a finished answer in words says. */
+function whyNotAChoice({ ended, responses }: ChatToolLoopTranscript): string | null {
+  const calls = `${responses.length} model call${responses.length === 1 ? '' : 's'}`
+  if (ended === 'empty') return `the last of ${calls} returned neither words nor a tool call`
+  if (ended !== 'answered') return `no action was accepted in ${calls}, and no answer was given`
+  const finish = responses.at(-1)?.finishReason ?? 'stop'
+  return finish === 'stop' ? null : `the model's answer was cut off (finishReason=${finish})`
+}
+
+/**
+ * An actor that plays each of its turns as a tool loop against a chat model. A
+ * turn that ends without an accepted action counts as failed unless the model
+ * finished an answer in words.
+ */
 export function chatWorldActor<Action, View>(
   options: ChatWorldActorOptions<Action, View>,
 ): WorldActor<Action, View> {
@@ -196,7 +209,7 @@ export function chatWorldActor<Action, View>(
       at: turn.at,
       messages: [],
       responses: [],
-      ended: 'turn_limit',
+      ended: 'failed',
     }
     const refuse = (reason: string) => ({ result: { accepted: false, reason } })
     let acted = false
@@ -223,12 +236,8 @@ export function chatWorldActor<Action, View>(
         },
         transcript,
       )
-      if (transcript.ended === 'empty' && !acted) {
-        // Silence from the provider is not the actor choosing to do nothing.
-        throw new Error(
-          `the model returned neither words nor a tool call ${limits.emptyRetries + 1} times in a row`,
-        )
-      }
+      const reason = acted ? null : whyNotAChoice(transcript)
+      if (reason !== null) throw new Error(reason)
     } finally {
       await onTranscript?.(transcript)
     }

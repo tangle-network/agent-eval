@@ -32,7 +32,7 @@ export interface WorldArm<State> {
   /** Names the exact version of whoever plays. */
   ref: string
   play: (
-    options: Pick<PlayWorldOptions<State, any, any>, 'seed' | 'signal' | 'onTurn'>,
+    options: { seed: number } & Pick<PlayWorldOptions<State, any, any>, 'signal' | 'onTurn'>,
   ) => Promise<Replay<State>>
 }
 
@@ -42,6 +42,9 @@ export interface WorldComparison {
     played: number
     /** Turns, over all seeds, in which an actor threw, timed out or never answered. */
     failedTurns: number
+    /** Seeds without a result: the arm broke off, or its run could not be judged. */
+    lost: Array<{ seed: number; reason: string }>
+    /** Means over the seeds it has a result on. */
     outcome: Record<string, number | null>
   }>
   decisions: Array<{
@@ -132,19 +135,36 @@ export async function compareWorldArms<State>(options: {
   }
   const { unscored } = await scoreCheckpoints({ runDir, tasks, judges: [judge] })
 
-  const cells = new Map(readArmRoster({ runDir })!.cells.map((cell) => [cell.cellId, cell]))
+  const { cells } = readArmRoster({ runDir })!
   const scores = new Map(
     readCheckpointScores({ runDir }).map((row) => [`${row.taskId} ${row.sha256}`, row.score]),
   )
   // The finished run of each arm on each seed; versions kept on the way stay on disk.
   const latest = new Map(readAttempts({ runDir }).map((attempt) => [attempt.cellId, attempt]))
-  const results = [...latest.values()].flatMap((attempt) => {
-    const cell = cells.get(attempt.cellId)!
-    const returned = attempt.checkpoints.find(({ label }) => label === 'returned')
-    const score = returned && scores.get(`${cell.taskId} ${returned.sha256}`)
-    return score ? [{ arm: cell.arm, seed: cell.taskId, score }] : []
+  const worldSeeds = new Map(tasks.map(({ id, worldSeed }) => [id, worldSeed]))
+  const results = cells.map(({ cellId, arm, taskId }) => {
+    const attempt = latest.get(cellId)
+    const returned = attempt?.checkpoints.find(({ label }) => label === 'returned')
+    const reason =
+      attempt?.error ??
+      unscored.find(({ sha256 }) => sha256 === returned?.sha256)?.reason ??
+      'no finished run was kept'
+    return {
+      arm,
+      seed: worldSeeds.get(taskId)!,
+      score: returned && scores.get(`${taskId} ${returned.sha256}`),
+      reason,
+    }
   })
-  const of = (arm: string) => results.filter((result) => result.arm === arm)
+  const of = (arm: string) =>
+    results.flatMap(({ score, ...result }) =>
+      result.arm === arm && score ? [{ ...result, score }] : [],
+    )
+  const lostBy = (arm: string) =>
+    results
+      .filter((result) => result.arm === arm && !result.score)
+      .map(({ seed, reason }) => ({ seed, reason }))
+      .sort((a, b) => a.seed - b.seed)
   const candidates = Object.keys(arms).filter((arm) => arm !== baseline)
   return {
     unscored,
@@ -159,6 +179,7 @@ export async function compareWorldArms<State>(options: {
           (sum, { score }) => sum + (score.evidence!.failedTurns as number),
           0,
         ),
+        lost: lostBy(arm),
         outcome: Object.fromEntries(
           Object.keys(outcomes[0] ?? {}).map((key) => [
             key,
@@ -178,13 +199,18 @@ export async function compareWorldArms<State>(options: {
         // Several candidates share one 5% chance of a false win.
         { continuous: true, confidence: 1 - 0.05 / candidates.length },
       )
-      const verdict = !sufficient
-        ? `not enough seeds: ${n} of ${minimumPairs}`
-        : promote
-          ? 'better'
-          : high < 0
-            ? 'worse'
-            : 'no difference shown'
+      // An arm that breaks off where it does badly would look better on the seeds that are left.
+      const lost = new Set([...lostBy(baseline), ...lostBy(arm)].map(({ seed }) => seed)).size
+      const verdict =
+        lost > 0
+          ? `undecided: ${lost} of ${seeds.length} seeds lost`
+          : !sufficient
+            ? `not enough seeds: ${n} of ${minimumPairs}`
+            : promote
+              ? 'better'
+              : high < 0
+                ? 'worse'
+                : 'no difference shown'
       return { arm, against: baseline, n, delta, low, high, verdict }
     }),
   }
@@ -214,8 +240,9 @@ export function printComparison(
       [key.padEnd(20), ...arms.map(({ outcome }) => show(outcome[key]).padStart(18))].join(''),
     )
   }
-  for (const { arm, failedTurns } of arms) {
+  for (const { arm, failedTurns, lost } of arms) {
     if (failedTurns > 0) console.log(`${arm}: ${failedTurns} turns failed and count as played`)
+    for (const { seed, reason } of lost) console.log(`${arm}: seed ${seed} is lost: ${reason}`)
   }
   for (const { arm, against, n, delta, low, high, verdict } of decisions) {
     console.log(

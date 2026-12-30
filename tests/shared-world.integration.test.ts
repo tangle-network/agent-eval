@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { compareWorldArms } from '../examples/_shared/world-comparison'
-import { rememberingGuest } from '../examples/world-bathhouse/guests'
+import { type GuestActor, rememberingGuest } from '../examples/world-bathhouse/guests'
 import { type BathhouseState, bathhouse, guestNames } from '../examples/world-bathhouse/model'
 import { checkAgainstRealWaits } from '../examples/world-queue/calibrate'
 import { desksOf } from '../examples/world-queue/desks'
@@ -88,6 +88,10 @@ const after =
   }
 const play = (options: Partial<PlayWorldOptions<Desk, Move, Seen>> = {}) =>
   playWorld({ model: desk, seed: 1, actors: { ann: after(0), ben: after(0) }, ...options })
+const quiet: WorldActor<Move, Seen> = () => {}
+/** What the page carries for its script: a drawing or null, and the log, per step. */
+const dataOf = (page: string): { frames: Array<string | null>; steps: any[] } =>
+  JSON.parse(page.match(/id="data">(.*?)<\/script>/s)![1]!)
 const digests = (replay: WorldReplay<any, any>) => replay.turns.map((turn) => turn.stateSha256)
 
 describe('playWorld', () => {
@@ -207,7 +211,6 @@ describe('playWorld', () => {
 
   it('forks where asked: other actors, another world or other luck, each on its own', async () => {
     const whole = await play()
-    const quiet: WorldActor<Move, Seen> = () => {}
     const without = await play({
       actors: { ann: after(0), ben: quiet },
       from: { replay: whole, turn: 4 },
@@ -244,6 +247,16 @@ describe('playWorld', () => {
       })
     }
     await expect(play({ from: { replay: whole, turn: 10 } })).rejects.toThrow('has 9 turns')
+  })
+
+  it('goes on with the luck of the last fork when no seed is given', async () => {
+    const actors = { ann: after(0), ben: after(0) }
+    const fork = { model: desk, actors, seed: 5, from: { replay: await play(), turn: 4 } }
+    const stored = JSON.parse(JSON.stringify(await playWorld({ ...fork, until: 6 })))
+    expect(stored).toMatchObject({ seed: 1, ended: 'paused', turns: { length: 6 } })
+    const resumed = await playWorld({ model: desk, actors, from: { replay: stored } })
+    expect(resumed).toEqual(await playWorld(fork))
+    await expect(playWorld({ model: desk, actors })).rejects.toThrow('seed must be')
   })
 
   it('records an actor that fails or runs out of time and lets the world go on', async () => {
@@ -333,13 +346,101 @@ describe('playWorld', () => {
     await expect(renderWorldReplay(desk, altered)).rejects.toThrow('fails at turn 0')
   })
 
+  it('redacts a private value before a layout can wrap it', async () => {
+    const model = bathhouse({ guests: 6, days: 1 })
+    const text = 'Call me at the desk on 555 010 9999 tonight'
+    const chatty: GuestActor = ({ actor, view, act }) => {
+      if (view.place === 'home') return void act({ do: 'visit' })
+      const room = view.inside!.find(({ place }) => place === view.place)!
+      const to = room.people.find((name) => name !== actor)
+      if (to) act({ do: 'say', to, text })
+    }
+    const actors = Object.fromEntries(guestNames(6).map((name) => [name, chatty]))
+    const replay = await playWorld({ model, seed: 1, actors })
+    const own = dataOf(await renderWorldReplay(model, replay, { private: true })).frames.join()
+    expect(own).toContain('>Call me at the desk on 555 010</text>')
+    expect(own).toContain('>9999 tonight</text>')
+    const shared = await renderWorldReplay(model, replay)
+    expect(shared).not.toMatch(/555 010|9999 tonight/)
+    expect(dataOf(shared).frames.join()).toContain('[REDACTED:phone] tonight</text>')
+    expect(dataOf(shared).frames).not.toContain(null)
+  })
+
+  it('removes a private value told over two messages', async () => {
+    const telling: WorldActor<Move, Seen> = ({ at, act }) =>
+      void act({ do: 'note', text: at === 1 ? 'Ring 555 010' : '9999, after six' })
+    const replay = await play({ actors: { ann: telling, ben: quiet }, until: 2 })
+    expect(await renderWorldReplay(desk, replay)).not.toMatch(/555 010|9999, after/)
+  })
+
+  it('leaves out a drawing it cannot clear, says so, and keeps a harmless one', async () => {
+    const holding = (evaluatorOnly: string): Partial<typeof desk> => ({
+      start: (draw) => ({ ...desk.start(draw), evaluatorOnly }),
+    })
+    const drawn = (...texts: string[]) => texts.map((text) => `<text>${text}</text>`).join('\n')
+    const ticker: Record<number, string> = { 2: 'Ring 555 010', 3: '9999 at six' }
+    const names = new Map([['ann@example.com', 'Ann']])
+    const harmless = `${drawn('600', '800', '1000')}<path d="M120 340 1200"/>`
+    const cases: Record<string, [leftOut: number, model: Partial<typeof desk>]> = {
+      cells: [4, { draw: () => drawn('555', '010', '9999') }],
+      'a broken word': [4, { draw: () => '<text>ann@exa<tspan>mple.com</tspan></text>' }],
+      'an attribute': [4, { draw: () => '<g aria-label="ann@example.com"/>' }],
+      'successive frames': [2, { draw: ({ now }) => drawn(ticker[now] ?? 'quiet') }],
+      'a state it no longer fits': [
+        4,
+        {
+          ...holding('ann@example.com'),
+          draw: (state) => drawn(names.get(state.evaluatorOnly)!.toUpperCase()),
+        },
+      ],
+      'columns with other text between': [
+        0,
+        {
+          ...holding('Ring 555 010 9999'),
+          draw: (state) => drawn(...state.evaluatorOnly.split(' ').flatMap((word) => [word, '-'])),
+        },
+      ],
+      'a written-out character': [0, { draw: () => drawn('ann&#64;example.com') }],
+      'an axis and a path': [0, { draw: () => harmless }],
+    }
+    for (const [name, [leftOut, part]] of Object.entries(cases)) {
+      const model = { ...desk, ...part }
+      const page = await renderWorldReplay(model, await play({ model, until: 3 }))
+      const { frames } = dataOf(page)
+      expect(frames.filter((frame) => frame === null).length, name).toBe(leftOut)
+      expect(frames.join(), name).not.toMatch(/555|010|9999|example/)
+      expect(page.includes(`${leftOut} of 4 drawings are left out`), name).toBe(leftOut > 0)
+      if (name === 'an axis and a path') expect(frames[0]).toBe(harmless)
+    }
+  })
+
+  it('refuses to render what does not verify and escapes what the replay says', async () => {
+    const replay = await play()
+    for (const change of [{ ended: 'paused' }, { outcome: { taken: 9, neverMeasured: null } }]) {
+      const altered = { ...replay, ...change } as typeof replay
+      await expect(renderWorldReplay(desk, altered)).rejects.toThrow('fails at turn 9')
+    }
+    // No luck and one actor, so any seed verifies, also one that is markup.
+    const calm: typeof desk = {
+      ...desk,
+      start: () => ({ ...desk.start(() => () => 0), ends: 2 }),
+      next: ({ now, ends }) => (now > ends ? null : { at: now, actors: ['ann'] }),
+      step: (state) => ({ ...state, now: state.now + 1 }),
+    }
+    const played = await playWorld({ model: calm, seed: 7, actors: { ann: quiet } })
+    const marked = { ...played, seed: '7<img src=x>' } as never
+    expect(await verifyWorldReplay(calm, marked)).toEqual({ verified: true })
+    const page = await renderWorldReplay(calm, marked)
+    expect(page).toContain('seed 7&lt;img src=x&gt;,')
+    expect(page).not.toContain('<img src=x>')
+  })
+
   it('shows a world a fork changed, also when no instant follows the change', async () => {
     const whole = await play()
     const labels = async (turn: number) => {
       const change = (state: Desk) => ({ ...state, holder: 'cleo', taken: { cleo: 1 } })
       const forked = await play({ from: { replay: whole, turn, change } })
-      const page = await renderWorldReplay(desk, forked)
-      const { steps, frames } = JSON.parse(page.match(/id="data">(.*?)<\/script>/s)![1]!)
+      const { steps, frames } = dataOf(await renderWorldReplay(desk, forked))
       expect(steps).toHaveLength(11)
       expect(frames[turn + 1]).toContain('cleo holds it')
       expect(steps[turn + 1]).toMatchObject({ lines: [], outcome: { taken: 1 } })
@@ -360,8 +461,9 @@ describe('playWorld', () => {
 /** Ann, played by synthetic replies, one per model call: words, or tool calls. */
 function chatAnn(
   replies: ReadonlyArray<string | ReadonlyArray<readonly [name: string, args: string]>>,
-  oneActionPerTurn = false,
+  options: { oneActionPerTurn?: boolean; maxModelCalls?: number; finishReason?: string } = {},
 ) {
+  const { finishReason, ...limits } = options
   const requests: ChatRequest[] = []
   const transcripts: ChatWorldTurnTranscript[] = []
   const client = createChatClient({
@@ -381,6 +483,7 @@ function chatAnn(
         usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
         model: 'synthetic',
         servedModel: 'synthetic',
+        finishReason,
       } as never
     },
   })
@@ -391,7 +494,7 @@ function chatAnn(
     tools: [tool('take'), tool('note')],
     prompt: ({ view, past }) => `Held by ${view.holder}. You have had ${past.length} turns.`,
     toAction: (name, input) => ({ ...(input as object), do: name }) as Move,
-    oneActionPerTurn,
+    ...limits,
     onTranscript: (transcript) => void transcripts.push(transcript),
   })
   return { ann, requests, transcripts }
@@ -408,9 +511,9 @@ it('lets a chat model act only through legal moves, and stops asking once it has
       ],
       'I will wait.',
     ],
-    true,
+    { oneActionPerTurn: true },
   )
-  const replay = await play({ actors: { ann, ben: () => {} }, until: 2 })
+  const replay = await play({ actors: { ann, ben: quiet }, until: 2 })
   expect(replay.turns.map(({ actions }) => actions)).toEqual([
     [{ actor: 'ann', action: { do: 'take' } }],
     [],
@@ -445,6 +548,24 @@ it('records a chat model that returns nothing as a failure, unless it had alread
     ['empty', 3],
     ['empty', 4],
   ])
+})
+
+it('counts a turn as waiting only when the model finished an answer', async () => {
+  type Replies = Parameters<typeof chatAnn>[0]
+  const cases: Array<[Replies, string, string | null]> = [
+    [['', ''], 'stop', 'the last of 2 model calls returned neither words nor a tool call'],
+    [[[['fly', '{}']], [['take', '{"do":']]], 'tool_calls', 'no action was accepted in 2 model'],
+    [['I think that I'], 'length', 'cut off (finishReason=length)'],
+    [['I will wait.'], 'stop', null],
+    [[[['take', '{}']], ''], 'stop', null],
+  ]
+  for (const [replies, finishReason, failed] of cases) {
+    const { ann } = chatAnn(replies, { maxModelCalls: 2, finishReason })
+    const { turns } = await play({ actors: { ann, ben: quiet }, until: 1 })
+    expect(turns[0]!.failed).toEqual(
+      failed === null ? [] : [{ actor: 'ann', error: expect.stringContaining(failed) }],
+    )
+  }
 })
 
 describe('worlds built on it', () => {
@@ -523,6 +644,50 @@ describe('worlds built on it', () => {
     expect(arms.map(({ failedTurns }) => failedTurns > 0)).toEqual([true, false])
     expect(decisions).toMatchObject([{ arm: 'peers', n: 3, verdict: 'not enough seeds: 3 of 20' }])
     expect(existsSync(join(runDir, 'arms.json'))).toBe(true)
+  })
+
+  it('gives no verdict while an arm has lost seeds, and names them', async () => {
+    const runDir = mkdtempSync(join(tmpdir(), 'shared-world-'))
+    onTestFinished(() => rmSync(runDir, { recursive: true, force: true }))
+    const paying: typeof desk = {
+      ...desk,
+      outcome: ({ taken, luck }) => ({ pay: (taken.ann ?? 0) * (1 + luck) }),
+    }
+    const { arms, decisions } = await compareWorldArms<Desk>({
+      runDir,
+      seeds: Array.from({ length: 24 }, (_, index) => index + 101),
+      baseline: 'idle',
+      models: [paying],
+      measure: { name: 'pay', of: ({ pay }) => pay ?? null },
+      arms: {
+        idle: {
+          ref: 'idle@1',
+          play: (options) =>
+            playWorld({ ...options, model: paying, actors: { ann: quiet, ben: quiet } }),
+        },
+        busy: {
+          ref: 'busy@1',
+          play: async (options) => {
+            if (options.seed > 120) throw new Error('the box died')
+            return playWorld({ ...options, model: paying, actors: { ann: after(0), ben: quiet } })
+          },
+        },
+      },
+    })
+    expect(decisions).toMatchObject([{ n: 20, verdict: 'undecided: 4 of 24 seeds lost' }])
+    // On the seeds that are left alone it would have been 'better'.
+    expect(decisions[0]!.low).toBeGreaterThan(0)
+    expect(arms.map(({ arm, played, lost }) => [arm, played, lost])).toEqual([
+      ['idle', 24, []],
+      [
+        'busy',
+        20,
+        [121, 122, 123, 124].map((seed) => ({
+          seed,
+          reason: expect.stringContaining('the box died'),
+        })),
+      ],
+    ])
   })
 
   it('reports how far the queue model misses waits it was not fitted to', async () => {

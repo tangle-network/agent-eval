@@ -82,7 +82,8 @@ export interface WorldReplayTurn<Action> {
   /** What the world resolved, in the order it resolved it. */
   actions: ReadonlyArray<{ actor: string; action: Action }>
   refused: ReadonlyArray<{ actor: string; action: Action; reason: string }>
-  /** Actors that threw or ran out of time. What they had done by then stands. */
+  /** Actors that threw, ran out of time or got no usable answer from their
+   *  model. What they had done by then stands. */
   failed: ReadonlyArray<{ actor: string; error: string }>
   /** Digest of the state this instant left behind. */
   stateSha256: string
@@ -114,10 +115,12 @@ export interface WorldReplay<State, Action> {
 
 export interface PlayWorldOptions<State, Action, View> {
   model: WorldModel<State, Action, View>
-  seed: number
+  /** Names all luck. Needed for a new run. With `from` it defaults to the seed
+   *  in force where play goes on, which after a fork is not the replay's `seed`. */
+  seed?: number
   actors: Readonly<Record<string, WorldActor<Action, View>>>
   /** Continue a replay: from its end, or from `turn` as a fork. `change`
-   *  alters the world there, and another `seed` gives it other luck. */
+   *  alters the world there, and any other `seed` gives it other luck. */
   from?: { replay: WorldReplay<State, Action>; turn?: number; change?: (state: State) => State }
   /** Pause before the first instant later than this. */
   until?: number
@@ -134,8 +137,8 @@ export interface PlayWorldOptions<State, Action, View> {
 export async function playWorld<State, Action, View>(
   options: PlayWorldOptions<State, Action, View>,
 ): Promise<WorldReplay<State, Action>> {
-  const { model, seed, actors, from, until, turnTimeoutMs } = options
-  if (!Number.isSafeInteger(seed)) {
+  const { model, actors, from, until, turnTimeoutMs } = options
+  if (options.seed === undefined ? !from : !Number.isSafeInteger(options.seed)) {
     throw new ValidationError('playWorld: seed must be a safe integer')
   }
   if (until !== undefined && Number.isNaN(until)) {
@@ -149,6 +152,7 @@ export async function playWorld<State, Action, View>(
   const turns: Array<WorldReplayTurn<Action>> = []
   const forks: Array<WorldFork<State>> = []
   let state: State
+  let seed: number
   if (from) {
     const { change } = from
     // Its own frozen copy: an actor reads its past out of these very turns.
@@ -166,6 +170,7 @@ export async function playWorld<State, Action, View>(
       )
     }
     state = traced.state
+    seed = options.seed ?? traced.seed
     turns.push(...replay.turns.slice(0, keep))
     forks.push(...(replay.forks ?? []).filter((fork) => fork.turn <= keep))
     if (from.turn !== undefined || change || seed !== traced.seed) {
@@ -178,6 +183,7 @@ export async function playWorld<State, Action, View>(
       })
     }
   } else {
+    seed = options.seed!
     state = opening(model, seed)
   }
 
@@ -399,8 +405,18 @@ export async function verifyWorldReplay<State, Action, View>(
   model: WorldModel<State, Action, View>,
   replay: WorldReplay<State, Action>,
 ): Promise<{ verified: true } | { verified: false; turn: number; reason: string }> {
+  const traced = await retraceToEnd(model, replay)
+  return traced.verified ? { verified: true } : traced
+}
+
+/** Retrace every turn, then check how the run ended and what it came to. */
+export async function retraceToEnd<State, Action, View>(
+  model: WorldModel<State, Action, View>,
+  replay: WorldReplay<State, Action>,
+  visit?: (step: RetracedStep<State, Action>) => void,
+): Promise<Retraced<State>> {
   const { length } = replay.turns
-  const traced = await retraceWorld(model, replay, length)
+  const traced = await retraceWorld(model, replay, length, visit)
   if (!traced.verified) return traced
   const ended = upcoming(model, traced.state, replay.turns.at(-1)?.at) ? 'paused' : 'finished'
   if (ended !== replay.ended) {
@@ -408,7 +424,7 @@ export async function verifyWorldReplay<State, Action, View>(
   }
   const outcome = hashCanonical(jsonDocument(model.outcome(traced.state)))
   return outcome === hashCanonical(jsonDocument(replay.outcome))
-    ? { verified: true }
+    ? traced
     : { verified: false, turn: length, reason: 'the recorded outcome is not what the state gives' }
 }
 

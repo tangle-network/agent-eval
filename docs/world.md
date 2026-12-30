@@ -53,7 +53,7 @@ What the driver guarantees:
 - **`accepted` means legal now.** Whether the action won a contest shows in the actor's next view.
 - **Nobody is asked for nothing.** `next` names who may act. An instant with no actors costs no inference, so a world may tick as finely as it needs.
 - **Luck is named.** `draw('rain', 12)` is the same stream however often anyone looked, and two runs on one seed meet the same luck.
-- **A failure is a consequence.** An actor that throws or exceeds `turnTimeoutMs` is recorded in `failed`, and what it had done by then stands. A call after its turn closed is refused. A chat model that returns nothing at all is a failure too, not a choice to wait. An error in the world's own rules stops the run at once. Without `turnTimeoutMs` an actor that never answers holds the instant open, so set it for models and people.
+- **A failure is a consequence.** An actor that throws or exceeds `turnTimeoutMs` is recorded in `failed`, and what it had done by then stands. A call after its turn closed is refused. With `chatWorldActor`, a turn without an accepted action is a choice to wait only when the model finished an answer in words. Silence, an answer cut off, or running out of model calls is a failure. An error in the world's own rules stops the run at once. Without `turnTimeoutMs` an actor that never answers holds the instant open, so set it for models and people.
 - **Messages are actions.** The world decides who hears them, so word can be lost, late or overheard.
 - **The evaluator's facts stay with the evaluator.** An actor gets what `view` returns and nothing else. `outcome` reads the full state and is never given to an actor; null in it means not observed.
 
@@ -61,15 +61,24 @@ What the driver guarantees:
 
 A `WorldReplay` holds the seed, every action in the order it was resolved, and the digest of every state. `verifyWorldReplay` re-derives the run and names the first turn that does not follow. It shows that the record obeys the rules. It does not sample a model again, and it does not prove which model chose an action. A state that a fork changed is taken as given; the replay carries it, and the page shows the changed state as a step of its own.
 
-- **Pause:** `until` stops before the first later instant. Pass the replay back as `from` to go on; the result equals an unbroken run when the actors are deterministic.
-- **Fork:** `from: { replay, turn: 12 }` shares the first 12 turns. Give it another actor to change one decision maker, `change` to change the world, or another `seed` to change the luck. The replay lists its forks and carries the shared turns, so it still verifies alone.
+- **Pause:** `until` stops before the first later instant. Pass the replay back as `from` to go on, without a `seed`: it continues on the seed of its last fork. The result equals an unbroken run when the actors are deterministic.
+- **Fork:** `from: { replay, turn: 12 }` shares the first 12 turns. Give it another actor to change one decision maker, `change` to change the world, or another `seed` to change the luck. After such a fork, the replay's own `seed` is still the first one, and passing it changes the luck back. The replay lists its forks and carries the shared turns, so it still verifies alone.
 - **Memory:** `turn.past` holds what this actor saw and did before, and is rebuilt after a fork. A model's hidden session is not restored; an actor that keeps other memory must rebuild it from `past`.
 
-`renderWorldReplay` returns one offline page with the drawn state, a slider, who did what, what was refused, the outcome and the assumptions. By default it leaves out what each actor saw and redacts the words in actions and in the drawing's text elements. `private: true` keeps both. `draw` receives the whole state, so do not draw what a reader may not know.
+`renderWorldReplay` returns one offline page with the drawn state, a slider, who did what, what was refused, the outcome and the assumptions. It refuses every replay that `verifyWorldReplay` refuses. Refused moves and failures change no state, so both take them as recorded.
+
+By default the page is made to be shared:
+
+- It leaves out what each actor saw.
+- Actions and states are redacted before anything is phrased or drawn, so `draw` gets a redacted copy of the state. A value told over several messages is found too, and those messages are removed whole.
+- What a drawing still shows is read again across its lines, cells and successive frames. A drawing that cannot be cleared is left out, and the page says so. Three figures side by side can look like a phone number and cost a drawing; a unit beside them prevents it.
+- It finds credentials, email addresses, and card, social security and phone numbers. It does not know names, or a number told one digit at a time. `draw` receives all other state, so do not draw what a reader may not know.
+
+`private: true` leaves everything in, for your own copy.
 
 ### Compare ways of playing
 
-Make each way an arm of `runArms`, with one task per world seed, and keep the run so far with `ctx.checkpoint(replay)` from `onTurn`. A judge then reads the replay afterwards, and `decidePairedPromotion` compares the arms on the same seeds. See [retained work](retained-work.md) and [`examples/_shared/world-comparison.ts`](../examples/_shared/world-comparison.ts). The seed is the independent unit: a continuous outcome needs 20 of them, and more turns do not make up for fewer seeds.
+Make each way an arm of `runArms`, with one task per world seed, and keep the run so far with `ctx.checkpoint(replay)` from `onTurn`. A judge then reads the replay afterwards, and `decidePairedPromotion` compares the arms on the same seeds. See [retained work](retained-work.md) and [`examples/_shared/world-comparison.ts`](../examples/_shared/world-comparison.ts). That example lists the seeds an arm broke off on and gives no verdict while any are missing. The seed is the independent unit: a continuous outcome needs 20 of them, and more turns do not make up for fewer seeds.
 
 Two worlds are built this way: a [bathhouse](../examples/world-bathhouse/) that fills by word of mouth, and [three queues](../examples/world-queue/) run by one lead, a manager or peers.
 

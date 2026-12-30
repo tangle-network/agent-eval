@@ -1,12 +1,14 @@
 // One offline page for a world replay: the drawn state at every instant, who
 // did what, what was refused, and what it came to. The page re-derives every
-// state from the recorded actions, so it cannot show a run that did not happen.
+// state from the recorded actions and refuses what `verifyWorldReplay` refuses.
+// Refused moves and failures change no state, so they are shown as recorded.
 
 import { createHash } from 'node:crypto'
 import { ValidationError } from '../errors'
 import { escapeHtml as esc } from '../reporting-html'
 import { redactForShare, shareAllowed } from '../trace/redact'
-import { retraceWorld, type WorldModel, type WorldReplay } from './shared'
+import { notShareable, shareDrawings, shareSource } from './replay-share'
+import { retraceToEnd, retraceWorld, type WorldModel, type WorldReplay } from './shared'
 
 export interface RenderWorldReplayOptions {
   title?: string
@@ -32,11 +34,12 @@ export async function renderWorldReplay<State, Action, View>(
   replay: WorldReplay<State, Action>,
   options: RenderWorldReplayOptions = {},
 ): Promise<string> {
-  const drawings: string[] = []
+  const isPrivate = options.private === true
+  const states: State[] = []
   const steps: Step[] = []
   const show = (state: State, step: Omit<Step, 'outcome'>) => {
     steps.push({ ...step, outcome: model.outcome(state) })
-    if (model.draw) drawings.push(model.draw(state))
+    if (model.draw) states.push(state)
   }
   const untouched = (state: State, played: number) =>
     show(state, { played, at: null, actions: [], refused: [], failed: [] })
@@ -46,7 +49,7 @@ export async function renderWorldReplay<State, Action, View>(
   )
   const opening = await retraceWorld(model, replay, 0)
   if (opening.verified) untouched(opening.state, 0)
-  const traced = await retraceWorld(model, replay, total, (step) => {
+  const traced = await retraceToEnd(model, replay, (step) => {
     const { at, actions, refused, failed } = step.turn
     if (step.index > 0 && changedAfter.has(step.index)) untouched(step.before, step.index)
     show(step.after, {
@@ -55,7 +58,7 @@ export async function renderWorldReplay<State, Action, View>(
       actions: [...actions],
       refused: [...refused],
       failed: [...failed],
-      ...(options.private
+      ...(isPrivate
         ? { views: step.actors.map((actor) => ({ actor, view: model.view(step.before, actor) })) }
         : {}),
     })
@@ -68,28 +71,34 @@ export async function renderWorldReplay<State, Action, View>(
   // A world changed after its last instant ends in a state no instant left.
   if (total > 0 && changedAfter.has(total)) untouched(traced.state, total)
 
-  // A drawing is markup, so only the words in it are redacted, not its numbers.
-  const markup = drawings.map((svg) => svg.split(/(<[^>]*>)/))
+  const source = isPrivate ? { steps, states } : shareSource({ steps, states })
+  const drawings = source.states.map((state, index) => {
+    if (isPrivate) return model.draw!(state)
+    try {
+      return model.draw!(state)
+    } catch {
+      // The redacted state no longer fits the drawing. A fault of its own still throws here.
+      model.draw!(states[index]!)
+      return null
+    }
+  })
+  const frames = isPrivate ? drawings : shareDrawings(drawings)
+  const leftOut = frames.filter((frame) => frame === null).length
   const page = shareable(
     {
       title: options.title ?? `${model.id} replay`,
-      assumptions: [...replay.model.assumptions],
-      steps,
-      words: markup.map((parts) => parts.filter((_, index) => index % 2 === 0)),
+      world: `${model.id} ${model.version}`,
+      assumptions: [...model.assumptions],
+      steps: source.steps.map((step) => readable(step, total)),
     },
-    options.private === true,
-  )
-  const frames = markup.map((parts, frame) =>
-    parts.map((part, index) => (index % 2 === 0 ? page.words[frame]![index / 2]! : part)).join(''),
+    isPrivate,
   )
   const forks = (replay.forks ?? []).map(
     ({ turn, seed, state }) =>
       `Forked after instant ${turn}, seed ${seed}${state === undefined ? '' : ', with the world changed there'}.`,
   )
-  const data = JSON.stringify({
-    frames,
-    steps: page.steps.map((step) => readable(step, total)),
-  }).replace(/</g, '\\u003c')
+  const about = `${page.world}, seed ${replay.seed}, ${total} instants, ${replay.ended}. ${forks.join(' ')}`
+  const data = JSON.stringify({ frames, steps: page.steps }).replace(/</g, '\\u003c')
   const policy = `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-${createHash('sha256').update(SCRIPT).digest('base64')}'`
   const last = steps.length - 1
   return `<!doctype html>
@@ -99,9 +108,9 @@ export async function renderWorldReplay<State, Action, View>(
 <title>${esc(page.title)}</title><style>${STYLE}</style></head>
 <body><main>
 <header><h1>${esc(page.title)}</h1>
-<p>${esc(replay.model.id)} ${esc(replay.model.version)}, seed ${replay.seed}, ${total} instants, ${replay.ended}. ${esc(forks.join(' '))}</p></header>
+<p>${esc(about)}</p>${leftOut > 0 ? `<p>${leftOut} of ${frames.length} drawings are left out, because private data in them could not be removed with certainty.</p>` : ''}</header>
 <div class="stage">
-${drawings.length > 0 ? '<img id="scene" alt="The state of the world at this instant">' : ''}
+${frames.length > 0 ? '<div><img id="scene" alt="The state of the world at this instant"><p id="undrawn">The drawing of this instant is left out: it may show private data.</p></div>' : ''}
 <section class="log" aria-live="polite"><h2 id="when"></h2><ol id="did"></ol></section>
 </div>
 <div class="time"><button id="play" type="button">Play</button>
@@ -116,10 +125,7 @@ function shareable<T>(page: T, isPrivate: boolean): T {
   if (isPrivate) return page
   const { value, verdict } = redactForShare(page, { profile: 'share' })
   if (shareAllowed(verdict)) return value
-  const where = [...verdict.findings.flatMap(({ paths }) => paths), ...verdict.unreadable]
-  throw new ValidationError(
-    `renderWorldReplay: this replay is not safe to share (${where.join(', ')}); pass private: true for your own copy`,
-  )
+  throw notShareable([...verdict.findings.flatMap(({ paths }) => paths), ...verdict.unreadable])
 }
 
 function readable(step: Step, total: number) {
@@ -170,7 +176,7 @@ const VERB: ReadonlySet<string> = new Set(['do', 'kind', 'type'])
 const STYLE = `
 :root{color-scheme:light dark;--ink:light-dark(#1d2321,#ecebe4);--quiet:light-dark(#5f6864,#9da6a1);
 --line:light-dark(#d9dcd6,#363d3a);--bad:light-dark(#a8371d,#f08a6c);--go:light-dark(#0f6b5c,#6fcab6)}
-*{box-sizing:border-box}body{margin:0;background:light-dark(#fbfaf6,#171b19);color:var(--ink);
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:light-dark(#fbfaf6,#171b19);color:var(--ink);
 font:16px/1.5 ui-sans-serif,system-ui,sans-serif}
 main{max-width:1280px;margin:0 auto;padding:24px 20px 56px}
 h1{font-size:26px;line-height:1.2;margin:0}h2{font-size:16px;margin:0 0 8px}
@@ -197,7 +203,8 @@ const data=JSON.parse(document.getElementById('data').textContent),at=id=>docume
 const slider=at('turn'),play=at('play'),scene=at('scene');let timer
 const add=(parent,tag,text,kind)=>{const e=document.createElement(tag);e.textContent=text;if(kind)e.className=kind;parent.append(e);return e}
 function show(i){const s=data.steps[i];slider.value=i
-if(scene)scene.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(data.frames[i])
+if(scene){const f=data.frames[i];scene.hidden=f===null;at('undrawn').hidden=f!==null
+if(f!==null)scene.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(f)}
 at('when').textContent=s.when
 const did=at('did');did.replaceChildren()
 if(!s.lines.length)add(did,'li','Nobody acted.','saw')
