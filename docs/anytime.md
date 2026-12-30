@@ -13,7 +13,7 @@ const analysis = analyzeAnytime({ runDir: '/data/runs/essay-2' })
 writeFileSync('page.html', renderAnytimePage(analysis))
 ```
 
-It works on a run that is still going, was killed or has not been judged yet. The page is one file without scripts or network calls: every run from its start to its end, and a link from every dot to the exact version behind it, with its score, the judge's reason, its spend and its trace id. The page and the data leave out credentials, personal data and local paths unless you ask for `--private`. A path counts as local under the usual roots (`/home`, `/Users`, `/workspace`, `/tmp`, `/mnt` and the like, or a Windows drive) and under the roots of the run, home and working directories. Any other absolute path stays, because nothing tells it from a route such as `/api/users`. The work itself stays too, so read both before you publish.
+It works on a run that is still going, was killed or has not been judged yet. The page is one file without scripts or network calls: every run from its start to its end, and a link from every dot to the exact version behind it, with its score, the judge's reason, its spend and its trace id. The page and the data leave out credentials, personal data and local paths unless you ask for `--private`. A path counts as local under the usual roots (`/home`, `/Users`, `/workspace`, `/tmp`, `/mnt` and the like, or a Windows drive) and under the roots of the run, home and working directories. Any other absolute path stays, because nothing tells it from a route such as `/api/users`. Fields such as `ip_address` are removed by name, in structured work and in text that is one JSON document; in JSON quoted inside other text the names are not read. The work itself stays, so read both files before you publish.
 
 [Compare organizations](../examples/compare-organizations/) runs five arms on this machine. Its workers are a small search program, so it shows the page and not how agents compare.
 
@@ -21,21 +21,33 @@ It works on a run that is still going, was killed or has not been judged yet. Th
 
 The comparison reads the latest version an arm had **submitted** by the budget. The best score seen so far is drawn as a thin line and decides nothing: a judge is noisy, so an arm that makes twenty versions gets twenty draws and a better best without being better. The number of versions looked at stands beside it.
 
-Longer runs, larger teams and finished statuses earn nothing by themselves. The same work at the same budget gets the same reading.
+## What a point on the axis is
+
+Everything the arm had spent on that task by then, once each: every attempt, a restart's earlier ones included, every call paid through `ctx.cost` on any channel, and every member. So a run that is retried does not get a fresh budget, and work handed in after the budget was spent has no part in the verdict. Judges are paid on a ledger of their own; the page names their cost and charges no arm for it.
+
+Spend is known when each call goes through `ctx.cost`, or when the arm passes its own `meter` to `ctx.checkpoint`. When the spend of a version cannot be known, it has no place on the axis, the run has no reading there, and `notShown` says why. That happens when
+
+- a call was still open and no meter covered it;
+- members worked at the same time and each read its own meter. One reading that adds them all up, marked `covers: 'attempt'`, makes such a team comparable;
+- an earlier attempt spent an unknown amount. A killed attempt's tokens are known once its interrupted calls are [reconciled](./retained-work.md#after-a-kill-during-a-paid-call); its time never is.
+
+Work paid outside `ctx.cost` and outside the meter stays invisible. `runArms` cannot see it, so an arm that does this looks cheaper than it was. An arm that uses only a meter should return its last checkpoint: other returned work has no known spend.
+
+## Submitted, or nothing
+
+Longer runs, larger teams and finished statuses earn nothing by themselves. The same work at the same budget gets the same reading. A run known to have handed in nothing by the budget scores the lowest value of `scoreRange`, in the mean and in the verdict, and is counted beside both.
 
 ## When a run has no reading
 
 | Reason | Meaning |
 |---|---|
-| `nothing-submitted` | it had offered no work by then, or ever |
 | `unscored` | the work it had offered has no independent score, or it returned work that could not be retained |
+| `restarted` | it was started again, and its last attempt had handed in nothing yet; what an earlier attempt had is not counted |
 | `stopped-early` | a service failed, or the process was killed, before it had spent that much |
 | `spend-unknown` | some work cannot be placed: its spend was unknown and could fall on either side |
 | `no-attempt` | it was assigned and never started |
 
 An assigned run never leaves the count. A mean covers the runs that have a reading, and `bounds` gives the mean if every other run had scored the lowest or the highest. A run that finished keeps its last submission at larger budgets. A failed dispatch counts as the service's fault unless `failure` says it was the agent's; an agent's failure keeps the work it had submitted.
-
-Spend is known when each model call goes through `ctx.cost`, or when the arm passes its own `meter` to `ctx.checkpoint`. An arm that uses only a meter should return its last checkpoint: other returned work has no known spend. Elapsed time is always known.
 
 ## The verdict
 
@@ -45,7 +57,15 @@ Spend is known when each model call goes through `ctx.cost`, or when the arm pas
 - Only the budget and axis declared in `runArms` get a verdict. Any other axis is a description chosen after the fact, and says so.
 - `target` counts the runs whose final submission reached a score, and divides everything the arm spent, failures and earlier attempts included, by them. One unknown spend makes that unknown.
 
-`why` gives the interval with its level: four candidates share a 95% decision, so each interval is at 98.75%.
+`why` gives the interval with its level: four candidates share a 95% decision, so each interval is at 98.75%. Two intervals must clear `margin`, a bootstrap and Student's t, and `interval` is the wider of the two on each side. The bootstrap alone, in `observed`, is too narrow at 20 to 24 units.
+
+Beside each verdict the page shows what the compared work had cost on every known axis, what the arm spent in all, how many runs passed the cap, and which judge, `margin`, `confidence` and `failure` rule decided. Only the budget is declared before the run. The rest is chosen when you read the scores, so say so if you tried more than one.
+
+### It is about the average
+
+An arm can gain a little on most tasks, fail badly on a few, and still be `better`. With 20 units, a candidate that collapses on 10% of tasks shows no collapse at all in 12% of samples (0.9 to the 20th), and nothing in such a sample can warn the test. If its true mean is no better, `better` is then false about 12% of the time against a nominal 2.5%, and about 8% with 24 units.
+
+`losses` gives the units lost, the three worst, and how many lost a quarter of the score range or more. The page prints them beside the verdict, and a `better` always carries a line in `notShown` about them. If a rare collapse matters to you, run enough units to see one: 59 units show a collapse on 5% of tasks with 95% chance.
 
 ## What the run cannot show
 
@@ -67,4 +87,4 @@ Marks come from the default trace writer, and a killed process loses those it ha
 
 ## Several judges
 
-With one judge, a version's value is that judge's composite. With more, `value` says which one counts or how they combine, and `--judge <name>` picks one. When a judge has scored under two versions, name the one to read in `judges`, or `--judge <name>@<version>`: scores of different versions are never mixed.
+With one judge, a version's value is that judge's composite. With more, `value` says which one counts or how they combine, and `--judge <name>` picks one. The page names the judges that decided, and `notShown` names those that scored the run without counting. When a judge has scored under two versions, name the one to read in `judges`, or `--judge <name>@<version>`: scores of different versions are never mixed.

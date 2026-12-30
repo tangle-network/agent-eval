@@ -3,6 +3,9 @@
  * `runArms` retained and `scoreCheckpoints` judged, for finished, failed, killed and still running
  * attempts alike. The runner decides nothing here and the arms never see any of it.
  *
+ * A point on the budget axis is everything the arm has spent on that task: over every attempt, on
+ * every channel, by every member, once each. Where that cannot be known, the run has no reading.
+ *
  * Two readings of one run at a budget, never mixed:
  *   - submitted: the latest work the arm offered by then. The comparison uses only this.
  *   - best observed: the best score any version had by then. It rises with the number of versions
@@ -22,20 +25,35 @@ import {
   readAttempts,
   readCheckpointArtifact,
   readCheckpointScores,
+  readJudgingSpend,
+  settleInterrupted,
 } from './campaign/checkpoints'
 import { type ArmBudget, type ResourceAxis, readArmRoster } from './campaign/run-arms'
-import { type CampaignStorage, fsCampaignStorage } from './campaign/storage'
+import { resolveRunDir } from './campaign/run-dir'
+import { type CampaignStorage, createRunCostLedger, fsCampaignStorage } from './campaign/storage'
 import type { CampaignCheckpoint, JudgeScore } from './campaign/types'
+import type { CostLedger } from './cost-ledger'
 import { ValidationError } from './errors'
 import { decidePairedPromotion, type PairedPromotionDecision } from './paired-promotion-decision'
 
 /** Why an assigned run has no reading at a budget. */
 export type AnytimeMissing =
-  | 'nothing-submitted'
   | 'unscored'
+  | 'restarted'
   | 'stopped-early'
   | 'spend-unknown'
   | 'no-attempt'
+
+export const MISSING_WORDS: Record<AnytimeMissing, string> = {
+  unscored: 'not scored',
+  restarted: 'started again, with nothing new handed in yet',
+  'stopped-early': 'stopped before',
+  'spend-unknown': 'spend unknown',
+  'no-attempt': 'never started',
+}
+
+/** Null: unknown. */
+export type AnytimeAmounts = Record<ResourceAxis, number | null>
 
 /** An event an arm recorded with `ctx.trace.span('mark.<kind>', { label, member })`. */
 export interface AnytimeMark {
@@ -47,8 +65,9 @@ export interface AnytimeMark {
 
 export interface AnytimePoint {
   checkpoint: CampaignCheckpoint
-  /** Spend on the analysis axis by which this work was there to read: when it was retained, or
-   *  when the submission before it was, if that is the same work. Null: unknown. */
+  /** All the run had spent on the analysis axis, earlier attempts included, by the time this work
+   *  was there to read: when it was retained, or when the submission before it was, if that is the
+   *  same work. Null: unknown. */
   at: number | null
   /** Null: no independent score. */
   value: number | null
@@ -65,6 +84,9 @@ export interface AnytimePath {
   attempt: RetainedAttempt | null
   /** Attempts before it, such as one a kill cut short. Their spend counts; their work does not. */
   earlier: RetainedAttempt[]
+  /** What those attempts spent together, and what every attempt did up to the end of the last. */
+  before: AnytimeAmounts
+  end: AnytimeAmounts
   points: AnytimePoint[]
   marks: AnytimeMark[]
   formation: ArmFormationVerdict
@@ -73,7 +95,10 @@ export interface AnytimePath {
 export interface AnytimeReading {
   /** Every run the plan assigned to the arm. */
   assigned: number
+  /** Runs whose result by then is known. */
   read: number
+  /** Those among them that had handed in nothing, each counted at the bottom of the range. */
+  empty: number
   missing: Record<AnytimeMissing, number>
   /** Repetitions averaged inside a unit first, then the units that have a reading. */
   mean: number | null
@@ -93,12 +118,35 @@ export interface AnytimeDecision {
   at: number
   verdict: 'better' | 'worse' | 'not-shown'
   why: string
-  /** Candidate minus baseline over the runs both arms have a reading for. */
+  /** The bounds the verdict was decided on: the wider, on each side, of the bootstrap and the
+   *  Student-t interval. */
+  interval: { low: number; high: number; confidence: number }
+  /** Candidate minus baseline over the runs both arms have a reading for. Its own `low` and `high`
+   *  are the bootstrap's alone. */
   observed: PairedPromotionDecision
   /** The same rule with every missing run counted against the candidate. */
   worstCase: PairedPromotionDecision
   /** Assigned task and repetition pairs that lack a reading in either arm. */
   unread: number
+  /** The average hides these. A unit collapses when it loses `collapse` or more. */
+  losses: {
+    units: number
+    lost: number
+    worst: Array<{ unit: string; delta: number }>
+    collapse: number
+    collapsed: number
+  }
+}
+
+/** What the work an arm is judged on had cost, beside everything the arm spent. */
+export interface AnytimeArmSpend {
+  arm: string
+  /** Means over the runs with a reading at the declared budget. Null: unknown for one of them. */
+  handedIn: AnytimeAmounts
+  /** Means over every assigned run. Null: unknown for one of them. */
+  inAll: AnytimeAmounts
+  /** Runs known to have spent more than the cap. */
+  overCap: number
 }
 
 export interface AnytimeAnalysis {
@@ -109,21 +157,36 @@ export interface AnytimeAnalysis {
   arms: Array<{ arm: string; ref: string }>
   budget: ArmBudget | null
   scoreRange: readonly [number, number]
-  /** The judge versions the values come from. */
+  /** The judge versions that scored the run. */
   judges: Record<string, string>
+  /** How the scores became a verdict. Chosen with this analysis, not declared before the run. */
+  rule: {
+    /** The judges whose scores the value was read from. */
+    decidedBy: string[]
+    /** The caller supplied `value`. */
+    ownValue: boolean
+    margin: number
+    confidence: number
+    /** Whose fault a failed dispatch was: the service's, or as the caller's `failure` said. */
+    failure: 'service' | 'caller'
+  }
+  /** What the judges cost. No arm is charged for it. */
+  judging: { calls: number; tokens: number | null; usd: number | null }
   paths: AnytimePath[]
   /** Every arm at the same budgets: wherever some run retained a version or ended, and those declared. */
   curves: AnytimeCurvePoint[]
   /** Only at the budget declared before the run, on its own axis. */
   decision: AnytimeDecision[]
+  /** Every arm at the declared budget. Empty on another axis. */
+  spend: AnytimeArmSpend[]
   /** Every assigned run: how often each arm formed, and what it spent. */
   populations: ArmPopulationReading[]
   /** Runs whose final submission reached the target, and all the arm's spend over them. */
   target: Array<{ arm: string; reached: number; of: number; spendPerSuccess: number | null }> | null
   /** Different works each arm submitted, over all tasks. */
   distinctSubmitted: Record<string, number>
-  /** Text of every retained version, by digest. A version missing here did not verify. */
-  works: Record<string, string>
+  /** Every retained version as handed in, by digest. A version missing here did not verify. */
+  works: Record<string, unknown>
   /** What this analysis cannot support, in words. */
   notShown: string[]
 }
@@ -137,7 +200,8 @@ export interface AnalyzeAnytimeOptions {
   value?: (scores: Readonly<Record<string, JudgeScore>>) => number | null
   /** The judge version to read, by judge. Needed once a judge has scored under two. */
   judges?: Readonly<Record<string, string>>
-  /** The lowest and highest value possible. Default [0, 1]. */
+  /** The lowest and highest value possible. Default [0, 1]. An arm that has handed in nothing
+   *  scores the lowest. */
   scoreRange?: readonly [number, number]
   /** Smallest difference that counts. Default 0. */
   margin?: number
@@ -155,9 +219,14 @@ export interface AnalyzeAnytimeOptions {
   failure?: (attempt: RetainedAttempt) => 'agent' | 'service'
 }
 
-/** A reading, or why there is none. */
-type Read = { value: number } | { missing: AnytimeMissing }
+/** A reading, or why there is none. One without a point is a run that had handed in nothing. */
+type Read = { value: number; point?: AnytimePoint } | { missing: AnytimeMissing }
 type Failure = NonNullable<AnalyzeAnytimeOptions['failure']>
+
+const AXES = ['elapsedMs', 'tokens', 'usd'] as const
+
+/** The part of the score range whose loss on one unit counts as a collapse. */
+const COLLAPSE = 1 / 4
 
 /** More steps than a page can draw; a longer run keeps every declared budget and thins the rest. */
 const MAX_STEPS = 240
@@ -179,25 +248,49 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
   const names = [baseline, ...Object.keys(roster.arms).filter((arm) => arm !== baseline)]
 
   const { judges, scoresOf } = independentScores(options, storage)
-  const valueOf = options.value ?? onlyComposite(judges)
+  const readScores = options.value ?? onlyComposite(judges)
+  const decidedBy = new Set<string>()
+  // Only the caller knows what its function does, so what it reads is observed.
+  const valueOf = (scores: Record<string, JudgeScore>) =>
+    readScores(
+      new Proxy(scores, {
+        get(all, judge) {
+          if (typeof judge === 'string' && Object.hasOwn(judges, judge)) decidedBy.add(judge)
+          return Reflect.get(all, judge)
+        },
+      }),
+    )
   const attempts = groupBy(
     readAttempts({ runDir: options.runDir, storage }),
     ({ cellId }) => cellId,
   )
-  const works: Record<string, string> = {}
+  let ledger: CostLedger | undefined
+  const runLedger = () => {
+    ledger ??= createRunCostLedger({
+      storage,
+      runDir: resolveRunDir(options.runDir),
+      ensureRunDir: false,
+    })
+    return ledger
+  }
+  const works: Record<string, unknown> = {}
   const altered = new Set<string>()
 
   const paths = roster.cells.map(({ cellId, arm, taskId, taskDigest, unit, rep }): AnytimePath => {
     const all = attempts.get(cellId) ?? []
     const attempt = all.at(-1) ?? null
+    const earlier = all
+      .slice(0, -1)
+      .map((past) => (past.ended === 'unsettled' ? settleInterrupted(past, runLedger()) : past))
+    const before = totalSpend(earlier)
+    const start = before[axis]
     let spent = 0
     let submitted: string | undefined
     const points = (attempt?.checkpoints ?? []).map((checkpoint): AnytimePoint => {
       const { sha256, seq } = checkpoint
       if (works[sha256] === undefined) {
         try {
-          const work = readCheckpointArtifact(attempt!, seq, storage)
-          works[sha256] = typeof work === 'string' ? work : JSON.stringify(work, null, 2)
+          works[sha256] = readCheckpointArtifact<unknown>(attempt!, seq, storage)
         } catch (error) {
           if (!(error instanceof ValidationError)) throw error
           altered.add(sha256)
@@ -210,12 +303,11 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
           `analyzeAnytime: a value of ${value} lies outside scoreRange [${scoreRange.join(', ')}]`,
         )
       }
-      // Spend is cumulative, so a meter that reads below an earlier receipt cannot lower it.
       const reading = axis === 'elapsedMs' ? checkpoint.elapsedMs : checkpoint.spend[axis]
       if (reading !== null) spent = Math.max(spent, reading)
       const known = reading !== null || (checkpoint.submitted && sha256 === submitted)
       if (checkpoint.submitted) submitted = known ? sha256 : undefined
-      return { checkpoint, at: known ? spent : null, value, scores }
+      return { checkpoint, at: known && start !== null ? start + spent : null, value, scores }
     })
     return {
       arm,
@@ -223,7 +315,9 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
       unit,
       rep,
       attempt,
-      earlier: all.slice(0, -1),
+      earlier,
+      before,
+      end: attempt ? totalSpend([...earlier, attempt]) : before,
       points,
       marks: attempt ? readMarks(attempt, storage) : [],
       formation:
@@ -234,12 +328,13 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
   })
 
   const byArm = groupBy(paths, ({ arm }) => arm)
-  const reader = (at: number) => (path: AnytimePath) => readSubmitted(path, axis, at, failure)
+  const reader = (at: number) => (path: AnytimePath) =>
+    readSubmitted(path, axis, at, failure, scoreRange[0])
   const steps = stepsOf(paths, axis, axis === budget?.axis ? budget : null)
   const curves = names.flatMap((arm) => {
     const mine = byArm.get(arm)!
     return steps.map((at): AnytimeCurvePoint => {
-      const best = mine.map((path) => readBest(path, axis, at, failure))
+      const best = mine.map((path) => readBest(path, axis, at, failure, scoreRange[0]))
       return {
         arm,
         at,
@@ -259,6 +354,7 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
       : candidates.map((arm) =>
           decide({
             arm,
+            baselineName: baseline,
             at: budget.decideAt,
             baseline: byArm.get(baseline)!,
             candidate: byArm.get(arm)!,
@@ -269,6 +365,11 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
             confidence: 1 - (1 - confidence) / candidates.length,
           }),
         )
+
+  const spend =
+    budget === null || axis !== budget.axis
+      ? []
+      : names.map((arm) => armSpend(arm, byArm.get(arm)!, reader(budget.decideAt), budget))
 
   const { target } = options
   const distinctSubmitted = Object.fromEntries(
@@ -292,9 +393,18 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
     budget,
     scoreRange,
     judges,
+    rule: {
+      decidedBy: [...decidedBy].sort(),
+      ownValue: options.value !== undefined,
+      margin: options.margin ?? 0,
+      confidence,
+      failure: options.failure ? 'caller' : 'service',
+    },
+    judging: readJudgingSpend({ runDir: options.runDir, storage }),
     paths,
     curves,
     decision,
+    spend,
     populations: populationsOf(paths, names, reader(budget?.decideAt ?? Infinity), axis, budget),
     target:
       target === undefined
@@ -302,11 +412,10 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
         : names.map((arm) => {
             const mine = byArm.get(arm)!
             const reached = mine.map(reader(Infinity)).filter(
-              (read) => 'value' in read && read.value >= target,
+              (read) => 'value' in read && read.point !== undefined && read.value >= target,
             ).length
             const spent = mine
-              .flatMap(({ attempt, earlier }) => [...earlier, ...(attempt ? [attempt] : [])])
-              .map(({ end }) => spendAt(end, axis))
+              .map(({ end }) => end[axis])
               .reduce((sum, spend) => (sum === null || spend === null ? null : sum + spend), 0)
             return {
               arm,
@@ -404,13 +513,23 @@ function readMarks(attempt: RetainedAttempt, storage: CampaignStorage): AnytimeM
 
 // ── One run at one budget ────────────────────────────────────────────
 
-function spendAt(end: RetainedAttempt['end'], axis: ResourceAxis): number | null {
-  return axis === 'elapsedMs' ? end.elapsedMs : end.spend[axis]
+/** The end spend of these attempts together. One unknown makes the sum unknown. */
+function totalSpend(attempts: readonly RetainedAttempt[]): AnytimeAmounts {
+  const total = (of: (end: RetainedAttempt['end']) => number | null) =>
+    attempts.reduce<number | null>((sum, { end }) => {
+      const value = of(end)
+      return sum === null || value === null ? null : sum + value
+    }, 0)
+  return {
+    elapsedMs: total(({ elapsedMs }) => elapsedMs),
+    tokens: total(({ spend }) => spend.tokens),
+    usd: total(({ spend }) => spend.usd),
+  }
 }
 
 /** Whether the run has any result past its last known spend, and if not, why not. */
 function endedBefore(
-  { attempt, points }: AnytimePath,
+  { attempt, points, ...path }: AnytimePath,
   axis: ResourceAxis,
   at: number,
   failure: Failure,
@@ -420,11 +539,12 @@ function endedBefore(
     attempt.ended === 'unsettled' ||
     (attempt.ended === 'dispatch-failed' && failure(attempt) === 'service')
   if (!stopped) return undefined
-  const end = spendAt(attempt.end, axis)
-  const known = Math.max(0, end ?? 0, ...points.map((point) => point.at ?? 0))
+  const [before, end] = [path.before[axis], path.end[axis]]
+  const known = Math.max(0, before ?? 0, end ?? 0, ...points.map((point) => point.at ?? 0))
   if (at <= known) return undefined
   // An unsettled attempt has no end to know; a settled one with unknown spend may have got there.
-  const unknown = points.at(-1)?.at === null || (attempt.ended !== 'unsettled' && end === null)
+  const unknown =
+    before === null || points.at(-1)?.at === null || (attempt.ended !== 'unsettled' && end === null)
   return unknown ? 'spend-unknown' : 'stopped-early'
 }
 
@@ -432,8 +552,8 @@ function endedBefore(
  * The versions retained by `at`, and the later ones that may have been. A version of unknown
  * spend was retained somewhere between the readings around it.
  */
-function byBudget({ attempt, points }: AnytimePath, axis: ResourceAxis, at: number) {
-  const end = attempt ? spendAt(attempt.end, axis) : null
+function byBudget({ points, before, ...path }: AnytimePath, axis: ResourceAxis, at: number) {
+  const end = path.end[axis]
   const within: AnytimePoint[] = []
   const perhaps: AnytimePoint[] = []
   points.forEach((point, index) => {
@@ -441,12 +561,32 @@ function byBudget({ attempt, points }: AnytimePath, axis: ResourceAxis, at: numb
     if ((point.at ?? after ?? Infinity) <= at) within.push(point)
     else if (
       point.at === null &&
-      Math.max(0, ...points.slice(0, index).map((earlier) => earlier.at ?? 0)) <= at
+      Math.max(before[axis] ?? 0, ...points.slice(0, index).map((past) => past.at ?? 0)) <= at
     ) {
       perhaps.push(point)
     }
   })
   return { within, perhaps }
+}
+
+/**
+ * A run with no version by `at`. When it is known to have offered nothing, it stands at the bottom
+ * of the range. A run that was started again may have had work by then, which the restart threw
+ * away, so it has no reading until its last attempt hands something in or ends without.
+ */
+function withoutWork(
+  { attempt, earlier, end }: AnytimePath,
+  axis: ResourceAxis,
+  at: number,
+  bottom: number,
+): Read {
+  const handedIn = [...earlier, ...(attempt ? [attempt] : [])].some(
+    ({ checkpoints, unretained }) =>
+      unretained !== undefined || checkpoints.some(({ submitted }) => submitted),
+  )
+  const last = end[axis]
+  const over = last !== null && at >= last
+  return earlier.length > 0 && handedIn && !over ? { missing: 'restarted' } : { value: bottom }
 }
 
 /** The latest work the run had submitted by `at`. */
@@ -455,18 +595,15 @@ function readSubmitted(
   axis: ResourceAxis,
   at: number,
   failure: Failure,
+  bottom: number,
 ): Read {
   const { attempt, points } = path
-  // Returned work that could not be retained is still the arm's last submission.
-  const lost = attempt?.unretained !== undefined
-  if (attempt && !lost && !points.some(({ checkpoint }) => checkpoint.submitted)) {
-    return { missing: 'nothing-submitted' }
-  }
   const ended = endedBefore(path, axis, at, failure)
   if (ended) return { missing: ended }
-  if (attempt && lost) {
-    // It replaced every earlier version when the attempt ended, and nobody can score it.
-    const end = spendAt(attempt.end, axis)
+  // Returned work that could not be retained is still the arm's last submission: it replaced every
+  // earlier version when the attempt ended, and nobody can score it.
+  if (attempt?.unretained !== undefined) {
+    const end = path.end[axis]
     if (at >= (end ?? Infinity)) return { missing: 'unscored' }
     const known = Math.max(0, ...points.map((point) => point.at ?? 0))
     if (end === null && at >= known) return { missing: 'spend-unknown' }
@@ -474,12 +611,11 @@ function readSubmitted(
   const { within, perhaps } = byBudget(path, axis, at)
   const latest = within.filter(({ checkpoint }) => checkpoint.submitted).at(-1)
   const other = perhaps.some(
-    ({ checkpoint }) =>
-      checkpoint.submitted && checkpoint.sha256 !== latest?.checkpoint.sha256,
+    ({ checkpoint }) => checkpoint.submitted && checkpoint.sha256 !== latest?.checkpoint.sha256,
   )
   if (other) return { missing: 'spend-unknown' }
-  if (!latest) return { missing: 'nothing-submitted' }
-  return latest.value === null ? { missing: 'unscored' } : { value: latest.value }
+  if (!latest) return withoutWork(path, axis, at, bottom)
+  return latest.value === null ? { missing: 'unscored' } : { value: latest.value, point: latest }
 }
 
 /** The best score any version had by `at`, and how many versions were looked at to find it. */
@@ -488,6 +624,7 @@ function readBest(
   axis: ResourceAxis,
   at: number,
   failure: Failure,
+  bottom: number,
 ): Read & { looks: number } {
   const ended = endedBefore(path, axis, at, failure)
   if (ended) return { missing: ended, looks: 0 }
@@ -502,8 +639,12 @@ function readBest(
   if (perhaps.some(({ value }) => value === null || value > best)) {
     return { missing: 'spend-unknown', looks }
   }
-  if (looks > 0) return { value: best, looks }
-  return { missing: within.length > 0 ? 'unscored' : 'nothing-submitted', looks }
+  if (looks > 0) {
+    return { value: best, point: within.find(({ value }) => value === best)!, looks }
+  }
+  const lost = path.attempt?.unretained !== undefined && at >= (path.end[axis] ?? 0)
+  if (within.length > 0 || lost) return { missing: 'unscored', looks }
+  return { ...withoutWork(path, axis, at, bottom), looks }
 }
 
 // ── Across runs ──────────────────────────────────────────────────────
@@ -516,9 +657,9 @@ function stepsOf(
 ): number[] {
   const declared = budget ? [budget.decideAt, budget.cap, ...(budget.alsoAt ?? [])] : []
   const seen = new Set(
-    paths.flatMap(({ attempt, points }) => [
+    paths.flatMap(({ attempt, end, points }) => [
       ...points.flatMap(({ at }) => at ?? []),
-      ...(attempt ? [spendAt(attempt.end, axis) ?? []].flat() : []),
+      ...(attempt ? [end[axis] ?? []].flat() : []),
     ]),
   )
   const steps = [...seen].sort((a, b) => a - b)
@@ -541,18 +682,78 @@ function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string
 const mean = (values: readonly number[]) =>
   values.reduce((sum, value) => sum + value, 0) / values.length
 
-function unitMeans(
+/** Repetitions averaged inside their unit; a unit without any value is left out. */
+function unitsOf(
   paths: readonly AnytimePath[],
   valueOf: (index: number) => number | null,
-): number[] {
+): Array<{ unit: string; value: number }> {
   const units = groupBy(
     paths.map(({ unit }, index) => ({ unit, value: valueOf(index) })),
     ({ unit }) => unit,
   )
-  return [...units.values()].flatMap((cells) => {
+  return [...units].flatMap(([unit, cells]) => {
     const values = cells.flatMap(({ value }) => value ?? [])
-    return values.length === 0 ? [] : [mean(values)]
+    return values.length === 0 ? [] : [{ unit, value: mean(values) }]
   })
+}
+
+const unitMeans = (...input: Parameters<typeof unitsOf>) =>
+  unitsOf(...input).map(({ value }) => value)
+
+function countMissing(reads: readonly Read[]): Record<AnytimeMissing, number> {
+  const missing = {
+    unscored: 0,
+    restarted: 0,
+    'stopped-early': 0,
+    'spend-unknown': 0,
+    'no-attempt': 0,
+  }
+  for (const read of reads) if ('missing' in read) missing[read.missing] += 1
+  return missing
+}
+
+const countEmpty = (reads: readonly Read[]) =>
+  reads.filter((read) => 'value' in read && read.point === undefined).length
+
+/** What the read work had cost on every axis, and what the arm spent in all. */
+function armSpend(
+  arm: string,
+  paths: readonly AnytimePath[],
+  read: (path: AnytimePath) => Read,
+  budget: ArmBudget,
+): AnytimeArmSpend {
+  const known = (values: ReadonlyArray<number | null>) =>
+    values.length === 0 || values.includes(null) ? null : mean(values as number[])
+  const handedIn = (axis: ResourceAxis) =>
+    known(
+      paths.flatMap((path) => {
+        const reading = read(path)
+        if ('missing' in reading) return []
+        const { point } = reading
+        const end = path.end[budget.axis]
+        // Nothing handed in: what the run had used without a result.
+        if (!point) {
+          if (end !== null && end <= budget.decideAt) return [path.end[axis]]
+          return [axis === budget.axis ? budget.decideAt : null]
+        }
+        if (axis === budget.axis) return [point.at]
+        const { elapsedMs, spend } = point.checkpoint
+        const own = axis === 'elapsedMs' ? elapsedMs : spend[axis]
+        const before = path.before[axis]
+        return [own === null || before === null ? null : before + own]
+      }),
+    )
+  const amounts = (of: (axis: ResourceAxis) => number | null): AnytimeAmounts => ({
+    elapsedMs: of('elapsedMs'),
+    tokens: of('tokens'),
+    usd: of('usd'),
+  })
+  return {
+    arm,
+    handedIn: amounts(handedIn),
+    inAll: amounts((axis) => known(paths.map(({ end }) => end[axis]))),
+    overCap: paths.filter(({ end }) => (end[budget.axis] ?? 0) > budget.cap).length,
+  }
 }
 
 function summarize(
@@ -560,14 +761,6 @@ function summarize(
   reads: readonly Read[],
   [low, high]: readonly [number, number],
 ): AnytimeReading {
-  const missing: AnytimeReading['missing'] = {
-    'nothing-submitted': 0,
-    unscored: 0,
-    'stopped-early': 0,
-    'spend-unknown': 0,
-    'no-attempt': 0,
-  }
-  for (const read of reads) if ('missing' in read) missing[read.missing] += 1
   const filled = (fill: number | null) =>
     unitMeans(paths, (index) => {
       const read = reads[index]!
@@ -577,7 +770,8 @@ function summarize(
   return {
     assigned: paths.length,
     read: reads.filter((read) => 'value' in read).length,
-    missing,
+    empty: countEmpty(reads),
+    missing: countMissing(reads),
     mean: seen.length === 0 ? null : mean(seen),
     bounds: { low: mean(filled(low)), high: mean(filled(high)) },
   }
@@ -585,6 +779,7 @@ function summarize(
 
 function decide(input: {
   arm: string
+  baselineName: string
   at: number
   baseline: readonly AnytimePath[]
   candidate: readonly AnytimePath[]
@@ -603,60 +798,106 @@ function decide(input: {
     after: read(path),
   }))
   const both = pairs.map(({ before, after }) => 'value' in before && 'value' in after)
-  /** Paired unit means; a missing run takes the given values, or leaves its pair out. */
+  /** Unit means of one side; a missing run takes the given values, or leaves its pair out. */
+  const side = (which: 'before' | 'after', missing: { before: number; after: number } | null) =>
+    unitsOf(input.candidate, (index) => {
+      const reading = pairs[index]![which]
+      if (missing === null && !both[index]) return null
+      return 'value' in reading ? reading.value : missing![which]
+    })
   const compare = (missing: { before: number; after: number } | null, worse = false) => {
-    const side = (which: 'before' | 'after') =>
-      unitMeans(input.candidate, (index) => {
-        const reading = pairs[index]![which]
-        if (missing === null && !both[index]) return null
-        return 'value' in reading ? reading.value : missing![which]
-      })
-    const [before, after] = worse ? [side('after'), side('before')] : [side('before'), side('after')]
-    return decidePairedPromotion(before, after, {
+    const [before, after] = (['before', 'after'] as const).map((which) =>
+      side(which, missing).map(({ value }) => value),
+    ) as [number[], number[]]
+    return decidePairedPromotion(worse ? after : before, worse ? before : after, {
       threshold: margin,
       confidence,
       studentTVeto: true,
     })
   }
   const observed = compare(null)
+  const reversed = compare(null, true)
   const worstCase = compare({ before: high, after: low })
   const unread = both.filter((read) => !read).length
   const verdict =
     observed.promote && worstCase.promote
       ? 'better'
-      : compare(null, true).promote && compare({ before: low, after: high }, true).promote
+      : reversed.promote && compare({ before: low, after: high }, true).promote
         ? 'worse'
         : 'not-shown'
-  return { arm, at, verdict, why: whyOf(verdict, observed, unread, margin), observed, worstCase, unread }
+  // Both estimators must clear the margin, so the lower of their bounds is the one that decides.
+  const bound = ({ low, studentT }: PairedPromotionDecision) =>
+    studentT ? Math.min(low, studentT.low) : low
+  const interval = { low: bound(observed), high: -bound(reversed), confidence }
+
+  const baselineUnits = side('before', null)
+  const deltas = side('after', null)
+    .map(({ unit, value }, index) => ({ unit, delta: value - baselineUnits[index]!.value }))
+    .sort((a, b) => a.delta - b.delta)
+  const lost = deltas.filter(({ delta }) => delta < 0)
+  const collapse = COLLAPSE * (high - low)
+  const losses = {
+    units: deltas.length,
+    lost: lost.length,
+    worst: lost.slice(0, 3),
+    collapse,
+    collapsed: lost.filter(({ delta }) => delta <= -collapse).length,
+  }
+
+  const sides = [
+    { name: input.baselineName, reads: pairs.map(({ before }) => before) },
+    { name: arm, reads: pairs.map(({ after }) => after) },
+  ]
+  const reasons = sides.flatMap(({ name, reads }) => {
+    const words = Object.entries(countMissing(reads))
+      .filter(([, count]) => count > 0)
+      .map(([reason, count]) => `${count} ${MISSING_WORDS[reason as AnytimeMissing]}`)
+    return words.length > 0 ? [`${name}: ${words.join(', ')}`] : []
+  })
+  const empties = sides.flatMap(({ name, reads }) => {
+    const empty = countEmpty(reads)
+    return empty > 0
+      ? [`${name} had handed in nothing on ${empty} of ${reads.length} runs, which score ${low}`]
+      : []
+  })
+  const why = [
+    whyOf(verdict, observed, interval, unread, reasons.join('; '), margin),
+    ...empties,
+  ].join('; ')
+  return { arm, at, verdict, why, interval, observed, worstCase, unread, losses }
 }
 
 function whyOf(
   verdict: AnytimeDecision['verdict'],
   observed: PairedPromotionDecision,
+  { low, high, confidence }: AnytimeDecision['interval'],
   unread: number,
+  reasons: string,
   margin: number,
 ): string {
-  const { n, minimumPairs, delta, low, high, confidence } = observed
+  const { n, minimumPairs, delta } = observed
   const signed = (value: number) => `${value > 0 ? '+' : ''}${Number(value.toFixed(3))}`
   const level = Number((confidence * 100).toFixed(2))
-  const interval =
+  const average =
     `${signed(delta)} on average, ${level}% interval ${signed(low)} to ${signed(high)}, ` +
     `over ${n} independent units`
   const missing = `${unread} assigned pair${unread === 1 ? '' : 's'} without a reading`
   if (verdict !== 'not-shown') {
-    return unread === 0 ? interval : `${interval}; it holds even if the ${missing} went the other way`
+    return unread === 0
+      ? average
+      : `${average}; it holds even if the ${missing} went the other way (${reasons})`
   }
-  if (n === 0) return 'no task has scored work from both arms by this budget'
+  if (n === 0) return `no task has a reading from both arms by this budget (${reasons})`
   if (!observed.sufficient) {
     return `${n} independent unit${n === 1 ? ' has' : 's have'} a reading from both, and a decision needs ${minimumPairs}`
   }
   if (observed.indeterminate) return observed.indeterminateCause
   if (low > margin || high < -margin) {
     return unread > 0
-      ? `${interval}, but it depends on leaving out ${missing}`
-      : `${interval}, but too few units differ to rule out chance`
+      ? `${average}, but it depends on leaving out ${missing} (${reasons})`
+      : `${average}, but too few units differ to rule out chance`
   }
-  return `${interval}, so it may be ${margin === 0 ? 'zero' : `less than ${margin}`}`
+  return `${average}, so it may be ${margin === 0 ? 'zero' : `less than ${margin}`}`
 }
 
 /** Formation and spend over every assigned run; a run that never formed stays in both. */
@@ -676,15 +917,13 @@ function populationsOf(
   const comparable = budget === null || budget.axis === axis
   const rows = paths.map((path) => {
     const reading = read(path)
-    const end = path.attempt?.end
+    const { attempt, end } = path
     return {
       ...identity(path),
       formation: path.formation,
       metrics: {
         value: comparable && 'value' in reading ? reading.value : null,
-        elapsedMs: end?.elapsedMs ?? null,
-        tokens: end?.spend.tokens ?? null,
-        usd: end?.spend.usd ?? null,
+        ...(attempt ? end : { elapsedMs: null, tokens: null, usd: null }),
       },
     }
   })
@@ -698,10 +937,11 @@ function populationsOf(
 }
 
 function notShown(
-  { axis, budget, decision, paths, judges }: Omit<AnytimeAnalysis, 'notShown'>,
+  analysis: Omit<AnytimeAnalysis, 'notShown'>,
   altered: number,
   limits: readonly string[] = [],
 ): string[] {
+  const { axis, baseline, budget, decision, paths, judges, rule, spend } = analysis
   const count = (test: (path: AnytimePath) => boolean) => paths.filter(test).length
   const runs = (n: number) => `${n} of ${paths.length} runs`
   const out: string[] = [...limits]
@@ -721,10 +961,26 @@ function notShown(
       `A verdict on this axis: the budget was declared on ${budget.axis}, so this view is exploratory.`,
     )
   }
-  for (const { arm, verdict, why } of decision) {
+  for (const { arm, verdict, why, losses } of decision) {
     if (verdict === 'not-shown') out.push(`Whether ${arm} beats the baseline: ${why}.`)
+    if (verdict === 'better') out.push(rareCollapses(arm, losses))
   }
   if (Object.keys(judges).length === 0) out.push('Quality: nothing has been judged yet.')
+  const unused = Object.keys(judges).filter((judge) => !rule.decidedBy.includes(judge))
+  if (unused.length > 0) {
+    out.push(
+      `Whether ${unused.join(' and ')} would rank the arms alike: scored this run too, and counts in no verdict.`,
+    )
+  }
+  if (budget !== null && spend.length > 0) {
+    out.push(...unequalSpend(spend, baseline, budget.axis), ...mixedSources(analysis))
+    const over = spend.reduce((sum, { overCap }) => sum + overCap, 0)
+    if (over > 0) {
+      out.push(
+        `A cap that every run kept: ${runs(over)} spent more than the declared cap of ${budget.cap} ${UNITS[budget.axis]}. Their later work has no part in the verdict.`,
+      )
+    }
+  }
   const unscored = count(
     ({ attempt, points }) =>
       attempt?.unretained !== undefined || points.some(({ value }) => value === null),
@@ -732,14 +988,18 @@ function notShown(
   if (unscored > 0 && Object.keys(judges).length > 0) {
     out.push(`The quality of every version: ${runs(unscored)} hold a version without a score.`)
   }
-  const unknown = count(({ points }) => points.some(({ at }) => at === null))
-  if (unknown > 0) {
-    out.push(`Where every version belongs: ${runs(unknown)} hold a version of unknown spend.`)
+  const unknown = paths.filter(
+    ({ before, points }) => before[axis] === null || points.some(({ at }) => at === null),
+  )
+  if (unknown.length > 0) {
+    out.push(
+      `Where every version belongs: ${runs(unknown.length)} hold a version of unknown spend, for example because ${whyUnknown(unknown[0]!, axis)}.`,
+    )
   }
   const again = count(({ earlier }) => earlier.length > 0)
   if (again > 0) {
     out.push(
-      `What a restart cost: ${runs(again)} were started again, and each is read from its last start.`,
+      `What an attempt had before it was started again: ${runs(again)} were. The spend of every attempt counts, and only the last one's work does.`,
     )
   }
   const unformed = count(({ formation }) => formation.formed === null)
@@ -750,4 +1010,74 @@ function notShown(
     out.push(`${altered} retained version(s), whose bytes no longer match their digest.`)
   }
   return out
+}
+
+const UNITS: Record<ResourceAxis, string> = { elapsedMs: 'ms', tokens: 'tokens', usd: 'dollars' }
+
+/** Why a run holds a version that has no place on the axis. */
+function whyUnknown({ before, earlier, points }: AnytimePath, axis: ResourceAxis): string {
+  if (before[axis] !== null) {
+    return points.find(({ at }) => at === null)?.checkpoint.spend.unknown ?? 'none was recorded'
+  }
+  if (axis === 'elapsedMs') return 'an earlier attempt was cut short, and nobody knows when'
+  const past = earlier.find(({ end }) => end.spend[axis] === null)
+  return `an earlier attempt spent an unknown amount: ${past?.end.spend.unknown ?? 'none was recorded'}`
+}
+
+/** A sample without a collapse says little about how rare one is, and the average hides it. */
+function rareCollapses(arm: string, { units, collapse, collapsed }: AnytimeDecision['losses']) {
+  const size = Number(collapse.toFixed(3))
+  if (collapsed > 0) {
+    return `That ${arm} is better on every task: it lost ${size} or more on ${collapsed} of ${units} units. The verdict is about the average.`
+  }
+  const share = Number((100 * (1 - 0.05 ** (1 / units))).toFixed(0))
+  return `Whether ${arm} collapses now and then: no unit lost ${size} or more, but ${units} units cannot rule one out on up to ${share}% of tasks, and rare large losses could outweigh the gain.`
+}
+
+/** Arms are compared by what they had at a budget, and one may have stopped long before it. */
+function unequalSpend(
+  spend: readonly AnytimeArmSpend[],
+  baseline: string,
+  declared: ResourceAxis,
+): string[] {
+  const base = spend.find(({ arm }) => arm === baseline)!.handedIn
+  return spend.flatMap(({ arm, handedIn }) =>
+    AXES.flatMap((axis) => {
+      const [a, b] = [handedIn[axis], base[axis]]
+      // Time beside a token budget is on the page; it says more about the service than the arm.
+      if (a === null || b === null || (axis === 'elapsedMs' && declared !== axis)) return []
+      if (Math.max(a, b) <= 1.25 * Math.min(a, b)) return []
+      const text = (value: number) => {
+        const short = Number(value.toPrecision(3))
+        return short < 1 ? String(short) : short.toLocaleString('en-US')
+      }
+      return [
+        `${arm} and ${baseline} at equal spend: the work compared had cost ${text(a)} ${UNITS[axis]} on average for ${arm} and ${text(b)} for ${baseline}.`,
+      ]
+    }),
+  )
+}
+
+/** Receipts and meters may not count the same classes of token. */
+function mixedSources({ arms, axis, paths }: Omit<AnytimeAnalysis, 'notShown'>): string[] {
+  if (axis === 'elapsedMs') return []
+  const sources = arms.map(({ arm }) => {
+    const names = paths
+      .filter((path) => path.arm === arm)
+      .flatMap(({ points }) =>
+        points.flatMap(({ at, checkpoint: { spend } }) =>
+          at === null || spend.source === null
+            ? []
+            : [spend.source === 'receipts' ? 'settled receipts' : `the meter '${spend.meter}'`],
+        ),
+      )
+    return { arm, names: [...new Set(names)].sort() }
+  })
+  if (new Set(sources.flatMap(({ names }) => names)).size < 2) return []
+  const list = sources
+    .filter(({ names }) => names.length > 0)
+    .map(({ arm, names }) => `${arm} by ${names.join(' and ')}`)
+  return [
+    `That spend means the same for every arm: it was read for ${list.join(', ')}, and these may count different things.`,
+  ]
 }

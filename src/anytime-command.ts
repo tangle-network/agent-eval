@@ -65,12 +65,16 @@ export function runAnytimeCommand(argv: string[]): number {
   return 0
 }
 
-function summary({ arms, axis, baseline, budget, curves, decision, notShown }: AnytimeAnalysis) {
+function summary(analysis: AnytimeAnalysis) {
+  const { arms, axis, baseline, budget, curves, decision, notShown, rule, spend } = analysis
   const at = budget?.axis === axis ? budget.decideAt : curves.at(-1)?.at
   const score = (value: number | null) => (value === null ? '-' : value.toFixed(3))
   const rows = arms.map(({ arm }) => {
     const step = curves.find((entry) => entry.arm === arm && entry.at === at)
-    if (!step) return [arm, '-', '-', '-', '-']
+    if (!step) return [arm, '-', '-', '-', '-', '-', '-']
+    const cost = spend.find((entry) => entry.arm === arm)
+    const used = (value: number | null | undefined) =>
+      value === null || value === undefined ? '-' : String(Number(value.toPrecision(4)))
     const { submitted, bestObserved } = step
     return [
       arm,
@@ -78,6 +82,8 @@ function summary({ arms, axis, baseline, budget, curves, decision, notShown }: A
       `${submitted.read} of ${submitted.assigned}`,
       `${score(submitted.bounds.low)} to ${score(submitted.bounds.high)}`,
       `${score(bestObserved.mean)} of ${bestObserved.looks}`,
+      used(cost?.handedIn[axis]),
+      used(cost?.inAll[axis]),
     ]
   })
   const table = formatReportTable(
@@ -87,12 +93,21 @@ function summary({ arms, axis, baseline, budget, curves, decision, notShown }: A
       { header: 'runs read', align: 'right' },
       { header: 'range with missing', align: 'right' },
       { header: 'best seen of looks', align: 'right' },
+      { header: 'that work cost', align: 'right' },
+      { header: 'spent in all', align: 'right' },
     ],
     rows,
   )
   const verdicts = decision
     .filter(({ verdict }) => verdict !== 'not-shown')
-    .map(({ arm, verdict, why }) => `${arm} is ${verdict} than ${baseline}: ${why}`)
+    .map(
+      ({ arm, verdict, why, losses }) =>
+        `${arm} is ${verdict} than ${baseline}: ${why}; it lost on ${losses.lost} units, on ${losses.collapsed} by ${losses.collapse} or more`,
+    )
+  const decided =
+    decision.length > 0 && rule.decidedBy.length > 0
+      ? [`decided by ${rule.decidedBy.join(' and ')}, margin ${rule.margin}`]
+      : []
   const open = notShown.map((line) => `not shown: ${line}`)
-  return [table, ...verdicts, ...open].join('\n')
+  return [table, ...decided, ...verdicts, ...open].join('\n')
 }

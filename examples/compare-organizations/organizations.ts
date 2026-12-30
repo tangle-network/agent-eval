@@ -1,8 +1,9 @@
 /**
  * Four ways to organize the same worker, each a short function over one `turn`. None knows what
- * the worker is, how the work is judged, or how good its last version was.
+ * the worker is or what score its last version got. A team's `choose` is only as independent of
+ * the judge as you make it.
  *
- * Every arm stops at the same budget. Members of a team take turns, so a team of four spends the
+ * Every arm stops by the same rule. Members of a team take turns, so a team of four spends the
  * same compute as one worker, and its elapsed time says so.
  */
 
@@ -22,15 +23,18 @@ export type Turn<S extends Scenario> = (input: {
 
 export interface Workers<S extends Scenario> {
   turn: Turn<S>
-  /** The team's own choice between two versions. The final judge is someone else. */
-  choose: (task: S, a: string, b: string) => Promise<string>
-  /** Elapsed milliseconds each arm may use. */
-  budgetMs: number
+  /** The team's own choice between two versions. Pay for a model's choice through `ctx.cost`, as
+   *  for a turn. Choose by something other than the final judge's measure, or the teams pick with
+   *  its eyes while a single worker cannot. */
+  choose: (task: S, a: string, b: string, ctx: DispatchContext) => Promise<string>
+  /** Called once as a run starts; the result says before each turn whether budget is left. */
+  left: (ctx: DispatchContext) => () => boolean
 }
 
 type Arm = <S extends Scenario>(workers: Workers<S>) => DispatchFn<S, string>
 
-const clock = (budgetMs: number) => {
+/** A budget in elapsed time. For tokens or dollars, add up the receipts your turns are given. */
+export const clock = (budgetMs: number) => () => {
   const end = Date.now() + budgetMs
   return () => Date.now() < end
 }
@@ -40,9 +44,9 @@ const draw = (ctx: DispatchContext, turn: number, member = 0) =>
 
 /** One worker that keeps its memory. */
 export const solo: Arm =
-  ({ turn, budgetMs }) =>
+  ({ turn, left: begin }) =>
   async (task, ctx) => {
-    const left = clock(budgetMs)
+    const left = begin(ctx)
     let state = { work: null as string | null, note: '' }
     for (let i = 0; left() || state.work === null; i++) {
       state = await turn({ task, work: state.work, notes: [state.note], seed: draw(ctx, i), ctx })
@@ -53,9 +57,9 @@ export const solo: Arm =
 
 /** Fresh workers in turn: each gets the work so far and starts without its predecessor's memory. */
 export const relay: Arm =
-  ({ turn, budgetMs }) =>
+  ({ turn, left: begin }) =>
   async (task, ctx) => {
-    const left = clock(budgetMs)
+    const left = begin(ctx)
     let state = { work: null as string | null, note: '' }
     for (let i = 0; left() || state.work === null; i++) {
       const member = `leg ${Math.floor(i / 3) + 1}`
@@ -75,9 +79,9 @@ export const portfolio: Arm = team(false)
 export const peers: Arm = team(true)
 
 function team(talk: boolean, size = 4): Arm {
-  return ({ turn, choose, budgetMs }) =>
+  return ({ turn, choose, left: begin }) =>
     async (task, ctx) => {
-      const left = clock(budgetMs)
+      const left = begin(ctx)
       const members = Array.from({ length: size }, () => ({
         work: null as string | null,
         note: '',
@@ -88,7 +92,7 @@ function team(talk: boolean, size = 4): Arm {
         const { work, note } = members[index]!
         const state = await turn({ task, work, notes: [note], seed: draw(ctx, i, index), ctx })
         members[index] = state
-        const chosen = best === undefined ? state.work : await choose(task, best, state.work)
+        const chosen = best === undefined ? state.work : await choose(task, best, state.work, ctx)
         const member = `member ${index + 1}`
         if (chosen === best) await ctx.checkpoint?.(state.work, { member, submitted: false })
         else await ctx.checkpoint?.(chosen, { member })

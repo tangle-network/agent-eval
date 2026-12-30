@@ -20,11 +20,13 @@ The worker improves a route through 80 points by simulated annealing, a small se
 | `peers` | the same four, who all continue from the best route after each round |
 | `two-opt` | a stand-alone program, [two-opt.mjs](./two-opt.mjs), run as a command |
 
-There are two kinds of map, 24 maps of each, and two repetitions. After the run an outside checker compares each kept route with the shortest tree joining its points, which no route can beat.
+There are two kinds of map, 24 maps of each, and two repetitions. After the run a checker compares each kept route with the shortest tree joining its points, which no route can beat. For one map that ranks routes by length, and `portfolio` and `peers` also choose by length. So they pick with the checker's own measure, while `solo` and `relay` hand in whatever came last.
 
 ## What one run gave
 
 This is a demonstration of the page on a search program. It is not a comparison of agents, and no model was called.
+
+The numbers come from the version of the page before it counted a run with nothing handed in as the lowest score and printed the wider of its two intervals. They have not been run again since.
 
 Mean difference from `solo` in the checker's score, which runs from 0 to 1, for the work submitted by 300 ms. Two runs on one laptop, 30 December 2026:
 
@@ -45,6 +47,7 @@ How the arms are built is enough to explain the differences on towns. No run tes
 
 - **Members take turns.** Four members share the 300 ms, so each has about 75 ms. On towns, `solo` itself scored 0.60 at 75 ms and 0.71 at 300 ms; the teams reached 0.62 to 0.63. A team whose members work at the same time was not tried.
 - **The relay hands in its latest route, not its best.** On towns the best route it had seen scored 0.70 on average, and the one it handed in 0.65 to 0.66. A fresh worker starts at a heat of 0.02, a number chosen by hand.
+- **The pooled teams had the better view.** They choose with the checker's measure, which favours them. They lost all the same on towns, but a setup copied from here would favour pooling.
 - **Time is the budget.** The laptop was not reserved for this, and another machine fits a different number of turns into 300 ms.
 
 So this says nothing about teams of agents, nor about other tasks, budgets or cooling schedules. The page says so under its verdicts.
@@ -52,5 +55,5 @@ So this says nothing about teams of agents, nor about other tasks, budgets or co
 ## Ask your own question
 
 - **Another arm**: add one entry to `arms` in [index.ts](./index.ts). [external-command.ts](./external-command.ts) turns any program that prints one version per line into an arm.
-- **A model as the worker**: replace `turn` with a model call, `choose` with the team's own way of picking, and `LIMITS` with what your run cannot show. Pay for the call through `ctx.cost`, so tokens and dollars can be the budget. The arms stay as they are.
-- **Another task**: replace `routes` and `checker`. Use a checker the arms do not see, and at least 20 independent tasks if you want a verdict.
+- **A model as the worker**: replace `turn` with a model call, `choose` with the team's own way of picking, and `LIMITS` with what your run cannot show. Pay for every call through `ctx.cost`, the calls inside `choose` too, so the teams' spend is whole. For a budget in tokens, declare that axis in `runArms` and replace `left`, the rule that stops every arm: `clock` stops them by time. Let the team choose by something other than your final judge's measure.
+- **Another task**: replace `routes` and `checker`. Use a checker whose measure no arm can choose by, and at least 20 independent tasks if you want a verdict.

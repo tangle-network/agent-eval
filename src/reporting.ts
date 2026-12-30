@@ -1,6 +1,8 @@
 export type {
   AnalyzeAnytimeOptions,
+  AnytimeAmounts,
   AnytimeAnalysis,
+  AnytimeArmSpend,
   AnytimeCurvePoint,
   AnytimeDecision,
   AnytimeMark,

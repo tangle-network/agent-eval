@@ -21,6 +21,11 @@ import type {
 export const CHECKPOINT_ROWS = 'checkpoints.jsonl'
 /** Why spend is unknown when an attempt neither settled nor opened a paid call. */
 export const NO_RECEIPT = 'no paid call had settled a receipt'
+/**
+ * Tag on every call an attempt pays through `ctx.cost`, whatever its channel. It tells the arm's
+ * own spend, an internal critic's included, from the judges a campaign charges to the same attempt.
+ */
+export const PAID_BY_DISPATCH = { paidBy: 'dispatch' } as const
 /** Label a reader gives the artifact the dispatch returned. */
 export const RETURNED_LABEL = 'returned'
 
@@ -47,18 +52,35 @@ export function meterExcess(
   return undefined
 }
 
+/** Why a meter cannot stand for everything the attempt has spent so far. */
+function meterShortfall(
+  meter: NonNullable<CheckpointNote['meter']>,
+  calls: number,
+  settled: { tokens: number; usd: number },
+): string | undefined {
+  for (const axis of ['tokens', 'usd'] as const) {
+    const read = meter[axis]
+    if (read !== undefined && read < settled[axis] * (1 - 1e-9)) {
+      return `the meter '${meter.source}' read ${read} ${axis}, below the ${settled[axis]} that receipts had already settled`
+    }
+  }
+  return calls > 1 && meter.covers !== 'attempt'
+    ? `the attempt had made ${calls} paid calls, and nothing says that the meter '${meter.source}' read them all (covers: 'attempt')`
+    : undefined
+}
+
 /**
- * What the calls under `tags` have spent. Settled receipts answer when at least one exists, none
- * is pending, every one reports its usage and no meter read more than they total; otherwise the
- * executor's own meter does, and without one the spend is unknown with the reason. No receipt at
- * all is unknown, not zero.
+ * What the dispatch has paid for under `tags`, on every channel. Settled receipts answer when at
+ * least one exists, none is pending, every one reports its usage and no meter read more than they
+ * total; otherwise the executor's own meter does, as long as it can stand for the whole attempt,
+ * and without one the spend is unknown with the reason. No receipt at all is unknown, not zero.
  */
 export function attemptSpend(
   ledger: CostLedgerHandle,
   tags: Record<string, string>,
   meter?: CheckpointNote['meter'],
 ): CheckpointSpend {
-  const filter = { channel: 'agent' as const, tags }
+  const filter = { tags: { ...tags, ...PAID_BY_DISPATCH } }
   const summary = ledger.summary(filter)
   const receipts = ledger.list(filter)
   const usage =
@@ -84,12 +106,22 @@ export function attemptSpend(
         ? NO_RECEIPT
         : summary.incompleteReasons.join('; ')
   if (!meter) return unknownSpend(missing)
+  const shortfall = meterShortfall(meter, receipts.length + summary.pendingCalls, {
+    tokens:
+      summary.inputTokens +
+      summary.cachedTokens +
+      (summary.cacheWriteTokens ?? 0) +
+      summary.outputTokens,
+    usd: summary.totalCostUsd,
+  })
+  if (shortfall) return unknownSpend(shortfall)
   const absent = (['tokens', 'usd'] as const).filter((axis) => meter[axis] === undefined)
   return {
     tokens: meter.tokens ?? null,
     usd: meter.usd ?? null,
     source: 'executor',
     meter: meter.source,
+    ...(meter.covers ? { covers: meter.covers } : {}),
     ...(absent.length > 0
       ? { unknown: `${missing}, and the executor's meter reported no ${absent.join(' or ')}` }
       : {}),
@@ -209,5 +241,8 @@ function assertNote(note: CheckpointNote): void {
     if (value !== undefined && !(Number.isFinite(value) && value >= 0)) {
       throw new ValidationError(`checkpoint: meter.${axis} must be a non-negative number`)
     }
+  }
+  if (meter.covers !== undefined && meter.covers !== 'attempt') {
+    throw new ValidationError("checkpoint: meter.covers can only be 'attempt'")
   }
 }

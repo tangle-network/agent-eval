@@ -32,7 +32,7 @@ import {
   withCurrentAgentEvidence,
 } from './cell-cache'
 import { cellAttemptDirectory, cellDirectory, stableCostTagsFor } from './cell-schedule'
-import { openCheckpoints, sealAttempt } from './checkpoint-writer'
+import { openCheckpoints, PAID_BY_DISPATCH, sealAttempt } from './checkpoint-writer'
 import { campaignScenarioIdentity } from './coverage'
 import { runJudgeCell } from './judge-cell'
 import type {
@@ -226,7 +226,7 @@ function openAttempt<TScenario extends Scenario, TArtifact>(
         channel: input.channel ?? 'agent',
         phase: args.costPhase,
         actor: input.actor,
-        tags: attemptCostTags,
+        tags: { ...attemptCostTags, ...PAID_BY_DISPATCH },
         signal: cellAbort.signal,
       })
       if (result.receipt) {

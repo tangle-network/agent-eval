@@ -5,12 +5,14 @@
  */
 
 import { homedir } from 'node:os'
-import type {
-  AnytimeAnalysis,
-  AnytimeCurvePoint,
-  AnytimeMissing,
-  AnytimePath,
-  AnytimePoint,
+import {
+  type AnytimeAmounts,
+  type AnytimeAnalysis,
+  type AnytimeCurvePoint,
+  type AnytimeMissing,
+  type AnytimePath,
+  type AnytimePoint,
+  MISSING_WORDS,
 } from './anytime'
 import type { RetainedAttempt } from './campaign/checkpoints'
 import type { ResourceAxis } from './campaign/run-arms'
@@ -30,6 +32,8 @@ import { redactForShare, shareAllowed } from './trace/redact'
 /**
  * The analysis with credentials, personal data and this machine's directories removed, or a
  * refusal when something that must not leave survives. What a page or an export shows by default.
+ * `redactForShare` decides what goes. It reads fields by name, so work stays structured until it
+ * is drawn, and text that holds JSON is opened for it.
  */
 export function shareableAnytime(analysis: AnytimeAnalysis): AnytimeAnalysis {
   const inRun = (attempt: RetainedAttempt): RetainedAttempt => ({
@@ -37,16 +41,17 @@ export function shareableAnytime(analysis: AnytimeAnalysis): AnytimeAnalysis {
     dir: attempt.dir.slice(Math.max(0, attempt.dir.lastIndexOf(attempt.cellId))),
   })
   const home = homedir()
+  const { opened, close } = openJsonText({
+    ...analysis,
+    paths: analysis.paths.map((path) => ({
+      ...path,
+      attempt: path.attempt && inRun(path.attempt),
+      earlier: path.earlier.map(inRun),
+    })),
+  })
   const { value, verdict } = redactForShare(
     withoutLocalPaths(
-      {
-        ...analysis,
-        paths: analysis.paths.map((path) => ({
-          ...path,
-          attempt: path.attempt && inRun(path.attempt),
-          earlier: path.earlier.map(inRun),
-        })),
-      },
+      opened,
       [home, process.cwd(), ...analysis.paths.flatMap(({ attempt }) => attempt?.dir ?? [])],
     ),
     { profile: 'share', ...(home.length > 3 ? { knownSecrets: [home] } : {}) },
@@ -56,7 +61,53 @@ export function shareableAnytime(analysis: AnytimeAnalysis): AnytimeAnalysis {
       `this run cannot be shared: ${verdict.status}. Ask for a private page to read it yourself`,
     )
   }
-  return value
+  return close(value)
+}
+
+/** Key of the stand-in for a text that holds JSON. No JSON an arm writes by accident has it. */
+const OPENED = '\u0000json'
+
+/**
+ * Every text that is itself a JSON object or array beside its parsed form, so that rules by field
+ * name and by line see inside it. `close` puts the text back, rewritten only where the parsed form
+ * lost something.
+ */
+function openJsonText<T>(value: T): { opened: unknown; close: (redacted: unknown) => T } {
+  const originals: string[] = []
+  const open = (item: unknown): unknown => {
+    if (typeof item === 'string') {
+      if (!/^\s*[[{]/.test(item)) return item
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(item)
+      } catch {
+        return item
+      }
+      originals.push(JSON.stringify(parsed))
+      return { [OPENED]: originals.length - 1, parsed: open(parsed), written: item }
+    }
+    return mapChildren(item, open)
+  }
+  const close = (item: unknown): unknown => {
+    if (item !== null && typeof item === 'object' && OPENED in item) {
+      const { parsed, written, [OPENED]: index } = item as Record<string, unknown>
+      const now = close(parsed)
+      const same = JSON.stringify(now) === originals[index as number]
+      return same ? written : JSON.stringify(now, null, String(written).includes('\n') ? 2 : 0)
+    }
+    return mapChildren(item, close)
+  }
+  return { opened: open(value), close: (redacted) => close(redacted) as T }
+}
+
+function mapChildren(
+  item: unknown,
+  of: (child: unknown) => unknown,
+  key: (name: string) => string = (name) => name,
+): unknown {
+  if (Array.isArray(item)) return item.map(of)
+  if (item === null || typeof item !== 'object') return item
+  return Object.fromEntries(Object.entries(item).map(([name, child]) => [key(name), of(child)]))
 }
 
 /** Where machines usually keep people's and customers' files. */
@@ -79,9 +130,10 @@ function withoutLocalPaths<T>(value: T, here: readonly string[]): T {
     [
       // Quoted, as in most system errors: up to the closing quote, spaces included.
       String.raw`(?<=(["'\x60]))${root}[^\n]*?(?=\1)`,
-      // Bare: up to a space or closing mark. A URL's own path follows its host, so it stays.
-      String.raw`(?<=^|[^\w./-]|file:\/\/)${root}[^\s"'\x60<>|;,)\]}]*`,
-      String.raw`(?<!\w)[A-Za-z]:\\{1,2}(?:[^\s"'\\]+\\{1,2})+[^\s"'\\]*`,
+      // Bare: up to a space or closing mark. A URL's own path follows its host, so it stays. A
+      // path may also follow an escaped line break, or a flag such as `-I` without a space.
+      String.raw`(?<=^|[^\w./-]|file:\/\/|\\[nrt]|(?:^|\s)-[A-Za-z])${root}[^\s"'\x60<>|;,)\]}]*`,
+      String.raw`(?<=^|\W|\\[nrt])[A-Za-z]:(?:\\{1,2}|\/(?!\/))[^\s"'\x60<>|;,)\]}]+`,
     ].join('|'),
     'g',
   )
@@ -94,9 +146,7 @@ function withoutLocalPaths<T>(value: T, here: readonly string[]): T {
     })
   const walk = (item: unknown): unknown => {
     if (typeof item === 'string') return clean(item)
-    if (Array.isArray(item)) return item.map(walk)
-    if (item === null || typeof item !== 'object') return item
-    return Object.fromEntries(Object.entries(item).map(([key, child]) => [clean(key), walk(child)]))
+    return mapChildren(item, walk, clean)
   }
   return walk(value) as T
 }
@@ -139,14 +189,6 @@ const AXIS_NAME: Record<ResourceAxis, string> = {
   elapsedMs: 'elapsed time',
   tokens: 'tokens',
   usd: 'dollars',
-}
-
-const MISSING: Record<AnytimeMissing, string> = {
-  'nothing-submitted': 'nothing submitted',
-  unscored: 'not scored',
-  'stopped-early': 'stopped before',
-  'spend-unknown': 'spend unknown',
-  'no-attempt': 'never started',
 }
 
 const ENDED: Record<RetainedAttempt['ended'], string> = {
@@ -220,6 +262,20 @@ function tickText(axis: ResourceAxis, value: number, max: number): string {
   return max >= 1000 ? `${short(value / 1000)}s` : `${short(value)}ms`
 }
 
+/** The known axes of an amount, the one the page is drawn on first. */
+function amounts(a: AnytimeAnalysis, known: AnytimeAmounts): string {
+  const axes: ResourceAxis[] = ['tokens', 'usd', 'elapsedMs']
+  axes.sort((p, q) => Number(q === a.axis) - Number(p === a.axis))
+  const parts = axes.flatMap((axis) =>
+    known[axis] === null
+      ? axis === a.axis
+        ? [`${axis === 'tokens' ? 'tokens' : axis === 'usd' ? 'cost' : 'time'} unknown`]
+        : []
+      : [`${amount(axis, known[axis])}${axis === 'tokens' ? ' tokens' : ''}`],
+  )
+  return parts.join(', ')
+}
+
 const quality = (value: number | null) =>
   value === null ? '—' : Number(value.toFixed(3)).toString()
 
@@ -264,6 +320,7 @@ function verdict(a: AnytimeAnalysis): string {
       }</p>`,
     )
   }
+  if (a.decision.length > 0) lines.push(besideVerdict(a), ruleText(a))
   const judges = Object.keys(a.judges)
   const failed = a.paths.filter(({ attempt }) => attempt === null || attempt.ended !== 'finished')
   const unformed = a.paths.filter(({ formation }) => formation.formed === false).length
@@ -271,9 +328,58 @@ function verdict(a: AnytimeAnalysis): string {
   lines.push(
     `<p class="note">${plural(a.paths.length, 'assigned run')}, ${failed.length} without a finished attempt, ` +
       `${checked ? `${unformed} where the declared team never formed` : 'whether the teams formed was not checked'}. ` +
-      `${judges.length > 0 ? `Scored after the run by ${esc(judges.join(', '))}.` : 'Nothing has been scored yet.'}</p>`,
+      `${judges.length > 0 ? `Scored after the run by ${esc(judges.join(', '))}. ${judgingText(a)}` : 'Nothing has been scored yet.'}</p>`,
   )
   return lines.join('')
+}
+
+/** What a mean difference does not say: what each side had spent, and what the worst cases were. */
+function besideVerdict(a: AnytimeAnalysis): string {
+  const signed = (value: number) => `${value > 0 ? '+' : ''}${quality(value)}`
+  const rows = a.spend.map(({ arm, handedIn, inAll, overCap }) => {
+    const step = a.curves.find((entry) => entry.arm === arm && entry.at === a.budget!.decideAt)!
+    const { mean, empty, read, assigned } = step.submitted
+    const losses = a.decision.find((entry) => entry.arm === arm)?.losses
+    return (
+      `<tr><td class="left ${slotOf(a, arm)}"><span class="chip"></span>${esc(arm)}</td>` +
+      `<td>${quality(mean)}<span class="sub">${read} of ${assigned} runs read${empty > 0 ? `, ${empty} with nothing handed in` : ''}</span></td>` +
+      `<td>${amounts(a, handedIn)}</td>` +
+      `<td>${amounts(a, inAll)}${overCap > 0 ? `<span class="sub">${plural(overCap, 'run')} past the cap</span>` : ''}</td>` +
+      (losses
+        ? `<td>${losses.lost} of ${losses.units}</td>` +
+          `<td class="wrap">${losses.worst.map(({ unit, delta }) => `${signed(delta)} on ${esc(unit)}`).join('<br>') || 'none'}</td>` +
+          `<td>${losses.collapsed} of ${losses.units}</td>`
+        : '<td>—</td><td class="wrap">—</td><td>—</td>') +
+      '</tr>'
+    )
+  })
+  const collapse = quality(a.decision[0]!.losses.collapse)
+  return (
+    '<div class="scroll"><table><thead><tr><th class="left">Arm</th><th>Mean score by then</th><th>That work had cost, on average</th><th>Spent in all, on average</th>' +
+    `<th>Units it lost</th><th class="wrap">Worst losses</th><th>Lost ${collapse} or more</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`
+  )
+}
+
+/** Choices made when the scores were read. Another choice could have given another verdict. */
+function ruleText({ rule }: AnytimeAnalysis): string {
+  const { decidedBy, ownValue, margin, confidence, failure } = rule
+  const from =
+    decidedBy.length === 0
+      ? 'No score decided anything yet'
+      : ownValue
+        ? `Decided by a value read from ${esc(decidedBy.join(' and '))}`
+        : `Decided by the score of ${esc(decidedBy.join(' and '))}`
+  return (
+    `<p class="note">${from}, with a margin of ${margin} and ${Number((confidence * 100).toFixed(2))}% confidence shared by all arms. ` +
+    `A failed run was the ${failure === 'service' ? "service's fault" : "service's or the agent's fault as the caller judged it"}. ` +
+    'These were chosen when the scores were read; only the budget was declared before the run.</p>'
+  )
+}
+
+function judgingText({ judging: { calls, tokens, usd } }: AnytimeAnalysis): string {
+  if (calls === 0) return 'The judges recorded no paid call.'
+  const read = `${tokens === null ? 'unknown' : grouped(tokens)} tokens, ${amount('usd', usd)}`
+  return `The judges cost ${read} over ${plural(calls, 'call')}, charged to no arm.`
 }
 
 // ── Every run ────────────────────────────────────────────────────────
@@ -292,8 +398,9 @@ function scaleOf(a: AnytimeAnalysis): Drawn {
   return { xMax, y: values.length > 0 ? extent(values, a.scoreRange) : [...a.scoreRange] }
 }
 
-function endOf(a: AnytimeAnalysis, { attempt, points }: AnytimePath): number | null {
-  const end = attempt && (a.axis === 'elapsedMs' ? attempt.end.elapsedMs : attempt.end.spend[a.axis])
+function endOf(a: AnytimeAnalysis, path: AnytimePath): number | null {
+  const { attempt, points } = path
+  const end = attempt && path.end[a.axis]
   const last = points.reduce<number | null>((max, { at }) => at ?? max, null)
   return end === null ? last : Math.max(end, last ?? 0)
 }
@@ -465,10 +572,19 @@ function lane(a: AnytimeAnalysis, path: AnytimePath, y: number, sx: (v: number) 
   }
   const tick = (x: number, title: string) =>
     `<path class="mark" d="M${x} ${y - 6}V${y + 6}"><title>${esc(title)}</title></path>`
-  if (a.axis === 'elapsedMs') {
+  const before = path.before[a.axis]
+  if (path.earlier.length > 0 && before !== null) {
+    parts.push(
+      tick(sx(before), `started again after ${plural(path.earlier.length, 'earlier attempt')}`),
+    )
+  }
+  if (a.axis === 'elapsedMs' && before !== null) {
     for (const { elapsedMs, kind, label, member } of marks) {
       parts.push(
-        tick(sx(elapsedMs), [kind, label, member, amount('elapsedMs', elapsedMs)].filter(Boolean).join(' · ')),
+        tick(
+          sx(before + elapsedMs),
+          [kind, label, member, amount('elapsedMs', elapsedMs)].filter(Boolean).join(' · '),
+        ),
       )
     }
   }
@@ -494,7 +610,13 @@ function lane(a: AnytimeAnalysis, path: AnytimePath, y: number, sx: (v: number) 
 
 // ── Averages ─────────────────────────────────────────────────────────
 
-function averages(a: AnytimeAnalysis, { xMax, y: [y0, y1] }: Drawn): string {
+function averages(a: AnytimeAnalysis, { xMax }: Drawn): string {
+  // Its own scale: before an arm hands anything in, its mean lies below every score.
+  const means = a.curves.flatMap(({ submitted, bestObserved }) => [
+    ...(submitted.mean === null ? [] : [submitted.mean]),
+    ...(bestObserved.mean === null ? [] : [bestObserved.mean]),
+  ])
+  const [y0, y1] = means.length > 0 ? extent(means, a.scoreRange) : a.scoreRange
   const [w, h, l, r, t, b] = [1100, 300, 44, 130, 12, 40]
   const round = (v: number) => Number(v.toFixed(1))
   const sx = (v: number) => round(l + (v / xMax) * (w - l - r))
@@ -557,7 +679,7 @@ function averages(a: AnytimeAnalysis, { xMax, y: [y0, y1] }: Drawn): string {
     : [...new Set(a.curves.map(({ at }) => at))].sort((p, q) => p - q).slice(-1)
   return [
     `<figure><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Mean score of each arm against ${AXIS_NAME[a.axis]}">${parts.join('')}</svg>` +
-      '<figcaption>The mean of the runs that have a reading, so it can move when a run ends or its spend becomes unknown. ' +
+      '<figcaption>The mean of the runs that have a reading; one that had handed in nothing counts as the lowest score. It can move when a run ends or its spend becomes unknown. ' +
       'Thick: latest work submitted. Thin: best score seen so far, which rises with every version judged.</figcaption></figure>',
     '<div class="scroll"><table><thead><tr><th>Budget</th><th class="left">Arm</th><th>Mean submitted</th><th>If missing runs scored lowest or highest</th><th>Runs read</th><th class="wrap">Missing</th><th>Best seen</th></tr></thead><tbody>',
     ...budgets.flatMap((at) =>
@@ -568,11 +690,12 @@ function averages(a: AnytimeAnalysis, { xMax, y: [y0, y1] }: Drawn): string {
         const { submitted: s, bestObserved: best } = step
         const missing = Object.entries(s.missing)
           .filter(([, count]) => count > 0)
-          .map(([reason, count]) => `${count} ${MISSING[reason as AnytimeMissing]}`)
+          .map(([reason, count]) => `${count} ${MISSING_WORDS[reason as AnytimeMissing]}`)
+        const empty = s.empty > 0 ? `<span class="sub">${s.empty} had nothing yet</span>` : ''
         return (
           `<tr><td>${label}</td>${name}<td>${quality(s.mean)}</td>` +
           `<td>${s.read === s.assigned ? '—' : `${quality(s.bounds.low)} to ${quality(s.bounds.high)}`}</td>` +
-          `<td>${s.read} of ${s.assigned}</td><td class="wrap">${missing.join(', ') || '—'}</td>` +
+          `<td>${s.read} of ${s.assigned}${empty}</td><td class="wrap">${missing.join(', ') || '—'}</td>` +
           `<td>${quality(best.mean)}<span class="sub">of ${best.looks} scored</span></td></tr>`
         )
       }),
@@ -609,7 +732,7 @@ function armTable(a: AnytimeAnalysis): string {
     )
   })
   return (
-    '<p class="note">Over every assigned run. Mean spend is what the latest attempt used; it is reported, never used to drop a run.</p>' +
+    '<p class="note">Over every assigned run. Mean spend is what all attempts of a run used on every channel, without the judges; it is reported, never used to drop a run.</p>' +
     '<div class="scroll"><table><thead><tr><th>Arm</th><th>Team formed</th><th>Different works submitted</th><th>Mean time</th><th>Mean tokens</th><th>Mean cost</th>' +
     `${a.target ? `<th>Reached the target</th><th>All ${AXIS_NAME[a.axis]} per success</th>` : ''}</tr></thead>` +
     `<tbody>${rows.join('')}</tbody></table></div>`
@@ -618,7 +741,7 @@ function armTable(a: AnytimeAnalysis): string {
 
 function runTable(a: AnytimeAnalysis): string {
   const rows = a.paths.map((path) => {
-    const { attempt, earlier, formation, points } = path
+    const { attempt, earlier, end, formation, points } = path
     const last = points.filter(({ checkpoint }) => checkpoint.submitted).at(-1)
     const ended = attempt === null ? 'never started' : ENDED[attempt.ended]
     const bad = attempt?.ended === 'dispatch-failed' || attempt === null || attempt.ended === 'unsettled'
@@ -642,8 +765,8 @@ function runTable(a: AnytimeAnalysis): string {
       `<td>${formed}${formation.reason && formation.formed !== true ? `<span class="sub">${esc(formation.reason)}</span>` : ''}</td>` +
       `<td>${points.length}</td>` +
       `<td>${final}</td>` +
-      `<td>${amount('elapsedMs', attempt?.end.elapsedMs ?? null)}</td>` +
-      `<td>${amount('tokens', attempt?.end.spend.tokens ?? null)}</td><td>${amount('usd', attempt?.end.spend.usd ?? null)}</td></tr>`
+      `<td>${amount('elapsedMs', attempt && end.elapsedMs)}</td>` +
+      `<td>${amount('tokens', attempt && end.tokens)}</td><td>${amount('usd', attempt && end.usd)}</td></tr>`
     )
   })
   return (
@@ -670,7 +793,10 @@ function drawers(a: AnytimeAnalysis): string {
           ...(member ? [['Made by', member] as [string, string]] : []),
           ['Time', amount('elapsedMs', checkpoint.elapsedMs)],
           ['Spent by then', spendText(checkpoint.spend)],
-          ...(a.axis !== 'elapsedMs' && at === null
+          ...(path.earlier.length > 0
+            ? [['Earlier attempts', `${amounts(a, path.before)}, to be added`] as [string, string]]
+            : []),
+          ...(at === null
             ? [['Place', 'not on the plot: its spend is unknown'] as [string, string]]
             : []),
           ...Object.entries(scores).flatMap(([judge, score]): Array<[string, string]> => [
@@ -691,9 +817,10 @@ function drawers(a: AnytimeAnalysis): string {
         ]
         const first = shown.get(sha256)
         if (first === undefined) shown.set(sha256, id)
-        const work = a.works[sha256]
+        const stored = a.works[sha256]
+        const work = typeof stored === 'string' ? stored : JSON.stringify(stored, null, 2)
         const body =
-          work === undefined
+          stored === undefined
             ? '<p class="bad">The stored bytes no longer match their digest, so they are not shown.</p>'
             : first === undefined
               ? `<pre>${esc(work)}</pre>`

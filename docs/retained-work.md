@@ -70,13 +70,15 @@ for (const call of ledger.listPending()) {
 
 | Situation | Reading |
 |---|---|
-| Every paid call has settled and reported its usage, and no `meter` reads more | the receipts' totals, `source: 'receipts'` |
-| A call is open, or a receipt lacks usage, and the checkpoint carries a `meter` | the meter, `source: 'executor'` |
+| Every call paid through `ctx.cost`, on any channel, has settled and reported its usage, and no `meter` reads more | the receipts' totals, `source: 'receipts'` |
+| The attempt's only call is open, or its receipt lacks usage, and the checkpoint carries a `meter` | the meter, `source: 'executor'` |
+| The same with more than one call, or meters from more than one member or source | the meter if it says `covers: 'attempt'`, else null |
 | The same without a `meter` | null, with the reason in `unknown` |
 | No paid call yet, or an agent paid outside the ledger | null: this is not zero |
+| The `meter` read less than receipts had settled, or less than an earlier reading | null: it read a part of the attempt |
 | The `meter` read more than the settled receipts, then or once the attempt finished | null, with both numbers: work was paid outside the ledger, or the meter counted something else |
 
-An executor that wraps a whole run in one paid call has no receipt until the end, so pass its own cumulative reading as `meter`. `usd` can be null beside known tokens when a model has no price.
+An executor that wraps a whole run in one paid call has no receipt until the end, so pass its own cumulative reading as `meter`. When members work at the same time, each session's own reading is a part: pass one reading that adds up all of them, with `covers: 'attempt'`, or the spend stays unknown. `usd` can be null beside known tokens when a model has no price.
 
 ## Judging
 

@@ -121,8 +121,10 @@ export interface CheckpointNote {
   /** False retains the work without offering it as the arm's answer. Default true. */
   submitted?: boolean
   /** The executor's own cumulative reading since the attempt began, for spend no settled receipt
-   *  covers yet. `source` names the executor. */
-  meter?: { tokens?: number; usd?: number; source: string }
+   *  covers yet. `source` names the executor. Once the attempt has made a second paid call, or
+   *  reads meters from more than one member or source, a reading counts only with
+   *  `covers: 'attempt'`: the meter then reads everything every member has used, not one session. */
+  meter?: { tokens?: number; usd?: number; source: string; covers?: 'attempt' }
 }
 
 /** What an attempt had spent at one moment. A value nothing measured is null, never zero. */
@@ -133,6 +135,8 @@ export interface CheckpointSpend {
   source: 'receipts' | 'executor' | null
   /** The executor's meter that reported the values, when `source` is `executor`. */
   meter?: string
+  /** The executor said that its meter reads every member and call of the attempt. */
+  covers?: 'attempt'
   /** Why a value is null. */
   unknown?: string
 }

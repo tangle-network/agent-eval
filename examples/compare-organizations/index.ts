@@ -5,7 +5,8 @@
  *
  * The worker here is a small search program (simulated annealing over a route), not a language
  * model. Its runs, budgets and scores are real and cost nothing, and they say nothing about teams
- * of language models. Put a model call in `turn` to ask that question; no arm changes.
+ * of language models. Put a model call in `turn` to ask that question, and give the teams a
+ * `choose` that does not know the judge's measure.
  */
 
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
@@ -15,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { type JudgeConfig, runArms, type Scenario, scoreCheckpoints } from '../../src/campaign'
 import { type AnytimeAnalysis, analyzeAnytime, renderAnytimePage } from '../../src/reporting'
 import { externalCommand } from './external-command'
-import { peers, portfolio, relay, solo, type Turn } from './organizations'
+import { clock, peers, portfolio, relay, solo, type Turn } from './organizations'
 
 type Point = readonly [number, number]
 export interface Route extends Scenario {
@@ -123,7 +124,8 @@ const anneal: Turn<Route> = async ({ task, work, notes, seed }) => {
 
 /** What stands on the page beside the verdicts, because the numbers alone do not say it. */
 const LIMITS = [
-  'How teams of agents compare: every worker is the same small route-search program, not an agent.',
+  'Anything about teams of agents: no model ran here. Every worker is the same small route-search program, not an agent.',
+  "A fair view for every arm: the two pooled teams choose between routes by length, which is the checker's own measure, while solo and relay hand in whatever came last.",
   'What a team gains by working at the same time: its four members take turns, so each has about a quarter of the budget.',
   'Other tasks: the maps come from one small generator, and repetitions of a map are averaged, not counted as more maps.',
   'Other settings: the cooling schedule and the heat a new worker starts with were chosen by hand, and either could change a verdict.',
@@ -139,9 +141,10 @@ export async function compare(options: {
   const { runDir, tasks, budgetMs, reps = 2 } = options
   const workers = {
     turn: anneal,
+    // The checker ranks routes by this same length. LIMITS says so on the page.
     choose: async (task: Route, a: string, b: string) =>
       tourLength(task, JSON.parse(b)) < tourLength(task, JSON.parse(a)) ? b : a,
-    budgetMs,
+    left: clock(budgetMs),
   }
   const program = fileURLToPath(new URL('./two-opt.mjs', import.meta.url))
   await runArms<Route, string>({
