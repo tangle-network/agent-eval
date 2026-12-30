@@ -1,5 +1,5 @@
 /**
- * Bradley-Terry / Elo tournament evaluation.
+ * Bradley-Terry tournament evaluation.
  *
  * For multi-candidate sweeps, comparing every candidate's score against
  * a fixed comparator wastes information — the comparator becomes a high-
@@ -8,16 +8,12 @@
  * every (i, j) pair contributes a comparison to a Bradley-Terry MLE that
  * estimates each candidate's strength on a unified scale.
  *
- * For online updating (rolling campaigns where new candidates arrive
- * over time), we also ship classical Elo with configurable K-factor.
- *
  * References:
  *   - Bradley, R. A., Terry, M. E. (1952). Rank analysis of incomplete
  *     block designs. Biometrika, 39(3/4), 324–345.
  *   - Hunter, D. R. (2004). MM algorithms for generalized Bradley-Terry
  *     models. Annals of Statistics, 32(1), 384–406. (The MLE algorithm
  *     used here.)
- *   - Elo, A. E. (1978). The Rating of Chess Players, Past and Present.
  *
  * This is a useful primitive because most LLM-eval communities (Chatbot
  * Arena, AlpacaEval, ELO-style ablation) have converged on pairwise
@@ -177,46 +173,6 @@ export function fitBradleyTerry(
     finalDelta: delta,
     converged: delta < tol,
   }
-}
-
-/**
- * Online Elo updates. Use when comparisons arrive over time and you want
- * a running rating without re-fitting the full BT MLE on every update.
- *
- * Initialize ratings to `defaultRating` (1500 by default). Each call to
- * `applyEloUpdate` mutates the map in place and returns the deltas so
- * the caller can log per-comparison rating changes.
- */
-export interface EloOptions {
-  /** Default rating for unseen candidates. Default 1500. */
-  defaultRating?: number
-  /** K-factor controls the step size. Default 32 (FIDE-ish). */
-  kFactor?: number
-}
-
-export function applyEloUpdate(
-  ratings: Map<string, number>,
-  outcome: PairwiseOutcome,
-  opts: EloOptions = {},
-): { winnerDelta: number; loserDelta: number } {
-  const defaultRating = opts.defaultRating ?? 1500
-  const k = opts.kFactor ?? 32
-
-  const rW = ratings.get(outcome.winner) ?? defaultRating
-  const rL = ratings.get(outcome.loser) ?? defaultRating
-
-  const expectedW = 1 / (1 + 10 ** ((rL - rW) / 400))
-  const scoreW = outcome.draw ? 0.5 : 1
-  const scoreL = outcome.draw ? 0.5 : 0
-  const w = outcome.weight ?? 1
-
-  const winnerDelta = k * w * (scoreW - expectedW)
-  const loserDelta = k * w * (scoreL - (1 - expectedW))
-
-  ratings.set(outcome.winner, rW + winnerDelta)
-  ratings.set(outcome.loser, rL + loserDelta)
-
-  return { winnerDelta, loserDelta }
 }
 
 /**

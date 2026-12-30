@@ -1243,15 +1243,6 @@
         "discovery-lab"
       ]
     },
-    "bucketLabel": {
-      "production": [],
-      "typeOnly": [],
-      "tests": [],
-      "mentions": [
-        "agent-dev-container",
-        "ai-trading-blueprint"
-      ]
-    },
     "BudgetBreachError": {
       "production": [
         "creative-agent:scripts/evals/run-driver-soak.ts",
