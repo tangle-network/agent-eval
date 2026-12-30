@@ -295,6 +295,11 @@ export {
   type GepaRunnerCommand,
   gepaOptimizationMethod,
 } from './gepa-optimization-method'
+export type {
+  GepaSelectionComparison,
+  GepaSelectionEvidence,
+  GepaSelectionVerdict,
+} from './gepa-selection-evidence'
 export {
   type ExternalSearchOptimizer,
   externalSurface,

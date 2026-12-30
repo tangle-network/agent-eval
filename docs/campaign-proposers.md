@@ -56,6 +56,14 @@ export OPTIMIZER_PYTHON="$PWD/clients/python/.venv/bin/python"
 
 Bind the optimizer's caller to the execution owner. Supply a dollar cap when that owner can enforce billed dollars. Keep the serving model and the criteria for accepting a substitution in the experiment identity. [Execution-owner example](../examples/_shared/openai-compatible-owner.ts)
 
+### What the evaluation limit buys
+
+A repeated candidate and case is answered from its first measurement and is not charged. A GEPA round starts only when all of it fits in what its engine run has left: the parent and child on one minibatch, then the child on every selection case. Give each engine run `selection + rounds × (2 × minibatch + selection)` evaluations; a smaller remainder is left unspent and stays with that engine run, whose limit is yours. A search also stops after ten rounds in a row, or one pass over the train cases if that is longer, that measure nothing new. A parallel recipe scores the seed once, on its first GEPA run's account.
+
+Omni starts its continue stage from every version the explore stages accepted, so a cheaper or faster version that scores a little lower stays in GEPA's Pareto selection. The saved candidate population covers every stage.
+
+Read `provenance.warnings` before trusting a winner. It names a stage that could not start a round, unspent evaluations that could have paid for another round, model calls without a usable reply, proposals that were never scored, an unexplained count difference, and a lead that `gepaSelectionEvidence` cannot separate from chance. A graded score needs at least 20 selection cases for that test. More selection cases or `reps` settle a lead within noise. A model callback that returns an unreadable reply or cost receipt, or whose first reply comes from another model, stops the run at that reply.
+
 ### Metered agent CLI engines
 
 Budget an aggregate evaluation for every train case it scores. A budget exhausted partway through can register an unusable candidate score. Allow for the CLI's multiple model calls and keep credentials out of persisted engine settings. [Engine setup and compatibility](../clients/python/README.md#gepa)

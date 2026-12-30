@@ -53,6 +53,21 @@ export const UNKNOWN_MODEL = 'unknown'
 /** A metered run whose provider evidence names two or more served snapshots. */
 export const MIXED_MODELS = 'mixed'
 
+/** What is wrong with a row's served models, or undefined when they are valid. */
+export function servedModelsProblem(model: unknown, servedModels: unknown): string | undefined {
+  if (model !== MIXED_MODELS) {
+    return servedModels === undefined
+      ? undefined
+      : `servedModels is only for model '${MIXED_MODELS}', got model '${String(model)}'`
+  }
+  if (servedModels === undefined) {
+    return `model '${MIXED_MODELS}' requires servedModels: list the two or more distinct model snapshots that served the call`
+  }
+  return isMixedModelList(servedModels)
+    ? undefined
+    : 'servedModels must list two or more distinct immutable model snapshots'
+}
+
 export function isMixedModelList(models: unknown): models is string[] {
   return (
     Array.isArray(models) &&
@@ -412,12 +427,8 @@ export function validateRunRecord(input: unknown): RunRecord {
   // Non-success rows may carry the explicit absence marker when execution
   // stopped before a model identity was observed.
   if (obj.model === MIXED_MODELS || obj.servedModels !== undefined) {
-    if (obj.model !== MIXED_MODELS || !isMixedModelList(obj.servedModels)) {
-      throw new RunRecordValidationError(
-        'expected distinct immutable served models',
-        'servedModels',
-      )
-    }
+    const problem = servedModelsProblem(obj.model, obj.servedModels)
+    if (problem) throw new RunRecordValidationError(problem, 'servedModels')
   } else if (
     !modelHasSnapshot(obj.model as string) &&
     !(obj.model === UNKNOWN_MODEL && obj.terminalOutcome !== 'succeeded')

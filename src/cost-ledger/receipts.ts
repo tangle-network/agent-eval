@@ -1,7 +1,7 @@
 /** Create, validate, filter, and detach the receipts stored by a cost ledger. */
 import { z } from 'zod'
 import { ValidationError } from '../errors'
-import { isMixedModelList, MIXED_MODELS } from '../run-record'
+import { servedModelsProblem } from '../run-record'
 import type {
   CostCallBase,
   CostLedgerFilter,
@@ -105,14 +105,9 @@ function validateCostReceipt(
   },
   ctx: z.RefinementCtx,
 ): void {
-  if (receipt.model === MIXED_MODELS || receipt.servedModels !== undefined) {
-    if (receipt.model !== MIXED_MODELS || !isMixedModelList(receipt.servedModels)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['servedModels'],
-        message: 'expected distinct immutable served models',
-      })
-    }
+  const servedModels = servedModelsProblem(receipt.model, receipt.servedModels)
+  if (servedModels) {
+    ctx.addIssue({ code: 'custom', path: ['servedModels'], message: servedModels })
   }
   const split = receipt.costBreakdown
   if (split) {

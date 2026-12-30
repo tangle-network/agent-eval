@@ -114,7 +114,11 @@ from agent_eval_rpc.dspy_rlm_validation import (  # noqa: F401
     _require_positive_integer,
 )
 from agent_eval_rpc.finding_codec import RejectedFindingRow, describe_rejected_rows
-from agent_eval_rpc.optimizer_bridge_common import atomic_write_json, module_source_sha256
+from agent_eval_rpc.optimizer_bridge_common import (
+    atomic_write_json,
+    module_source_sha256,
+    use_packaged_model_prices,
+)
 
 _DEFAULT_MAX_INPUT_BYTES = 4 * 1024 * 1024
 
@@ -742,6 +746,7 @@ def _package_version(name: str) -> str:
 
 
 def _load_dspy() -> Any:
+    use_packaged_model_prices()
     try:
         import dspy
     except ImportError as error:

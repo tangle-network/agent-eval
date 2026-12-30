@@ -20,6 +20,7 @@ from agent_eval_rpc.optimizer_bridge_common import (
     archive_unrestorable_state,
     atomic_write_json,
     atomic_write_text,
+    evaluation_was_charged,
     inspect_optimizer_runtime,
     locked_run,
     validate_json_size,
@@ -183,11 +184,6 @@ def _build_adapter(env_adapter_class: type, input_value: dict[str, Any]) -> Any:
         def _evaluate(
             self, item: dict[str, Any], skill_content: str, out_dir: Path
         ) -> dict[str, Any]:
-            with self._count_lock:
-                self.evaluation_count += 1
-                count = self.evaluation_count
-            if count > input_value["maxEvaluations"]:
-                raise RuntimeError("SkillOpt evaluation limit reached")
             response = httpx.post(
                 input_value["callbackUrl"],
                 headers={"Authorization": f"Bearer {input_value['callbackToken']}"},
@@ -200,6 +196,11 @@ def _build_adapter(env_adapter_class: type, input_value: dict[str, Any]) -> Any:
                 # which the TypeScript callback enforces itself.
                 timeout=1800.0,
             )
+            if evaluation_was_charged(response):
+                with self._count_lock:
+                    self.evaluation_count += 1
+            if response.status_code == 429:
+                raise RuntimeError("SkillOpt evaluation limit reached")
             response.raise_for_status()
             # The TypeScript callback bounds each response, not the case with
             # it: `boundEvidence` excerpts long notes, errors and artifacts until

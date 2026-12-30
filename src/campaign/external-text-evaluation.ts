@@ -51,6 +51,20 @@ export interface ExternalTextEvaluationResponse {
   }
 }
 
+export interface ExternalTextEvaluator {
+  (
+    request: ExternalTextEvaluationRequest,
+    signal?: AbortSignal,
+    measured?: (measurement: ExternalEvaluationMeasurement) => void,
+  ): Promise<ExternalTextEvaluationResponse>
+  /**
+   * True when this candidate already has a score for this case, or one is being
+   * measured now. Evaluating it again runs nothing, so an evaluation limit does
+   * not charge for it.
+   */
+  readonly answered: (request: ExternalTextEvaluationRequest) => boolean
+}
+
 export function createExternalTextEvaluator<TScenario extends Scenario, TArtifact>(args: {
   input: OptimizationMethodInput<TScenario, TArtifact>
   label: string
@@ -66,11 +80,7 @@ export function createExternalTextEvaluator<TScenario extends Scenario, TArtifac
   /** The method's own hook; the caller's `input.describeArtifact` applies when it is absent. */
   describeArtifact?: DescribeArtifact<TArtifact, TScenario>
   contrastiveEvidence?: ContrastiveEvidencePolicy
-}): (
-  request: ExternalTextEvaluationRequest,
-  signal?: AbortSignal,
-  measured?: (measurement: ExternalEvaluationMeasurement) => void,
-) => Promise<ExternalTextEvaluationResponse> {
+}): ExternalTextEvaluator {
   const shared = args.input.describeArtifact
   if (args.describeArtifact && shared && args.describeArtifact !== shared) {
     throw new Error(
@@ -85,7 +95,15 @@ export function createExternalTextEvaluator<TScenario extends Scenario, TArtifac
   // One entry per candidate and case: a repeated request is answered from the
   // cells the first request measured, and reports them as reused.
   const cached = new Map<string, Promise<ScoredScenario>>()
-  return async ({ candidate, exampleId }, signal, measured) => {
+  const cacheKeyOf = (surface: Parameters<typeof surfaceContentHash>[0], exampleId: string) =>
+    `${args.compatibleRunId}:${surfaceContentHash(surface)}:${exampleId}`
+  const answered: ExternalTextEvaluator['answered'] = ({ candidate, exampleId }) =>
+    cached.has(cacheKeyOf(decodeExternalTextCandidate(candidate), exampleId))
+  const evaluate = async (
+    { candidate, exampleId }: ExternalTextEvaluationRequest,
+    signal?: AbortSignal,
+    measured?: (measurement: ExternalEvaluationMeasurement) => void,
+  ): Promise<ExternalTextEvaluationResponse> => {
     if (!args.scenarioById.has(exampleId)) {
       throw new Error(`${args.label} requested unknown train or selection case '${exampleId}'`)
     }
@@ -106,7 +124,7 @@ export function createExternalTextEvaluator<TScenario extends Scenario, TArtifac
       throw new Error(`${args.label} submitted an invalid candidate`)
     }
     const scenario = args.scenarioById.get(exampleId)!
-    const cacheKey = `${args.compatibleRunId}:${surfaceContentHash(surface)}:${exampleId}`
+    const cacheKey = cacheKeyOf(surface, exampleId)
     const existing = cached.get(cacheKey)
     if (existing) {
       const reused = await existing
@@ -155,6 +173,7 @@ export function createExternalTextEvaluator<TScenario extends Scenario, TArtifac
     if (scored.cells.length > 0) measured?.({ source: 'measured', cells: scored.cells })
     return answer(scored)
   }
+  return Object.assign(evaluate, { answered })
 }
 
 /**
