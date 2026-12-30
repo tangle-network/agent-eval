@@ -1,8 +1,15 @@
 // Simulated worlds with a clock — re-exports for `@tangle-network/agent-eval/world`.
 
 export {
-  type ChatWorldAgentOptions,
+  type ChatToolLoopOptions,
+  type ChatToolLoopTranscript,
+  type ChatWorldActorOptions,
   type ChatWorldResponse,
+  type ChatWorldTurnTranscript,
+  chatWorldActor,
+} from './chat-actor'
+export {
+  type ChatWorldAgentOptions,
   type ChatWorldSessionTranscript,
   chatWorldAgent,
   worldSessionPrompt,
@@ -26,12 +33,27 @@ export {
   randomPolicy,
   setAndHoldPolicy,
 } from './policies'
+export { type RenderWorldReplayOptions, renderWorldReplay } from './replay-page'
 export {
   replayWorld,
   type WorldDecisionCostOptions,
   worldActions,
   worldDecisionCosts,
 } from './score'
+export {
+  type PlayWorldOptions,
+  playWorld,
+  verifyWorldReplay,
+  type WorldActor,
+  type WorldActResult,
+  type WorldDraw,
+  type WorldFork,
+  type WorldModel,
+  type WorldPastTurn,
+  type WorldReplay,
+  type WorldReplayTurn,
+  type WorldTurn,
+} from './shared'
 export { worldTools } from './tools'
 export type {
   WorldAction,
