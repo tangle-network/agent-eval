@@ -13,6 +13,7 @@ pnpm exec tsx examples/evaluate-a-change/index.ts
 | Goal | Example | Requirements |
 |---|---|---|
 | Score one change on the same cases | [`evaluate-a-change`](./evaluate-a-change/) | Offline |
+| Compare variants: report, interim verdict and training preferences | [`compare-variants`](./compare-variants/) | Offline |
 | See the case grid before you pay for it | [`plan-before-you-spend`](./plan-before-you-spend/) | Offline |
 | Wrap an existing agent | [`foreign-agent-quickstart`](./foreign-agent-quickstart/) | Offline |
 | Evaluate several attempts per case | [`trajectory-optimization`](./trajectory-optimization/) | Offline |
