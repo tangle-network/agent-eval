@@ -1,4 +1,12 @@
 export type {
+  DetectorEvent,
+  DetectorSignal,
+  ErrorStreakOptions,
+  RepeatedActionOptions,
+  StreamingDetector,
+} from './detectors'
+export { errorStreakDetector, observeAll, repeatedActionDetector } from './detectors'
+export type {
   Artifact,
   AssessOptions,
   BudgetLedgerEntry,
