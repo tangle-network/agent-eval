@@ -1,0 +1,347 @@
+import { spawn } from 'node:child_process'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, it, onTestFinished } from 'vitest'
+import {
+  type DispatchContext,
+  inMemoryCampaignStorage,
+  type JudgeConfig,
+  readArmRoster,
+  readAttempts,
+  readCheckpointArtifact,
+  readCheckpointScores,
+  runArms,
+  runCampaign,
+  type Scenario,
+  scoreCheckpoints,
+} from '../../src/campaign'
+import { drafts, runDrafts } from './checkpoints-test-process'
+
+const directory = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'checkpoints-'))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+const paid = (
+  ctx: DispatchContext,
+  usage: { inputTokens: number; outputTokens: number; cachedTokens?: number; usd: number },
+  during: () => Promise<void> = async () => {},
+) =>
+  ctx.cost.runPaidCall({
+    actor: 'worker',
+    model: 'gpt-4.1',
+    execute: during,
+    receipt: () => {
+      const { usd, ...tokens } = usage
+      return { model: 'gpt-4.1', ...tokens, actualCostUsd: usd }
+    },
+  })
+
+it('keeps every acknowledged version of a killed run and lists it after the run resumes', async () => {
+  const dir = directory()
+  const script = fileURLToPath(new URL('./checkpoints-test-process.ts', import.meta.url))
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, ['--import', 'tsx', script, dir], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let stderr = ''
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString()
+    })
+    child.stdout.on('data', () => child.kill('SIGKILL'))
+    child.on('error', reject)
+    child.on('exit', (code, signal) =>
+      signal === 'SIGKILL' ? resolve() : reject(new Error(`ended on its own (${code}): ${stderr}`)),
+    )
+  })
+
+  const roster = readArmRoster({ runDir: dir })!
+  const armOf = (cellId: string) => roster.cells.find((cell) => cell.cellId === cellId)!.arm
+  const killed = readAttempts({ runDir: dir })
+  expect(killed.map(({ cellId }) => armOf(cellId)).sort()).toEqual(['relay', 'solo'])
+  for (const attempt of killed) {
+    expect(attempt.ended).toBe('unsettled')
+    expect(attempt.end).toMatchObject({ elapsedMs: null, spend: { tokens: null, source: null } })
+    expect(attempt.checkpoints).toMatchObject([
+      { seq: 1, submitted: true },
+      { seq: 2, submitted: true, label: 'revision', member: 'editor' },
+    ])
+    expect([1, 2].map((seq) => readCheckpointArtifact(attempt, seq))).toEqual(
+      drafts(armOf(attempt.cellId)),
+    )
+  }
+
+  const resumed = await runDrafts(dir)
+  expect(resumed.cells.every((cell) => cell.error === undefined && !cell.cached)).toBe(true)
+  const all = readAttempts({ runDir: dir })
+  expect(all.map(({ ended }) => ended)).toEqual([
+    'unsettled',
+    'unsettled',
+    'finished',
+    'finished',
+  ])
+  expect(all.slice(0, 2)).toEqual(killed)
+  for (const attempt of all.slice(2)) {
+    expect(attempt.checkpoints.map(({ label }) => label)).toEqual([undefined, 'revision', 'returned'])
+    expect(readCheckpointArtifact(attempt, 3)).toEqual({
+      synthetic: true,
+      text: `${armOf(attempt.cellId)}: final`,
+    })
+  }
+
+  // One changed byte is refused, in a retained version and in the returned work.
+  const attempt = all[2]!
+  for (const { seq, path } of attempt.checkpoints) {
+    const file = join(attempt.dir, path)
+    const text = readFileSync(file, 'utf8')
+    const changed = path === 'result.json' ? text.replace(': final', ': fInal') : `${text} `
+    writeFileSync(file, changed)
+    expect(() => readCheckpointArtifact(attempt, seq)).toThrow('does not match its digest')
+  }
+})
+
+it('reports spend from settled receipts, else a meter, else unknown', async () => {
+  const runDir = directory()
+  const meter = (tokens: number) => ({ meter: { tokens, source: 'synthetic meter' } })
+  let late: Promise<unknown> | undefined
+  const campaign = await runCampaign<Scenario, string>({
+    runDir,
+    scenarios: [
+      { id: 'metered', kind: 'synthetic' },
+      { id: 'hangs', kind: 'synthetic' },
+    ],
+    dispatchTimeoutMs: 1_500,
+    expectUsage: 'off',
+    dispatch: async (scenario, ctx) => {
+      const checkpoint = ctx.checkpoint!
+      if (scenario.id === 'hangs') {
+        await checkpoint('before the deadline')
+        await new Promise((resolve) => ctx.signal.addEventListener('abort', resolve))
+        late = checkpoint('after the deadline').catch((error: Error) => error.message)
+        throw ctx.signal.reason
+      }
+      await checkpoint('nothing paid yet')
+      const usage = { inputTokens: 10, outputTokens: 5, cachedTokens: 3, usd: 0.2 }
+      await paid(ctx, usage, async () => {
+        await checkpoint('call open')
+        await checkpoint('call open, metered', meter(9))
+        await checkpoint('call open, meter counts something else', meter(5_000))
+      })
+      await checkpoint('call settled', meter(1))
+      await expect(checkpoint(new Uint8Array([1]))).rejects.toThrow('ctx.artifacts')
+      await expect(checkpoint({ nested: [undefined] })).rejects.toThrow('ctx.artifacts')
+      await expect(checkpoint(undefined)).rejects.toThrow('ctx.artifacts')
+      return 'done'
+    },
+  })
+  const attempts = readAttempts({ runDir })
+  const metered = attempts.find(({ scenarioId }) => scenarioId === 'metered')!
+  const settled = { tokens: 18, usd: 0.2, source: 'receipts' }
+  expect(metered.checkpoints.map(({ spend }) => spend)).toEqual([
+    { tokens: null, usd: null, source: null, unknown: expect.stringContaining('no paid call') },
+    { tokens: null, usd: null, source: null, unknown: expect.stringContaining('1 paid call') },
+    {
+      tokens: 9,
+      usd: null,
+      source: 'executor',
+      meter: 'synthetic meter',
+      unknown: expect.stringContaining('no usd'),
+    },
+    { tokens: null, usd: null, source: null, unknown: expect.stringContaining('5000 tokens') },
+    settled,
+    settled,
+  ])
+  expect(metered.end.spend).toEqual(settled)
+
+  const hung = attempts.find(({ scenarioId }) => scenarioId === 'hangs')!
+  expect(hung).toMatchObject({ ended: 'dispatch-failed', checkpoints: [{ seq: 1 }] })
+  expect(await late).toContain('has ended')
+  const cell = campaign.cells.find(({ scenarioId }) => scenarioId === 'hangs')!
+  expect(cell.error).toContain('dispatch exceeded')
+  expect(cell.checkpoints).toHaveLength(1)
+})
+
+it('judges retained work apart from the run, once per version, without naming the arm', async () => {
+  const storage = inMemoryCampaignStorage()
+  const runDir = 'mem://drafts'
+  const tasks = [
+    { id: 'one', kind: 'synthetic', brief: 'first' },
+    { id: 'two', kind: 'synthetic', brief: 'second' },
+  ]
+  type Task = (typeof tasks)[number]
+  const seeds: Record<string, Set<number>> = {}
+  const order: string[] = []
+  let dispatches = 0
+  const answers: unknown[] = []
+  const arm = (name: string, run: (task: Task, ctx: DispatchContext) => Promise<string>) => ({
+    ref: `${name}@1`,
+    run: (task: Task, ctx: DispatchContext) => {
+      dispatches += 1
+      order.push(name)
+      ;(seeds[`${task.id}:${ctx.rep}`] ??= new Set()).add(ctx.seed)
+      return run(task, ctx)
+    },
+  })
+  let flaked = false
+  const options = {
+    runDir,
+    storage,
+    tasks,
+    reps: 2,
+    maxConcurrency: 1,
+    expectUsage: 'off' as const,
+    baseline: 'steady',
+    budget: { axis: 'usd' as const, cap: 2, decideAt: 1 },
+    cellRetry: { attempts: 2, retryable: ({ error }: { error: { message: string } }) => error.message === 'flake' },
+    arms: {
+      steady: arm('steady', async (task) => `shared answer to ${task.brief}`),
+      breaks: arm('breaks', async (task, ctx) => {
+        answers.push(await ctx.checkpoint!(`shared answer to ${task.brief}`))
+        await ctx.checkpoint!(`better answer to ${task.brief}`)
+        throw new Error('the team fell apart')
+      }),
+      flaky: arm('flaky', async (_task, ctx) => {
+        await paid(ctx, { inputTokens: 100, outputTokens: 0, usd: 1 })
+        if (!flaked) {
+          flaked = true
+          throw new Error('flake')
+        }
+        return 'recovered'
+      }),
+    },
+  }
+  const campaign = await runArms<Task, string>(options)
+
+  expect(Object.values(seeds).map((set) => set.size)).toEqual([1, 1, 1, 1])
+  expect(new Set(Object.values(seeds).flatMap((set) => [...set])).size).toBe(4)
+  expect(order[0]).toBe('steady')
+  expect(order.filter((name, index) => name !== order[index - 1])).toEqual([
+    'steady',
+    'breaks',
+    'flaky',
+    'breaks',
+    'flaky',
+    'steady',
+  ])
+  expect(Object.keys(answers[0] as object).sort()).toEqual(['seq', 'sha256'])
+
+  const roster = readArmRoster({ runDir, storage })!
+  const cellsOf = (name: string) => {
+    const ids = roster.cells.filter(({ arm }) => arm === name).map(({ cellId }) => cellId)
+    return campaign.cells.filter(({ cellId }) => ids.includes(cellId))
+  }
+  expect(cellsOf('breaks').map(({ error }) => error)).toEqual(Array(4).fill('the team fell apart'))
+
+  // Each try of a retried slot answers for its own spend, and the cell for both.
+  const flakyCell = cellsOf('flaky').find(({ retryAttempts }) => retryAttempts === 1)!
+  expect(flakyCell.costUsd).toBe(2)
+  const tries = readAttempts({ runDir, storage }).filter(({ cellId }) => cellId === flakyCell.cellId)
+  expect(tries.map(({ number, ended, end }) => [number, ended, end.spend])).toEqual([
+    [1, 'dispatch-failed', { tokens: 100, usd: 1, source: 'receipts' }],
+    [2, 'finished', { tokens: 100, usd: 1, source: 'receipts' }],
+  ])
+
+  // The distinct works: a shared and a better answer per task, and one recovery per task.
+  const runLedger = storage.read('mem:/drafts/cost-ledger.jsonl')
+  expect(runLedger).toBeTruthy()
+  let judged = 0
+  let refuse = true
+  const judge = (judgeVersion: string): JudgeConfig<string, Task> => ({
+    name: 'synthetic-preference',
+    judgeVersion,
+    dimensions: [],
+    async score(input) {
+      judged += 1
+      expect(input.scenario).toEqual(tasks.find(({ id }) => id === input.scenario.id))
+      expect(JSON.stringify(input.costTags)).not.toMatch(/steady|breaks|flaky/)
+      if (refuse && input.artifact === 'recovered') throw new Error('judge unavailable')
+      const call = await input.costLedger!.runPaidCall({
+        channel: 'judge',
+        phase: input.costPhase!,
+        actor: 'synthetic-preference',
+        model: 'gpt-4.1',
+        tags: input.costTags,
+        execute: async () => (input.artifact.startsWith('better') ? 1 : 0.5),
+        receipt: () => ({ model: 'gpt-4.1', inputTokens: 1, outputTokens: 1, actualCostUsd: 0.01 }),
+      })
+      if (!call.succeeded) throw call.error
+      return { composite: call.value, dimensions: {}, notes: '' }
+    },
+  })
+  const before = dispatches
+  const score = (version: string) =>
+    scoreCheckpoints({ runDir, storage, tasks, judges: [judge(version)] })
+  const first = await score('v1')
+  expect(first).toMatchObject({ scored: 4, reused: 0 })
+  expect(first.unscored).toEqual(
+    Array(2).fill(expect.objectContaining({ reason: 'judge unavailable' })),
+  )
+  refuse = false
+  expect(await score('v1')).toEqual({ scored: 2, reused: 4, unscored: [] })
+  expect(await score('v1')).toEqual({ scored: 0, reused: 6, unscored: [] })
+  expect(judged).toBe(8)
+  expect(await score('v2')).toEqual({ scored: 6, reused: 0, unscored: [] })
+  const scores = readCheckpointScores({ runDir, storage })
+  for (const version of ['v1', 'v2']) {
+    const own = scores.filter(({ judgeVersion }) => judgeVersion === version)
+    expect(own.map(({ score }) => score.composite).sort()).toEqual([0.5, 0.5, 0.5, 0.5, 1, 1])
+  }
+  // The work of an arm that failed is scored, and its cell stays failed.
+  const failed = readAttempts({ runDir, storage }).find(({ checkpoints }) => checkpoints.length === 2)!
+  expect(failed.ended).toBe('dispatch-failed')
+  expect(scores.map(({ sha256 }) => sha256)).toContain(failed.checkpoints[1]!.sha256)
+  expect(dispatches).toBe(before)
+  expect(storage.read('mem:/drafts/cost-ledger.jsonl')).toBe(runLedger)
+
+  // The plan is fixed once written.
+  const { breaks: _breaks, ...fewer } = options.arms
+  await expect(runArms<Task, string>({ ...options, arms: fewer })).rejects.toThrow('another plan')
+  await expect(
+    runArms<Task, string>({ ...options, budget: { axis: 'usd', cap: 1, decideAt: 2 } }),
+  ).rejects.toThrow('no more than the cap')
+  await expect(
+    scoreCheckpoints({
+      runDir,
+      storage,
+      tasks: [{ ...tasks[0]!, brief: 'edited' }],
+      judges: [judge('v1')],
+    }),
+  ).rejects.toThrow('not the task this run was given')
+  expect(dispatches).toBe(before)
+})
+
+it('changes nothing for a campaign that never checkpoints', async () => {
+  let dispatches = 0
+  const options = {
+    runDir: directory(),
+    scenarios: [{ id: 'plain', kind: 'synthetic' }],
+    dispatchRef: 'never-checkpoints',
+    dispatch: async () => {
+      dispatches += 1
+      return 'answer'
+    },
+    judges: [
+      {
+        name: 'fixed',
+        judgeVersion: 'v1',
+        dimensions: [{ key: 'k', description: 'd' }],
+        score: () => ({ composite: 1, dimensions: { k: 1 }, notes: '' }),
+      },
+    ],
+    reps: 2,
+    expectUsage: 'off' as const,
+  }
+  const campaign = await runCampaign(options)
+  // SHA-256 of the canonical manifest, as releases before checkpoints computed it.
+  expect(campaign.manifestHash).toBe('c3ea22e86563676e2ad3c3c42f5e754e514f7c02743f7f55782b6b5861a9fd58')
+  const { dir } = readAttempts(options)[0]!
+  expect(readdirSync(dir).sort()).toEqual(['artifacts', 'identity.json', 'result.json', 'trace'])
+  const cached = JSON.parse(readFileSync(join(dir, '../../../cached-result.json'), 'utf8'))
+  expect(Object.keys(cached)).not.toContain('checkpoints')
+  expect(Object.keys(cached)).not.toContain('attemptSpend')
+  expect((await runCampaign(options)).cells.every((cell) => cell.cached)).toBe(true)
+  expect(dispatches).toBe(2)
+})

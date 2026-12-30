@@ -32,6 +32,7 @@ import {
   withCurrentAgentEvidence,
 } from './cell-cache'
 import { cellAttemptDirectory, cellDirectory, stableCostTagsFor } from './cell-schedule'
+import { attemptSpend, openCheckpoints } from './checkpoint-writer'
 import { runJudgeCell } from './judge-cell'
 import type {
   CampaignCellFailureReceipt,
@@ -249,6 +250,14 @@ function openAttempt<TScenario extends Scenario, TArtifact>(
     problems: [],
     settled: false,
   }
+  const retained = openCheckpoints({
+    storage,
+    attemptDir,
+    cellId: args.slot.cellId,
+    ledger: args.costLedger,
+    tags: attemptCostTags,
+    signal: cellAbort.signal,
+  })
   const ctx: DispatchContext = {
     cellId: args.slot.cellId,
     runAttemptId: args.runAttemptId,
@@ -297,8 +306,10 @@ function openAttempt<TScenario extends Scenario, TArtifact>(
       }
       agentReports.status = report
     },
+    checkpoint: retained.checkpoint,
   }
   return {
+    retained,
     observedHarnesses,
     agentReports,
     get observedExecutionRunId() {
@@ -374,6 +385,7 @@ async function dispatchCell<TScenario extends Scenario, TArtifact>(
     errorMessage = err instanceof Error ? err.message : String(err)
     failure = { stage: 'dispatch', cause: err }
   } finally {
+    run.retained.close()
     if (timeoutTimer) clearTimeout(timeoutTimer)
     removeAbortListener()
     args.signal.removeEventListener('abort', onCampaignAbort)
@@ -543,10 +555,9 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
 
   const startMs = Date.now()
   const run = openAttempt(args, cellDir, attemptCostTags)
-  const { attempt, attemptDir, attemptPrefix, artifactsByPath, trace, agentReports } = run
-  const dispatchStartMs = Date.now()
+  const { attempt, attemptDir, attemptPrefix, artifactsByPath, trace, agentReports, retained } = run
   const dispatch = await dispatchCell(args, run)
-  const dispatchMs = Date.now() - dispatchStartMs
+  const dispatchMs = Date.now() - retained.startedMs
   await awaitCellShutdown(args, run, dispatch.dispatched, costTags)
   if (dispatch.failure?.cause instanceof SearchLanePausedError) {
     await run.trace.flush()
@@ -619,7 +630,13 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
       ...harnessEvidence(run.observedHarnesses),
       traceRef,
       ...judgeServedEvidence(args.costLedger.list({ channel: 'judge', tags: attemptCostTags })),
-      ...(args.attempt > 1 ? { retryAttempts: args.attempt - 1 } : {}),
+      ...(args.attempt > 1
+        ? {
+            retryAttempts: args.attempt - 1,
+            attemptSpend: attemptSpend(args.costLedger, attemptCostTags),
+          }
+        : {}),
+      ...(retained.taken.length > 0 ? { checkpoints: retained.taken } : {}),
       ...(agentReport ? { agentReport } : {}),
       ...(failure ? { errorStage: failure.stage } : {}),
       ...(failure?.judge ? { errorJudge: failure.judge } : {}),
