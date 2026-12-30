@@ -706,6 +706,12 @@ function notShown(
   if (unknown > 0) {
     out.push(`Where every version belongs: ${runs(unknown)} hold a version of unknown spend.`)
   }
+  const again = count(({ earlier }) => earlier.length > 0)
+  if (again > 0) {
+    out.push(
+      `What a restart cost: ${runs(again)} were started again, and each is read from its last start.`,
+    )
+  }
   const unformed = count(({ formation }) => formation.formed === null)
   if (unformed > 0) {
     out.push(`Whether the declared team formed: unknown for ${runs(unformed)}.`)
