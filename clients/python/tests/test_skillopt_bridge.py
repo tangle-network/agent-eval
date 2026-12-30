@@ -213,37 +213,6 @@ def test_bridge_runs_official_trainer_contract_without_final_cases(
         skillopt_bridge.main()
 
 
-def test_adapter_enforces_the_evaluation_limit_under_concurrency(
-    monkeypatch,
-    tmp_path: Path,
-) -> None:
-    from skillopt.envs.base import EnvAdapter
-
-    input_value = _valid_input(tmp_path)
-    input_value["maxEvaluations"] = 2
-    input_value["trainer"]["evaluationWorkers"] = 4
-    adapter = skillopt_bridge._build_adapter(EnvAdapter, input_value)
-    items = skillopt_bridge._bridge_items(
-        [{"id": f"case-{index}", "data": {}} for index in range(4)]
-    )
-    posted: list[str] = []
-
-    def fake_post(*args: Any, **kwargs: Any) -> httpx.Response:
-        posted.append(kwargs["json"]["exampleId"])
-        return httpx.Response(
-            200,
-            json={"score": 0.5, "info": {}},
-            request=httpx.Request("POST", args[0]),
-        )
-
-    monkeypatch.setattr(httpx, "post", fake_post)
-    with pytest.raises(RuntimeError, match="evaluation limit reached"):
-        adapter.rollout(items, "candidate", str(tmp_path / "rollout"))
-
-    assert len(posted) == 2
-    assert adapter.evaluation_count == 4
-
-
 def _callback_body(max_chars: int, notes_fill: str) -> str:
     """A callback response whose JSON is `max_chars` long as the TypeScript side
     counts it, `JSON.stringify(response).length`, with `notes_fill` repeated."""

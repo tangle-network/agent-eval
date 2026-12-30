@@ -36,6 +36,13 @@ export interface ExternalTextOptimizerContext {
   /** Record every optimizer-owned paid call through this attributed account. */
   readonly cost: CampaignCostMeter
   readonly storage: CampaignStorage
+  /**
+   * True when `evaluate` would answer this request from an earlier evaluation.
+   * That costs nothing and is not charged to `maxEvaluations`.
+   */
+  readonly answered: (
+    request: import('./external-optimizer-process').ExternalTextEvaluationRequest,
+  ) => boolean
   readonly evaluate: (
     request: import('./external-optimizer-process').ExternalTextEvaluationRequest,
     signal?: AbortSignal,

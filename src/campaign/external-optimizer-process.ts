@@ -33,6 +33,7 @@ export {
 export { startExternalOptimizerModelProxy } from './external-optimizer-model-proxy'
 export {
   closeExternalOptimizerResources,
+  optimizerProcessSignal,
   runWithCleanup,
 } from './external-optimizer-resources'
 export { runExternalOptimizerProcess } from './external-optimizer-subprocess'

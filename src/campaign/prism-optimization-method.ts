@@ -8,6 +8,7 @@ import {
 import {
   closeExternalOptimizerResources,
   type ExternalOptimizerModelProxy,
+  optimizerProcessSignal,
   runExternalOptimizerProcess,
   runWithCleanup,
   startExternalOptimizerCallback,
@@ -153,6 +154,7 @@ async function runPrism(
       const { scenarioId, dimensions, scores, status } = result.info
       return { score: result.score, info: { scenarioId, dimensions, scores, status } }
     },
+    answered: context.answered,
     observe: observationLog.observe,
     signal: context.signal,
   })
@@ -184,7 +186,7 @@ async function runPrism(
         module,
         runner,
         timeoutMs,
-        signal: context.signal,
+        ...optimizerProcessSignal(context.signal, modelProxy),
         onDiagnostics: (output) => {
           diagnostics = output
         },

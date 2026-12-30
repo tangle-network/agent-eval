@@ -59,10 +59,21 @@ export interface ExternalTextEvaluationRequest {
   exampleId: string
 }
 
+/**
+ * Response header on every admitted evaluation: `measured` when the request
+ * was charged to the evaluation limit, `reused` when an earlier evaluation of
+ * the same candidate and case answered it for free. An optimizer that keeps its
+ * own count reads this instead of guessing what the owner charged.
+ */
+export const EXTERNAL_OPTIMIZER_EVALUATION_HEADER = 'x-agent-eval-evaluation'
+
 export interface ExternalOptimizerCallback {
   url: string
   token: string
+  /** Evaluations charged to the limit. */
   evaluations: () => number
+  /** Requests answered from an earlier evaluation, which cost nothing. */
+  reusedEvaluations: () => number
   close: () => Promise<void>
 }
 
@@ -253,8 +264,10 @@ export type ExternalOptimizerEvaluationObservation =
       readonly candidate: ExternalTextCandidate
       readonly candidateHash: string
       readonly exampleId: string
-      /** One-based accepted evaluation number for this optimizer attempt. */
-      readonly evaluationNumber: number
+      /** One-based number among the evaluations charged to this attempt's
+       *  limit. Absent for an answer reused from an earlier evaluation, which
+       *  measures nothing and is not charged. */
+      readonly evaluationNumber?: number
       readonly response: unknown
       /** The campaign cells behind `response`. Absent in logs written before
        *  the callback recorded them, and for an evaluator that reports none. */
@@ -354,6 +367,17 @@ export interface ExternalOptimizerModelProxy {
   assertExecutionComplete: () => void
   /** Failures retained by the proxy after converting them to loopback responses. */
   failures: () => readonly Error[]
+  /** Why the first call that got no usable reply got none, typed provider failures included. */
+  firstUnusableReply: () => string | undefined
+  /**
+   * Aborts at the first reply from the caller's model function that breaks its
+   * contract; `reason` names the broken field. Every later reply from the same
+   * function would break the same way, so an optimizer run stops on it instead
+   * of spending its remaining calls. A different served model aborts only
+   * before any reply was accepted, when it means the wrong model is configured.
+   * A typed provider failure does not abort.
+   */
+  contractFault: AbortSignal
   close: () => Promise<void>
 }
 

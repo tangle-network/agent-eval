@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { isRecord } from '../llm-client/json'
 import { contentHash } from '../verdict-cache'
 import {
+  EXTERNAL_OPTIMIZER_EVALUATION_HEADER,
   type ExternalEvaluationMeasurement,
   type ExternalOptimizerCallback,
   type ExternalOptimizerCallbackLimits,
@@ -40,6 +41,8 @@ export async function startExternalOptimizerCallback<TResponse>(args: {
   maxEvaluations: number
   acceptEvaluation?: () => number | undefined
   evaluate: ExternalOptimizerEvaluate<TResponse>
+  /** True when `evaluate` would answer without measuring; such a request is free. */
+  answered?: (request: ExternalTextEvaluationRequest) => boolean
   observe?: (observation: ExternalOptimizerEvaluationObservation) => void
   /** Loopback JSON byte limits. Omitted fields use finite defaults. */
   limits?: Partial<ExternalOptimizerCallbackLimits>
@@ -49,6 +52,7 @@ export async function startExternalOptimizerCallback<TResponse>(args: {
   const limits = resolveExternalOptimizerCallbackLimits(args.limits)
   args.signal?.throwIfAborted()
   let evaluations = 0
+  let reusedEvaluations = 0
   let accepting = true
   let closePromise: Promise<void> | undefined
   const activeControllers = new Set<AbortController>()
@@ -86,6 +90,9 @@ export async function startExternalOptimizerCallback<TResponse>(args: {
         evaluations += 1
         return accepted
       },
+      () => {
+        reusedEvaluations += 1
+      },
       (observation) => {
         if (!args.observe) return
         args.observe({ ...observation, sequence: ++observationSequence })
@@ -113,6 +120,7 @@ export async function startExternalOptimizerCallback<TResponse>(args: {
     url: `http://127.0.0.1:${port}/evaluate`,
     token: args.token,
     evaluations: () => evaluations,
+    reusedEvaluations: () => reusedEvaluations,
     close,
   }
 
@@ -142,10 +150,12 @@ async function handleCallback<TResponse>(
     maxEvaluations: number
     acceptEvaluation?: () => number | undefined
     evaluate: ExternalOptimizerEvaluate<TResponse>
+    answered?: (request: ExternalTextEvaluationRequest) => boolean
     observe?: (observation: ExternalOptimizerEvaluationObservation) => void
   },
   limits: ExternalOptimizerCallbackLimits,
   nextEvaluation: () => number | undefined,
+  countReused: () => void,
   observe: (observation: UnsequencedObservation) => void,
   proposedCandidateHashes: Set<string>,
 ): Promise<void> {
@@ -181,8 +191,10 @@ async function handleCallback<TResponse>(
       observe({ kind: 'proposal', candidate, candidateHash })
       proposedCandidateHashes.add(candidateHash)
     }
-    const count = nextEvaluation()
-    if (count === undefined) {
+    const reused = args.answered?.({ candidate, exampleId: body.exampleId }) ?? false
+    const count = reused ? undefined : nextEvaluation()
+    if (reused) countReused()
+    else if (count === undefined) {
       observe({
         kind: 'refusal',
         reason: 'evaluation-limit',
@@ -193,6 +205,7 @@ async function handleCallback<TResponse>(
       sendJsonIfOpen(response, 429, { error: 'evaluation limit reached' })
       return
     }
+    const headers = { [EXTERNAL_OPTIMIZER_EVALUATION_HEADER]: reused ? 'reused' : 'measured' }
     let result: TResponse
     const reported: { measurement?: ExternalEvaluationMeasurement } = {}
     const exampleId = body.exampleId
@@ -215,9 +228,12 @@ async function handleCallback<TResponse>(
       refuseFailedEvaluation()
       // The thrown detail is the only diagnostic for a failed evaluation —
       // an opaque 500 costs the caller a blind debugging round.
-      sendJsonIfOpen(response, 500, {
-        error: `evaluation failed: ${String(error).slice(0, 400)}`,
-      })
+      sendJsonIfOpen(
+        response,
+        500,
+        { error: `evaluation failed: ${String(error).slice(0, 400)}` },
+        headers,
+      )
       return
     }
     let encoded: string
@@ -225,12 +241,12 @@ async function handleCallback<TResponse>(
       encoded = encodeJsonResponse(result)
     } catch {
       refuseFailedEvaluation()
-      sendJsonIfOpen(response, 500, { error: 'evaluation response must be valid JSON' })
+      sendJsonIfOpen(response, 500, { error: 'evaluation response must be valid JSON' }, headers)
       return
     }
     if (Buffer.byteLength(encoded) > limits.maxResponseBytes) {
       refuseFailedEvaluation()
-      sendJsonIfOpen(response, 413, { error: 'evaluation response too large' })
+      sendJsonIfOpen(response, 413, { error: 'evaluation response too large' }, headers)
       return
     }
     observe({
@@ -238,11 +254,11 @@ async function handleCallback<TResponse>(
       candidate,
       candidateHash,
       exampleId: body.exampleId,
-      evaluationNumber: count,
+      ...(count === undefined ? {} : { evaluationNumber: count }),
       response: structuredClone(result),
       ...(reported.measurement ? { measurement: reported.measurement } : {}),
     })
-    sendEncodedJsonIfOpen(response, 200, encoded)
+    sendEncodedJsonIfOpen(response, 200, encoded, headers)
   } catch {
     sendJsonIfOpen(response, 500, { error: 'evaluation failed' })
   }
@@ -278,9 +294,15 @@ function encodeJsonResponse(value: unknown): string {
   return encoded
 }
 
-function sendEncodedJsonIfOpen(response: ServerResponse, status: number, encoded: string): void {
+function sendEncodedJsonIfOpen(
+  response: ServerResponse,
+  status: number,
+  encoded: string,
+  headers: Record<string, string>,
+): void {
   if (response.destroyed || response.writableEnded) return
   response.writeHead(status, {
+    ...headers,
     'content-type': 'application/json; charset=utf-8',
     'content-length': String(Buffer.byteLength(encoded)),
   })

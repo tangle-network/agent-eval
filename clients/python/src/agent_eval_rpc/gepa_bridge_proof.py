@@ -10,7 +10,8 @@ from typing import Any
 from gepa.strategies.instruction_proposal import InstructionProposalSignature
 
 from agent_eval_rpc.gepa_api import load_gepa_api
-from agent_eval_rpc.gepa_bridge import _decode_images, _run_recipe
+from agent_eval_rpc.gepa_bridge import _engine_config
+from agent_eval_rpc.gepa_evaluator import _decode_images
 
 
 def main() -> None:
@@ -30,21 +31,34 @@ def main() -> None:
         raise RuntimeError("This retained proof never authorizes a model request")
 
     api = load_gepa_api()
-    result, _ = _run_recipe(
-        recipe={"kind": "engine", "run": {
-            "engine": "gepa", "maxEvaluations": len(rows),
-            "engineConfig": {
-                "engine": {"max_workers": 1, "parallel": False,
-                           "capture_stdio": False, "frontier_type": "hybrid"},
-                "reflection": {"reflection_lm": refuse_model},
-            },
-        }},
-        seed=1, seed_candidate="retained-source", evaluator=evaluate,
-        train_set=[{"id": key} for key in rows],
-        selection_set=[{"id": key} for key in rows],
+    examples = [{"id": key} for key in rows]
+    result = api.optimize_anything(
+        "retained-source",
+        evaluator=evaluate,
+        dataset=examples,
+        valset=examples,
         objective="Retain the measured per-objective frontier; no generation",
         background="Replay of retained actual renders, not an optimization quality result",
-        output_dir=output, api=api, model_proxy=None, proxy_usage=None,
+        config=_engine_config(
+            api,
+            {
+                "engine": "gepa",
+                "maxEvaluations": len(rows),
+                "engineConfig": {
+                    "engine": {
+                        "max_workers": 1,
+                        "parallel": False,
+                        "capture_stdio": False,
+                        "frontier_type": "hybrid",
+                    },
+                    "reflection": {"reflection_lm": refuse_model},
+                },
+            },
+            output / "engine",
+            seed=1,
+            model_proxy=None,
+            proxy_usage=None,
+        ),
     )
     if len(calls) != len(rows):
         raise ValueError("Unexpected GEPA callback count")

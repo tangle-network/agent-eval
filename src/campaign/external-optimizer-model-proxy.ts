@@ -2,7 +2,11 @@ import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { CostChannel, CostLedgerHandle } from '../cost-ledger'
 import { errorMessage as toErrorMessage } from '../errors'
-import { assertServedModelPolicy, type ServedModelPolicy } from '../integrity/served-model'
+import {
+  assertServedModelPolicy,
+  ModelSubstitutionError,
+  type ServedModelPolicy,
+} from '../integrity/served-model'
 import {
   assertExternalOptimizerModelBudget,
   type ExternalOptimizerModelBudget,
@@ -18,6 +22,7 @@ import {
   waitForActiveHandlers,
 } from './external-optimizer-http'
 import {
+  isModelContractFault,
   ModelExecutionPersistenceError,
   type ModelProxyWire,
 } from './external-optimizer-model-contract'
@@ -84,6 +89,8 @@ export async function startExternalOptimizerModelProxy(
   let executionRecordCount = 0
   let executionSequence = 0
   const failures: Error[] = []
+  let firstUnusableReply: string | undefined
+  const contractFault = new AbortController()
   let totalRequestCount = args.initialUsage?.requests ?? 0
   let committedForBudget = args.initialUsage?.costUsd ?? 0
   let reservedForBudget = 0
@@ -165,6 +172,21 @@ export async function startExternalOptimizerModelProxy(
       },
       recordFailure: (error) => {
         failures.push(error)
+        firstUnusableReply ??= error.message
+        const broken =
+          isModelContractFault(error) ||
+          (error instanceof ModelSubstitutionError && successfulCompletionCount === 0)
+        if (broken && !contractFault.signal.aborted) {
+          contractFault.abort(
+            new Error(
+              `optimizer model callback broke its contract, so the run stopped at its first broken reply: ${error.message}`,
+              { cause: error },
+            ),
+          )
+        }
+      },
+      recordUnusableReply: (reason) => {
+        firstUnusableReply ??= reason
       },
     }).finally(() => {
       controller.signal.removeEventListener('abort', abortRequest)
@@ -203,6 +225,8 @@ export async function startExternalOptimizerModelProxy(
     }),
     assertExecutionComplete,
     failures: () => [...failures],
+    firstUnusableReply: () => firstUnusableReply,
+    contractFault: contractFault.signal,
     close,
   }
 
