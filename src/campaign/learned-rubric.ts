@@ -384,7 +384,7 @@ function coImprovementStages<S extends Scenario, A>(
     train: new Map(cases.train.map((scenario) => [scenario.id, familyOf(scenario)])),
     selection: new Map(cases.selection.map((scenario) => [scenario.id, familyOf(scenario)])),
   }
-  const questions = new Map(
+  const scenarioById = new Map(
     [...cases.train, ...cases.selection].map((scenario) => [scenario.id, scenario]),
   )
   const taught = new Set(families.train.values())
@@ -468,7 +468,7 @@ function coImprovementStages<S extends Scenario, A>(
     }
     const { contrasts, unusable } = contrastsFromAttempts({
       attempts,
-      question: (taskId) => options.question(questions.get(taskId)!),
+      question: (taskId) => options.question(scenarioById.get(taskId)!),
       authority,
       observedAt: (input.runOptions.now?.() ?? new Date()).toISOString(),
       minGap: options.minGap,

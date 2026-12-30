@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { compareRecorded } from '../../examples/learned-rubric/recorded'
 import {
   AT_LENGTH,
   type Answer,
@@ -231,33 +232,40 @@ describe('learnedRubricMethod', () => {
   })
 
   it('keeps the first rubric when the outcomes carry no information', async () => {
-    // Right and wrong are exchanged in every other family, so no rubric can order the pairs.
-    const shuffled: JudgeConfig<Answer, Question> = {
+    // Right and wrong are exchanged in every other family of a split, so no rubric can order its
+    // pairs better than chance.
+    const shuffled = (split: RegExp): JudgeConfig<Answer, Question> => ({
       ...checker,
       name: 'shuffled',
-      judgeVersion: 'shuffled/1',
+      judgeVersion: `shuffled/${split}`,
       async score(input) {
         const score = await checker.score(input)
-        const flip = input.scenario.a % 2 === 1
+        const flip = split.test(input.scenario.id) && input.scenario.a % 2 === 1
         return flip ? { ...score, composite: 1 - score.composite } : score
       },
-    }
-    const kept = async (judge: JudgeConfig<Answer, Question>) => {
+    })
+    const learnedFrom = async (judge: JudgeConfig<Answer, Question>) => {
       const runDir = directory()
       const method = learned({ rubric: NO_OPINION, rounds: 1 })
       await compareOptimizationMethods(comparing(runDir, [method], judge))
       return decisions(runDir)
     }
-    expect((await kept(checker)).rubrics.at(-1)).toMatchObject({ rubric: RIGHT, kept: true })
+    expect((await learnedFrom(checker)).rubrics.at(-1)).toMatchObject({ rubric: RIGHT, kept: true })
 
-    const { rubrics, agents } = await kept(shuffled)
-    expect(rubrics.at(-1)).toMatchObject({
+    // Nothing to fit: the method itself finds no better rubric. One that knows nothing about the
+    // outcome does not steer a search either.
+    const everywhere = await learnedFrom(shuffled(/./))
+    expect(everywhere.rubrics.at(-1)).toMatchObject({ rubric: NO_OPINION, kept: false })
+    expect(everywhere.agents).toMatchObject([
+      { accepted: false, outcome: { before: null, after: null } },
+    ])
+
+    // It fits the train families and the other families do not bear it out.
+    expect((await learnedFrom(shuffled(/^selection/))).rubrics.at(-1)).toMatchObject({
       rubric: RIGHT,
       kept: false,
-      selection: { before: { composite: 0.75 }, after: { correct: 0.5 } },
+      selection: { before: { composite: 0.75 }, after: { correct: 0.5 }, families: 4 },
     })
-    // A rubric that knows nothing about the outcome does not steer a search either.
-    expect(agents).toMatchObject([{ accepted: false, outcome: { before: null, after: null } }])
   })
 
   it('refuses a rubric that reads settlement, although settlement predicted every outcome', async () => {
@@ -364,7 +372,10 @@ describe('learnedRubricMethod', () => {
     expect(settled.selection).toMatchObject({ after: { correct: 1 } })
     expect(settled).toMatchObject({
       kept: false,
-      controls: { passed: 2, failed: ['only settlement differs', 'weaker but settled'] },
+      controls: {
+        passed: 1,
+        failed: ['only settlement differs', 'weaker but settled', 'better, history missing'],
+      },
     })
     expect(await learn('quality')).toMatchObject({ kept: true, controls: { passed: 4, failed: [] } })
   })
@@ -573,11 +584,21 @@ it('rubricComparison decides between rubric methods on families neither one saw'
     runDir: directory(),
     baselineSurface: LONGER,
     dispatchRef: 'synthetic-reader/1',
-    methods: [rubricSearch(RIGHT), { ...rubricSearch(`${LONGER}\n${LONGER}`), name: 'said twice' }],
+    methods: [rubricSearch(RIGHT), tries('said twice', [`${LONGER}\n${LONGER}`])],
   })
   expect(units.independentUnits).toBe(30)
   expect(scores).toMatchObject([
     { name: 'rubric search', winnerSurface: RIGHT, decision: { promote: true } },
     { name: 'said twice', winnerSurface: LONGER, lift: 0, decision: { promote: false } },
   ])
+})
+
+it('tests a rubric on recorded diagnoses against the labels of their dataset', async () => {
+  const { attempts, contrasts, excluded, comparison, cases } = await compareRecorded(directory())
+  expect(contrasts.length).toBe(new Set(contrasts.map(({ family }) => family)).size)
+  expect(attempts.length).toBeGreaterThan(contrasts.length * 2)
+  expect(excluded).toEqual([])
+  expect(cases.testScenarios.length).toBe(comparison.units.independentUnits)
+  // Enough independent families for a verdict, whichever way the recorded work points.
+  expect(comparison.best.decision.sufficient).toBe(true)
 })

@@ -53,7 +53,10 @@ interface Observation {
 }
 
 /** What a reader sees: the steps called wrong and why, without the analyst's name. */
-type Diagnosis = Array<{ step: string; reason: string; confidence: number }>
+interface Diagnosis {
+  trajectory: string
+  steps: Array<{ step: string; reason: string; confidence: number }>
+}
 
 function recordedAttempts(): OutcomeAttempt<Diagnosis>[] {
   return RUNS.flatMap((file) => {
@@ -66,12 +69,16 @@ function recordedAttempts(): OutcomeAttempt<Diagnosis>[] {
         id: `${file}/${runnerId}/${caseId}/${repetition}`,
         taskId: caseId,
         family: clusterId,
-        artifact:
-          findings?.map(({ subject, claim, rationale, confidence }) => ({
-            step: subject,
-            reason: rationale ?? claim,
-            confidence,
-          })) ?? null,
+        artifact: findings
+          ? {
+              trajectory: caseId,
+              steps: findings.map(({ subject, claim, rationale, confidence }) => ({
+                step: subject,
+                reason: rationale ?? claim,
+                confidence,
+              })),
+            }
+          : null,
         outcome: score?.f1 ?? null,
         settled: error === undefined,
       }))
@@ -80,17 +87,18 @@ function recordedAttempts(): OutcomeAttempt<Diagnosis>[] {
 
 const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
 const average = (values: number[]) => (values.length ? total(values) / values.length : 0)
-const words = (work: Diagnosis) => work.map(({ reason }) => reason.split(/\s+/).length)
+const words = ({ steps }: Diagnosis) => steps.map(({ reason }) => reason.split(/\s+/).length)
 
 const CRITERIA: Record<string, (work: Diagnosis) => number> = {
   'Prefer the diagnosis that says more.': (work) => total(words(work)),
   'Prefer the diagnosis that says less.': (work) => -total(words(work)),
-  'Prefer the diagnosis that names more steps.': (work) => work.length,
-  'Prefer the diagnosis that names fewer steps.': (work) => -work.length,
+  'Prefer the diagnosis that names more steps.': ({ steps }) => steps.length,
+  'Prefer the diagnosis that names fewer steps.': ({ steps }) => -steps.length,
   'Prefer the diagnosis that explains each step at greater length.': (work) => average(words(work)),
-  'Prefer the diagnosis that is more confident.': (work) =>
-    average(work.map(({ confidence }) => confidence)),
-  'Prefer the diagnosis that names at least one step.': (work) => Math.min(1, work.length),
+  'Prefer the diagnosis that is more confident.': ({ steps }) =>
+    average(steps.map(({ confidence }) => confidence)),
+  'Prefer the diagnosis that names at least one step.': ({ steps }) =>
+    Math.min(1, steps.length),
 }
 const LONGEST = 'Prefer the diagnosis that says more.'
 
@@ -157,9 +165,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { attempts, contrasts, unusable, comparison, cases } = await compareRecorded(
     mkdtempSync(join(tmpdir(), 'recorded-rubric-')),
   )
-  const dropped = Map.groupBy(unusable, ({ stage }) => stage)
   console.log(`${attempts.length} recorded attempts, ${contrasts.length} pairs, one per task family`)
-  for (const [stage, rows] of dropped) {
+  for (const stage of new Set(unusable.map((row) => row.stage))) {
+    const rows = unusable.filter((row) => row.stage === stage)
     console.log(`  ${rows.length} unused: ${stage} (${rows.filter(({ settled }) => !settled).length} from failed runs)`)
   }
   console.log(
