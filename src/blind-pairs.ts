@@ -4,7 +4,7 @@
  * private record of what each side was. People and judges vote on the same ballot.
  */
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 import { crc32 } from 'node:zlib'
@@ -27,7 +27,8 @@ export interface BallotWork {
   file?: string
   /** Lowercase SHA-256 of the file. A work without one is listed as unavailable. */
   sha256?: string
-  /** The task or idea it belongs to, the independent unit of the comparison. */
+  /** The task or idea it belongs to, the independent unit of the comparison. Works without one
+   *  count as a single unit together. */
   family?: string
   source?: string
   /** Null: unknown. */
@@ -74,14 +75,15 @@ interface BallotArtifact {
 }
 
 interface BallotEvidence {
-  seed: string
   repeat: number
   recordedAt: string
   artifacts: BallotArtifact[]
   pairs: BallotPair[]
   readings: BallotVotes[]
   agreement: {
-    people: Pick<ContrastAgreement, 'betweenPeople' | 'withinPerson'>
+    people: Pick<ContrastAgreement, 'betweenPeople' | 'withinPerson'> & {
+      choseFirst: number | null
+    }
     /** Each judge apart: judges are compared, never pooled. */
     judges: Record<string, ContrastAgreement>
   }
@@ -89,6 +91,7 @@ interface BallotEvidence {
 
 const text = z.string().trim().min(1)
 const manifestSchema = z.object({
+  /** Private: ballot IDs are drawn from it, so whoever guesses it can tell which side is which. */
   seed: text,
   /** Share of the ready pairs asked again at the end with their sides exchanged. */
   repeat: z.number().min(0).max(1).default(0),
@@ -156,9 +159,26 @@ function maskedPng(bytes: Buffer) {
   return null
 }
 
-const FRONT_MATTER = /^---\r?\n(?:(?:[\w-]+:|[ \t]+|- ).*\r?\n)+---\r?\n/
+/**
+ * A text without the front matter it opens with, which is metadata as a PNG text chunk is. A text
+ * may open with a rule instead, so the block has to start as a header does: with a key, or with
+ * nothing but comments before one.
+ */
+function withoutFrontMatter(words: string): string {
+  const lines = words.split(/\r\n|\r|\n/)
+  const open = lines.findIndex((line) => line.trim())
+  if (lines[open]?.trimEnd() !== '---') return words
+  const close = lines.findIndex((line, at) => at > open && ['---', '...'].includes(line.trimEnd()))
+  const header = lines
+    .slice(open + 1, Math.max(close, 0))
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const first = header.find((line) => !line.startsWith('#')) ?? header[0]
+  if (!first || !/^(?:#|[^-].*?:(?:\s|$))/.test(first)) return words
+  return lines.slice(close + 1).join('\n')
+}
 
-/** The words of a text work. Front matter is metadata, as a PNG text chunk is, so it stays out. */
+/** The words of a text work. */
 function shownText(file: string, bytes: Buffer): Buffer | string {
   const form = extname(file).toLowerCase()
   if (!['.txt', '.md', '.json'].includes(form)) return 'unsupported file; capture it as a PNG'
@@ -169,7 +189,7 @@ function shownText(file: string, bytes: Buffer): Buffer | string {
   } catch {
     return `invalid ${form} file`
   }
-  if (form === '.md') words = words.replace(FRONT_MATTER, '')
+  if (form !== '.json') words = withoutFrontMatter(words)
   return words.trim() ? Buffer.from(words) : 'empty text'
 }
 
@@ -190,10 +210,12 @@ function shownCopy({ id, png, file, sha256, problem }: ManifestWork) {
   return maskedPng(bytes) ?? 'invalid or unsupported PNG'
 }
 
+const UNDECLARED = 'undeclared'
+
 /**
  * Works compared with each other, directly or through others, are one independent unit, and so are
- * works of one declared family or with the same content. An undeclared unit gets a name that says
- * nothing about its works.
+ * works of one family or with the same content. Works without a declared family are one unit too:
+ * nobody said they are independent, and an interval must not assume it.
  */
 function familyNames(works: readonly BallotArtifact[], pairs: readonly (readonly string[])[]) {
   const unit = new Map(works.map(({ id }) => [id, new Set([id])]))
@@ -203,25 +225,18 @@ function familyNames(works: readonly BallotArtifact[], pairs: readonly (readonly
   }
   const first = new Map<string, string>()
   for (const { id, family, shown } of works) {
-    for (const [kind, name] of [
-      ['family', family],
-      ['content', shown?.sha256],
-    ]) {
-      if (!name) continue
-      const key = `${kind}:${name}`
+    for (const key of [`family:${family ?? UNDECLARED}`, shown && `content:${shown.sha256}`]) {
+      if (!key) continue
       if (first.has(key)) join(first.get(key)!, id)
       else first.set(key, id)
     }
   }
   for (const [one, two] of pairs) join(one!, two!)
-  const declared = new Map(works.map(({ id, family }) => [id, family]))
-  return (id: string) => {
-    const members = [...unit.get(id)!].sort(compareCodeUnits)
-    const names = [...new Set(members.flatMap((member) => declared.get(member) ?? []))]
-    return names.length > 0
-      ? names.sort(compareCodeUnits).join(' + ')
-      : `unit-${hashCanonical(['family', ...members]).slice(7, 19)}`
-  }
+  const names = new Map(works.map(({ id, family }) => [id, family ?? UNDECLARED]))
+  return (id: string) =>
+    [...new Set([...unit.get(id)!].map((member) => names.get(member)!))]
+      .sort(compareCodeUnits)
+      .join(' + ')
 }
 
 /** One person's answers as contrasts. A pair they skipped has no outcome, which is not a loss. */
@@ -355,13 +370,19 @@ export function runBlindPairs([input, out, ...files]: string[]) {
     ),
   )
   const artifacts = [...works.values()]
-  const evidence = { seed, repeat, recordedAt, artifacts, pairs, readings, agreement }
+  const evidence = { repeat, recordedAt, artifacts, pairs, readings, agreement }
   saveJson(join(out, 'evidence.json'), evidence satisfies BallotEvidence)
 
   const unavailable = drawn.length - available.length
   console.log(
     `${available.length}/${drawn.length} pairs ready${again.length ? `, ${again.length} asked again` : ''}${unavailable ? `; read each problem in ${join(out, 'evidence.json')}` : ''}`,
   )
+  const undeclared = scenarios.filter(({ family }) => !family).length
+  if (undeclared) {
+    console.log(
+      `works without a family: ${undeclared}, counted as one observation. Add each work's family to the manifest: the ballot and its votes stay valid.`,
+    )
+  }
   console.log(describe(readings, agreement) || `No votes yet. Open ${page} to vote.`)
   return 0
 }
@@ -396,29 +417,33 @@ function agreementOf(
       })),
       lengthOf: (work) => lengths.get(work) ?? null,
     })
-  const { betweenPeople, withinPerson } = compare()
+  const { betweenPeople, withinPerson, choseFirst } = compare()
   const judges = readings.filter(({ kind }) => kind === 'judge')
   return {
-    people: { betweenPeople, withinPerson },
+    people: { betweenPeople, withinPerson, choseFirst: choseFirst.people },
     judges: Object.fromEntries(judges.map((judge) => [judge.reader, compare(judge)])),
   }
 }
 
 function describe(readings: readonly BallotVotes[], agreement: BallotEvidence['agreement']) {
   const percent = (value: number) => `${Math.round(100 * value)}%`
-  const { betweenPeople, withinPerson } = agreement.people
+  const range = ({ low, high, families }: NonNullable<ContrastAgreement['accuracy']>) =>
+    `${percent(low)} to ${percent(high)}, independent families: ${families}`
+  const { betweenPeople, withinPerson, choseFirst } = agreement.people
   return [
     ...readings.map(({ kind, reader, votes }) => `${kind} ${reader}: ${votes.length} votes`),
     betweenPeople &&
-      `people agree with each other on ${percent(betweenPeople.estimate)} of ${betweenPeople.ballots} pairs`,
+      `people agree with each other on ${percent(betweenPeople.estimate)} of ${betweenPeople.ballots} pairs (${range(betweenPeople)})`,
+    choseFirst !== null &&
+      `people take the side shown first ${percent(choseFirst)} of the time; far from 50%, habit can pass for agreement`,
     withinPerson &&
-      `a person asked again gives the same side on ${percent(withinPerson.estimate)} of ${withinPerson.ballots} pairs`,
+      `a person asked again gives the same answer on ${percent(withinPerson.estimate)} of ${withinPerson.ballots} pairs`,
     ...Object.entries(agreement.judges).flatMap(([judge, { accuracy, decisive, choseFirst }]) => [
       accuracy
-        ? `${judge} agrees with people on ${percent(accuracy.estimate)} of ${decisive} decisive choices (${percent(accuracy.low)} to ${percent(accuracy.high)}, ${accuracy.families} families)`
+        ? `${judge} agrees with people on ${percent(accuracy.estimate)} of ${decisive} decisive choices (${range(accuracy)})`
         : `${judge} shares no decisive choice with a person`,
-      choseFirst !== null &&
-        `${judge} takes the side shown first ${percent(choseFirst)} of the time`,
+      choseFirst.judge !== null &&
+        `${judge} takes the side shown first ${percent(choseFirst.judge)} of the time`,
     ]),
   ]
     .filter(Boolean)
@@ -435,9 +460,7 @@ export function contrastsFromBallot(evidencePath: string, reader: string): Contr
   const evidence = readJson(evidencePath) as BallotEvidence
   const votes = evidence.readings.find((reading) => reading.reader === reader)
   if (!votes) throw new ValidationError(`${evidencePath} holds no votes of '${reader}'`)
-  if (votes.kind !== 'human') {
-    throw new ValidationError(`'${reader}' is a judge, and a judge's vote is not an outcome`)
-  }
+  refuseJudge(votes)
   const works = new Map(evidence.artifacts.map((artifact) => [artifact.id, artifact]))
   return contrastsOf(evidence, votes, (pair, side) => {
     const { sha256, form } = works.get(pair[side])!.shown!
@@ -450,39 +473,51 @@ export function contrastsFromBallot(evidencePath: string, reader: string): Contr
   })
 }
 
-/** Votes as outcome rows. Only a pick of a side is a preference; the other picks keep their label. */
+/**
+ * One person's votes as outcome rows. The metric is `prefersA/<reader>`: everyone votes on the same
+ * ballots, so under one name a study would keep whichever person came last. Only a pick of a side
+ * is a preference; the other picks keep their label.
+ */
 export function votesToOutcomes(votes: BallotVotes, capturedAt: number): DeploymentOutcome[] {
-  const { kind, reader } = votes
+  refuseJudge(votes)
+  const { reader } = votes
   return votes.votes.map(
     ({ ballot, pick }): DeploymentOutcome => ({
       runId: ballot,
       capturedAt,
-      metrics: isSide(pick) ? { prefersA: Number(pick === 'A') } : {},
-      labels: { reader, kind, pick },
-      source: kind,
+      metrics: isSide(pick) ? { [`prefersA/${reader}`]: Number(pick === 'A') } : {},
+      labels: { reader, pick },
+      source: 'human',
     }),
   )
 }
 
+function refuseJudge({ kind, reader }: BallotVotes) {
+  if (kind !== 'human') {
+    throw new ValidationError(`'${reader}' is a judge, and a judge's vote is not an outcome`)
+  }
+}
+
 /**
  * A manifest from a `runArms` run: for every task and repetition, the work each arm submitted last
- * against the baseline's. An arm that left nothing to show keeps its pair, with the reason, so a
- * preference is never read from the attempts that happened to succeed.
+ * against the baseline's. An arm that failed or left nothing to show keeps its pair, with the
+ * reason, so a preference is never read from the attempts that happened to succeed. The manifest
+ * gets a new random seed; keep the file, since reading the votes needs the same one.
  */
 export function ballotFromRun(input: {
   runDir: string
   /** What readers are asked, for the whole run or for each task. */
   question: string | ((taskId: string) => string)
-  seed: string
   /** A new folder. It names the arms, so keep it from readers. */
   outDir: string
   /** The words or the retained picture a reader should see. */
   view: (artifact: unknown) => string | { png: string; sha256: string }
-  /** Compare the last version with this checkpoint label, such as a concept before it was built. */
+  /** Compare the last version with this checkpoint label, such as a concept before it was built.
+   *  It is shown even when the attempt failed later; `source` in the manifest says how it ended. */
   label?: string
   repeat?: number
 }): { manifestPath: string; unavailable: Array<{ cellId: string; reason: string }> } {
-  const { runDir, question, seed, view, label, repeat } = input
+  const { runDir, question, view, label, repeat } = input
   const roster = readArmRoster({ runDir })
   if (!roster) throw new ValidationError(`ballotFromRun: ${runDir} holds no runArms plan`)
   const outDir = resolve(input.outDir)
@@ -495,7 +530,12 @@ export function ballotFromRun(input: {
     const work: BallotWork = {
       id: cellId,
       family: unit,
-      source: canonicalString({ arm, ref: roster.arms[arm]!.ref, attempt: attempt?.dir ?? null }),
+      source: canonicalString({
+        arm,
+        ref: roster.arms[arm]!.ref,
+        attempt: attempt?.dir ?? null,
+        ended: attempt?.ended ?? null,
+      }),
       costUsd: null,
     }
     const missing = (reason: string): BallotWork => {
@@ -506,6 +546,10 @@ export function ballotFromRun(input: {
     if (attempt.ended === 'unsettled') {
       return missing('the latest attempt has not settled: it still runs, or its process died')
     }
+    // A draft from before a failure is not a final piece, although the arm offered it then.
+    const lost =
+      attempt.ended === 'dispatch-failed' ? attempt.error || 'it failed' : attempt.unretained
+    if (label === undefined && lost) return missing(`the attempt left no final piece: ${lost}`)
     const offered = attempt.checkpoints.filter((version) =>
       label === undefined ? version.submitted : version.label === label,
     )
@@ -513,8 +557,7 @@ export function ballotFromRun(input: {
     if (!last) {
       const nothing =
         label === undefined ? 'no work was submitted' : `nothing is labelled '${label}'`
-      const why = attempt.error ?? attempt.unretained
-      return missing(why ? `${nothing}: ${why}` : nothing)
+      return missing(lost ? `${nothing}: ${lost}` : nothing)
     }
     work.costUsd = last.spend.usd
     const shown = view(readCheckpointArtifact(attempt, last.seq))
@@ -538,7 +581,7 @@ export function ballotFromRun(input: {
       typeof question === 'string' ? question : question(taskId),
     ])
   const manifestPath = join(outDir, 'manifest.json')
-  const manifest = { seed, repeat, scenarios, pairs }
+  const manifest = { seed: randomUUID(), repeat, scenarios, pairs }
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), { flag: 'wx', mode: 0o600 })
   return { manifestPath, unavailable }
 }

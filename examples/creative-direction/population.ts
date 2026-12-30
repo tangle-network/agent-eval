@@ -116,7 +116,6 @@ for (const attempt of readAttempts({ runDir })) {
 const { manifestPath } = ballotFromRun({
   runDir,
   question: (theme) => `A line about ${theme}.\nWhich would you want to see more of?`,
-  seed: 'creative-population',
   outDir: join(root, 'works'),
   view: (work) => {
     const { works } = work as Generation

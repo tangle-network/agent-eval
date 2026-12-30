@@ -53,9 +53,10 @@ kbd{font:600 .75rem/1 ui-monospace,monospace;margin-left:8px;opacity:.6}
 #more{display:flex;gap:16px;align-items:center;width:min(100%,640px)}
 #reason,#reader{flex:1;min-width:0;min-height:44px;padding:8px 12px;background:var(--key);border:1px solid var(--line);border-radius:8px}
 #more .quiet{margin:0}
-#end{min-height:100dvh;display:grid;grid-template-columns:minmax(0,380px);place-content:center;gap:18px;padding:24px;max-width:560px;margin:0 auto}
-#end h1{text-align:left;font-size:1.75rem}
+#end,#who{min-height:100dvh;display:grid;grid-template-columns:minmax(0,380px);place-content:center;gap:18px;padding:24px;max-width:560px;margin:0 auto}
+#end h1,#who h1{text-align:left;font-size:1.75rem}
 #end p{margin:0}
+#known{display:grid;gap:8px}
 #end label{display:grid;gap:6px;font-weight:600}
 #save{min-height:52px;border-radius:8px;border:0;background:var(--ink);color:#fff;font-weight:700;padding:0 22px}
 #end .quiet{justify-self:start;margin:0;padding-inline:0}
@@ -109,7 +110,12 @@ const BODY = `
 <button id="save">Save votes</button>
 <p id="said" role="status"></p>
 <button class="quiet" id="again"></button>
-<button class="quiet" id="clear" hidden>Clear these votes for the next reader</button>
+<button class="quiet" id="other" hidden>Next reader</button>
+</section>
+<section id="who" hidden>
+<h1>Who is voting?</h1>
+<div id="known"></div>
+<button class="pick" id="new">A new reader</button>
 </section>
 <dialog id="zoom" aria-label="One work, large">
 <div id="zoombar"><strong id="side"></strong><button class="pick" id="flip">Show the other<kbd>Space</kbd></button><button class="pick" id="close">Close<kbd>Esc</kbd></button></div>
@@ -122,14 +128,20 @@ const { id, pairs } = JSON.parse(document.getElementById('pairs').textContent)
 const $ = (name) => document.getElementById(name)
 const keys = { a: 'A', b: 'B', t: 'tie', g: 'both', n: 'neither', u: 'unsure' }
 const slot = 'ballot:' + id
-let state = { at: 0, reader: '', picks: {}, reasons: {} }
-// Stored only in this browser, so a reload or a pause loses nothing.
-try { state = Object.assign(state, JSON.parse(localStorage.getItem(slot) || '{}')) } catch {}
+const fresh = () => ({ at: 0, reader: '', picks: {}, reasons: {} })
+// Everyone who voted in this browser, stored only here, so a reload or a pause loses nothing.
+let readers = []
+try {
+  readers = [].concat(JSON.parse(localStorage.getItem(slot) || '[]'))
+    .map((one) => ({ ...fresh(), ...one }))
+    .filter(({ picks, reasons }) => Object.keys({ ...picks, ...reasons }).length)
+} catch {}
+let state = fresh()
 let kept = true
 let moving = false
 let zoomed = 'A'
-const keep = () => { try { localStorage.setItem(slot, JSON.stringify(state)) } catch { kept = false } }
-const answered = () => pairs.filter(({ ballot }) => state.picks[ballot]).length
+const keep = () => { try { localStorage.setItem(slot, JSON.stringify(readers)) } catch { kept = false } }
+const answered = ({ picks } = state) => pairs.filter(({ ballot }) => picks[ballot]).length
 const current = () => pairs[state.at]
 
 function work(pane, shown, side) {
@@ -167,7 +179,7 @@ function show() {
     $('again').textContent = left ? 'Go to the first unanswered pair' : 'Look at the pairs again'
     $('said').textContent = kept ? '' : 'This browser does not keep your place. Save before you close the page.'
     $('reader').value = state.reader
-    $('clear').hidden = true
+    $('other').hidden = true
     $('reader').focus()
     return
   }
@@ -184,6 +196,13 @@ function show() {
   scrollTo(0, 0)
   const coming = pairs[state.at + 1]
   for (const side of coming ? ['A', 'B'] : []) if (coming[side].png) new Image().src = coming[side].png
+}
+
+function begin(one) {
+  state = one
+  if (!readers.includes(one)) readers.push(one)
+  $('who').hidden = true
+  show()
 }
 
 function go(at) {
@@ -239,7 +258,7 @@ function save() {
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 60000)
   $('said').textContent = 'Saved votes.json. Send that file back; this page sends nothing.'
-  $('clear').hidden = false
+  $('other').hidden = false
 }
 
 for (const button of document.querySelectorAll('[data-pick]')) button.onclick = () => vote(button.dataset.pick)
@@ -252,18 +271,20 @@ $('next').onclick = () => go(state.at + 1)
 $('finish').onclick = () => go(pairs.length)
 $('again').onclick = () => go(Math.max(0, pairs.findIndex(({ ballot }) => !state.picks[ballot])))
 $('save').onclick = save
-$('clear').onclick = () => { state = { at: 0, reader: '', picks: {}, reasons: {} }; go(0) }
+$('other').onclick = $('new').onclick = () => begin(fresh())
 $('reason').oninput = () => { state.reasons[current().ballot] = $('reason').value; keep() }
 $('reader').oninput = () => { state.reader = $('reader').value; keep() }
 
 addEventListener('keydown', (event) => {
+  // A held Enter would press the same button on pair after pair.
+  if (event.repeat && event.key === 'Enter') return event.preventDefault()
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
   if (event.target.tagName === 'INPUT') {
     if (event.key === 'Enter') event.target.id === 'reader' ? save() : event.target.blur()
     if (event.key === 'Escape') event.target.blur()
     return
   }
-  if (event.repeat || state.at >= pairs.length) return
+  if (event.repeat || $('vote').hidden) return
   const key = event.key.toLowerCase()
   const open = $('zoom').open
   if (keys[key]) vote(keys[key])
@@ -276,7 +297,19 @@ addEventListener('keydown', (event) => {
   else return
   event.preventDefault()
 })
-show()
+
+// Whoever opens the page may not be the last one who voted here, so ask before showing any pick.
+for (const one of readers) {
+  const button = document.createElement('button')
+  button.className = 'pick'
+  button.textContent = 'Continue ' + (one.reader ? 'as ' + one.reader : 'without a name') + ', ' + answered(one) + ' of ' + pairs.length + ' answered'
+  button.onclick = () => begin(one)
+  $('known').append(button)
+}
+if (readers.length) {
+  $('vote').hidden = true
+  $('who').hidden = false
+} else begin(fresh())
 `
 
 const digest = createHash('sha256').update(SCRIPT).digest('base64')

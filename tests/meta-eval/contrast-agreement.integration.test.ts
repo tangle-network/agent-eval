@@ -62,10 +62,20 @@ it('scores readings a campaign made, whose sides were drawn again', async () => 
   const left = await measure('knows', async ({ A }) =>
     A.startsWith('left') ? { pick: 'A', pA: 0.9 } : { pick: 'B', pA: 0.1 },
   )
-  expect(left).toMatchObject({ decisive: 12, agreed: 12, sameBothOrders: 1, choseFirst: 0.5 })
+  expect(left).toMatchObject({
+    decisive: 12,
+    agreed: 12,
+    sameBothOrders: 1,
+    choseFirst: { judge: 0.5 },
+  })
   expect(left.brier).toBeCloseTo(0.01)
   const first = await measure('first', async () => ({ pick: 'A', pA: 1 }))
-  expect(first).toMatchObject({ decisive: 12, agreed: 6, sameBothOrders: 0, choseFirst: 1 })
+  expect(first).toMatchObject({
+    decisive: 12,
+    agreed: 6,
+    sameBothOrders: 0,
+    choseFirst: { judge: 1 },
+  })
 })
 
 it('does not turn few, missing or constructed answers into certainty', () => {
@@ -100,9 +110,44 @@ it('does not turn few, missing or constructed answers into certainty', () => {
   expect(contrastAgreement({ contrasts: people, readings: [] })).toMatchObject({
     decisive: 0,
     accuracy: null,
-    choseFirst: null,
+    choseFirst: { judge: null, people: 3 / 5 },
     answered: { answered: 0, of: 7 },
   })
+})
+
+it('counts what a judge said in both orders, not only where it took a side', () => {
+  const result = contrastAgreement({
+    contrasts: answers('synthetic-1', ['A', 'A', 'A', 'A']),
+    readings: [0, 1, 2, 3].map((index) => ({
+      contrastId: `pair-${index}`,
+      reader: 'judge',
+      shownAsA: `left ${index}`,
+      reading: { asShown: { pick: 'A', pA: 0.9 }, swapped: { pick: 'tie' } },
+    })),
+  })
+  expect(result).toMatchObject({ decisive: 4, agreed: 2, accuracy: { estimate: 0.5 } })
+  // 0.9 in one order and the even odds of a tie in the other.
+  expect(result.brier).toBeCloseTo((0.01 + 0.25) / 2)
+})
+
+it('shows a side habit people share, and an interval on how far they agree', () => {
+  const picks: ContrastPick[] = ['A', 'A', 'A', 'A', 'A', 'A']
+  const people = [...answers('synthetic-1', picks), ...answers('__proto__', picks)]
+  // The first two pairs again with the sides exchanged: one side by habit, then a tie.
+  const again = answers('synthetic-1', ['A', 'tie']).map((contrast) => ({
+    ...contrast,
+    id: `again-${contrast.id}`,
+    A: contrast.B,
+    B: contrast.A,
+  }))
+  const result = contrastAgreement({ contrasts: [...people, ...again], readings: [] })
+  expect(result).toMatchObject({
+    betweenPeople: { estimate: 1, high: 1, families: 6, ballots: 6, readers: 2 },
+    choseFirst: { judge: null, people: 1 },
+    withinPerson: { estimate: 0, ballots: 2 },
+  })
+  expect(result.betweenPeople!.low).toBeLessThan(0.7)
+  expect(Object.keys(result.byReader)).toEqual(['synthetic-1', '__proto__'])
 })
 
 it('compares three people by couples and one judge at a time', () => {
@@ -112,8 +157,9 @@ it('compares three people by couples and one judge at a time', () => {
     ...answers('synthetic-3', ['B', 'tie']),
   ]
   // The first pair has one agreeing couple of three, the second none of one.
-  expect(contrastAgreement({ contrasts, readings: [] }).betweenPeople).toEqual({
+  expect(contrastAgreement({ contrasts, readings: [] }).betweenPeople).toMatchObject({
     estimate: 1 / 6,
+    families: 2,
     ballots: 2,
     readers: 3,
   })

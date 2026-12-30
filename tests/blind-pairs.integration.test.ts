@@ -11,10 +11,12 @@ import { type DispatchContext, runArms, type Scenario } from '../src/campaign'
 import {
   type BallotVotes,
   ballotFromRun,
+  calibrationCurve,
   contrastsFromBallot,
   FileSystemOutcomeStore,
   votesToOutcomes,
 } from '../src/meta-eval'
+import { InMemoryTraceStore } from '../src/trace'
 
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
 
@@ -53,7 +55,8 @@ function workspace() {
       spawnSync(
         process.execPath,
         ['--import', 'tsx', 'src/cli.ts', 'blind-pairs', manifest, join(root, out), ...votes],
-        { encoding: 'utf8' },
+        // A command that never ends has to fail its test, not hold the run.
+        { encoding: 'utf8', timeout: 30_000, killSignal: 'SIGKILL' },
       ),
     /** Synthetic votes: a rule stands in for a reader. No person made these choices. */
     vote(evidence: string, kind: 'human' | 'judge', reader: string, rule: Rule) {
@@ -64,6 +67,13 @@ function workspace() {
   }
 }
 type Rule = (pair: { A: string; B: string }) => { pick: 'A' | 'B' | 'tie'; pA?: number }
+
+/** A text work of a manifest. */
+function written(root: string, name: string, words: string, family?: string) {
+  const file = join(root, name)
+  writeFileSync(file, words)
+  return { id: name, file, sha256: sha256(words), family }
+}
 
 /** Eight briefs with two texts each. The longer text is zeta's in half of them. */
 function essays(root: string) {
@@ -117,6 +127,7 @@ it('masks pictures, keeps unavailable work listed and refuses votes on another b
   expect(first.status, first.stderr || first.stdout).toBe(0)
   expect(first.stdout).toContain('No votes yet')
   const report = read('first/evidence.json')
+  expect(JSON.stringify(report)).not.toContain('sealed')
   expect(report.artifacts.map((a: any) => a.problem)).toEqual([
     null,
     null,
@@ -153,8 +164,14 @@ it('masks pictures, keeps unavailable work listed and refuses votes on another b
   expect(run(input, 'alone', judge).status).toBe(0)
   // A judge alone shows its habits, never an agreement with people who did not vote.
   expect(read('alone/evidence.json').agreement).toMatchObject({
-    people: { betweenPeople: null, withinPerson: null },
-    judges: { 'synthetic-judge': { decisive: 0, accuracy: null, choseFirst: 2 / 3 } },
+    people: { betweenPeople: null, withinPerson: null, choseFirst: null },
+    judges: {
+      'synthetic-judge': {
+        decisive: 0,
+        accuracy: null,
+        choseFirst: { judge: 2 / 3, people: null },
+      },
+    },
   })
   const human = votes('human', ['A', 'A', 'tie'])
   expect(run(input, 'both', human, judge).status).toBe(0)
@@ -177,14 +194,12 @@ it('masks pictures, keeps unavailable work listed and refuses votes on another b
 
 it('counts the same work under two names as one family', () => {
   const at = workspace()
-  const scenarios = ['north', 'south', 'north', 'south'].map((text, index) => {
-    const file = join(at.root, `${index}.txt`)
-    writeFileSync(file, text)
-    return { id: `work-${index}`, file, sha256: sha256(text), family: index < 2 ? 'one' : 'two' }
-  })
+  const scenarios = ['north', 'south', 'north', 'south'].map((words, index) =>
+    written(at.root, `${index}.txt`, words, index < 2 ? 'one' : 'two'),
+  )
   const pairs = [
-    ['work-0', 'work-1'],
-    ['work-2', 'work-3'],
+    ['0.txt', '1.txt'],
+    ['2.txt', '3.txt'],
   ]
   const input = at.save('manifest.json', { seed: 'copies', scenarios, pairs })
   expect(at.run(input, 'open').status).toBe(0)
@@ -197,7 +212,124 @@ it('counts the same work under two names as one family', () => {
   ])
 })
 
-it('keeps every reader apart and reads a judge against how far people agree', async () => {
+it('leaves every form of front matter out and keeps a text that opens with a rule', () => {
+  const at = workspace()
+  const author = 'author: hidden-author'
+  const headed = [
+    `---\ntitle: tides\n\n${author}\n---\nBody`,
+    '---\n# written by hidden-author\n---\nBody',
+    `---\n# generated\n\n${author}\n---\nBody`,
+    '---\n"author": hidden-author\n---\nBody',
+    '---\nwritten by: hidden-author\n---\nBody',
+    '---\n  author: hidden-author\n---\nBody',
+    `---  \n${author}\n---\t\nBody`,
+    `---\n${author}\n...\nBody`,
+    `\n \n---\n${author}\n---\nBody`,
+    `---\r\n${author}\r\n\r\nmodel: hidden-author\r\n---\r\nBody`,
+  ]
+  const kept = [
+    '---\nThe tide turns again.\n---\nBody',
+    '---\n# The ferry\n\nIt leaves at six.\n\n---\nBody',
+    '---\n\nNobody waits.',
+    'Body\n---\nnote: this is the end\n---\n',
+  ]
+  // The same bytes as .txt, the form `ballotFromRun` writes.
+  const scenarios = ['md', 'txt'].flatMap((form) => [
+    ...headed.map((words, index) => written(at.root, `headed-${index}.${form}`, words)),
+    ...kept.map((words, index) => written(at.root, `kept-${index}.${form}`, words)),
+    written(at.root, `bare.${form}`, `---\n${author}\n---`),
+  ])
+  const other = written(at.root, 'other.txt', 'Another text')
+  const input = at.save('manifest.json', {
+    seed: 'headers',
+    scenarios: [...scenarios, other],
+    pairs: scenarios.map(({ id }) => [id, other.id]),
+  })
+  const { status, stderr } = at.run(input, 'open')
+  expect(status, stderr).toBe(0)
+  const { pairs, artifacts } = at.read('open/evidence.json')
+  const seen = pairs
+    .filter(({ ready }: any) => ready)
+    .map(({ ballot, A, B }: any) => {
+      const [id, side] = A === other.id ? [B, 'B'] : [A, 'A']
+      return [id, readFileSync(join(at.root, 'open/review', `${ballot}-${side}.txt`), 'utf8')]
+    })
+  expect(Object.fromEntries(seen)).toEqual(
+    Object.fromEntries(
+      ['md', 'txt'].flatMap((form) => [
+        ...headed.map((_, index) => [`headed-${index}.${form}`, 'Body']),
+        ...kept.map((words, index) => [`kept-${index}.${form}`, words]),
+      ]),
+    ),
+  )
+  // A header without a line after it is all there is, so there is nothing to show.
+  expect(artifacts.filter(({ problem }: any) => problem)).toMatchObject([
+    { id: 'bare.md', problem: 'empty text' },
+    { id: 'bare.txt', problem: 'empty text' },
+  ])
+})
+
+it('reads a header with a long nested list without delay', () => {
+  const at = workspace()
+  const list = '    - a source\n'.repeat(40)
+  const scenarios = [
+    written(at.root, 'long.md', `---\nreferences:\n${list}\nauthor: hidden-author\n---\nBody`),
+    written(at.root, 'other.md', 'Another text'),
+  ]
+  const input = at.save('manifest.json', {
+    seed: 'long',
+    scenarios,
+    pairs: [['long.md', 'other.md']],
+  })
+  expect(at.run(input, 'open').status, 'the command ran out of time').toBe(0)
+  expect(readFileSync(join(at.root, 'open/review/index.html'), 'utf8')).not.toContain('hidden-')
+})
+
+it('counts works without a family as one observation and says so', () => {
+  const at = workspace()
+  const manifest = (family: (brief: number) => string | undefined) => ({
+    seed: 'families',
+    scenarios: Array.from({ length: 12 }, (_, index) =>
+      written(
+        at.root,
+        `${index % 2 ? 'right' : 'left'}-${index >> 1}.txt`,
+        `Text ${index}`,
+        family(index >> 1),
+      ),
+    ),
+    pairs: Array.from({ length: 6 }, (_, brief) => [`left-${brief}.txt`, `right-${brief}.txt`]),
+  })
+  const input = at.save(
+    'manifest.json',
+    manifest(() => undefined),
+  )
+  const opened = at.run(input, 'open')
+  expect(opened.status, opened.stderr).toBe(0)
+  const left = prefers((id) => id.startsWith('left'))
+  const votes = [
+    at.vote('open/evidence.json', 'human', 'synthetic-1', left),
+    at.vote('open/evidence.json', 'human', 'synthetic-2', left),
+    at.vote('open/evidence.json', 'judge', 'synthetic-judge', left),
+  ]
+  expect(at.run(input, 'read', ...votes).status).toBe(0)
+  const { people, judges } = at.read('read/evidence.json').agreement
+  expect(judges['synthetic-judge'].accuracy).toMatchObject({ estimate: 1, high: 1, families: 1 })
+  expect(judges['synthetic-judge'].accuracy.low).toBeLessThan(0.3)
+  expect(people.betweenPeople).toMatchObject({ estimate: 1, families: 1, ballots: 6 })
+  expect(opened.stdout).toContain('works without a family: 12, counted as one observation')
+
+  // Declaring families afterwards keeps the ballot, so no vote is lost.
+  at.save(
+    'manifest.json',
+    manifest((brief) => `brief-${brief}`),
+  )
+  const declared = at.run(input, 'declared', ...votes)
+  expect(declared.status, declared.stderr).toBe(0)
+  expect(declared.stdout).not.toContain('without a family')
+  expect(at.read('declared/evidence.json').agreement.people.betweenPeople.families).toBe(6)
+})
+
+it('keeps every reader apart and reads a judge against how far people agree', () => {
   const at = workspace()
   const input = at.save('manifest.json', essays(at.root))
   expect(at.run(input, 'open').status).toBe(0)
@@ -235,10 +367,12 @@ it('keeps every reader apart and reads a judge against how far people agree', as
   expect(replay.status, replay.stderr).toBe(0)
   expect(replay.stdout).toContain('people agree with each other on 75% of 8 pairs')
   const { agreement, pairs } = at.read('replay/evidence.json')
-  expect(agreement.people).toEqual({
-    betweenPeople: { estimate: 0.75, ballots: 8, readers: 2 },
+  expect(agreement.people).toMatchObject({
+    betweenPeople: { estimate: 0.75, families: 8, ballots: 8, readers: 2 },
     withinPerson: { estimate: 1, ballots: 8 },
   })
+  expect(agreement.people.betweenPeople.low).toBeLessThan(0.75)
+  expect(replay.stdout).toMatch(/people take the side shown first \d+% of the time/)
   expect(agreement.judges['synthetic-judge']).toMatchObject({
     decisive: 16,
     agreed: 14,
@@ -251,7 +385,7 @@ it('keeps every reader apart and reads a judge against how far people agree', as
   })
   expect(agreement.judges['synthetic-judge'].brier).toBeCloseTo((14 * 0.04 + 2 * 0.64) / 16)
   expect(agreement.judges['always-first']).toMatchObject({
-    choseFirst: 1,
+    choseFirst: { judge: 1, people: agreement.people.choseFirst },
     sameBothOrders: 0,
     brier: null,
   })
@@ -260,20 +394,6 @@ it('keeps every reader apart and reads a judge against how far people agree', as
     accuracy: { estimate: 0.5 },
     sameBothOrders: 1,
   })
-
-  const store = new FileSystemOutcomeStore({ dir: join(at.root, 'outcomes') })
-  for (const file of files.slice(0, 3)) {
-    const votes = JSON.parse(readFileSync(file, 'utf8')) as BallotVotes
-    for (const outcome of votesToOutcomes(votes, 1_790_000_000_000)) await store.append(outcome)
-  }
-  const rows = await store.list({ label: { key: 'reader', value: 'synthetic-person-2' } })
-  expect(rows).toHaveLength(12)
-  expect(rows.every(({ source, runId }) => source === 'human' && runId.length === 64)).toBe(true)
-  const [tie] = votesToOutcomes(
-    { kind: 'human', reader: 'synthetic', votes: [{ ballot: 'b', pick: 'tie' }] },
-    0,
-  )
-  expect(tie).toMatchObject({ metrics: {}, labels: { pick: 'tie' } })
 
   const evidence = join(at.root, 'replay/evidence.json')
   const contrasts = contrastsFromBallot(evidence, 'synthetic-person-2')
@@ -286,6 +406,48 @@ it('keeps every reader apart and reads a judge against how far people agree', as
   expect(contrasts[0]!.A).toMatch(/^Draft for a sailor/)
   expect(() => contrastsFromBallot(evidence, 'synthetic-judge')).toThrow(/not an outcome/)
   expect(() => contrastsFromBallot(evidence, 'nobody')).toThrow(/no votes/)
+})
+
+it('gives a study of outcomes one named person and never a judge', async () => {
+  const at = workspace()
+  const input = at.save('manifest.json', { ...essays(at.root), repeat: 0 })
+  expect(at.run(input, 'open').status).toBe(0)
+  const store = new FileSystemOutcomeStore({ dir: join(at.root, 'outcomes') })
+  const traces = new InMemoryTraceStore()
+  for (const { ballot } of at.read('open/review/ballot.json')) {
+    await traces.appendRun({ runId: ballot, scenarioId: 'pair', startedAt: 0, status: 'completed' })
+  }
+  // Two synthetic readers who disagree on every pair, and a judge.
+  const [first, second, judge] = (
+    [
+      ['human', 'synthetic-1', 'A'],
+      ['human', 'synthetic-2', 'B'],
+      ['judge', 'synthetic-judge', 'B'],
+    ] as const
+  ).map(([kind, reader, pick]): BallotVotes => {
+    const file = at.vote('open/evidence.json', kind, reader, () => ({ pick }))
+    return JSON.parse(readFileSync(file, 'utf8'))
+  })
+  for (const outcome of [first!, second!].flatMap((votes) => votesToOutcomes(votes, 1))) {
+    await store.append(outcome)
+  }
+  const preferred = async (metric: string) => {
+    const scorer = { id: 'score', extract: async () => 0.5 }
+    const range = { lo: 0, hi: 1 }
+    const report = await calibrationCurve(traces, store, scorer, metric, { range })
+    return report && { n: report.n, prefersA: report.bins[0]!.outcomeMean }
+  }
+  expect({
+    first: await preferred('prefersA/synthetic-1'),
+    second: await preferred('prefersA/synthetic-2'),
+    unnamed: await preferred('prefersA'),
+  }).toEqual({ first: { n: 8, prefersA: 1 }, second: { n: 8, prefersA: 0 }, unnamed: null })
+  expect(() => votesToOutcomes(judge!, 1)).toThrow(/not an outcome/)
+  const [tie] = votesToOutcomes(
+    { kind: 'human', reader: 'synthetic', votes: [{ ballot: 'b', pick: 'tie' }] },
+    0,
+  )
+  expect(tie).toMatchObject({ metrics: {}, labels: { reader: 'synthetic', pick: 'tie' } })
 })
 
 it('takes a person through the page by keyboard and replays the file it saves', async (test) => {
@@ -324,7 +486,12 @@ it('takes a person through the page by keyboard and replays the file it saves', 
   await place('2 of 4')
   await page.keyboard.press('t')
   await place('3 of 4')
+  // Whoever opens the page next is asked who they are before any pick shows.
   await page.reload()
+  await place('Who is voting?')
+  expect(await page.locator('#vote').isVisible()).toBe(false)
+  await page.keyboard.press('a')
+  await page.getByText('Continue without a name, 2 of 4 answered').click()
   await place('3 of 4')
   // Look at one work large, exchange it for the other, and vote from there.
   await page.keyboard.press('z')
@@ -339,11 +506,23 @@ it('takes a person through the page by keyboard and replays the file it saves', 
   await page.keyboard.press('Enter')
   const votes = join(at.root, 'votes.json')
   await (await saved).saveAs(votes)
-  // A second person at the same computer starts from nothing.
-  await page.getByText('Clear these votes for the next reader').click()
+  // A second person at the same computer starts from nothing, now or after a reload.
+  await page.getByText('Next reader', { exact: true }).click()
   await place('1 of 4')
-  expect(await page.locator('[aria-pressed=true]').count()).toBe(0)
+  await page.reload()
+  await page.getByText('Continue as synthetic-keyboard, 3 of 4 answered').waitFor()
+  await page.getByText('A new reader', { exact: true }).click()
+  await place('1 of 4')
+  const pressed = page.locator('[aria-pressed=true]')
+  expect(await pressed.count()).toBe(0)
   expect(await page.locator('#reason').inputValue()).toBe('')
+  // Enter held on a button answers one pair, not every pair that follows.
+  await page.locator('[data-pick=A]').focus()
+  await page.keyboard.down('Enter')
+  await place('2 of 4')
+  await page.keyboard.down('Enter')
+  expect(await pressed.count()).toBe(0)
+  await page.keyboard.up('Enter')
   expect(await page.evaluate('window.taken')).toBeUndefined()
   expect({ outside, problems }).toEqual({ outside: [], problems: [] })
 
@@ -363,18 +542,24 @@ it('takes a person through the page by keyboard and replays the file it saves', 
   ])
 })
 
-it('makes a ballot of the work each arm left, with the reason where it left none', async () => {
-  const at = workspace()
-  const runDir = join(at.root, 'run')
+/** Three synthetic arms on three briefs. The broken one leaves a draft, then fails. */
+async function studio(root: string) {
+  const runDir = join(root, 'run')
   interface Brief extends Scenario {
     about: string
   }
-  const maker = (direction: string) => async (task: Brief, ctx: DispatchContext) => {
+  const drafts = async ({ about }: Brief, ctx: DispatchContext, direction: string) => {
     await ctx.checkpoint!(
-      { text: `Idea on ${task.about}${direction}` },
+      { text: `Idea on ${about}${direction}` },
       { label: 'concept', submitted: false },
     )
-    return { text: `Finished piece on ${task.about}${direction}` }
+    await ctx.checkpoint!({ text: `Rough draft on ${about}${direction}` }, { label: 'first build' })
+  }
+  const maker = (direction: string) => async (task: Brief, ctx: DispatchContext) => {
+    await drafts(task, ctx, direction)
+    // A maker that signs its work the way a page generator does.
+    const header = '---\n\nauthor: synthetic-maker\n---\n'
+    return { text: `${header}Finished piece on ${task.about}${direction}` }
   }
   const tasks = ['tides', 'bread', 'glass'].map((about) => ({ id: about, kind: 'brief', about }))
   await runArms({
@@ -387,25 +572,28 @@ it('makes a ballot of the work each arm left, with the reason where it left none
       directed: { ref: 'synthetic-directed@1', run: maker(', from the side.') },
       broken: {
         ref: 'synthetic-broken@1',
-        run: async () => {
+        run: async (task, ctx) => {
+          await drafts(task, ctx, ', in a hurry.')
           throw new Error('the studio burned down')
         },
       },
     },
   })
-  const view = (work: unknown) => (work as { text: string }).text
+  return { runDir, view: (work: unknown) => (work as { text: string }).text }
+}
+
+it('makes a ballot of the work each arm left, with the reason where it left none', async () => {
+  const at = workspace()
+  const run = await studio(at.root)
   const final = ballotFromRun({
-    runDir,
+    ...run,
     question: (taskId) => `Which says more about ${taskId}?`,
-    seed: 'synthetic',
     outDir: join(at.root, 'final'),
-    view,
   })
-  expect(final.unavailable).toHaveLength(3)
-  expect(final.unavailable[0]!.reason).toContain('the studio burned down')
   const opened = at.run(final.manifestPath, 'ballot')
   expect(opened.status, opened.stderr).toBe(0)
   expect(opened.stdout).toContain('3/6 pairs ready')
+  expect(final.unavailable).toHaveLength(3)
   const { artifacts, pairs } = at.read('ballot/evidence.json')
   expect(artifacts.filter(({ problem }: any) => problem?.includes('burned down'))).toHaveLength(3)
   expect(new Set(pairs.map(({ family }: any) => family))).toEqual(
@@ -413,17 +601,58 @@ it('makes a ballot of the work each arm left, with the reason where it left none
   )
   for (const file of readdirSync(join(at.root, 'ballot/review'))) {
     const shown = readFileSync(join(at.root, 'ballot/review', file), 'utf8')
-    expect(shown).not.toMatch(/alone|directed|broken|burned|synthetic|Idea on/)
+    expect(shown).not.toMatch(/alone|directed|broken|burned|synthetic|Idea on|Rough draft/)
   }
   const ideas = ballotFromRun({
-    runDir,
+    ...run,
     question: 'Which idea would you build?',
-    seed: 'synthetic',
     outDir: join(at.root, 'ideas'),
-    view,
     label: 'concept',
   })
   expect(at.run(ideas.manifestPath, 'idea-ballot').status).toBe(0)
   const [idea] = at.read('idea-ballot/review/ballot.json')
   expect(readFileSync(join(at.root, 'idea-ballot/review', idea.A), 'utf8')).toMatch(/^Idea on/)
+})
+
+it('never shows the draft of a failed arm as its final piece', async () => {
+  const at = workspace()
+  const run = await studio(at.root)
+  const final = ballotFromRun({ ...run, question: 'Which?', outDir: join(at.root, 'final') })
+  expect(final.unavailable.map(({ reason }) => reason)).toEqual(
+    Array(3).fill(expect.stringMatching(/left no final piece: .*the studio burned down/)),
+  )
+  // Asked for by name the draft is shown, and the private record says how its attempt ended.
+  const draft = ballotFromRun({
+    ...run,
+    question: 'Which draft?',
+    outDir: join(at.root, 'draft'),
+    label: 'first build',
+  })
+  expect(draft.unavailable).toEqual([])
+  const opened = at.run(draft.manifestPath, 'ballot')
+  expect(opened.status, opened.stderr).toBe(0)
+  const ended = at
+    .read('ballot/evidence.json')
+    .artifacts.map(({ source }: any) => JSON.parse(source))
+    .map(({ arm, ended }: any) => `${arm} ${ended}`)
+  expect(new Set(ended)).toEqual(
+    new Set(['alone finished', 'directed finished', 'broken dispatch-failed']),
+  )
+})
+
+it('draws a new private seed for every ballot of a run', async () => {
+  const at = workspace()
+  const run = await studio(at.root)
+  const seeds = ['one', 'two'].map((name) => {
+    const outDir = join(at.root, name)
+    const { manifestPath } = ballotFromRun({ ...run, question: 'Which?', outDir })
+    return JSON.parse(readFileSync(manifestPath, 'utf8')).seed
+  })
+  expect(typeof seeds[0], 'a seed is drawn').toBe('string')
+  expect(seeds[0].length).toBeGreaterThan(30)
+  expect(seeds[0]).not.toBe(seeds[1])
+  expect(at.run(join(at.root, 'one/manifest.json'), 'ballot').status).toBe(0)
+  for (const file of ['evidence.json', 'review/index.html', 'review/ballot.json']) {
+    expect(readFileSync(join(at.root, 'ballot', file), 'utf8')).not.toContain(seeds[0])
+  }
 })

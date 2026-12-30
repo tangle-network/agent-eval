@@ -19,29 +19,40 @@ import {
   statedProbability,
 } from './contrasts'
 
+interface Interval {
+  estimate: number
+  low: number
+  high: number
+  /** The independent units it resamples. */
+  families: number
+}
+
 export interface ContrastAgreement {
   /** One per person and pair where both the person and the judge took a side. */
   decisive: number
-  /** A judge whose pick changed with the order agrees by half. */
+  /** The share of the judge's votes on the pair that match, so a judge that took the person's side
+   *  in one order only agrees by half, whatever it said in the other. */
   agreed: number
   /**
    * `agreed / decisive`, or null when nothing is decisive. The interval resamples families and is
    * never narrower than that many independent answers allow, so five of five is not certainty.
    */
-  accuracy: { estimate: number; low: number; high: number; families: number } | null
+  accuracy: Interval | null
   /** How often the judge took a side on a pair a person answered. An unread pair is no answer. */
   answered: { answered: number; of: number }
   /** Share of the pairs read in both orders that got the same pick. Null when none was. */
   sameBothOrders: number | null
-  /** Share of the judge's sides that took the work shown first; 0.5 is no position habit. */
-  choseFirst: number | null
+  /** Share of the sides taken for the work shown first; 0.5 is no position habit. People with the
+   *  same habit agree with each other without having the same taste. */
+  choseFirst: { judge: number | null; people: number | null }
   /** Share of the sides taken for the longer work. The judge's is read against the people's. */
   choseLonger: { judge: number | null; people: number | null }
-  /** Mean squared error of the stated probabilities. Null unless every side came with one. */
+  /** Mean squared error of the stated probabilities, 0.5 where the judge took no side. Null unless
+   *  every side came with one. */
   brier: number | null
   /** Agreement between people on the same pairs. The bar for a judge is this, not 1. */
-  betweenPeople: { estimate: number; ballots: number; readers: number } | null
-  /** The same person asked about a pair again. */
+  betweenPeople: (Interval & { ballots: number; readers: number }) | null
+  /** How often a person asked about a pair again gave the same answer, a tie included. */
   withinPerson: { estimate: number; ballots: number } | null
   /** The judge against each person. */
   byReader: Record<string, { decisive: number; agreed: number }>
@@ -56,15 +67,16 @@ interface Pair {
   family: string
   /** Sign of length(A) - length(B); 0 when equal or unknown. */
   longer: number
-  /** Picks of each person in the order given; the first is the answer, the others re-asks. */
-  people: Map<string, ContrastPick[]>
+  /** Votes of each person in the order given; the first is the answer, the others re-asks. */
+  people: Map<string, Vote[]>
   votes: Vote[]
 }
 
 /**
  * Compare one judge's readings with outcomes people gave. Pass the contrasts of several people
- * together, and no readings to see only how the people agree. Constructed contrasts are left out:
- * agreement with an answer you built says nothing about people.
+ * together, and no readings to see only how the people agree. The `A` of a contrast is the work its
+ * person saw first. Constructed contrasts are left out: agreement with an answer you built says
+ * nothing about people.
  */
 export function contrastAgreement<T>(input: {
   contrasts: readonly Contrast<T>[]
@@ -120,7 +132,7 @@ export function contrastAgreement<T>(input: {
     shown.set(id, { pair, a, b, flip })
     if (outcome === null) continue
     const answers = pair.people.get(authority.id) ?? []
-    answers.push(flip ? otherSide(outcome) : outcome)
+    answers.push(framed({ pick: outcome }, 'A', flip))
     pair.people.set(authority.id, answers)
   }
 
@@ -142,43 +154,34 @@ export function contrastAgreement<T>(input: {
       throw new ValidationError(`contrastAgreement: '${contrastId}' does not hold the work read`)
     }
     const flip = digest === target.a ? target.flip : !target.flip
-    const add = (vote: ContrastVote, first: 'A' | 'B') =>
-      target.pair.votes.push(
-        flip
-          ? {
-              pick: otherSide(vote.pick),
-              ...(vote.pA === undefined ? {} : { pA: 1 - vote.pA }),
-              first: first === 'A' ? 'B' : 'A',
-            }
-          : { ...vote, first },
-      )
-    add(reading.asShown, 'A')
-    if (reading.swapped) add(reading.swapped, 'B')
+    target.pair.votes.push(framed(reading.asShown, 'A', flip))
+    if (reading.swapped) target.pair.votes.push(framed(reading.swapped, 'B', flip))
   }
 
-  const byReader: ContrastAgreement['byReader'] = {}
+  const byReader = new Map<string, { decisive: number; agreed: number }>()
   const observations: Array<{ cluster: string; value: number }> = []
   // Squared error of each answer's stated probabilities; null when a side came without one.
   const errors: Array<number | null> = []
   let answered = 0
   let of = 0
   for (const { family, people, votes } of pairs.values()) {
-    const sides = votes.filter(({ pick }) => isSide(pick))
+    const tookSide = votes.some(({ pick }) => isSide(pick))
+    const stated = votes.every(({ pick, pA }) => !isSide(pick) || pA !== undefined)
     for (const [person, [answer]] of people) {
-      byReader[person] ??= { decisive: 0, agreed: 0 }
+      const against = byReader.get(person) ?? { decisive: 0, agreed: 0 }
+      byReader.set(person, against)
       of += 1
-      if (sides.length > 0) answered += 1
-      if (!isSide(answer!) || sides.length === 0) continue
-      const value = share(sides, ({ pick }) => pick === answer)!
+      if (tookSide) answered += 1
+      if (!isSide(answer!.pick) || !tookSide) continue
+      const value = share(votes, ({ pick }) => pick === answer!.pick)!
       observations.push({ cluster: family, value })
-      byReader[person].decisive += 1
-      byReader[person].agreed += value
-      const stated = sides.every(({ pA }) => pA !== undefined)
-      const right = answer === 'A' ? 1 : 0
+      against.decisive += 1
+      against.agreed += value
+      const right = answer!.pick === 'A' ? 1 : 0
       errors.push(
         stated
           ? brierScore(
-              sides.map((vote) => ({ evalScore: statedProbability(vote), outcome: right })),
+              votes.map((vote) => ({ evalScore: statedProbability(vote), outcome: right })),
             )
           : null,
       )
@@ -186,7 +189,11 @@ export function contrastAgreement<T>(input: {
   }
 
   const all = [...pairs.values()]
-  const sides = all.flatMap(({ votes }) => votes.filter(({ pick }) => isSide(pick)))
+  const tookFirst = (votes: Vote[]) =>
+    share(
+      votes.filter(({ pick }) => isSide(pick)),
+      ({ pick, first }) => pick === first,
+    )
   const bothOrders = all.filter(({ votes }) => new Set(votes.map(({ first }) => first)).size === 2)
   const uneven = all.filter(({ longer }) => longer !== 0)
   const tookLonger = (picks: (pair: Pair) => ContrastPick[]) =>
@@ -200,11 +207,19 @@ export function contrastAgreement<T>(input: {
     )
   // Two people agree on a pair by the same rule as a judge does: only where both took a side.
   const sidesOf = ({ people }: Pair) =>
-    [...people].flatMap(([person, [answer]]) => (isSide(answer!) ? [{ person, answer }] : []))
-  const shared = all.map(sidesOf).filter((answers) => answers.length > 1)
+    [...people].flatMap(([person, [answer]]) =>
+      isSide(answer!.pick) ? [{ person, pick: answer!.pick }] : [],
+    )
+  const shared = all
+    .map((pair) => ({ family: pair.family, answers: sidesOf(pair) }))
+    .filter(({ answers }) => answers.length > 1)
+  const between = interval(
+    shared.map(({ family, answers }) => ({ cluster: family, value: agreementWithin(answers) })),
+    confidence,
+  )
   const asked = all.flatMap(({ people }) =>
     [...people.values()].flatMap(([answer, ...again]) =>
-      isSide(answer!) ? again.filter(isSide).map((pick) => pick === answer) : [],
+      again.map(({ pick }) => pick === answer!.pick),
     ),
   )
   return {
@@ -213,23 +228,34 @@ export function contrastAgreement<T>(input: {
     accuracy: interval(observations, confidence),
     answered: { answered, of },
     sameBothOrders: share(bothOrders, ({ votes }) => votes.every((v) => v.pick === votes[0]!.pick)),
-    choseFirst: share(sides, ({ pick, first }) => pick === first),
+    choseFirst: {
+      judge: tookFirst(all.flatMap(({ votes }) => votes)),
+      people: tookFirst(all.flatMap(({ people }) => [...people.values()].flat())),
+    },
     choseLonger: {
       judge: tookLonger(({ votes }) => votes.map(({ pick }) => pick)),
-      people: tookLonger(({ people }) => [...people.values()].map(([answer]) => answer!)),
+      people: tookLonger(({ people }) => [...people.values()].map(([answer]) => answer!.pick)),
     },
     brier: meanOf(errors),
-    betweenPeople:
-      shared.length === 0
-        ? null
-        : {
-            estimate: meanOf(shared.map(agreementWithin))!,
-            ballots: shared.length,
-            readers: new Set(shared.flat().map(({ person }) => person)).size,
-          },
+    betweenPeople: between && {
+      ...between,
+      ballots: shared.length,
+      readers: new Set(shared.flatMap(({ answers }) => answers.map(({ person }) => person))).size,
+    },
     withinPerson:
       asked.length === 0 ? null : { estimate: share(asked, Boolean)!, ballots: asked.length },
-    byReader,
+    // Built from entries, so a reader may have any name, `__proto__` included.
+    byReader: Object.fromEntries(byReader),
+  }
+}
+
+/** A vote in the frame of its pair, whose A is the other work when `flip` is set. */
+function framed({ pick, pA }: ContrastVote, first: 'A' | 'B', flip: boolean): Vote {
+  if (!flip) return { pick, pA, first }
+  return {
+    pick: otherSide(pick),
+    pA: pA === undefined ? undefined : 1 - pA,
+    first: first === 'A' ? 'B' : 'A',
   }
 }
 
@@ -248,9 +274,9 @@ function meanOf(values: readonly (number | null)[]): number | null {
 }
 
 /** Share of the pairs of people who gave the same answer. */
-function agreementWithin(answers: readonly { answer?: ContrastPick }[]): number {
+function agreementWithin(answers: readonly { pick: ContrastPick }[]): number {
   const couples = answers.flatMap((one, index) =>
-    answers.slice(index + 1).map((other) => one.answer === other.answer),
+    answers.slice(index + 1).map((other) => one.pick === other.pick),
   )
   return share(couples, Boolean)!
 }
@@ -258,7 +284,7 @@ function agreementWithin(answers: readonly { answer?: ContrastPick }[]): number 
 function interval(
   observations: readonly { cluster: string; value: number }[],
   confidence: number,
-): ContrastAgreement['accuracy'] {
+): Interval | null {
   if (observations.length === 0) return null
   const { mean, low, high, clusters } = clusterBootstrapMean(observations, { confidence })
   // Resampling families that all agree returns a range of no width. The Wilson range for as many

@@ -13,7 +13,7 @@ The first command writes `first/review/index.html`. Open it, vote and save. Run 
 
 ```json
 {
-  "seed": "private-draw-1",
+  "seed": "<output of uuidgen>",
   "repeat": 0.25,
   "scenarios": [
     {"id":"first", "png":"one.png", "sha256":"<64 hex digits>", "family":"pickup", "source":"revision 1"},
@@ -23,25 +23,26 @@ The first command writes `first/review/index.html`. Open it, vote and save. Run 
 }
 ```
 
+- `seed` is private and random, such as the output of `uuidgen`. Ballot IDs are drawn from it, so a reader who guesses it can tell which side is which. It is stored in the manifest and nowhere else: keep that file, since the second command needs the same seed.
 - A work is a `png` or a `file` ending in .txt, .md or .json. Capture HTML as a PNG. Paths are relative to the working directory, and digests are the original files' lowercase SHA-256 values.
-- `family` names the task or idea a work belongs to. Families are what you have many of: ten pairs on one brief are one observation. Works compared with each other are joined into one family even when you declare none.
+- `family` names the task or idea a work belongs to. Families are what you have many of: ten pairs on one brief are one observation. Works compared with each other are joined into one family. Works without a `family` count as one observation together, and the command says how many there are. You can add families later: the ballot and its votes stay valid.
 - `repeat` is the share of pairs asked again at the end with their sides exchanged. Without it you cannot tell a judge that reads from one that picks the left side.
 - `costUsd` is an actual charge. Null means unknown.
 - The third field of a pair is the question. Readers see it, so leave names out. Choose the pairs before you read any score.
 
-From a [`runArms`](./retained-work.md) run, `ballotFromRun` writes the manifest: what each arm submitted last against the baseline, for every task. `label` compares an earlier version instead, such as the concept before it was built.
+From a [`runArms`](./retained-work.md) run, `ballotFromRun` writes the manifest: what each arm submitted last against the baseline, for every task, under a new random seed. `label` compares an earlier version instead, such as the concept before it was built.
 
 ```ts
 import { ballotFromRun } from '@tangle-network/agent-eval/meta-eval'
 
 const { manifestPath, unavailable } = ballotFromRun({
-  runDir, seed: 'draw-1', outDir: 'private/manifest', repeat: 0.25,
+  runDir, outDir: 'private/manifest', repeat: 0.25,
   question: (taskId) => `${briefs[taskId]}\nWhich would you keep reading?`,
   view: (work) => (work as { text: string }).text, // or { png, sha256 } of a retained picture
 })
 ```
 
-A work that cannot be shown keeps its pair in `evidence.json` with `ready: false` and its `problem`: a missing file, a missing or wrong digest, an unsupported format, or an arm that failed. Two works with the same content are listed the same way, since there is nothing to choose. Read those before the votes. An arm that often leaves nothing has lost pairs nobody could vote on.
+A work that cannot be shown keeps its pair in `evidence.json` with `ready: false` and its `problem`: a missing file, a missing or wrong digest, an unsupported format, or an arm whose attempt failed. A draft such an arm submitted before it failed is not shown as its final piece; ask about it with `label`. `source` in `evidence.json` says how each attempt `ended`. Two works with the same content are listed the same way, since there is nothing to choose. Read those before the votes. An arm that often leaves nothing has lost pairs nobody could vote on.
 
 ## What readers get
 
@@ -59,9 +60,11 @@ Give readers the **review/** folder and nothing else. The manifest and `evidence
 
 The page keeps its place in the browser. On the last screen the reader adds a name or initials and saves `votes.json`. It sends nothing, and its content policy refuses any address outside its folder. Text is shown as text, so markup in a work does not run.
 
-Copies leave out PNG text chunks, EXIF, timestamps and Markdown front matter. They keep pixels, color profiles and words, which can still name a source. Look through a ballot for logos, signatures and bylines before you send it. A seed, the source IDs and the digests fix the draw. Changing any of them, or a question, gives new ballot IDs and old votes are refused.
+Copies leave out PNG text chunks, EXIF, timestamps and the front matter a .md or .txt work opens with: a block between `---` and `---` or `...` that starts with a key or a comment. A text that opens with a rule stays whole, unless its next line reads as `key: value`. They keep pixels, color profiles and words, which can still name a source. Look through a ballot for logos, signatures and bylines before you send it. The seed, the source IDs and the digests fix the draw. Changing any of them, or a question, gives new ballot IDs and old votes are refused.
 
-Every reader sees the same sides. Two people who both favour the left side would seem to agree, and the repeats show that too.
+Every reader sees the same sides, so two people who both favour the left side would seem to agree. Read `people.choseFirst` before `people.betweenPeople`: far from 0.5, the agreement may be habit.
+
+Several people can vote in one browser. The page asks who is voting before it shows any earlier pick.
 
 ## Votes
 
@@ -71,7 +74,7 @@ Every reader sees the same sides. Two people who both favour the left side would
 
 Pass any number of files, one per reader. For an automated reading use `kind: "judge"`, name its exact revision as the `reader` and add `pA`, the probability it gave A. It reads the same folder through `ballot.json`. Omit a pair nobody read. Never label a machine's ranking as a person's.
 
-`votesToOutcomes` turns a file into rows for an [outcome store](./outcome-validity.md), one per vote. `contrastsFromBallot` gives one person's votes as [contrasts](./contrasts.md), to test a judge or teach a rubric. It refuses a judge's votes.
+`votesToOutcomes` turns one person's file into rows for an [outcome store](./outcome-validity.md), one per vote. The metric is `prefersA/<reader>`, so a study names the person it is about. `contrastsFromBallot` gives one person's votes as [contrasts](./contrasts.md), to test a judge or teach a rubric. Both refuse a judge's votes.
 
 ## Reading a judge against people
 
@@ -79,12 +82,13 @@ Pass any number of files, one per reader. For an automated reading use `kind: "j
 
 | Field | Says |
 |---|---|
-| `people.betweenPeople` | how often two people took the same side. **This is the bar for a judge, not 100%** |
-| `people.withinPerson` | how often a person gave the same side when asked again |
-| `judges[x].accuracy` | agreement where both took a side, with an interval over families |
+| `people.betweenPeople` | how often two people took the same side, with an interval over families. **This is the bar for a judge, not 100%** |
+| `people.choseFirst` | how often people took the side shown first; 0.5 is clean |
+| `people.withinPerson` | how often a person gave the same answer when asked again |
+| `judges[x].accuracy` | agreement where both took a side, with an interval over families. A judge that takes the person's side in one order and not in the other agrees by half |
 | `judges[x].byReader` | the same against each person: a judge can share one person's taste and not another's |
 | `judges[x].answered` | how often it took a side at all |
-| `judges[x].choseFirst`, `sameBothOrders` | position habit: 0.5 and 1 are clean |
+| `judges[x].choseFirst.judge`, `sameBothOrders` | position habit: 0.5 and 1 are clean |
 | `judges[x].choseLonger` | length habit, beside how often people chose the longer text |
 | `judges[x].brier` | error of its stated probabilities; 0.25 is a coin |
 

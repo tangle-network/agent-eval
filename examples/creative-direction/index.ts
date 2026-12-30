@@ -103,7 +103,6 @@ for (const [name, label, question] of [
   const { manifestPath, unavailable } = ballotFromRun({
     runDir,
     question: (taskId) => `${brief.get(taskId)}\n${question}`,
-    seed: `creative-direction/${name}`,
     outDir: join(root, name),
     view: (work) => (work as { text: string }).text,
     label,
