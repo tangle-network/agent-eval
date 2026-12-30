@@ -111,7 +111,8 @@ export function contrastsFromAttempts<A>(input: {
   const families = new Map<string, string>()
   for (const attempt of attempts) {
     const { id, taskId, family, artifact, outcome } = attempt
-    if (stages.has(id)) throw new ValidationError(`contrastsFromAttempts: duplicate attempt '${id}'`)
+    if (stages.has(id))
+      throw new ValidationError(`contrastsFromAttempts: duplicate attempt '${id}'`)
     if ((families.get(taskId) ?? family) !== family) {
       throw new ValidationError(`contrastsFromAttempts: task '${taskId}' has two families`)
     }
@@ -177,7 +178,9 @@ const evenAcrossFamilies: SelectContrastPairs = (pairs) => {
   const place = new Map<number, number>()
   const seen = new Map<string, number>()
   const families = new Map<string, number[]>()
-  const widest = pairs.map((_, index) => index).sort((a, b) => pairs[b]!.gap - pairs[a]!.gap || a - b)
+  const widest = pairs
+    .map((_, index) => index)
+    .sort((a, b) => pairs[b]!.gap - pairs[a]!.gap || a - b)
   for (const index of widest) {
     const { taskId, family } = pairs[index]!
     const earlier = seen.get(taskId) ?? 0
@@ -373,7 +376,10 @@ export function learnedRubricMethod<S extends Scenario, A>(
 
 /** The stages of one round over state shared by the rounds of one run. */
 function coImprovementStages<S extends Scenario, A>(
-  options: LearnedRubricMethodOptions<S, A> & { controls: readonly Contrast<A>[]; attempts: number },
+  options: LearnedRubricMethodOptions<S, A> & {
+    controls: readonly Contrast<A>[]
+    attempts: number
+  },
   input: OptimizationMethodInput<S, A>,
 ): (round: number) => OptimizationMethod<S, A>[] {
   const { rubricMethod, agentMethod, executionRef, familyOf } = options
@@ -565,7 +571,10 @@ function coImprovementStages<S extends Scenario, A>(
     return { passed: options.controls.length - failed.length, failed }
   }
 
-  const learn = (round: number, method: NonNullable<typeof rubricMethod>): OptimizationMethod<S, A> => ({
+  const learn = (
+    round: number,
+    method: NonNullable<typeof rubricMethod>,
+  ): OptimizationMethod<S, A> => ({
     name: `round ${round}: rubric`,
     async optimize(stage) {
       const started = Date.now()
@@ -585,7 +594,8 @@ function coImprovementStages<S extends Scenario, A>(
       let refusal: string | undefined
       let before = current ? fitOf(current, current, pairFamilies)?.before : undefined
 
-      if (!current) refusal = 'no attempts at one selection task differ, so nothing can test a rubric'
+      if (!current)
+        refusal = 'no attempts at one selection task differ, so nothing can test a rubric'
       else if (train.evidence.families < 2)
         refusal = `train attempts differ in ${train.evidence.families} families; fitting needs 2`
       else {
@@ -667,7 +677,8 @@ function coImprovementStages<S extends Scenario, A>(
       const changed = surfaceContentHash(candidate) !== surfaceContentHash(incumbent)
       let means: PairedMeans | undefined
       let refusal: string | undefined
-      if (!steers) refusal = 'not searched: the rubric orders selection pairs no better than abstaining'
+      if (!steers)
+        refusal = 'not searched: the rubric orders selection pairs no better than abstaining'
       else if (!changed) refusal = 'the agent method returned the agent in force'
       else {
         agents.set(surfaceHash(candidate), candidate)
@@ -701,11 +712,7 @@ function coImprovementStages<S extends Scenario, A>(
     },
   })
 
-  return (round) => [
-    ...(rubricMethod ? [learn(round, rubricMethod)] : []),
-    guided,
-    accept(round),
-  ]
+  return (round) => [...(rubricMethod ? [learn(round, rubricMethod)] : []), guided, accept(round)]
 }
 
 function digestOf(artifact: unknown): string | undefined {

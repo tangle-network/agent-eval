@@ -19,3 +19,5 @@ pnpm exec tsx examples/learned-rubric/recorded.ts
 ```
 
 These attempts are real: the [recorded CodeTraceBench runs](../../benchmarks/trace-analysis/), in which several analyst programs diagnosed the same coding trajectories twice each. The outcome is F1 against the dataset's labels. A rubric here is a list of properties a program can compute, such as how much a diagnosis says or how many steps it names, so the result is about those properties. It says nothing about rubrics a model reads, or about agents improving.
+
+The criteria that fit half the task families best did not order the other half better than the first rubric did. Neither did much better than abstaining.

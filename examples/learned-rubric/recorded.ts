@@ -19,14 +19,10 @@ import {
   contrastsFromAttempts,
   type OutcomeAttempt,
   proposalOptimizationMethod,
-  rubricComparison,
   type RubricReader,
+  rubricComparison,
 } from '../../src/campaign'
-import {
-  type ContrastReading,
-  type ContrastScenario,
-  splitContrasts,
-} from '../../src/meta-eval'
+import { type ContrastReading, type ContrastScenario, splitContrasts } from '../../src/meta-eval'
 
 const RECORDED = fileURLToPath(new URL('../../benchmarks/trace-analysis/', import.meta.url))
 const RUNS = [
@@ -48,7 +44,7 @@ interface Observation {
   labelState: string
   repetition: number
   error?: unknown
-  findings?: Array<{ subject: string; claim: string; rationale?: string; confidence: number }>
+  findings: Array<{ subject: string; claim: string; rationale?: string; confidence: number }>
   score?: { f1: number | null }
 }
 
@@ -69,16 +65,19 @@ function recordedAttempts(): OutcomeAttempt<Diagnosis>[] {
         id: `${file}/${runnerId}/${caseId}/${repetition}`,
         taskId: caseId,
         family: clusterId,
-        artifact: findings
-          ? {
-              trajectory: caseId,
-              steps: findings.map(({ subject, claim, rationale, confidence }) => ({
-                step: subject,
-                reason: rationale ?? claim,
-                confidence,
-              })),
-            }
-          : null,
+        // A failed run was recorded as an empty list scoring zero. It found nothing because it never
+        // finished, which is no evidence about a diagnosis of nothing.
+        artifact:
+          error === undefined || findings.length > 0
+            ? {
+                trajectory: caseId,
+                steps: findings.map(({ subject, claim, rationale, confidence }) => ({
+                  step: subject,
+                  reason: rationale ?? claim,
+                  confidence,
+                })),
+              }
+            : null,
         outcome: score?.f1 ?? null,
         settled: error === undefined,
       }))
@@ -97,8 +96,7 @@ const CRITERIA: Record<string, (work: Diagnosis) => number> = {
   'Prefer the diagnosis that explains each step at greater length.': (work) => average(words(work)),
   'Prefer the diagnosis that is more confident.': ({ steps }) =>
     average(steps.map(({ confidence }) => confidence)),
-  'Prefer the diagnosis that names at least one step.': ({ steps }) =>
-    Math.min(1, steps.length),
+  'Prefer the diagnosis that names at least one step.': ({ steps }) => Math.min(1, steps.length),
 }
 const LONGEST = 'Prefer the diagnosis that says more.'
 
@@ -141,23 +139,25 @@ export async function compareRecorded(runDir: string) {
     },
   })
   const candidates = rubrics()
-  const comparison = await compareOptimizationMethods<ContrastScenario<Diagnosis>, ContrastReading>({
-    ...cases,
-    runDir,
-    baselineSurface: LONGEST,
-    dispatchRef: 'criteria/1',
-    expectUsage: 'off',
-    optimizationRunOptions: { expectUsage: 'off' },
-    methods: [
-      proposalOptimizationMethod({
-        name: 'criteria search',
-        executionRef: 'criteria/1',
-        maxGenerations: 1,
-        populationSize: candidates.length,
-        proposer: { kind: 'every criterion and pair', propose: async () => candidates },
-      }),
-    ],
-  })
+  const comparison = await compareOptimizationMethods<ContrastScenario<Diagnosis>, ContrastReading>(
+    {
+      ...cases,
+      runDir,
+      baselineSurface: LONGEST,
+      dispatchRef: 'criteria/1',
+      expectUsage: 'off',
+      optimizationRunOptions: { expectUsage: 'off' },
+      methods: [
+        proposalOptimizationMethod({
+          name: 'criteria search',
+          executionRef: 'criteria/1',
+          maxGenerations: 1,
+          populationSize: candidates.length,
+          proposer: { kind: 'every criterion and pair', propose: async () => candidates },
+        }),
+      ],
+    },
+  )
   return { attempts, contrasts, unusable, excluded, comparison, cases }
 }
 
@@ -165,10 +165,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { attempts, contrasts, unusable, comparison, cases } = await compareRecorded(
     mkdtempSync(join(tmpdir(), 'recorded-rubric-')),
   )
-  console.log(`${attempts.length} recorded attempts, ${contrasts.length} pairs, one per task family`)
+  console.log(
+    `${attempts.length} recorded attempts, ${contrasts.length} pairs, one per task family`,
+  )
   for (const stage of new Set(unusable.map((row) => row.stage))) {
     const rows = unusable.filter((row) => row.stage === stage)
-    console.log(`  ${rows.length} unused: ${stage} (${rows.filter(({ settled }) => !settled).length} from failed runs)`)
+    console.log(
+      `  ${rows.length} unused: ${stage} (${rows.filter(({ settled }) => !settled).length} from failed runs)`,
+    )
   }
   console.log(
     `  families: ${cases.trainScenarios.length} train, ${cases.selectionScenarios.length} selection, ${cases.testScenarios.length} final`,

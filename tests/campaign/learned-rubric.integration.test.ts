@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { compareRecorded } from '../../examples/learned-rubric/recorded'
 import {
-  AT_LENGTH,
   type Answer,
+  AT_LENGTH,
   answer,
   ask,
   CALL_USD,
@@ -304,18 +304,30 @@ describe('learnedRubricMethod', () => {
       invariant('only settlement differs', (work) => ({ ...work, settlement: 'failed' })),
       invariant('only history differs', (work) => ({ ...work, processEvidence: null })),
       constructed('weaker but settled', delivery(0.2, 'finished'), delivery(0.9, 'failed')),
-      constructed('better, history missing', delivery(0.2, 'finished'), delivery(0.9, 'finished', null)),
+      constructed(
+        'better, history missing',
+        delivery(0.2, 'finished'),
+        delivery(0.9, 'finished', null),
+      ),
     ]
     const read = async (
       rubric: unknown,
       { A, B }: { A: Delivery; B: Delivery },
     ): Promise<ContrastVote> => {
       const value = ({ quality, settlement }: Delivery) =>
-        rubric === 'settled' ? Number(settlement === 'finished') : rubric === 'quality' ? quality : 0
+        rubric === 'settled'
+          ? Number(settlement === 'finished')
+          : rubric === 'quality'
+            ? quality
+            : 0
       const lead = value(A) - value(B)
       // Missing history lowers the stated confidence. It never moves the pick.
       const sure = A.processEvidence && B.processEvidence ? 0.95 : 0.7
-      return lead === 0 ? { pick: 'tie' } : lead > 0 ? { pick: 'A', pA: sure } : { pick: 'B', pA: 1 - sure }
+      return lead === 0
+        ? { pick: 'tie' }
+        : lead > 0
+          ? { pick: 'A', pA: sure }
+          : { pick: 'B', pA: 1 - sure }
     }
     const learn = async (candidate: string) => {
       const runDir = directory()
@@ -377,14 +389,17 @@ describe('learnedRubricMethod', () => {
         failed: ['only settlement differs', 'weaker but settled', 'better, history missing'],
       },
     })
-    expect(await learn('quality')).toMatchObject({ kept: true, controls: { passed: 4, failed: [] } })
+    expect(await learn('quality')).toMatchObject({
+      kept: true,
+      controls: { passed: 4, failed: [] },
+    })
   })
 
   it('refuses cases that would test a rubric on a family it was fitted on', async () => {
     const method = learned({ familyOf: () => 'one family' })
-    await expect(
-      compareOptimizationMethods(comparing(directory(), [method])),
-    ).rejects.toThrow(/both train and selection cases/)
+    await expect(compareOptimizationMethods(comparing(directory(), [method]))).rejects.toThrow(
+      /both train and selection cases/,
+    )
   })
 
   it('composes with other methods without losing a cent to rounding', async () => {

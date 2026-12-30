@@ -57,9 +57,9 @@ A refused agent is the best lesson there is: work the rubric preferred and the o
 | Is a new agent accepted? | the independent judges, on selection cases |
 | Is the method better? | `compareOptimizationMethods`, on final cases |
 
-Compare it with `agentMethod` alone. A learned rubric measures every agent several times to teach itself, so it costs more; it earns that only where the rubric tells the search something a bare outcome does not.
-
 The first three are selection. Only the last is a claim, and a continuous score needs at least 20 independent families for one.
+
+The arm to beat is `agentMethod` alone. A learned rubric measures every agent several times to teach itself, so it costs more; it earns that only where the rubric tells the search something the bare outcome does not.
 
 A new rubric is kept when it scores better than the rubric in force, is right about at least as many pairs, and beats 0.75, which is what always abstaining earns. A rubric in force that falls to 0.75 or lower does not steer a search in that round: nothing on hand says it knows the outcome.
 

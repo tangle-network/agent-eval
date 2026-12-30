@@ -15,8 +15,8 @@ import {
 } from '../../src/campaign'
 import type { ContrastReading, ContrastScenario } from '../../src/meta-eval'
 import {
-  AT_LENGTH,
   type Answer,
+  AT_LENGTH,
   answer,
   ask,
   CAREFUL,
@@ -26,8 +26,8 @@ import {
   PLAIN,
   type Question,
   questions,
-  readWith,
   RIGHT,
+  readWith,
   tries,
 } from './world'
 
@@ -74,11 +74,19 @@ const comparison = await compareOptimizationMethods<Question, Answer>({
 })
 
 console.log('Synthetic data. Final questions right, by method:')
-for (const { name, baselineComposite, winnerComposite, optimizationCost, decision } of comparison.scores) {
+for (const {
+  name,
+  baselineComposite,
+  winnerComposite,
+  optimizationCost,
+  decision,
+} of comparison.scores) {
   console.log(
     `  ${name.padEnd(18)} ${baselineComposite.toFixed(2)} -> ${winnerComposite.toFixed(2)}`,
     `for $${optimizationCost.totalCostUsd.toFixed(3)};`,
-    decision.sufficient ? `improved: ${decision.promote}` : `${decision.n} families, too few to decide`,
+    decision.sufficient
+      ? `improved: ${decision.promote}`
+      : `${decision.n} families, too few to decide`,
   )
 }
 
@@ -87,10 +95,16 @@ const log = join(runDir, 'optimization', 'learned-rubric', 'learned-rubric.jsonl
 for (const line of readFileSync(log, 'utf8').trim().split('\n')) {
   const row = JSON.parse(line) as RubricRevision | AgentRevision
   if (row.kind === 'agent') {
-    console.log(`  round ${row.round}: agent ${row.accepted ? 'accepted' : 'refused'}, ${row.reason}`)
+    console.log(
+      `  round ${row.round}: agent ${row.accepted ? 'accepted' : 'refused'}, ${row.reason}`,
+    )
   } else {
     const { before, after } = row.selection
-    const read = before ? ` (${before.composite.toFixed(2)} -> ${after?.composite.toFixed(2) ?? 'not read'})` : ''
-    console.log(`  round ${row.round}: rubric ${row.kept ? 'kept' : 'refused'}${read}, ${row.reason}: "${row.rubric}"`)
+    const read = before
+      ? ` (${before.composite.toFixed(2)} -> ${after?.composite.toFixed(2) ?? 'not read'})`
+      : ''
+    console.log(
+      `  round ${row.round}: rubric ${row.kept ? 'kept' : 'refused'}${read}, ${row.reason}: "${row.rubric}"`,
+    )
   }
 }
