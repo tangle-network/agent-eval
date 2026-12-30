@@ -18,7 +18,7 @@ const src = sources({
     ],
     metered: [[5, 1000, 100, 0.01]],
   }),
-  state: state({ startSec: 0, endSec: 400, usd: 0.25 }),
+  state: state({ startSec: 0, endSec: 400 }),
   workers: [
     worker('fix-a', {
       startSec: 10,
@@ -68,7 +68,7 @@ describe('supervisorRunRolloutLines — the tree IS rollout rows', () => {
   })
 
   it('carries per-node cost and the timeline the report is computed from', () => {
-    expect(tree.nodes[0]?.cost.usd).toBe(0.25)
+    expect(tree.nodes[0]?.cost.usd).toBe(0.01)
     expect(tree.nodes[0]?.cost.tokens_in).toBe(1000)
     expect(tree.nodes[0]?.cost.wall_s).toBe(400)
     const passed = tree.nodes.find((n) => n.outcome.metrics.label === 'fix-a')
