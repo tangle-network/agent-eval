@@ -146,10 +146,11 @@ Commands:
         capped or unparseable reading, or an open window, is unknown (null).
   blind-pairs <manifest.json> <new-folder> [votes.json ...]
         Prepare masked PNG pairs offline or replay separate human and judge ballots.
-  anytime <runDir> [--axis elapsedMs|tokens|usd] [--judge <name>[@<version>]] [--target <score>] [--out <page.html>] [--data <page.json>] [--private]
+  anytime <runDir> [--axis elapsedMs|tokens|usd] [--judge <name>[@<version>]] [--target <score>] [--limit <text>]... [--out <page.html>] [--data <page.json>] [--private]
         What each arm of a runArms run had to show for every amount it spent: every run, failed and killed ones
         included, each retained version one click away, and the verdict at the budget declared before the run.
-        Works on a run that is still going. Credentials and personal data are removed unless --private.
+        Works on a run that is still going. --limit states something the run cannot show and may be repeated.
+        Credentials, personal data and local paths are removed unless --private.
   page-judge <cases.json | run folder> [--with new=<address or folder>] [--reader <name>=<command>] [--out <folder>]
         Blind readers score today's page, its replacement and a real company's page, with two broken copies among
         them: faults with their place, scores and an advisory verdict. Run with --help for every option.

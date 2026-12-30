@@ -19,6 +19,8 @@ import type {
 
 /** Rows of one attempt's checkpoints, in the order they were acknowledged. */
 export const CHECKPOINT_ROWS = 'checkpoints.jsonl'
+/** Why spend is unknown when an attempt neither settled nor opened a paid call. */
+export const NO_RECEIPT = 'no paid call had settled a receipt'
 /** Label a reader gives the artifact the dispatch returned. */
 export const RETURNED_LABEL = 'returned'
 
@@ -79,7 +81,7 @@ export function attemptSpend(
     summary.pendingCalls > 0
       ? `${summary.pendingCalls} paid call(s) had not settled`
       : receipts.length === 0
-        ? 'no paid call had settled a receipt'
+        ? NO_RECEIPT
         : summary.incompleteReasons.join('; ')
   if (!meter) return unknownSpend(missing)
   const absent = (['tokens', 'usd'] as const).filter((axis) => meter[axis] === undefined)

@@ -38,14 +38,17 @@ export function shareableAnytime(analysis: AnytimeAnalysis): AnytimeAnalysis {
   })
   const home = homedir()
   const { value, verdict } = redactForShare(
-    {
-      ...analysis,
-      paths: analysis.paths.map((path) => ({
-        ...path,
-        attempt: path.attempt && inRun(path.attempt),
-        earlier: path.earlier.map(inRun),
-      })),
-    },
+    withoutLocalPaths(
+      {
+        ...analysis,
+        paths: analysis.paths.map((path) => ({
+          ...path,
+          attempt: path.attempt && inRun(path.attempt),
+          earlier: path.earlier.map(inRun),
+        })),
+      },
+      [home, process.cwd(), ...analysis.paths.flatMap(({ attempt }) => attempt?.dir ?? [])],
+    ),
     { profile: 'share', ...(home.length > 3 ? { knownSecrets: [home] } : {}) },
   )
   if (!shareAllowed(verdict)) {
@@ -54,6 +57,48 @@ export function shareableAnytime(analysis: AnytimeAnalysis): AnytimeAnalysis {
     )
   }
   return value
+}
+
+/** Where machines usually keep people's and customers' files. */
+const LOCAL_ROOTS =
+  'Users home root workspace workspaces tmp private var opt srv mnt media data Volumes'.split(' ')
+
+/**
+ * Paths under the usual roots, and under the roots of `here`, become `[local path N]`: one number
+ * per path, so two tasks named by path stay two tasks. Other absolute paths stay, since nothing
+ * tells them from a route such as `/api/users`.
+ */
+function withoutLocalPaths<T>(value: T, here: readonly string[]): T {
+  const roots = new Set([
+    ...LOCAL_ROOTS,
+    ...here.flatMap((dir) => (dir.startsWith('/') ? dir.split('/')[1] || [] : [])),
+  ])
+  const names = [...roots].map((name) => name.replace(/[^\w-]/g, '\\$&')).join('|')
+  const root = String.raw`\/(?:${names})(?=\/)`
+  const pattern = new RegExp(
+    [
+      // Quoted, as in most system errors: up to the closing quote, spaces included.
+      String.raw`(?<=(["'\x60]))${root}[^\n]*?(?=\1)`,
+      // Bare: up to a space or closing mark. A URL's own path follows its host, so it stays.
+      String.raw`(?<=^|[^\w./-]|file:\/\/)${root}[^\s"'\x60<>|;,)\]}]*`,
+      String.raw`(?<!\w)[A-Za-z]:\\{1,2}(?:[^\s"'\\]+\\{1,2})+[^\s"'\\]*`,
+    ].join('|'),
+    'g',
+  )
+  const numbers = new Map<string, number>()
+  const clean = (text: string) =>
+    text.replace(pattern, (path) => {
+      const number = numbers.get(path) ?? numbers.size + 1
+      numbers.set(path, number)
+      return `[local path ${number}]`
+    })
+  const walk = (item: unknown): unknown => {
+    if (typeof item === 'string') return clean(item)
+    if (Array.isArray(item)) return item.map(walk)
+    if (item === null || typeof item !== 'object') return item
+    return Object.fromEntries(Object.entries(item).map(([key, child]) => [clean(key), walk(child)]))
+  }
+  return walk(value) as T
 }
 
 /** Render the page. The default removes what must not be shared; `private` shows the bytes. */
@@ -65,6 +110,8 @@ export function renderAnytimePage(
   const tasks = [...new Set(a.paths.map(({ taskId }) => taskId))]
   const title = `${a.arms.length} ways to do ${plural(tasks.length, 'task')}`
   const drawn = scaleOf(a)
+  // The verdict already gives its own reasons; the other limits stand right under it.
+  const limits = a.notShown.filter((line) => !a.decision.some(({ why }) => line.includes(why)))
   // Few tasks are read run by run; many are read as an average first.
   const sections = [
     section('Every run', everyRun(a, tasks, drawn)),
@@ -77,12 +124,12 @@ export function renderAnytimePage(
     body: [
       `<h1>${esc(title)}</h1>`,
       `<div class="decision">${verdict(a)}</div>`,
+      ...(limits.length > 0
+        ? [section('Not shown', `<ul>${limits.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`)]
+        : []),
       ...(tasks.length > OPEN_TASKS ? sections.reverse() : sections),
       section('Arms', armTable(a)),
       section('Runs', runTable(a)),
-      ...(a.notShown.length > 0
-        ? [section('Not shown', `<ul>${a.notShown.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`)]
-        : []),
       drawers(a),
     ].join('\n'),
   })
@@ -431,7 +478,8 @@ function lane(a: AnytimeAnalysis, path: AnytimePath, y: number, sx: (v: number) 
     if (label !== undefined && label !== 'returned') parts.push(tick(sx(point.at), label))
     parts.push(versionLink(a, path, point, sx(point.at), y, 2.75))
   }
-  const ended = `${ENDED[attempt.ended]}${attempt.error ? `: ${attempt.error}` : ''}`
+  const why = attempt.error ?? attempt.unretained
+  const ended = `${ENDED[attempt.ended]}${why ? `: ${why}` : ''}`
   const glyph = attempt.ended === 'dispatch-failed' ? '✕' : attempt.ended === 'unsettled' ? '▶' : '●'
   parts.push(text((end === null ? L : sx(end)) + 5, glyph, ended))
   const unplaced = points.filter(({ at }) => at === null)
@@ -578,6 +626,13 @@ function runTable(a: AnytimeAnalysis): string {
       (before) =>
         `earlier attempt ${ENDED[before.ended]}, ${plural(before.checkpoints.length, 'version')} kept in ${before.dir}`,
     )
+    // Work that was returned but not retained came after every version on record.
+    const final =
+      attempt?.unretained !== undefined
+        ? 'not retained'
+        : last
+          ? `<a href="#${versionId(a, path, last)}">${last.value === null ? 'no score' : quality(last.value)}</a>`
+          : 'nothing submitted'
     const formed =
       formation.formed === null ? 'unknown' : formation.formed ? 'yes' : '<span class="bad">no</span>'
     const why = [attempt?.error, attempt?.unretained, ...history].filter(Boolean).map((x) => esc(x!))
@@ -586,7 +641,7 @@ function runTable(a: AnytimeAnalysis): string {
       `<td class="wrap"><span${bad ? ' class="bad"' : ''}>${ended}</span>${why.map((x) => `<span class="sub">${x}</span>`).join('')}</td>` +
       `<td>${formed}${formation.reason && formation.formed !== true ? `<span class="sub">${esc(formation.reason)}</span>` : ''}</td>` +
       `<td>${points.length}</td>` +
-      `<td>${last ? `<a href="#${versionId(a, path, last)}">${last.value === null ? 'no score' : quality(last.value)}</a>` : 'nothing submitted'}</td>` +
+      `<td>${final}</td>` +
       `<td>${amount('elapsedMs', attempt?.end.elapsedMs ?? null)}</td>` +
       `<td>${amount('tokens', attempt?.end.spend.tokens ?? null)}</td><td>${amount('usd', attempt?.end.spend.usd ?? null)}</td></tr>`
     )

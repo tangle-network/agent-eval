@@ -157,6 +157,43 @@ it('compares submitted work at the declared budget, not looks, size, time or the
   expect(exploratory.notShown[0]).toContain('exploratory')
 })
 
+it('gives no credit for earlier work once the arm returned something that could not be retained', async () => {
+  const storage = inMemoryCampaignStorage()
+  const runDir = 'mem://unretained'
+  const tasks = Array.from({ length: 24 }, (_, i) => ({ id: `task-${i}`, kind: 'synthetic' }))
+  await runArms<Scenario, unknown>({
+    runDir,
+    storage,
+    tasks,
+    baseline: 'steady',
+    budget: { axis: 'elapsedMs', cap: 60_000, decideAt: 60_000 },
+    expectUsage: 'off',
+    arms: {
+      steady: { ref: '1', run: async (task) => work(0.5, `steady on ${task.id}`) },
+      lost: {
+        ref: '1',
+        run: async (task, ctx) => {
+          await ctx.checkpoint!(work(0.9, `draft on ${task.id}`))
+          await new Promise((resolve) => setTimeout(resolve, 25))
+          return new Map([['answer', task.id]])
+        },
+      },
+    },
+  })
+  await scoreCheckpoints<Scenario, Work>({ runDir, storage, tasks, judges: [noisy] })
+  const analysis = analyzeAnytime({ runDir, storage, target: 0.6 })
+  expect(at(analysis, 'lost', 60_000).submitted).toMatchObject({
+    read: 0,
+    missing: { unscored: 24 },
+  })
+  expect(analysis.decision).toMatchObject([{ arm: 'lost', verdict: 'not-shown', unread: 24 }])
+  expect(analysis.target).toMatchObject([{ arm: 'steady' }, { arm: 'lost', reached: 0, of: 24 }])
+  // Until it returned, the draft was what it had to show.
+  const early = analysis.curves.filter(({ arm }) => arm === 'lost')
+  expect(Math.max(...early.map(({ submitted }) => submitted.read))).toBeGreaterThan(0)
+  expect(renderAnytimePage(analysis)).toContain('<td>not retained</td>')
+})
+
 it('keeps every assigned run and says why it has no reading, also while the run is going', async () => {
   const runDir = directory()
   let live: AnytimeAnalysis | undefined
@@ -237,6 +274,8 @@ it('keeps every assigned run and says why it has no reading, also while the run 
   await scoreCheckpoints({ runDir, tasks, judges: [exact] })
   const formed = (error?: string) => ({ formed: !error?.includes('joined'), reason: error })
   const analysis = analyzeAnytime({ runDir, formation: ({ error }) => formed(error) })
+  // Receipts were settled here, so it does not say that no model was called.
+  expect(analysis.notShown.join(' ')).not.toContain('no run recorded a model call')
   expect(reasons(analysis, 50)).toMatchObject({
     'a-solo': 'nothing-submitted',
     'b-outage': 'nothing-submitted',
@@ -274,6 +313,13 @@ it('reads the same submitted scores as a script that knows only the files, for r
   const budgetMs = 120
   const analysis = await compare({ runDir, tasks: routes('towns', 2, 30), budgetMs, reps: 2 })
   expect(analysis.paths.map(({ attempt }) => attempt?.ended)).toEqual(Array(20).fill('finished'))
+
+  // The arms are programs, and the page says so before it shows any curve.
+  const shown = renderAnytimePage(analysis)
+  for (const limit of ['not an agent', 'take turns', 'no run recorded a model call']) {
+    expect(shown).toContain(limit)
+    expect(shown.indexOf(limit)).toBeLessThan(shown.indexOf('<h2>Every run'))
+  }
 
   const read = (...path: string[]) => readFileSync(join(runDir, ...path), 'utf8')
   const scores = new Map<string, number>()
@@ -351,10 +397,14 @@ it('opens the exact versions of a killed run from the command line', async () =>
   expect(exported.paths.map(({ attempt }) => attempt!.ended)).toEqual(['unsettled', 'unsettled'])
 })
 
-it('removes credentials, personal data and local directories unless the page is private', async () => {
+it('removes credentials, personal data and local paths unless the page is private', async () => {
   const runDir = directory()
   const secret = 'sk-ant-api03-synthetic0000000000000000'
-  const planted = [secret, 'synthetic.person@example.com', homedir(), runDir]
+  const planted = [
+    ...[secret, 'synthetic.person@example.com', homedir()],
+    ...['/workspace/customer-x', 'customer y', 'customer-z', runDir],
+  ]
+  const kept = ['an ordinary draft', 'https://example.com/home/page', 'GET /api/v1/users']
   await runArms<Scenario, string>({
     runDir,
     tasks: [{ id: 'one', kind: 'synthetic' }],
@@ -367,7 +417,11 @@ it('removes credentials, personal data and local directories unless the page is 
           await ctx.checkpoint!('<script>alert(1)</script> an ordinary draft')
           await ctx.checkpoint!(`the key is ${secret}`)
           await ctx.checkpoint!('write to synthetic.person@example.com', { label: 'mail' })
-          throw new Error(`could not read ${homedir()}/notes.txt`)
+          await ctx.checkpoint!(
+            'read /workspace/customer-x/private.txt, then https://example.com/home/page and GET /api/v1/users',
+          )
+          await ctx.checkpoint!(String.raw`saved to C:\\work\\customer-z\\out.txt`)
+          throw new Error(`could not read ${homedir()}/notes.txt or '/mnt/customer y/notes.txt'`)
         },
       },
     },
@@ -375,9 +429,9 @@ it('removes credentials, personal data and local directories unless the page is 
   const analysis = analyzeAnytime({ runDir })
   for (const text of [renderAnytimePage(analysis), JSON.stringify(shareableAnytime(analysis))]) {
     for (const value of planted) expect(text).not.toContain(value)
-    expect(text).toContain('an ordinary draft')
+    for (const value of kept) expect(text).toContain(value)
   }
   const own = renderAnytimePage(analysis, { private: true })
-  for (const value of planted.slice(0, 3)) expect(own).toContain(value)
+  for (const value of planted.slice(0, -1)) expect(own).toContain(value)
   expect(own).not.toContain('<script>')
 })

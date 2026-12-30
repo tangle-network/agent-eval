@@ -17,6 +17,7 @@ export function runAnytimeCommand(argv: string[]): number {
       axis: { type: 'string' },
       judge: { type: 'string' },
       target: { type: 'string' },
+      limit: { type: 'string', multiple: true },
       out: { type: 'string' },
       data: { type: 'string' },
       private: { type: 'boolean', default: false },
@@ -37,6 +38,7 @@ export function runAnytimeCommand(argv: string[]): number {
     runDir: positionals[0]!,
     ...(axis ? { axis } : {}),
     ...(target === undefined ? {} : { target }),
+    ...(values.limit ? { limits: values.limit } : {}),
     ...(judge
       ? {
           value: (scores) => {

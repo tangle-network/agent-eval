@@ -16,13 +16,13 @@ pnpm exec tsx examples/evaluate-a-change/index.ts
 | See the case grid before you pay for it | [`plan-before-you-spend`](./plan-before-you-spend/) | Offline |
 | Wrap an existing agent | [`foreign-agent-quickstart`](./foreign-agent-quickstart/) | Offline |
 | Evaluate several attempts per case | [`trajectory-optimization`](./trajectory-optimization/) | Offline |
+| See what every way of organizing the work had to show at each point of its budget | [`compare-organizations`](./compare-organizations/) | Offline; a search program stands in for the agent |
 | Apply a release rule without any search | [`held-out-gate`](./held-out-gate/) | Offline |
 | Decide whether a skill or instruction block earns its place | [`skill-eval`](./skill-eval/) | Offline |
 | Load cases from folders on disk | [`eval-fixtures-quickstart`](./eval-fixtures-quickstart/) | Offline |
 | Record and compare scores over time | [`scorecard`](./scorecard/) | Offline |
 | Run the same cases across several profiles | [`profile-matrix`](./profile-matrix/) | Offline |
 | Race profiles and render the decision page | [`profile-matrix-report`](./profile-matrix-report/) | Offline; your own cell rows |
-| Compare ways of organizing one worker, by what each had to show for its budget | [`compare-organizations`](./compare-organizations/) | Offline |
 | Run an agent across a simulated quarter where results land late | [`world-launch-quarter`](./world-launch-quarter/) | Offline; an LLM endpoint to run a model |
 
 ## Improve A Surface

@@ -13,9 +13,9 @@ const analysis = analyzeAnytime({ runDir: '/data/runs/essay-2' })
 writeFileSync('page.html', renderAnytimePage(analysis))
 ```
 
-It works on a run that is still going, was killed or has not been judged yet. The page is one file without scripts or network calls: every run from its start to its end, and a link from every dot to the exact version behind it, with its score, the judge's reason, its spend and its trace id. The page and the data leave out credentials, personal data and local directories unless you ask for `--private`. They still hold the work itself, so read them before you publish.
+It works on a run that is still going, was killed or has not been judged yet. The page is one file without scripts or network calls: every run from its start to its end, and a link from every dot to the exact version behind it, with its score, the judge's reason, its spend and its trace id. The page and the data leave out credentials, personal data and local paths unless you ask for `--private`. A path counts as local under the usual roots (`/home`, `/Users`, `/workspace`, `/tmp`, `/mnt` and the like, or a Windows drive) and under the roots of the run, home and working directories. Any other absolute path stays, because nothing tells it from a route such as `/api/users`. The work itself stays too, so read both before you publish.
 
-[Compare organizations](../examples/compare-organizations/) runs five arms on this machine, one of them a stand-alone program.
+[Compare organizations](../examples/compare-organizations/) runs five arms on this machine. Its workers are a small search program, so it shows the page and not how agents compare.
 
 ## Submitted, not best
 
@@ -28,7 +28,7 @@ Longer runs, larger teams and finished statuses earn nothing by themselves. The 
 | Reason | Meaning |
 |---|---|
 | `nothing-submitted` | it had offered no work by then, or ever |
-| `unscored` | the work it had offered has no independent score |
+| `unscored` | the work it had offered has no independent score, or it returned work that could not be retained |
 | `stopped-early` | a service failed, or the process was killed, before it had spent that much |
 | `spend-unknown` | some work cannot be placed: its spend was unknown and could fall on either side |
 | `no-attempt` | it was assigned and never started |
@@ -45,7 +45,13 @@ Spend is known when each model call goes through `ctx.cost`, or when the arm pas
 - Only the budget and axis declared in `runArms` get a verdict. Any other axis is a description chosen after the fact, and says so.
 - `target` counts the runs whose final submission reached a score, and divides everything the arm spent, failures and earlier attempts included, by them. One unknown spend makes that unknown.
 
-`notShown` lists in words what the run cannot support. Show it beside the numbers.
+`why` gives the interval with its level: four candidates share a 95% decision, so each interval is at 98.75%.
+
+## What the run cannot show
+
+`notShown` lists it in words, and the page prints it right under the verdict. Show it wherever you show the numbers. When no run recorded a model call, by receipt or by meter, it says that nothing here compares models or agents.
+
+Only you know the rest: a program that stands in for an agent, tasks from one generator, members that take turns. State it in `limits`, or with `--limit` on the command line, and it leads the list.
 
 ## Events and teams
 

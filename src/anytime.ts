@@ -16,6 +16,7 @@ import {
   type ArmPopulationReading,
   prepareArmPopulations,
 } from './arm-populations'
+import { NO_RECEIPT } from './campaign/checkpoint-writer'
 import {
   type RetainedAttempt,
   readAttempts,
@@ -144,6 +145,9 @@ export interface AnalyzeAnytimeOptions {
   confidence?: number
   /** Value a final submission must reach to count as a success. */
   target?: number
+  /** What the caller knows this run cannot show, such as what stood in for an agent. These lead
+   *  `notShown`, so every page and export of the analysis carries them. */
+  limits?: readonly string[]
   /** Whether the declared team formed. Default: unknown. */
   formation?: (attempt: RetainedAttempt) => ArmFormationVerdict
   /** Whose fault a failed dispatch was. An agent's failure stands as its result; a service's
@@ -314,7 +318,7 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
     distinctSubmitted,
     works,
   }
-  return { ...analysis, notShown: notShown(analysis, altered.size) }
+  return { ...analysis, notShown: notShown(analysis, altered.size, options.limits) }
 }
 
 // ── What was judged ──────────────────────────────────────────────────
@@ -452,11 +456,21 @@ function readSubmitted(
   at: number,
   failure: Failure,
 ): Read {
-  if (path.attempt && !path.points.some(({ checkpoint }) => checkpoint.submitted)) {
+  const { attempt, points } = path
+  // Returned work that could not be retained is still the arm's last submission.
+  const lost = attempt?.unretained !== undefined
+  if (attempt && !lost && !points.some(({ checkpoint }) => checkpoint.submitted)) {
     return { missing: 'nothing-submitted' }
   }
   const ended = endedBefore(path, axis, at, failure)
   if (ended) return { missing: ended }
+  if (attempt && lost) {
+    // It replaced every earlier version when the attempt ended, and nobody can score it.
+    const end = spendAt(attempt.end, axis)
+    if (at >= (end ?? Infinity)) return { missing: 'unscored' }
+    const known = Math.max(0, ...points.map((point) => point.at ?? 0))
+    if (end === null && at >= known) return { missing: 'spend-unknown' }
+  }
   const { within, perhaps } = byBudget(path, axis, at)
   const latest = within.filter(({ checkpoint }) => checkpoint.submitted).at(-1)
   const other = perhaps.some(
@@ -622,9 +636,12 @@ function whyOf(
   unread: number,
   margin: number,
 ): string {
-  const { n, minimumPairs, delta, low, high } = observed
+  const { n, minimumPairs, delta, low, high, confidence } = observed
   const signed = (value: number) => `${value > 0 ? '+' : ''}${Number(value.toFixed(3))}`
-  const interval = `${signed(delta)} on average, interval ${signed(low)} to ${signed(high)}, over ${n} independent units`
+  const level = Number((confidence * 100).toFixed(2))
+  const interval =
+    `${signed(delta)} on average, ${level}% interval ${signed(low)} to ${signed(high)}, ` +
+    `over ${n} independent units`
   const missing = `${unread} assigned pair${unread === 1 ? '' : 's'} without a reading`
   if (verdict !== 'not-shown') {
     return unread === 0 ? interval : `${interval}; it holds even if the ${missing} went the other way`
@@ -683,10 +700,20 @@ function populationsOf(
 function notShown(
   { axis, budget, decision, paths, judges }: Omit<AnytimeAnalysis, 'notShown'>,
   altered: number,
+  limits: readonly string[] = [],
 ): string[] {
   const count = (test: (path: AnytimePath) => boolean) => paths.filter(test).length
   const runs = (n: number) => `${n} of ${paths.length} runs`
-  const out: string[] = []
+  const out: string[] = [...limits]
+  const spends = paths.flatMap(({ attempt, earlier }) =>
+    (attempt ? [...earlier, attempt] : earlier).flatMap(({ checkpoints, end }) => [
+      ...checkpoints.map(({ spend }) => spend),
+      end.spend,
+    ]),
+  )
+  if (spends.length > 0 && spends.every(({ unknown }) => unknown === NO_RECEIPT)) {
+    out.push('How models or agents compare: no run recorded a model call, by receipt or by meter.')
+  }
   if (budget === null) {
     out.push('A verdict: no budget was declared before the run, so every comparison is exploratory.')
   } else if (axis !== budget.axis) {
@@ -698,7 +725,10 @@ function notShown(
     if (verdict === 'not-shown') out.push(`Whether ${arm} beats the baseline: ${why}.`)
   }
   if (Object.keys(judges).length === 0) out.push('Quality: nothing has been judged yet.')
-  const unscored = count(({ points }) => points.some(({ value }) => value === null))
+  const unscored = count(
+    ({ attempt, points }) =>
+      attempt?.unretained !== undefined || points.some(({ value }) => value === null),
+  )
   if (unscored > 0 && Object.keys(judges).length > 0) {
     out.push(`The quality of every version: ${runs(unscored)} hold a version without a score.`)
   }

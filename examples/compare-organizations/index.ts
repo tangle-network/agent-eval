@@ -1,5 +1,5 @@
 /**
- * Compare ways of organizing the same worker, and open the page that shows every run.
+ * Compare ways of organizing the same search program, and open the page that shows every run.
  *
  *   pnpm exec tsx examples/compare-organizations/index.ts [output directory]
  *
@@ -121,6 +121,14 @@ const anneal: Turn<Route> = async ({ task, work, notes, seed }) => {
   return { work: JSON.stringify(tour), note: String(heat) }
 }
 
+/** What stands on the page beside the verdicts, because the numbers alone do not say it. */
+const LIMITS = [
+  'How teams of agents compare: every worker is the same small route-search program, not an agent.',
+  'What a team gains by working at the same time: its four members take turns, so each has about a quarter of the budget.',
+  'Other tasks: the maps come from one small generator, and repetitions of a map are averaged, not counted as more maps.',
+  'Other settings: the cooling schedule and the heat a new worker starts with were chosen by hand, and either could change a verdict.',
+]
+
 /** Run every arm on every task, judge what they kept, and read it back. */
 export async function compare(options: {
   runDir: string
@@ -148,13 +156,13 @@ export async function compare(options: {
     arms: {
       solo: { ref: 'anneal@1', run: solo(workers) },
       relay: { ref: 'anneal@1, new worker every 3 turns', run: relay(workers) },
-      portfolio: { ref: 'anneal@1, 4 members', run: portfolio(workers) },
-      peers: { ref: 'anneal@1, 4 members', run: peers(workers) },
+      portfolio: { ref: 'anneal@1, 4 members taking turns', run: portfolio(workers) },
+      peers: { ref: 'anneal@1, 4 members taking turns', run: peers(workers) },
       'two-opt': { ref: 'two-opt.mjs@1', run: externalCommand(process.execPath, [program]) },
     },
   })
   await scoreCheckpoints({ runDir, tasks, judges: [checker] })
-  return analyzeAnytime({ runDir })
+  return analyzeAnytime({ runDir, limits: LIMITS })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -166,6 +174,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     writeFileSync(join(out, `${map}.html`), renderAnytimePage(analysis))
     for (const { arm, verdict, why } of analysis.decision) {
       console.log(`${map}: ${arm} against solo: ${verdict}. ${why}`)
+    }
+    for (const limit of analysis.notShown.slice(0, LIMITS.length)) {
+      console.log(`${map}: not shown: ${limit}`)
     }
     console.log(`${map}: ${join(out, `${map}.html`)}`)
   }
