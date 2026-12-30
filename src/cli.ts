@@ -12,6 +12,7 @@
  *   agent-eval skill-usage <transcripts-dir> [--since 7d]
  *   agent-eval procedure-registry <sessions-dir> [--ledger <path>]... [--since 30d] [--outcomes <file>] [--change-ledger <file>]...
  *   agent-eval real-work <stage|build> <config.json>
+ *   agent-eval anytime <runDir> [--axis elapsedMs|tokens|usd] [--judge <name>] [--out page.html] [--data page.json]
  *   agent-eval page-judge <cases.json | run folder> [--with new=<where>] [--reader <name>=<command>]
  *   agent-eval later-fix <git-dir> --changes <changes.jsonl> --observed-at <time> [--reader <command>]
  *   agent-eval openapi [--out path]  # write OpenAPI spec
@@ -22,6 +23,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { runAnalystBenchmarkCommand } from './analyst/benchmark-command'
+import { runAnytimeCommand } from './anytime-command'
 import { runBlindPairs } from './blind-pairs'
 import { resolveCliLlmConfig } from './cli-config'
 import { runPageJudgeCommand } from './page-judge'
@@ -144,6 +146,10 @@ Commands:
         capped or unparseable reading, or an open window, is unknown (null).
   blind-pairs <manifest.json> <new-folder> [votes.json ...]
         Prepare masked PNG pairs offline or replay separate human and judge ballots.
+  anytime <runDir> [--axis elapsedMs|tokens|usd] [--judge <name>[@<version>]] [--target <score>] [--out <page.html>] [--data <page.json>] [--private]
+        What each arm of a runArms run had to show for every amount it spent: every run, failed and killed ones
+        included, each retained version one click away, and the verdict at the budget declared before the run.
+        Works on a run that is still going. Credentials and personal data are removed unless --private.
   page-judge <cases.json | run folder> [--with new=<address or folder>] [--reader <name>=<command>] [--out <folder>]
         Blind readers score today's page, its replacement and a real company's page, with two broken copies among
         them: faults with their place, scores and an advisory verdict. Run with --help for every option.
@@ -168,6 +174,7 @@ async function main(): Promise<number> {
   if (command === 'search') return await runSearchCommand(process.argv.slice(3))
   if (command === 'real-work') return await runRealWorkCommand(process.argv.slice(3))
   if (command === 'blind-pairs' && !flags.help) return runBlindPairs(positional)
+  if (command === 'anytime' && !flags.help) return runAnytimeCommand(process.argv.slice(3))
   if (command === 'page-judge') return await runPageJudgeCommand(process.argv.slice(3))
   if (command === 'later-fix') return await runLaterFixCommand(process.argv.slice(3))
   if (flags.help === 'true') {
@@ -304,6 +311,7 @@ function assertKnownFlags(command: string, flags: Record<string, string>): void 
     command === 'real-work' ||
     command === 'later-fix' ||
     command === 'page-judge' ||
+    command === 'anytime' ||
     command === 'search'
   ) {
     return
