@@ -54,7 +54,7 @@ it('replays masked artifacts and joins only matched, decisive, independently sup
         [0, 2],
         [0, 3],
         [0, 4],
-      ].map((row) => row.map((i) => scenarios[i]!.id)),
+      ].map((row) => [...row.map((i) => scenarios[i]!.id), 'Which patch is lighter?']),
     }
     const input = save('manifest.json', manifest)
     function run(out: string, ...votes: string[]) {
@@ -81,6 +81,7 @@ it('replays masked artifacts and joins only matched, decisive, independently sup
     expect(report.pairs.filter((p: any) => !p.ready)).toHaveLength(2)
     const sheet = read('first/review/ballot.json')
     expect(sheet).toHaveLength(3)
+    expect(sheet[0].question).toBe('Which patch is lighter?')
     expect(run('again').status).toBe(0)
     const files = readdirSync(join(root, 'first/review'))
     expect(files).toHaveLength(8)
@@ -108,6 +109,8 @@ it('replays masked artifacts and joins only matched, decisive, independently sup
     writeFileSync(scenarios[1]!.png, patch(20))
     expect(run('changed', human).stderr).toContain('unavailable')
     writeFileSync(scenarios[1]!.png, patch(80))
+    save('manifest.json', { ...manifest, pairs: manifest.pairs.map(([a, b]) => [a, b]) })
+    expect(run('other-question', human).status).not.toBe(0)
     save('manifest.json', { ...manifest, seed: 'another' })
     expect(run('stale', human).status).not.toBe(0)
   } finally {

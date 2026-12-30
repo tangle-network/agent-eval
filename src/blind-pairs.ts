@@ -23,7 +23,7 @@ const manifest = z.object({
       }),
     )
     .nonempty(),
-  pairs: z.array(z.tuple([text, text])).nonempty(),
+  pairs: z.array(z.union([z.tuple([text, text]), z.tuple([text, text, text])])).nonempty(),
 })
 const responses = z.strictObject({
   kind: z.enum(['human', 'judge']),
@@ -95,16 +95,16 @@ export function runBlindPairs([input, out, ...files]: string[]) {
 
   const seen = new Set<string>()
   const pairs = requested
-    .map(([one, two]) => {
+    .map(([one, two, question = null]) => {
       if (one === two || !ids.has(one) || !ids.has(two)) throw new Error('Invalid pair')
       const [first, second] = compareCodeUnits(one, two) < 0 ? [one, two] : [two, one]
-      const key = ['png-v1', seed, first, ids.get(first), second, ids.get(second)]
+      const key = ['png-v1', seed, question, first, ids.get(first), second, ids.get(second)]
       const ballot = hashCanonical(['ballot', ...key]).slice(7)
       if (seen.has(ballot)) throw new Error('Repeated pair')
       seen.add(ballot)
       const swap = hashCanonical(['order', ...key]).at(-1)!
       const [A, B] = swap < '8' ? [first, second] : [second, first]
-      return { ballot, A, B, ready: pictures.has(A) && pictures.has(B) }
+      return { ballot, question, A, B, ready: pictures.has(A) && pictures.has(B) }
     })
     .sort((a, b) => compareCodeUnits(a.ballot, b.ballot))
 
@@ -138,21 +138,21 @@ export function runBlindPairs([input, out, ...files]: string[]) {
   const review = join(out, 'review')
   mkdirSync(out, { mode: 0o700 })
   mkdirSync(review, { mode: 0o700 })
-  const sheet = ready.map(({ ballot, A, B }) => {
+  const sheet = ready.map(({ ballot, question, A, B }) => {
     const save = (side: string, id: string) => {
       const name = `${ballot}-${side}.png`
       writeFileSync(join(review, name), pictures.get(id)!, { flag: 'wx', mode: 0o600 })
       return name
     }
-    return { ballot, A: save('A', A), B: save('B', B) }
+    return { ballot, question, A: save('A', A), B: save('B', B) }
   })
   const evidence = { seed, artifacts, pairs, human, judge, matched: result.n, calibration }
   const save = (path: string, value: unknown) =>
     writeFileSync(path, JSON.stringify(value, null, 2), { flag: 'wx', mode: 0o600 })
   save(join(review, 'ballot.json'), sheet)
   const pages = sheet.map(
-    ({ ballot, A, B }) =>
-      `## ${ballot}\n\n| A | B |\n| --- | --- |\n| [![A](${A})](${A}) | [![B](${B})](${B}) |`,
+    ({ ballot, question, A, B }) =>
+      `## ${ballot}\n\n${question ? '    ' + question.replace(/\r\n?|\n/g, '\n    ') + '\n\n' : ''}| A | B |\n| --- | --- |\n| [![A](${A})](${A}) | [![B](${B})](${B}) |`,
   )
   writeFileSync(join(review, 'README.md'), pages.join('\n\n'), { flag: 'wx', mode: 0o600 })
   save(join(out, 'evidence.json'), evidence)

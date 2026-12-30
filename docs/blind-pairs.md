@@ -16,11 +16,13 @@ Use a fresh output folder each time. Paths are relative to the working directory
     {"id":"first", "png":"one.png", "sha256":"<64 hex digits>", "source":"revision 1"},
     {"id":"second", "png":"two.png", "sha256":"<64 hex digits>", "source":"revision 2"}
   ],
-  "pairs": [["first","second"]]
+  "pairs": [["first","second","Which screen makes pickup easier?"]]
 }
 ```
 
 Keep the manifest and **evidence.json** private. The latter records side assignments, source references and actual cost per artifact when supplied as `costUsd`. Null means unknown. A list-price estimate or a receipt covering multiple artifacts cannot establish individual charges. Missing files, missing pins, changed bytes and unsupported pictures leave the pair in the record with `ready: false`. Read each artifact’s `problem`. A ready pair passed file, digest and static PNG chunk checks. Inspect it for decoding problems, visible signatures and other identifying content before review.
+
+The optional third field of a pair is the reader’s question. It is visible to readers, so omit names and identifying details. Changing it invalidates prior responses.
 
 Use only **review/** for readers. Open README.md to see the pairs or read ballot.json for filenames. Review copies omit source names, text chunks, EXIF and timestamps while preserving raster data and color profiles. Pixels and profiles can still identify a source. Keep the original files untouched. A seed, source IDs and digests fix the draw and ballot IDs. Changing a draw or replacing a picture invalidates its old responses.
 
