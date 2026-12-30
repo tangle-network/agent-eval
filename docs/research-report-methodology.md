@@ -14,7 +14,7 @@ Each option below names the corresponding code so the doc and implementation sta
 
 ## Pairing
 
-Pairs join on `(experimentId, scenarioId, seed)` via `pairRunRecords` in `src/paired-arms.ts`.
+Pairs join on `(experimentId, scenarioId, seed)` via `pairCandidateRunRecords` in `src/paired-arms.ts`.
 Missing or duplicate identities are rejected. Wrong-split or non-finite scores are excluded before pairing.
 
 ## Decision rule

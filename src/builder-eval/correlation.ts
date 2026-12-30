@@ -77,6 +77,3 @@ function pairwise(
     spearman: spearmanR(xs, ys),
   }
 }
-
-/** @deprecated Use correlateStages. */
-export const correlateLayers = correlateStages

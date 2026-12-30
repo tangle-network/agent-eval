@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   BuilderSession,
-  correlateLayers,
   correlateStages,
   resumeBuilderSession,
   scoreAllProjects,
@@ -155,7 +154,7 @@ async function scaffoldOnlyProject(
   await session.endChat({ pass: buildPassed, score: metaScore })
 }
 
-describe('scoreProject + correlateLayers', () => {
+describe('scoreProject + correlateStages', () => {
   it('rolls up meta/build/runtime scores and flags complete=true', async () => {
     const store = new InMemoryTraceStore()
     await completeProject(store, 'proj-1', 0.8, true, 0.9)
@@ -213,7 +212,7 @@ describe('scoreProject + correlateLayers', () => {
     expect(report.complete).toBe(false)
   })
 
-  it('correlateLayers surfaces meta→runtime correlation across projects — regression: if builder self-score is uncorrelated with reality it must show as low r', async () => {
+  it('correlateStages surfaces meta→runtime correlation across projects — regression: if builder self-score is uncorrelated with reality it must show as low r', async () => {
     const store = new InMemoryTraceStore()
     // Correlated pairs: higher meta → higher runtime
     const pairs = [
@@ -227,7 +226,6 @@ describe('scoreProject + correlateLayers', () => {
       await completeProject(store, `proj-${i}`, pairs[i][0], true, pairs[i][1])
     }
     const reports = await scoreAllProjects(store)
-    expect(correlateStages(reports)).toEqual(correlateLayers(reports))
     const corr = correlateStages(reports)
     expect(corr.completeProjects).toBe(5)
     expect(corr.metaVsRuntime?.pearson ?? 0).toBeGreaterThan(0.8)

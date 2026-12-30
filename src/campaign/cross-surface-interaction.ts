@@ -149,7 +149,7 @@ function pairedComparison<TRow extends CrossSurfaceTaskRow>(
   }
   return comparePairedArms(rows, {
     baselineArm: comparatorCandidateId,
-    treatmentArm: treatmentCandidateId,
+    candidateArm: treatmentCandidateId,
     metricNames: ['score', ...context.input.costMetricOrder],
     bootstrap: { ...context.input.bootstrap, statistic: 'mean' },
   })

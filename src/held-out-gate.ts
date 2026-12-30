@@ -49,7 +49,7 @@
  * can see exactly which items went dark and on which arm.
  *
  * The denominator is MEASURED, never assumed: it is the set of work items the
- * comparison was DEALT, which is what `pairRunRecords` reports when it is given
+ * comparison was DEALT, which is what `pairCandidateRunRecords` reports when it is given
  * every row of a split rather than only the scored ones. There is no list of
  * "expected" scenarios to keep in sync and nothing to trust — an item counts as
  * dealt because a row for it exists on at least one arm.
