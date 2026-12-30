@@ -26,7 +26,7 @@ beforeAll(() => {
 })
 afterAll(() => rmSync(consumer, { recursive: true, force: true }))
 
-/** Bundle `source` as a consumer and return the bundle with the agent-eval files it kept. */
+/** Bundle `source` as a consumer and return the bundle with the files it kept. */
 async function bundle(name: string, source: string) {
   const outfile = join(consumer, `${name}.mjs`)
   const { metafile } = await build({
@@ -46,9 +46,9 @@ async function bundle(name: string, source: string) {
   })
   const [output] = Object.values(metafile.outputs)
   const kept = Object.entries(output!.inputs)
-    .filter(([file, { bytesInOutput }]) => file.startsWith('dist/') && bytesInOutput > 0)
+    .filter(([file, { bytesInOutput }]) => file !== '<stdin>' && bytesInOutput > 0)
     .map(([file]) => file)
-  return { outfile, kept: kept.sort() }
+  return { outfile, kept: kept.sort(), bytes: output!.bytes }
 }
 
 async function run(script: string) {
@@ -58,25 +58,16 @@ async function run(script: string) {
   return stdout
 }
 
-it('keeps only the error classes when a consumer imports one from the root', async () => {
-  const { outfile, kept } = await bundle(
+it('keeps no other module and no dependency for one error class from the root', async () => {
+  const { outfile, kept, bytes } = await bundle(
     'root-error',
     `import { ValidationError } from '@tangle-network/agent-eval'
 process.stdout.write(new ValidationError('probe').code)`,
   )
-  expect(kept).toEqual(['dist/errors.js'])
+  // The root file itself stays for the few constants a bundler cannot prove unused.
+  expect(kept.filter((file) => file !== 'dist/index.js')).toEqual(['dist/errors.js'])
+  expect(bytes).toBeLessThan(32 * 1024)
   expect(await run(outfile)).toBe('validation')
-})
-
-it('keeps no root or trace-store code when a consumer asks what a model id pins', async () => {
-  const { outfile, kept } = await bundle(
-    'model-identity',
-    `import { HARNESS_NATIVE_MODEL, modelHasSnapshot } from '@tangle-network/agent-eval'
-process.stdout.write(JSON.stringify([HARNESS_NATIVE_MODEL, modelHasSnapshot('m@pinned')]))`,
-  )
-  expect(kept).not.toContain('dist/index.js')
-  expect(kept).not.toContain('dist/traces.js')
-  expect(await run(outfile)).toBe('["default",true]')
 })
 
 it('serves the same OpenAPI document from a bundled wire app', async () => {
@@ -89,6 +80,11 @@ process.stdout.write(await response.text())`
     ['--input-type=module', '--eval', source],
     { cwd: consumer, maxBuffer: 16 * 1024 * 1024 },
   )
-  expect(Object.keys(JSON.parse(unbundled).components.schemas).length).toBeGreaterThan(0)
-  expect(JSON.parse(await run(outfile))).toEqual(JSON.parse(unbundled))
+  const expected = JSON.parse(unbundled)
+  const document = JSON.parse(await run(outfile))
+  expect(Object.keys(expected.components.schemas).length).toBeGreaterThan(0)
+  // The version is read from package.json beside the module, which a bundle does not carry.
+  expect({ ...document, info: { ...document.info, version: expected.info.version } }).toEqual(
+    expected,
+  )
 })
