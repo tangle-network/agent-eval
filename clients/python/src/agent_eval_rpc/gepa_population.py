@@ -29,6 +29,8 @@ def candidate_pool(result: Any) -> Any | None:
 def merge_pools(results: list[Any], selected: Any) -> Any | None:
     """Join stage pools in stage order, first score wins, with `selected` as the best.
 
+    GEPA adds a version again when a later proposal repeats its text, so each
+    distinct version is listed once.
     Returns None when no stage kept a pool or `selected` is in none of them.
     """
     merged = SimpleNamespace(

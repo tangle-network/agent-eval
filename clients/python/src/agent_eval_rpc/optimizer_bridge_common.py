@@ -16,6 +16,8 @@ from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from typing import Any
 
+from filelock import FileLock, Timeout
+
 # litellm downloads its model price list from GitHub when it is imported, which
 # prints a warning whenever the download fails. The package carries the same
 # list, and agent-eval meters every model call from its own receipts.
@@ -33,8 +35,6 @@ def evaluation_was_charged(response: Any) -> bool:
     """
     default = "measured" if response.is_success else None
     return response.headers.get(EVALUATION_HEADER, default) == "measured"
-
-from filelock import FileLock, Timeout
 
 
 def validate_no_secrets(value: Any, path: str, label: str) -> None:

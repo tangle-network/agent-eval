@@ -241,12 +241,7 @@ async function handleCallback<TResponse>(
       encoded = encodeJsonResponse(result)
     } catch {
       refuseFailedEvaluation()
-      sendJsonIfOpen(
-        response,
-        500,
-        { error: 'evaluation response must be valid JSON' },
-        headers,
-      )
+      sendJsonIfOpen(response, 500, { error: 'evaluation response must be valid JSON' }, headers)
       return
     }
     if (Buffer.byteLength(encoded) > limits.maxResponseBytes) {

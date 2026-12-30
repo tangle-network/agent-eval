@@ -153,11 +153,21 @@ officialIt(
 
     const evaluations = run.provenance?.evaluationCount ?? 0
     const search = run.measured.filter(({ scenarioId }) => !scenarioId.startsWith('test-'))
-    const wasted = evaluations - search.length + discarded(search, 18)
-    // One line, so the same command on another revision gives its own figure.
-    console.log(
-      `[replay] evaluations=${evaluations} new=${search.length} discarded=${discarded(search, 18)} wasted=${((100 * wasted) / evaluations).toFixed(1)}% fully-scored=${new Set(search.filter(({ scenarioId }) => scenarioId === 'selection-17').map(({ candidate }) => candidate)).size} saved=${run.population?.candidates.length ?? 0}`,
+    const scored = new Set(
+      search
+        .filter(({ scenarioId }) => scenarioId === 'selection-17')
+        .map(({ candidate }) => candidate),
     )
+    const wasted = evaluations - search.length + discarded(search, 18)
+    // One line, so the same command on another revision gives its own figures.
+    console.log('[replay]', {
+      evaluations,
+      newResults: search.length,
+      discarded: discarded(search, 18),
+      wastedShare: wasted / evaluations,
+      versionsScored: scored.size,
+      versionsSaved: run.population?.candidates.length ?? 0,
+    })
     expect(evaluations).toBeLessThanOrEqual(190)
     expect(1 - wasted / evaluations).toBeGreaterThanOrEqual(0.9)
 
@@ -165,11 +175,6 @@ officialIt(
     expect(run.provenance!.upstreamReportedEvaluations).toBe(evaluations)
     expect(run.provenance!.evaluationCountGap).toBeUndefined()
 
-    const scored = new Set(
-      search
-        .filter(({ scenarioId }) => scenarioId === 'selection-17')
-        .map(({ candidate }) => candidate),
-    )
     expect(scored.size).toBeGreaterThan(3)
     expect(new Set(run.population!.candidates.map(({ candidate }) => candidate))).toEqual(scored)
   },
@@ -193,7 +198,6 @@ officialIt(
           economy: economy[version] ?? 0,
         }
       },
-      reply: (call) => `\`\`\`\nversion ${call}\n\`\`\``,
     })
 
     expect(run.population!.candidates[run.population!.bestIndex]!.candidate).toBe('version 2')

@@ -209,11 +209,7 @@ def _main() -> None:
                 )
         run_id = run.run_dir.name
         candidate_population = _write_candidate_population_artifact(
-            result=(
-                result
-                if recipe["kind"] == "engine"
-                else merge_pools(run_recipe.stage_results, candidate)
-            ),
+            result=merge_pools(run_recipe.stage_results, candidate),
             seed_candidate=input_value["seedCandidate"],
             run_id=run_id,
             attempt_id=input_value["attemptId"],
