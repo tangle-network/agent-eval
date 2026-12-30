@@ -1,6 +1,6 @@
 /** Compare executable decision policies as arms of one campaign, not with another evaluator. */
 import { inMemoryCampaignStorage, readArmRoster, runArms, type Scenario } from '../src/campaign'
-import type { CostReceipt, CostReceiptInput } from '../src/cost-ledger'
+import { CostLedger, type CostReceipt, type CostReceiptInput } from '../src/cost-ledger'
 import type { EvaluationContext, CostedEvaluator } from '../src/evaluation'
 import type { SystemOneQuestions, SystemOneRequest, SystemOneResult, SystemOneState } from '../src/systemone-protocol'
 
@@ -38,6 +38,10 @@ export async function compareDecisions(options: {
   cases: DecisionCase[]
   configurations: DecisionConfiguration[]
   evaluate: CostedEvaluator<SystemOneRequest, SystemOneResult>
+  /**
+   * `costLedger` records every call once; a ledger given to the evaluator itself is not used. A
+   * ledger with a ceiling also needs `maximumCharge`.
+   */
   context?: Omit<EvaluationContext, 'callId'>
   maxConcurrency?: number
   repetitions?: number
@@ -84,6 +88,8 @@ export async function compareDecisions(options: {
                 options.evaluate(request, {
                   ...context,
                   signal: callSignal,
+                  // The cell meters this call. A ledger shared with it would count the call twice.
+                  costLedger: new CostLedger(),
                   onReceipt: async (value) => {
                     receipt = value
                     await context.onReceipt?.(value)

@@ -87,6 +87,34 @@ describe('decision configuration comparisons', () => {
     expect(JSON.stringify(seen)).not.toContain('incident-1')
   })
 
+  it('charges a call once when the evaluator and the comparison share a capped ledger', async () => {
+    const costLedger = new CostLedger({ costCeilingUsd: 0.025 })
+    const evaluate = systemOneEvaluator({
+      costLedger,
+      evaluate: async () => ({
+        model: 'fixture',
+        answers: {
+          next: {
+            type: 'choice',
+            choice: 'finish',
+            confidence: 1,
+            probabilities: { inspect: 0, finish: 1 },
+          },
+        },
+        usage: { input_tokens: 10, output_tokens: 2 },
+      }),
+      receipt: () => ({ model: 'fixture', actualCostUsd: 0.01, inputTokens: 10, outputTokens: 2 }),
+    })
+    const result = await compareDecisions({
+      cases: [{ id: 'case', sourceUnit: 'incident', input: 'incident', expected: 'finish' }],
+      configurations: configs,
+      evaluate,
+      context: { costLedger, maximumCharge: { externallyEnforcedMaximumUsd: 0.01 } },
+    })
+    expect(result.passRate).toEqual({ 'always-route@v1': 1, 'abstain@v1': 1 })
+    expect(costLedger.summary()).toMatchObject({ totalCalls: 2, totalCostUsd: 0.02 })
+  })
+
   it('keeps versions of one policy separate, including identities with @', async () => {
     const evaluate = systemOneEvaluator({
       evaluate: async () => ({
