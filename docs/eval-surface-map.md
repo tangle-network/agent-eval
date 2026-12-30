@@ -16,6 +16,10 @@ Use `runCampaign` for a judged scenario grid and `runEval` for a single surface.
 
 A promotion gate can price the candidate too. A `{ kind: 'cost' }` objective in `paretoSignificanceGate` reads each held-out cell's agent cost from its receipt, and `defaultProductionGate({ costPerTask: { maxIncreaseUsd } })` holds a candidate unless the paired interval rules out a larger increase per task. A held-out cell without a recorded cost keeps the candidate from promotion. [Statistical evidence](./statistical-evidence.md#cost-per-task)
 
+## Several agents in one place
+
+For several agents acting in one place, use `playWorld` from `./world`. For one agent working through a budget over weeks, use `runWorldEpisode`. Compare ways of playing with `runArms`, one task per world seed. [Shared worlds](./world.md)
+
 ## Search and release
 
 For development search, choose an [optimization method or proposer](./campaign-proposers.md). For a release decision, use the [improvement loop](./trajectory-optimization.md). To compare search methods, equalize their actual resources and measure the surfaces each selected on the same final cases. [Method comparison](../examples/compare-optimization-methods/)
@@ -56,7 +60,7 @@ An agent says that something outside its control blocked a step through agent-in
 
 `agent-eval page-judge` compares a page or an app screen with today's version and a real company's page through blind readers. [Page judge](./page-judge.md)
 
-For retained PNGs, [blind pairs](./blind-pairs.md) prepares an offline ballot and compares separately recorded human and automated choices.
+For retained pictures or texts, [blind pairs](./blind-pairs.md) makes an offline ballot people vote on, and reads each judge against how far those people agree.
 
 ## Grade produced state through a judge
 
