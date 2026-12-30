@@ -109,6 +109,7 @@ const BODY = `
 <button id="save">Save votes</button>
 <p id="said" role="status"></p>
 <button class="quiet" id="again"></button>
+<button class="quiet" id="clear" hidden>Clear these votes for the next reader</button>
 </section>
 <dialog id="zoom" aria-label="One work, large">
 <div id="zoombar"><strong id="side"></strong><button class="pick" id="flip">Show the other<kbd>Space</kbd></button><button class="pick" id="close">Close<kbd>Esc</kbd></button></div>
@@ -116,12 +117,13 @@ const BODY = `
 </dialog>
 `
 
-const SCRIPT = String.raw`
+const SCRIPT = `
 const { id, pairs } = JSON.parse(document.getElementById('pairs').textContent)
 const $ = (name) => document.getElementById(name)
 const keys = { a: 'A', b: 'B', t: 'tie', g: 'both', n: 'neither', u: 'unsure' }
 const slot = 'ballot:' + id
 let state = { at: 0, reader: '', picks: {}, reasons: {} }
+// Stored only in this browser, so a reload or a pause loses nothing.
 try { state = Object.assign(state, JSON.parse(localStorage.getItem(slot) || '{}')) } catch {}
 let kept = true
 let moving = false
@@ -165,6 +167,7 @@ function show() {
     $('again').textContent = left ? 'Go to the first unanswered pair' : 'Look at the pairs again'
     $('said').textContent = kept ? '' : 'This browser does not keep your place. Save before you close the page.'
     $('reader').value = state.reader
+    $('clear').hidden = true
     return
   }
   const pair = current()
@@ -235,6 +238,7 @@ function save() {
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 60000)
   $('said').textContent = 'Saved votes.json. Send that file back; this page sends nothing.'
+  $('clear').hidden = false
 }
 
 for (const button of document.querySelectorAll('[data-pick]')) button.onclick = () => vote(button.dataset.pick)
@@ -247,6 +251,7 @@ $('next').onclick = () => go(state.at + 1)
 $('finish').onclick = () => go(pairs.length)
 $('again').onclick = () => go(Math.max(0, pairs.findIndex(({ ballot }) => !state.picks[ballot])))
 $('save').onclick = save
+$('clear').onclick = () => { state = { at: 0, reader: '', picks: {}, reasons: {} }; go(0) }
 $('reason').oninput = () => { state.reasons[current().ballot] = $('reason').value; keep() }
 $('reader').oninput = () => { state.reader = $('reader').value; keep() }
 

@@ -175,6 +175,28 @@ it('masks pictures, keeps unavailable work listed and refuses votes on another b
   expect(run(input, 'stale', human).status).not.toBe(0)
 })
 
+it('counts the same work under two names as one family', () => {
+  const at = workspace()
+  const scenarios = ['north', 'south', 'north', 'south'].map((text, index) => {
+    const file = join(at.root, `${index}.txt`)
+    writeFileSync(file, text)
+    return { id: `work-${index}`, file, sha256: sha256(text), family: index < 2 ? 'one' : 'two' }
+  })
+  const pairs = [
+    ['work-0', 'work-1'],
+    ['work-2', 'work-3'],
+  ]
+  const input = at.save('manifest.json', { seed: 'copies', scenarios, pairs })
+  expect(at.run(input, 'open').status).toBe(0)
+  const human = at.vote('open/evidence.json', 'human', 'synthetic', () => ({ pick: 'A' }))
+  const replay = at.run(input, 'replay', human)
+  expect(replay.status, replay.stderr).toBe(0)
+  expect(at.read('replay/evidence.json').pairs.map(({ family }: any) => family)).toEqual([
+    'one + two',
+    'one + two',
+  ])
+})
+
 it('keeps every reader apart and reads a judge against how far people agree', async () => {
   const at = workspace()
   const input = at.save('manifest.json', essays(at.root))
@@ -318,6 +340,11 @@ it('takes a person through the page by keyboard and replays the file it saves', 
   await page.keyboard.press('Enter')
   const votes = join(at.root, 'votes.json')
   await (await saved).saveAs(votes)
+  // A second person at the same computer starts from nothing.
+  await page.getByText('Clear these votes for the next reader').click()
+  await place('1 of 4')
+  expect(await page.locator('[aria-pressed=true]').count()).toBe(0)
+  expect(await page.locator('#reason').inputValue()).toBe('')
   expect(await page.evaluate('window.taken')).toBeUndefined()
   expect({ outside, problems }).toEqual({ outside: [], problems: [] })
 

@@ -192,19 +192,26 @@ function shownCopy({ id, png, file, sha256, problem }: ManifestWork) {
 
 /**
  * Works compared with each other, directly or through others, are one independent unit, and so are
- * works of one declared family. An undeclared unit gets a name that says nothing about its works.
+ * works of one declared family or with the same content. An undeclared unit gets a name that says
+ * nothing about its works.
  */
-function familyNames(works: readonly ManifestWork[], pairs: readonly (readonly string[])[]) {
+function familyNames(works: readonly BallotArtifact[], pairs: readonly (readonly string[])[]) {
   const unit = new Map(works.map(({ id }) => [id, new Set([id])]))
   const join = (one: string, two: string) => {
     const merged = new Set([...unit.get(one)!, ...unit.get(two)!])
     for (const id of merged) unit.set(id, merged)
   }
   const first = new Map<string, string>()
-  for (const { id, family } of works) {
-    if (!family) continue
-    if (first.has(family)) join(first.get(family)!, id)
-    else first.set(family, id)
+  for (const { id, family, shown } of works) {
+    for (const [kind, name] of [
+      ['family', family],
+      ['content', shown?.sha256],
+    ]) {
+      if (!name) continue
+      const key = `${kind}:${name}`
+      if (first.has(key)) join(first.get(key)!, id)
+      else first.set(key, id)
+    }
   }
   for (const [one, two] of pairs) join(one!, two!)
   const declared = new Map(works.map(({ id, family }) => [id, family]))
@@ -267,7 +274,7 @@ export function runBlindPairs([input, out, ...files]: string[]) {
   for (const [one, two] of requested) {
     if (one === two || !works.has(one) || !works.has(two)) throw new Error('Invalid pair')
   }
-  const familyOf = familyNames(scenarios, requested)
+  const familyOf = familyNames([...works.values()], requested)
   const drawn = requested
     .map(([one, two, question = null]): BallotPair => {
       const [first, second] = compareCodeUnits(one, two) < 0 ? [one, two] : [two, one]
@@ -420,8 +427,9 @@ function describe(readings: readonly BallotVotes[], agreement: BallotEvidence['a
 
 /**
  * One person's choices as contrasts, ready to test a judge or teach a rubric. A text work is its
- * text and a picture a PNG data URL, both exactly as that person saw them. A judge's votes are
- * refused: they are readings, not outcomes.
+ * text and a picture a PNG data URL, both exactly as that person saw them. A pair asked again is a
+ * contrast of its own in the same family. A judge's votes are refused: they are readings, not
+ * outcomes.
  */
 export function contrastsFromBallot(evidencePath: string, reader: string): Contrast<string>[] {
   const evidence = readJson(evidencePath) as BallotEvidence
