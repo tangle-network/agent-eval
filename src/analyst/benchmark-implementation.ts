@@ -137,6 +137,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
   'src/math/special-functions.ts',
   'src/math/student-t.ts',
   'src/metrics.ts',
+  'src/model-identity.ts',
   'src/record-id.ts',
   'src/rollout/reward.ts',
   'src/run-record.ts',
@@ -190,7 +191,7 @@ export const ANALYST_BENCHMARK_IMPLEMENTATION_FILES = Object.freeze([
 ])
 
 export const ANALYST_BENCHMARK_IMPLEMENTATION_SHA256 =
-  '7d96d1b42a0dc8be00ab6f11d239c9a288c24c8b7d360abfa665e51682233019'
+  '88d26292fa5c00b54ee847e6cf8b8e806604795cad24d0e5434932bcbf0055ba'
 
 export function analystBenchmarkImplementationDigest() {
   return ANALYST_BENCHMARK_IMPLEMENTATION_SHA256

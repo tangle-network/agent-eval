@@ -70,6 +70,15 @@ export {
   type CellScheduleSlot,
   cellCachePath,
 } from './cell-schedule'
+export {
+  type CheckpointScore,
+  type RetainedAttempt,
+  readAttempts,
+  readCheckpointArtifact,
+  readCheckpointScores,
+  scoreCheckpoints,
+  type UnscoredWork,
+} from './checkpoints'
 export { measureCampaignCost } from './cost-breakdown'
 export {
   assertCampaignDesign,
@@ -464,6 +473,14 @@ export {
   type RetainedDispatchOutcome,
 } from './retained-dispatch'
 export {
+  type ArmBudget,
+  type ArmRoster,
+  type ArmScenario,
+  type ResourceAxis,
+  readArmRoster,
+  runArms,
+} from './run-arms'
+export {
   type CampaignCellFailureReceipt,
   type CampaignCellRetryPolicy,
   type CampaignRunPlan,
@@ -786,12 +803,15 @@ export type {
   CampaignAggregates,
   CampaignArtifactWriter,
   CampaignCellResult,
+  CampaignCheckpoint,
   CampaignCostMeter,
   CampaignProblemReportCounts,
   CampaignResult,
   CampaignScenarioIdentity,
   CampaignTokenUsage,
   CampaignTraceWriter,
+  CheckpointNote,
+  CheckpointSpend,
   CodeSurface,
   ComponentSurface,
   DispatchContext,
