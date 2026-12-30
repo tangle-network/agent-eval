@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { OWN_VERSION_FIELDS, withOwnVersion } from './release-version-fields.mjs'
 
 const version = process.argv[2]
@@ -61,6 +63,7 @@ const previous = JSON.parse(git('show', `${source}:package.json`))
 if (previous.name !== name || previous.version !== lastPublished) {
   throw new Error(`published source ${source} does not contain ${name}@${lastPublished}`)
 }
+if (previous.exports && version.split('.')[0] === lastPublished.split('.')[0]) await refuseRemovedExports(source)
 const subjects = git('log', '--no-merges', '--format=%s', `${source}..HEAD`).split('\n').filter(Boolean)
 if (!subjects.length) throw new Error(`no commits since published ${lastPublished} (${source})`)
 const date = new Date().toISOString().slice(0, 10)
@@ -72,6 +75,27 @@ edits.push({
 
 for (const { path, text } of edits) writeFileSync(path, text)
 console.log(`Prepared ${version} from ${subjects.length} commits since published ${lastPublished} (${source})`)
+
+/** Consumers take a patch without reading it, so only a major may drop a name they can import. */
+async function refuseRemovedExports(source) {
+  const { publicSurface } = await import('./public-surface.mjs')
+  const before = mkdtempSync(join(tmpdir(), 'published-surface-'))
+  try {
+    execFileSync('tar', ['-x', '-C', before], {
+      input: execFileSync('git', ['archive', source, 'package.json', 'src', 'scripts/build-entries.mjs'], { maxBuffer: 256 * 1024 * 1024 }),
+    })
+    const now = new Map(publicSurface('.').map(({ subpath, name, kind }) => [`${subpath} ${name}`, kind]))
+    const removed = publicSurface(before)
+      .map(({ subpath, name, kind }) => ({ entry: `${subpath} ${name}`, kind }))
+      .filter(({ entry, kind }) => !now.has(entry) || (kind === 'value' && now.get(entry) === 'type'))
+      .map(({ entry }) => `  ${entry}`)
+    if (removed.length) {
+      throw new Error(`${version} would drop ${removed.length} export(s) that ${lastPublished} publishes; restore them or release a major:\n${removed.join('\n')}`)
+    }
+  } finally {
+    rmSync(before, { recursive: true, force: true })
+  }
+}
 
 function isEarlierVersion(left, right) {
   if (typeof left !== 'string' || !/^\d+\.\d+\.\d+$/.test(left)) return false
