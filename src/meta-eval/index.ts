@@ -32,6 +32,18 @@ export {
   regradeRetainedOutputs,
   sealErrata,
 } from './consensus-failure-audit'
+export {
+  type Contrast,
+  type ContrastPick,
+  type ContrastReader,
+  type ContrastReading,
+  type ContrastScenario,
+  type ContrastVote,
+  contrastCases,
+  invariantContrast,
+  readBothOrders,
+  splitContrasts,
+} from './contrasts'
 export * from './correlation-study'
 export { decisionMeasuredChange } from './decision-measures'
 export {
