@@ -17,12 +17,17 @@ import { fileURLToPath } from 'node:url'
 import {
   compareOptimizationMethods,
   contrastsFromAttempts,
+  type MutableSurface,
   type OutcomeAttempt,
   proposalOptimizationMethod,
-  type RubricReader,
   rubricComparison,
 } from '../../src/campaign'
-import { type ContrastReading, type ContrastScenario, splitContrasts } from '../../src/meta-eval'
+import {
+  type ContrastReading,
+  type ContrastScenario,
+  type ContrastVote,
+  splitContrasts,
+} from '../../src/meta-eval'
 
 const RECORDED = fileURLToPath(new URL('../../benchmarks/trace-analysis/', import.meta.url))
 const RUNS = [
@@ -101,7 +106,10 @@ const CRITERIA: Record<string, (work: Diagnosis) => number> = {
 const LONGEST = 'Prefer the diagnosis that says more.'
 
 /** A majority of the criteria picks the side, always at the same modest confidence. */
-const read: RubricReader<Diagnosis> = async (rubric, { A, B }) => {
+async function read(
+  rubric: MutableSurface,
+  { A, B }: { A: Diagnosis; B: Diagnosis },
+): Promise<ContrastVote> {
   const lead = total(
     String(rubric)
       .split('\n')
@@ -158,11 +166,30 @@ export async function compareRecorded(runDir: string) {
       ],
     },
   )
-  return { attempts, contrasts, unusable, excluded, comparison, cases }
+  // This reader answers both orders alike, so one reading says how it orders a pair.
+  const picks = async (rubric: MutableSurface) => {
+    const counts = { right: 0, answered: 0, pairs: cases.testScenarios.length }
+    for (const scenario of cases.testScenarios) {
+      const vote = await read(rubric, scenario)
+      const { dimensions } = await cases.judges[0]!.score({
+        artifact: { asShown: vote, swapped: vote },
+        scenario,
+        signal: new AbortController().signal,
+      })
+      counts.right += dimensions.correct!
+      counts.answered += dimensions.answered!
+    }
+    return counts
+  }
+  const final = {
+    before: await picks(LONGEST),
+    after: await picks(comparison.best.winnerSurface),
+  }
+  return { attempts, contrasts, unusable, excluded, comparison, cases, final }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { attempts, contrasts, unusable, comparison, cases } = await compareRecorded(
+  const { attempts, contrasts, unusable, comparison, cases, final } = await compareRecorded(
     mkdtempSync(join(tmpdir(), 'recorded-rubric-')),
   )
   console.log(
@@ -181,8 +208,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { decision, liftCi, baselineComposite, winnerComposite } = best
   console.log(`\nBefore: ${LONGEST}\nAfter:  ${String(best.winnerSurface).replaceAll('\n', ' ')}`)
   console.log(
-    `On ${units.independentUnits} unseen families: ${baselineComposite.toFixed(3)} -> ${winnerComposite.toFixed(3)}, lift ${best.lift.toFixed(3)} [${liftCi.low.toFixed(3)}, ${liftCi.high.toFixed(3)}] at ${comparison.intervalConfidence}; abstaining earns 0.750`,
+    `On ${units.independentUnits} unseen families: ${baselineComposite.toFixed(3)} -> ${winnerComposite.toFixed(3)}, lift ${best.lift.toFixed(3)} [${liftCi.low.toFixed(3)}, ${liftCi.high.toFixed(3)}] at ${comparison.intervalConfidence}`,
   )
+  for (const [name, { right, answered, pairs }] of Object.entries(final)) {
+    console.log(`  ${name}: right on ${right} of the ${answered} pairs it answered, out of ${pairs}`)
+  }
+  console.log('The reader always states 0.7, so answering every pair and scoring 0.750 is 60% right.')
   console.log(
     decision.promote
       ? 'Verdict: the searched rubric orders unseen pairs better.'

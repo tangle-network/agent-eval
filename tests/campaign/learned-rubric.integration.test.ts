@@ -24,6 +24,7 @@ import {
 import {
   type AgentRevision,
   type CompareOptimizationMethodsOptions,
+  type ComparisonCost,
   type ComponentSurface,
   type ContrastPair,
   compareOptimizationMethods,
@@ -71,6 +72,13 @@ const byFamily = {
   independentUnit: 'family',
   generalization: 'new-units',
 } as const
+
+const free: ComparisonCost = {
+  totalCostUsd: 0,
+  costProvenance: { kind: 'observed', usd: 0 },
+  accountingComplete: true,
+  incompleteReasons: [],
+}
 
 const agentSearch = () => tries<Question, Answer>('agent search', [AT_LENGTH, CAREFUL])
 const rubricSearch = (rubric: string) =>
@@ -196,12 +204,17 @@ describe('learnedRubricMethod', () => {
       { accepted: true, rubric: rubrics[2]!.sha256 },
     ])
 
-    // The rubric that prefers a worse agent does not get it accepted, however often it asks.
+    // The rubric that prefers a worse agent does not get it accepted.
     const frozen = decisions(runDir, 'frozen')
-    expect(frozen.rubrics).toHaveLength(1)
+    expect(frozen.rubrics.slice(1)).toMatchObject([
+      { kept: false, reason: 'the rubric is frozen', selection: { before: { correct: 1 } } },
+      { kept: false, reason: 'the rubric is frozen' },
+    ])
+    // Its own mistake is in the evidence by then, so the rubric no longer steers.
+    expect(frozen.rubrics[2]!.selection.before!.correct).toBeLessThan(0.5)
     expect(frozen.agents).toMatchObject([
       { accepted: false, outcome: { before: 1 / 3, after: 0, families: 4 } },
-      { accepted: false },
+      { accepted: false, outcome: { coverage: null } },
     ])
 
     // Neither a reader nor a method is handed an outcome, who decided it, or a final case, and the
@@ -460,21 +473,139 @@ describe('learnedRubricMethod', () => {
     }
   })
 
+  it('learns the same from a fresh run and a resumed one, whatever storage drops', async () => {
+    const runDir = directory()
+    const options = {
+      ...comparing(runDir, [learned()]),
+      // Storage has no `undefined`, so the live answer and the stored one differ.
+      dispatchWithSurface: async (...given: Parameters<typeof answer>) => ({
+        ...(await answer(...given)),
+        note: undefined,
+      }),
+    }
+    const run = async () => {
+      const { scores } = await compareOptimizationMethods(options)
+      return { winner: scores[0]!.winnerSurface, text: decisions(runDir).text, paid: calls.made }
+    }
+    const fresh = await run()
+    expect(fresh.winner).toBe(CAREFUL)
+    expect(decisions(runDir).rubrics.at(-1)).toMatchObject({ rubric: RIGHT, kept: true })
+    expect(await run()).toEqual(fresh)
+  })
+
+  it('accepts an agent only when every planned attempt of both agents has a score', async () => {
+    const graded: JudgeConfig<Answer, Question> = {
+      ...checker,
+      name: 'graded',
+      judgeVersion: 'graded/1',
+      score({ artifact }) {
+        const right = Number(artifact.text)
+        return { composite: right, dimensions: { right }, notes: '' }
+      },
+    }
+    const next = 'the next agent'
+    const compared = async (fails: (surface: MutableSurface, only: boolean) => boolean) => {
+      const runDir = directory()
+      const agentMethod: OptimizationMethod<Question, Answer> = {
+        name: 'one proposal',
+        optimize: async () => ({ winnerSurface: next, cost: free }),
+      }
+      const { scores } = await compareOptimizationMethods({
+        ...comparing(runDir, [learned({ rubricMethod: null, rounds: 1, agentMethod })], graded),
+        async dispatchWithSurface(surface, question, ctx) {
+          const only = question.id === 'selection-0' && ctx.rep === 0
+          const { synthetic } = await answer(PLAIN, question, ctx)
+          if (question.id.startsWith('selection') && fails(surface, only)) {
+            throw new Error('synthetic outage')
+          }
+          return { synthetic, text: surface === PLAIN ? '0.5' : only ? '0.6' : '0' }
+        },
+      })
+      expect(scores[0]!.winnerSurface).toBe(PLAIN)
+      return decisions(runDir).agents[0]!
+    }
+    // The next agent is better on the one attempt the agent in force finished, and 0 on the rest.
+    expect(await compared((surface, only) => surface === PLAIN && !only)).toMatchObject({
+      accepted: false,
+      reason: expect.stringMatching(/of 12 planned attempts, 11 .* and 0 under the new one/),
+      outcome: { before: null, coverage: { planned: 12, unscored: { before: 11, after: 0 } } },
+    })
+    expect(await compared((surface, only) => surface === next && only)).toMatchObject({
+      accepted: false,
+      outcome: { after: null, coverage: { planned: 12, unscored: { before: 0, after: 1 } } },
+    })
+  })
+
+  it('searches or stops on the same evidence whether the rubric is frozen or learned', async () => {
+    // Sure of every answer, so its composite is no better than abstaining when 3 of 4 are right.
+    const certain: typeof readWith = async (...given) => {
+      const vote = await readWith(...given)
+      return vote.pick === 'tie' ? vote : { ...vote, pA: vote.pick === 'A' ? 1 : 0 }
+    }
+    const turned = (families: RegExp): JudgeConfig<Answer, Question> => ({
+      ...checker,
+      name: 'turned',
+      judgeVersion: `turned/${families}`,
+      async score(input) {
+        const score = await checker.score(input)
+        return families.test(input.scenario.family)
+          ? { ...score, composite: 1 - score.composite }
+          : score
+      },
+    })
+    const arms = async (judge: JudgeConfig<Answer, Question>) => {
+      const runDir = directory()
+      const arm = { readWith: certain, rounds: 1 }
+      await compareOptimizationMethods(
+        comparing(
+          runDir,
+          [learned(arm), learned({ ...arm, name: 'frozen', rubricMethod: null })],
+          judge,
+        ),
+      )
+      const [adaptive, frozen] = ['learned', 'frozen'].map((name) => decisions(runDir, name))
+      // Both arms still hold the first rubric, so nothing else may set them apart.
+      expect(adaptive!.rubrics[1]).toMatchObject({ kept: false })
+      expect(adaptive!.agents).toEqual(frozen!.agents)
+      expect(adaptive!.rubrics[1]!.selection.before).toEqual(frozen!.rubrics[1]!.selection.before)
+      return { read: frozen!.rubrics[1]!.selection.before, agent: frozen!.agents[0]! }
+    }
+    const mostlyRight = await arms(turned(/^selection-family-0$/))
+    expect(mostlyRight.read).toEqual({ composite: 0.75, correct: 0.75, answered: 1 })
+    expect(mostlyRight.agent.outcome.coverage).toMatchObject({ planned: 12 })
+
+    const wrong = await arms(turned(/./))
+    expect(wrong.read).toMatchObject({ correct: 0 })
+    expect(wrong.agent).toMatchObject({ accepted: false, outcome: { coverage: null } })
+  })
+
+  it('does not report a search cancelled in its last outcome stage as finished', async () => {
+    const runDir = directory()
+    const limit = new AbortController()
+    const agentMethod: OptimizationMethod<Question, Answer> = {
+      name: 'one proposal',
+      optimize: async () => ({ winnerSurface: CAREFUL, cost: free }),
+    }
+    const comparison = compareOptimizationMethods({
+      ...comparing(runDir, [learned({ rubricMethod: null, rounds: 1, agentMethod })]),
+      optimizationRunOptions: { expectUsage: 'off', signal: limit.signal },
+      dispatchWithSurface(surface, question, ctx) {
+        // Only the outcome stage runs this agent before the final cases.
+        if (surface === CAREFUL) limit.abort(new Error('the search ran out of time'))
+        return answer(surface, question, ctx)
+      },
+    })
+    await expect(comparison).rejects.toThrow('the search ran out of time')
+    expect(decisions(runDir).agents).toEqual([])
+  })
+
   it('puts an agent before the outcome when a method edited the surface it was given', async () => {
     const promptOf = (surface: MutableSurface) => (surface as ComponentSurface).components.prompt!
     const editsInPlace: OptimizationMethod<Question, Answer> = {
       name: 'edits in place',
       async optimize({ baselineSurface }) {
         Object.assign((baselineSurface as ComponentSurface).components, { prompt: AT_LENGTH })
-        return {
-          winnerSurface: baselineSurface,
-          cost: {
-            totalCostUsd: 0,
-            costProvenance: { kind: 'observed', usd: 0 },
-            accountingComplete: true,
-            incompleteReasons: [],
-          },
-        }
+        return { winnerSurface: baselineSurface, cost: free }
       },
     }
     const runDir = directory()
@@ -498,6 +629,14 @@ describe('learnedRubricMethod', () => {
         testScenarios: [{ ...first!, family: taught!.family }, ...rest],
       }),
     ).rejects.toThrow(/share independent units: .*train-family-0/)
+
+    // Only a claim on new units makes that check, so a composition may not come without one.
+    const composed = sequentialOptimizationMethod({ name: 'composed', methods: [learned()] })
+    for (const claim of [undefined, { ...byFamily, generalization: 'fixed-roster' as const }]) {
+      await expect(
+        compareOptimizationMethods({ ...comparing(directory(), [composed]), claim }),
+      ).rejects.toThrow(/pass a claim with generalization 'new-units'/)
+    }
     expect(calls.made).toBe(0)
   })
 
@@ -685,12 +824,17 @@ it('rubricComparison decides between rubric methods on families neither one saw'
     })
   const final = contrasts('final', 31)
   final[0] = { ...final[0]!, outcome: null }
-  const { excluded, ...cases } = rubricComparison<Answer>({
-    contrasts: { train: contrasts('train', 6), selection: contrasts('selection', 4), final },
-    read: readWith,
-    seed: 'draw',
-    population: { id: 'synthetic', description: 'constructed pairs' },
-  })
+  const compared = (train: Contrast<Answer>[]) =>
+    rubricComparison<Answer>({
+      contrasts: { train, selection: contrasts('selection', 4), final },
+      read: readWith,
+      seed: 'draw',
+      population: { id: 'synthetic', description: 'constructed pairs' },
+    })
+  // The same works under another name would hand the search a final answer.
+  const renamed = { ...final[1]!, id: 'renamed', family: 'another name' }
+  expect(() => compared([renamed])).toThrow(/share work .* across train or selection and final/)
+  const { excluded, ...cases } = compared(contrasts('train', 6))
   expect(excluded).toEqual([{ id: 'final-0', reason: 'outcome-unknown' }])
 
   const { scores, units } = await compareOptimizationMethods({
@@ -708,11 +852,18 @@ it('rubricComparison decides between rubric methods on families neither one saw'
 })
 
 it('tests a rubric on recorded diagnoses against the labels of their dataset', async () => {
-  const { attempts, contrasts, excluded, comparison, cases } = await compareRecorded(directory())
+  const { attempts, contrasts, excluded, comparison, cases, final } = await compareRecorded(
+    directory(),
+  )
   expect(contrasts.length).toBe(new Set(contrasts.map(({ family }) => family)).size)
   expect(attempts.length).toBeGreaterThan(contrasts.length * 2)
   expect(excluded).toEqual([])
   expect(cases.testScenarios.length).toBe(comparison.units.independentUnits)
   // Enough independent families for a verdict, whichever way the recorded work points.
   expect(comparison.best.decision.sufficient).toBe(true)
+  // What the guide says about the two scores.
+  expect(final).toEqual({
+    before: { right: 15, answered: 25, pairs: 25 },
+    after: { right: 6, answered: 14, pairs: 25 },
+  })
 })

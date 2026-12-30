@@ -323,6 +323,7 @@ export type {
 export type { FsLabeledScenarioStoreOptions } from './labeled-store/fs-adapter'
 export {
   type AgentRevision,
+  type ComparisonCoverage,
   type ContrastEvidence,
   type ContrastFit,
   type ContrastPair,

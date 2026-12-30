@@ -50,6 +50,7 @@ import {
 } from '../optimization-cost'
 import {
   assertArtifactDescriptionSetOnce,
+  assertClaimOnNewUnits,
   executeOptimizationMethod,
   type OptimizationMethod,
   type OptimizationMethodComposition,
@@ -267,6 +268,7 @@ function normalizeComparisonOptions<TScenario extends Scenario, TArtifact>(prev:
   assertOptimizationMethods(opts.methods)
   for (const method of opts.methods) {
     assertArtifactDescriptionSetOnce('compareOptimizationMethods', method, opts.describeArtifact)
+    assertClaimOnNewUnits('compareOptimizationMethods', method, opts.claim)
   }
   assertComparisonPartitions(opts)
   opts.gate?.admitHeldOut?.(opts.testScenarios)

@@ -101,7 +101,7 @@ for (const line of readFileSync(log, 'utf8').trim().split('\n')) {
   } else {
     const { before, after } = row.selection
     const read = before
-      ? ` (${before.composite.toFixed(2)} -> ${after?.composite.toFixed(2) ?? 'not read'})`
+      ? ` (right on ${before.correct.toFixed(2)} -> ${after?.correct.toFixed(2) ?? 'not read'})`
       : ''
     console.log(
       `  round ${row.round}: rubric ${row.kept ? 'kept' : 'refused'}${read}, ${row.reason}: "${row.rubric}"`,

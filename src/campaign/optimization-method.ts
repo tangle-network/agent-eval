@@ -1,6 +1,7 @@
 /** Optimization method inputs, provenance, results, and comparison contracts. */
 
 import type { CostLedgerHandle } from '../cost-ledger'
+import type { EvaluationClaim } from '../experiment/claim'
 import type { ExternalOptimizerWireCounts } from './external-optimizer-contracts'
 import type {
   ExternalOptimizerExecutionSummary,
@@ -186,6 +187,14 @@ export interface OptimizationMethod<TScenario extends Scenario = Scenario, TArti
    * declare it when a method they compose does.
    */
   ownsArtifactDescription?: boolean
+  /**
+   * True when the method learns from outcomes grouped by independent unit, so a
+   * final case from a unit it learned on would not test it. The entry points
+   * refuse such a method, before any spend, without a claim on new units, and
+   * that claim refuses the shared unit. A composition declares it when a
+   * method it composes does.
+   */
+  requiresNewUnits?: boolean
   optimize: (
     input: OptimizationMethodInput<TScenario, TArtifact>,
   ) => Promise<OptimizationMethodResult>
@@ -203,6 +212,19 @@ export function assertArtifactDescriptionSetOnce(
   if (method.ownsArtifactDescription === true && describeArtifact !== undefined) {
     throw new Error(
       `${label}: method '${method.name}' describes its own artifacts, and its caller also set describeArtifact; set it once`,
+    )
+  }
+}
+
+/** A method that learns by independent unit is only tested on units it never saw. */
+export function assertClaimOnNewUnits(
+  label: string,
+  method: Pick<OptimizationMethod, 'name' | 'requiresNewUnits'>,
+  claim: EvaluationClaim | undefined,
+): void {
+  if (method.requiresNewUnits === true && claim?.generalization !== 'new-units') {
+    throw new Error(
+      `${label}: method '${method.name}' learns from outcomes by independent unit; pass a claim with generalization 'new-units' whose independentUnit is that unit`,
     )
   }
 }

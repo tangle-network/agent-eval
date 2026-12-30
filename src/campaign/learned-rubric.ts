@@ -12,8 +12,9 @@ import { join } from 'node:path'
 import type { CostLedgerHandle } from '../cost-ledger'
 import { ValidationError } from '../errors'
 import type { EvaluationClaim } from '../experiment/claim'
-import { compareCodeUnits, hashCanonical } from '../ledger-core/canonical'
+import { compareCodeUnits, hashCanonical, jsonDocument } from '../ledger-core/canonical'
 import {
+  assertWorksApart,
   type Contrast,
   type ContrastReading,
   type ContrastScenario,
@@ -24,6 +25,7 @@ import {
 import { meanOrZero } from '../statistics/mean'
 import { judgeVersionFor } from './campaign-manifest'
 import { withUncapturedAgentSpend } from './cell-aggregates'
+import { campaignCoverage } from './coverage'
 import { aggregatePairedHoldout, pairHoldout } from './gates/statistical-heldout'
 import { captureJudge } from './judge-snapshot'
 import {
@@ -63,7 +65,7 @@ export interface OutcomeAttempt<A> {
   taskId: string
   /** Independent unit the task belongs to. */
   family: string
-  /** Null: the attempt left no work. */
+  /** Null: the attempt left no work. Read as its JSON form, which is all that storage keeps. */
   artifact: A | null
   /** Null: not observed. Never a zero. */
   outcome: number | null
@@ -74,7 +76,8 @@ export interface OutcomeAttempt<A> {
 
 export interface UnusableAttempt {
   id: string
-  stage: 'artifact' | 'outcome' | 'no-difference' | 'not-selected'
+  /** `artifact`: the attempt left no work. `not-json`: it left work that has no JSON form. */
+  stage: 'artifact' | 'not-json' | 'outcome' | 'no-difference' | 'not-selected'
   settled: boolean
 }
 
@@ -120,13 +123,14 @@ export function contrastsFromAttempts<A>(input: {
       throw new ValidationError(`contrastsFromAttempts: task '${taskId}' has two families`)
     }
     families.set(taskId, family)
-    const digest = artifact === null ? undefined : digestOf(artifact)
-    if (artifact === null || digest === undefined) stages.set(id, 'artifact')
+    const work = artifact === null ? undefined : workOf(artifact)
+    if (artifact === null) stages.set(id, 'artifact')
+    else if (work === undefined) stages.set(id, 'not-json')
     else if (outcome === null || !Number.isFinite(outcome)) stages.set(id, 'outcome')
     else {
       stages.set(id, 'no-difference')
       const usable = tasks.get(taskId) ?? []
-      usable.push({ ...attempt, artifact, outcome, digest })
+      usable.push({ ...attempt, ...work, outcome })
       tasks.set(taskId, usable)
     }
   }
@@ -208,7 +212,8 @@ export type RubricReader<A> = (
 /**
  * Compare ways of improving a rubric with `compareOptimizationMethods`: the rubric is the
  * surface, contrasts are the cases and `family` is the independent unit. Spread the result into
- * its options; `excluded` lists contrasts without a usable outcome.
+ * its options; `excluded` lists contrasts without a usable outcome. The judge holds every answer,
+ * so a work in `final` that also teaches is refused, under any family name.
  */
 export function rubricComparison<A>(input: {
   contrasts: {
@@ -229,6 +234,7 @@ export function rubricComparison<A>(input: {
   | 'claim'
 > & { excluded: ReturnType<typeof contrastCases<A>>['excluded'] } {
   const { train, selection, final } = input.contrasts
+  assertWorksApart({ 'train or selection': [...train, ...selection], final })
   const { scenarios, judge, excluded } = contrastCases([...train, ...selection, ...final], input)
   const part = (contrasts: readonly Contrast<A>[]) => {
     const ids = new Set(contrasts.map(({ id }) => id))
@@ -256,11 +262,22 @@ function readsUnder<A>(read: RubricReader<A>) {
     readBothOrders((shown, readCtx) => read(structuredClone(rubric), shown, readCtx), scenario, ctx)
 }
 
-/** How well a rubric orders pairs, averaged over families: `composite` is the proper score of its
- *  stated confidence and `correct` the share of exact picks. */
+/** How a rubric read pairs, averaged over families. `correct` and `answered` say how it orders
+ *  them and decide what the rubric may do. `composite` is the proper score of its stated confidence
+ *  and is reported only: a reader can order well and still overstate how sure it is. */
 export interface ContrastFit {
   composite: number
+  /** Share of picks that match the outcome. */
   correct: number
+  /** Share of picks that took a side. */
+  answered: number
+}
+
+/** How much of a planned comparison was scored. A missing reading on either side refuses it. */
+export interface ComparisonCoverage {
+  planned: number
+  /** `after` is null when there was nothing to compare with. */
+  unscored: { before: number; after: number | null }
 }
 
 export interface ContrastEvidence {
@@ -279,11 +296,18 @@ export interface RubricRevision {
   previous: string | null
   kept: boolean
   reason: string
-  /** Null: not read. `before` is the rubric in force, on the same pairs. */
-  selection: { before: ContrastFit | null; after: ContrastFit | null; families: number }
+  /** Null: not read on every pair. `before` is the rubric in force, on the same pairs. */
+  selection: {
+    before: ContrastFit | null
+    after: ContrastFit | null
+    families: number
+    /** Null: there was no pair to read. */
+    coverage: ComparisonCoverage | null
+  }
   /** Null: not run, because the rubric had already been refused or none were given. */
   controls: { passed: number; failed: string[] } | null
-  evidence: { train: ContrastEvidence; selection: ContrastEvidence } | null
+  /** Null: not gathered. A frozen rubric is not fitted, so it has no train evidence. */
+  evidence: { train: ContrastEvidence | null; selection: ContrastEvidence } | null
 }
 
 /** One decision about the agent, taken by the independent judges. */
@@ -296,8 +320,14 @@ export interface AgentRevision {
   rubric: string
   accepted: boolean
   reason: string
-  /** Mean independent score over the families scored on both sides. Null: no such family. */
-  outcome: { before: number | null; after: number | null; families: number }
+  /** Mean independent score over families. Null: not scored on every planned attempt. */
+  outcome: {
+    before: number | null
+    after: number | null
+    families: number
+    /** Null: the agent was not measured. */
+    coverage: ComparisonCoverage | null
+  }
 }
 
 export interface LearnedRubricMethodOptions<S extends Scenario, A> {
@@ -314,7 +344,7 @@ export interface LearnedRubricMethodOptions<S extends Scenario, A> {
   familyOf: (scenario: S) => string
   minGap: number
   select?: SelectContrastPairs
-  /** Null keeps the rubric frozen: the control arm. */
+  /** Null keeps the rubric frozen: the control arm, under the same rules. */
   rubricMethod: OptimizationMethod<ContrastScenario<A>, ContrastReading> | null
   agentMethod: OptimizationMethod<S, A>
   /** Pairs whose answer is known by construction. A rubric that gets one wrong is refused. */
@@ -325,9 +355,6 @@ export interface LearnedRubricMethodOptions<S extends Scenario, A> {
   attempts?: number
 }
 
-/** What a reader that always abstains earns on a decided pair: `1 - 0.5^2`. */
-const ABSTAINING = 0.75
-
 const DECISIONS = 'learned-rubric.jsonl'
 
 /**
@@ -336,14 +363,16 @@ const DECISIONS = 'learned-rubric.jsonl'
  *
  * 1. attempts by every agent measured so far, refused ones included, become contrasts;
  * 2. `rubricMethod` fits the rubric on train families, and the result is kept only when it orders
- *    pairs from the selection families better, better than abstaining, and passes every control;
+ *    pairs from the selection families better, is right about more of them than it is wrong about,
+ *    and passes every control;
  * 3. `agentMethod` improves the agent with the kept rubric as its only judge;
  * 4. the independent judges accept the new agent only when it scores better on selection cases.
- *    A tie is no evidence, and accepting one would leave the choice to the rubric.
+ *    A tie is no evidence, and accepting one would leave the choice to the rubric. Every planned
+ *    attempt of both agents must have a score, or the new agent is refused.
  *
  * A refused agent is the strongest lesson available: work the rubric preferred and the outcome did
- * not. Its attempts join the evidence of the next round. A rubric that orders selection pairs no
- * better than abstaining is not used to steer.
+ * not. Its attempts join the evidence of the next round. A rubric that is right about no more
+ * selection pairs than it is wrong about does not steer a search, frozen or not.
  *
  * Every decision is written to `<runDir>/learned-rubric.jsonl`. The rules inside the loop are
  * selection, not a claim: compare this method on unseen families with `compareOptimizationMethods`.
@@ -367,6 +396,7 @@ export function learnedRubricMethod<S extends Scenario, A>(
   return {
     name,
     ...(agentMethod.ownsArtifactDescription ? { ownsArtifactDescription: true } : {}),
+    requiresNewUnits: true,
     optimize(given) {
       const input = { ...given, runDir: resolveRunDir(given.runDir, given.runOptions.repo) }
       const stages = coImprovementStages({ ...options, controls, attempts }, input)
@@ -435,7 +465,7 @@ function coImprovementStages<S extends Scenario, A>(
     previous: null,
     kept: true,
     reason: 'the rubric supplied',
-    selection: { before: null, after: null, families: 0 },
+    selection: { before: null, after: null, families: 0, coverage: null },
     controls: null,
     evidence: null,
   })
@@ -445,7 +475,7 @@ function coImprovementStages<S extends Scenario, A>(
     const place = join('attempts', surfaceHash(surface), split)
     const known = measured.get(place)
     if (known) return known
-    const campaign = await runCampaign<S, A>({
+    const ran = await runCampaign<S, A>({
       ...input.runOptions,
       scenarios: cases[split].map((scenario) => structuredClone(scenario)),
       judges: [...input.judges],
@@ -457,6 +487,7 @@ function coImprovementStages<S extends Scenario, A>(
       runDir: join(input.runDir, place),
       costLedger: spend.ledger,
     })
+    const campaign = asStored(ran, input.runOptions.signal)
     measured.set(place, campaign)
     return spend.ran(place, campaign)
   }
@@ -487,7 +518,13 @@ function coImprovementStages<S extends Scenario, A>(
     const evidence: ContrastEvidence = {
       pairs: contrasts.length,
       families: new Set(contrasts.map(({ family }) => family)).size,
-      unusable: { artifact: 0, outcome: 0, 'no-difference': 0, 'not-selected': 0 },
+      unusable: {
+        artifact: 0,
+        'not-json': 0,
+        outcome: 0,
+        'no-difference': 0,
+        'not-selected': 0,
+      },
     }
     for (const { stage } of unusable) evidence.unusable[stage] += 1
     return { contrasts, evidence }
@@ -554,7 +591,7 @@ function coImprovementStages<S extends Scenario, A>(
       runDir,
       costLedger: spend.ledger,
     })
-    return spend.ran(runDir, campaign)
+    return spend.ran(runDir, asStored(campaign, input.runOptions.signal))
   }
 
   /** Controls of each authority kind are read apart, as `contrastCases` requires. */
@@ -566,28 +603,27 @@ function coImprovementStages<S extends Scenario, A>(
       const { cells } = await readPairs(surface, controls, join(place, kind), spend)
       for (const { id, outcome } of controls) {
         const readings = cells.filter(({ scenarioId }) => scenarioId === id)
-        const right = readings.every((cell) => {
-          const [score] = Object.values(projectCampaignCellQuality(cell).successfulJudgeScores)
-          // Where neither side is better, any answer that takes no side is right.
-          return outcome === 'A' || outcome === 'B'
-            ? score?.dimensions.correct === 1
-            : score?.dimensions.answered === 0
-        })
+        const right =
+          readings.length > 0 &&
+          readings.every((cell) => {
+            const [score] = Object.values(projectCampaignCellQuality(cell).successfulJudgeScores)
+            // Where neither side is better, any answer that takes no side is right.
+            return outcome === 'A' || outcome === 'B'
+              ? score?.dimensions.correct === 1
+              : score?.dimensions.answered === 0
+          })
         if (!right) failed.push(id)
       }
     }
     return { passed: options.controls.length - failed.length, failed }
   }
 
-  const learn = (
-    round: number,
-    method: NonNullable<typeof rubricMethod>,
-  ): OptimizationMethod<S, A> => ({
+  const learn = (round: number): OptimizationMethod<S, A> => ({
     name: `round ${round}: rubric`,
     async optimize(stage) {
       const started = Date.now()
       const spend = stageSpend(stage, `round ${round}: rubric`)
-      const train = await contrastsOf('train', spend)
+      const train = rubricMethod ? await contrastsOf('train', spend) : undefined
       const selection = await contrastsOf('selection', spend)
       const place = join(stage.runDir, 'readings')
       const pairFamilies = new Map(selection.contrasts.map(({ id, family }) => [id, family]))
@@ -597,17 +633,19 @@ function coImprovementStages<S extends Scenario, A>(
 
       let candidate = rubric
       let provenance: Awaited<ReturnType<typeof fit>>['selected']['provenance']
-      let after: ContrastFit | null = null
       let controls: RubricRevision['controls'] = null
       let refusal: string | undefined
-      let before = current ? fitOf(current, current, pairFamilies)?.before : undefined
+      let coverage = current ? coverageOf(current) : null
+      const before = current ? fitOf(current, pairFamilies) : null
+      let after: ContrastFit | null = null
 
-      if (!current)
+      if (!rubricMethod || !train) refusal = 'the rubric is frozen'
+      else if (!current)
         refusal = 'no attempts at one selection task differ, so nothing can test a rubric'
       else if (train.evidence.families < 2)
         refusal = `train attempts differ in ${train.evidence.families} families; fitting needs 2`
       else {
-        const fitted = await fit(method, train.contrasts, stage)
+        const fitted = await fit(rubricMethod, train.contrasts, stage)
         spend.paid('rubric method', fitted.cost)
         candidate = fitted.selected.winnerSurface
         provenance = fitted.selected.provenance
@@ -615,16 +653,9 @@ function coImprovementStages<S extends Scenario, A>(
           refusal = 'the rubric method returned the rubric in force'
         } else {
           const read = await readPairs(candidate, selection.contrasts, place, spend)
-          const both = fitOf(current, read, pairFamilies)
-          if (!both) refusal = 'no selection pair was read under both rubrics'
-          else {
-            before = both.before
-            after = both.after
-            refusal =
-              both.lost > 0
-                ? `it left ${both.lost} selection pairs unread that the rubric in force could read`
-                : whyNotBetter(both.before, both.after)
-          }
+          coverage = coverageOf(current, read)
+          after = fitOf(read, pairFamilies)
+          refusal = whyIncomplete(coverage, 'pairs') ?? whyNotBetter(before!, after!)
           if (refusal === undefined) {
             controls = await checkControls(candidate, join(stage.runDir, 'controls'), spend)
             if (controls?.failed.length) refusal = `it fails ${controls.failed.length} controls`
@@ -641,17 +672,13 @@ function coImprovementStages<S extends Scenario, A>(
         previous: surfaceContentHash(rubric),
         kept,
         reason: refusal ?? 'it orders pairs from unseen families better',
-        selection: {
-          before: before ?? null,
-          after,
-          families: selection.evidence.families,
-        },
+        selection: { before, after, families: selection.evidence.families, coverage },
         controls,
-        evidence: { train: train.evidence, selection: selection.evidence },
+        evidence: { train: train?.evidence ?? null, selection: selection.evidence },
       })
       if (kept) rubric = candidate
       const reading = kept ? after : before
-      steers = !reading || reading.composite > ABSTAINING
+      steers = !reading || lead(reading) > ROUNDING
       return {
         winnerSurface: stage.baselineSurface,
         cost: spend.total(),
@@ -697,24 +724,31 @@ function coImprovementStages<S extends Scenario, A>(
       const candidate = stage.baselineSurface
       const spend = stageSpend(stage, `round ${round}: outcome`)
       const changed = surfaceContentHash(candidate) !== surfaceContentHash(incumbent)
-      let means: PairedMeans | undefined
+      const outcome: AgentRevision['outcome'] = {
+        before: null,
+        after: null,
+        families: 0,
+        coverage: null,
+      }
       let refusal: string | undefined
       if (!steers)
-        refusal = 'not searched: the rubric orders selection pairs no better than abstaining'
+        refusal =
+          'not searched: the rubric is right about no more selection pairs than it is wrong about'
       else if (!changed) refusal = 'the agent method returned the agent in force'
       else {
         agents.set(surfaceHash(candidate), candidate)
-        means = pairedMeans(
-          await measure(incumbent, 'selection', spend),
-          await measure(candidate, 'selection', spend),
-          families.selection,
-          ({ composite }) => composite,
-        )
-        if (!means) refusal = 'no selection case was scored under both agents'
-        else if (means.lost > 0)
-          refusal = `it left ${means.lost} attempts unscored where the agent in force was scored`
-        else if (means.after <= means.before + ROUNDING)
-          refusal = 'the independent judges scored it no better'
+        const old = await measure(incumbent, 'selection', spend)
+        const fresh = await measure(candidate, 'selection', spend)
+        const score = ({ composite }: JudgeScore) => composite
+        outcome.coverage = coverageOf(old, fresh)
+        outcome.families = new Set(families.selection.values()).size
+        outcome.before = familyMean(old, families.selection, score)
+        outcome.after = familyMean(fresh, families.selection, score)
+        refusal =
+          whyIncomplete(outcome.coverage, 'attempts') ??
+          (outcome.after! <= outcome.before! + ROUNDING
+            ? 'the independent judges scored it no better'
+            : undefined)
       }
       const accepted = refusal === undefined
       record({
@@ -725,17 +759,13 @@ function coImprovementStages<S extends Scenario, A>(
         rubric: surfaceContentHash(rubric),
         accepted,
         reason: refusal ?? 'the independent judges scored it better',
-        outcome: {
-          before: means?.before ?? null,
-          after: means?.after ?? null,
-          families: means?.families ?? 0,
-        },
+        outcome,
       })
       return { winnerSurface: accepted ? candidate : incumbent, cost: spend.total() }
     },
   })
 
-  return (round) => [...(rubricMethod ? [learn(round, rubricMethod)] : []), guided, accept(round)]
+  return (round) => [learn(round), guided, accept(round)]
 }
 
 /** A finished search is reopened from its directory, and its ledger does not name the judge or the
@@ -745,76 +775,91 @@ function searchDir(place: string, identity: readonly string[]): string {
   return join(place, `search-${digest}`)
 }
 
-function digestOf(artifact: unknown): string | undefined {
+/** A work as storage keeps it: a field set to `undefined` is no field. */
+function workOf<A>(artifact: A): { artifact: A; digest: string } | undefined {
   try {
-    return hashCanonical(artifact)
+    const document = jsonDocument(artifact) as A
+    return { artifact: document, digest: hashCanonical(document) }
   } catch {
     // A class instance or a cut character has no JSON form a reader could be shown.
     return undefined
   }
 }
 
+/** A campaign that ran holds live values and one that resumed holds stored ones. Both are read as
+ *  stored, so the same attempts teach the same thing. One its owner cancelled holds only the cells
+ *  that settled, which is no measurement. */
+function asStored<A, S extends Scenario>(
+  campaign: CampaignResult<A, S>,
+  signal: AbortSignal | undefined,
+): CampaignResult<A, S> {
+  signal?.throwIfAborted()
+  return { ...campaign, cells: JSON.parse(JSON.stringify(campaign.cells)) }
+}
+
+/** How far a rubric's right picks exceed its wrong ones. Taking no side counts for neither. */
+function lead({ correct, answered }: ContrastFit): number {
+  return 2 * correct - answered
+}
+
 function whyNotBetter(before: ContrastFit, after: ContrastFit): string | undefined {
-  if (after.composite <= before.composite) return 'it orders selection pairs no better'
-  if (after.correct < before.correct) return 'it is right about fewer selection pairs'
-  if (after.composite <= ABSTAINING) return 'it orders selection pairs no better than abstaining'
+  if (lead(after) <= lead(before) + ROUNDING) return 'it orders selection pairs no better'
+  if (lead(after) <= ROUNDING) return 'it is right about no more pairs than it is wrong about'
   return undefined
 }
 
-interface PairedMeans {
-  before: number
-  after: number
-  families: number
-  /** Cells scored before and not after. */
-  lost: number
+function whyIncomplete(
+  { planned, unscored }: ComparisonCoverage,
+  what: string,
+): string | undefined {
+  if (!unscored.before && !unscored.after) return undefined
+  return `not compared: of ${planned} planned ${what}, ${unscored.before} have no score under the one in force and ${unscored.after} under the new one`
 }
 
-/** Means over families of the cells both campaigns scored; undefined when there are none. */
-function pairedMeans<A, S extends Scenario>(
+/** Every cell the design names, whether it failed, went unscored or never ran. */
+function campaignGaps<A, S extends Scenario>({ cells, scenarios, reps }: CampaignResult<A, S>) {
+  const { expectedCellIds, scorableCellIds } = campaignCoverage(cells, scenarios, reps, true)
+  const planned = expectedCellIds.length
+  return { planned, unscored: planned - scorableCellIds.length }
+}
+
+function coverageOf<A, S extends Scenario>(
   before: CampaignResult<A, S>,
-  after: CampaignResult<A, S>,
+  after?: CampaignResult<A, S>,
+): ComparisonCoverage {
+  const { planned, unscored } = campaignGaps(before)
+  return {
+    planned,
+    unscored: { before: unscored, after: after ? campaignGaps(after).unscored : null },
+  }
+}
+
+/** Mean over families of a campaign that scored every planned cell; null when one is missing. */
+function familyMean<A, S extends Scenario>(
+  campaign: CampaignResult<A, S>,
   families: ReadonlyMap<string, string>,
   value: (score: JudgeScore) => number | undefined,
-): PairedMeans | undefined {
-  const scores = (campaign: CampaignResult<A, S>) =>
-    new Map(
-      campaign.cells.flatMap((cell) => {
-        const quality = projectCampaignCellQuality(cell)
-        return quality.score === undefined
-          ? []
-          : [[cell.cellId, quality.successfulJudgeScores] as const]
-      }),
-    )
-  const left = scores(before)
-  const right = scores(after)
-  const shared = (side: typeof left, other: typeof left) =>
-    new Map([...side].filter(([cellId]) => other.has(cellId)))
-  const pairs = aggregatePairedHoldout(
-    pairHoldout(shared(right, left), shared(left, right), new Set(families.keys()), value),
-    families,
+): number | null {
+  if (campaignGaps(campaign).unscored > 0) return null
+  const scores = new Map(
+    campaign.cells.map((cell) => [
+      cell.cellId,
+      projectCampaignCellQuality(cell).successfulJudgeScores,
+    ]),
   )
-  if (pairs.unitIds.length === 0) return undefined
-  return {
-    before: meanOrZero(pairs.before),
-    after: meanOrZero(pairs.after),
-    families: pairs.unitIds.length,
-    lost: [...left.keys()].filter((cellId) => !right.has(cellId)).length,
-  }
+  const pairs = pairHoldout(scores, scores, new Set(families.keys()), value)
+  return meanOrZero(aggregatePairedHoldout(pairs, families).after)
 }
 
 function fitOf<A>(
-  before: CampaignResult<ContrastReading, ContrastScenario<A>>,
-  after: CampaignResult<ContrastReading, ContrastScenario<A>>,
+  campaign: CampaignResult<ContrastReading, ContrastScenario<A>>,
   families: ReadonlyMap<string, string>,
-): { before: ContrastFit; after: ContrastFit; lost: number } | undefined {
-  const composite = pairedMeans(before, after, families, (score) => score.composite)
-  const correct = pairedMeans(before, after, families, (score) => score.dimensions.correct)
-  if (!composite || !correct) return undefined
-  return {
-    before: { composite: composite.before, correct: correct.before },
-    after: { composite: composite.after, correct: correct.after },
-    lost: composite.lost,
-  }
+): ContrastFit | null {
+  const composite = familyMean(campaign, families, (score) => score.composite)
+  const correct = familyMean(campaign, families, (score) => score.dimensions.correct)
+  const answered = familyMean(campaign, families, (score) => score.dimensions.answered)
+  if (composite === null || correct === null || answered === null) return null
+  return { composite, correct, answered }
 }
 
 interface StageSpend {

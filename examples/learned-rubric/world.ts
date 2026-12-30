@@ -35,13 +35,16 @@ export const RIGHT = 'Prefer the answer that states the right product.'
 export const CALL_USD = 0.001
 export const calls = { made: 0 }
 
+/** Second factor of each split. No product, right or off by one, appears in two of them. */
+const FACTORS: Record<string, number> = { train: 12, selection: 17, final: 19 }
+
 export function questions(split: string, families: number): Question[] {
   return Array.from({ length: families }, (_, index) => ({
     id: `${split}-${index}`,
     kind: 'product',
     family: `${split}-family-${index}`,
     a: 13 + index,
-    b: 7 + split.length,
+    b: FACTORS[split] ?? 11,
   }))
 }
 

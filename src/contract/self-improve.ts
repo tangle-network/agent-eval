@@ -500,7 +500,7 @@ function assertSelfImproveSearchMode<TScenario extends Scenario, TArtifact>(
     }
     return
   }
-  assertSelfImproveMethod(opts.method, opts.describeArtifact)
+  assertSelfImproveMethod(opts.method, opts.describeArtifact, opts.claim)
   const budget = opts.budget
   if (budget?.generations !== undefined) {
     throw new Error(

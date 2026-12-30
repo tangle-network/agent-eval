@@ -59,11 +59,19 @@ A refused agent is the best lesson there is: work the rubric preferred and the o
 
 The first three are selection. Only the last is a claim, and a continuous score needs at least 20 independent families for one.
 
+An agent is compared on every planned selection attempt or not at all. If one attempt of either agent has no score, because it failed or its judge did, the new agent is refused. The decision row says how many were planned and how many each side lacks. A missing score is never counted as zero and never left out. To fill gaps from outages, set `cellRetry` in `optimizationRunOptions`, or resume the run, which repeats failed attempts. An agent that breaks on hard tasks should return what it has, so that the judge can score it; one that throws can never be compared. Pairs work the same way: a rubric is kept only when both rubrics read every selection pair.
+
 A tie refuses the new agent. Where the outcome cannot tell two agents apart, accepting one would let the rubric decide alone. A coarse outcome, such as pass or fail on cases every agent passes, therefore accepts nothing.
 
 The arm to beat is `agentMethod` alone. A learned rubric measures every agent several times to teach itself, so it costs more; it earns that only where the rubric tells the search something the bare outcome does not.
 
-A new rubric is kept when it scores better than the rubric in force, is right about at least as many pairs, and beats 0.75, which is what always abstaining earns. A rubric in force that falls to 0.75 or lower does not steer a search in that round: nothing on hand says it knows the outcome.
+A rubric is judged by how it orders pairs: the share it gets right less the share it gets wrong. A new rubric is kept when that lead is larger than the lead of the rubric in force, and positive. A rubric in force without a positive lead does not steer a search in that round. With no pair to read, or one left unread, there is no evidence against it and it steers; the outcome still decides.
+
+The frozen arm follows the same rules. It reads the same kind of pairs and stops steering on the same evidence, so the two arms differ only in whether the rubric is revised.
+
+`composite`, the score of stated confidence, is reported beside this and decides nothing here. A reader can order pairs well and score below one that abstains because it overstates how sure it is. `rubricMethod` does optimize that score.
+
+Work is read as its JSON form, on a first run and on a resumed one: a field set to `undefined` is no field. The same attempts therefore give the same pairs, the same rubric and the same agent.
 
 Every decision is a row in `<runDir>/learned-rubric.jsonl`, with the rubric's full text, its digest, the readings before and after, and how many attempts were unusable at each stage. Every rubric score carries that digest in its judge version.
 
@@ -91,10 +99,10 @@ const attempts = readAttempts({ runDir }).map((attempt) => {
 ```
 
 - Work that outlived a failed run counts. `settled` is reported beside each unusable attempt and never drops one, so you can see whether what you lost came from unhealthy infrastructure.
-- `unusable` names the stage: no work, no outcome, no attempt at that task that differed, or not selected.
+- `unusable` names the stage: no work, work without a JSON form, no outcome, no attempt at that task that differed, or not selected.
 - By default every family gives the same number of pairs. `select` replaces that rule; compare selection rules rather than trusting one.
 
-`rubricComparison` compares ways of improving a rubric on pairs alone, without running an agent.
+`rubricComparison` compares ways of improving a rubric on pairs alone, without running an agent. It refuses a work that appears in `final` and also in `train` or `selection`, whatever its families are called. [`splitContrasts`](./contrasts.md) makes the three parts.
 
 ## Controls
 
@@ -118,6 +126,6 @@ The unit is the family and the cost is the reader's tokens for it.
 ## What the host must do
 
 - Keep `runDir` away from the agents and from both methods: outcomes are stored there, and after a first run the final ones too.
-- Pass the `claim` shown above. No method receives a final case either way, but without a claim on `family` only case ids are compared, and a final case may belong to a family the rubric learned from.
+- Pass the `claim` shown above. `compareOptimizationMethods` and `selfImprove` refuse this method without a claim on `new-units`, and a `fixed-roster` claim does not do: only `new-units` refuses a final case from a unit the rubric learned from. Neither can see `familyOf`, so `independentUnit` must name the field it returns.
 - Judge the outcome with an instrument the rubric's author does not control. If the independent judge is a model with the same taste as the reader, this loop only makes them agree.
 - `readWith` should answer a pair as `judgeWith` would score it. The first is what gets tested and the second is what steers.
