@@ -16,7 +16,6 @@ import { InMemoryOutcomeStore } from '../../../src/meta-eval/outcome-store.ts'
 import { rubricPredictiveValidity } from '../../../src/meta-eval/rubric-predictive-validity.ts'
 import { compareAdaptationCurves, runAdaptationCurve } from '../../../src/rl/adaptation-eval.ts'
 import { runContaminationProbe } from '../../../src/rl/contamination.ts'
-import { PredictiveValidityResearcher } from '../../../src/rl/predictive-validity-researcher.ts'
 import type { RunRecord } from '../../../src/run-record.ts'
 import { TraceEmitter } from '../../../src/trace/emitter.ts'
 import { InMemoryTraceStore } from '../../../src/trace/store.ts'
@@ -322,14 +321,6 @@ async function negativeOutcomeDirection() {
     seed: 1,
     bootstrapResamples: 100,
   })
-  const researcher = new PredictiveValidityResearcher({
-    outcomes,
-    targetOutcome,
-    rubrics: ['quality'],
-  })
-  const researcherReport = await researcher.runValidityCheck(runs)
-  const failures = await researcher.inspectFailures(runs)
-  const changes = await researcher.proposeChange(failures)
   return {
     inputs: {
       n: rows.length,
@@ -338,26 +329,12 @@ async function negativeOutcomeDirection() {
       outcome: targetOutcome,
       seed: 1,
       bootstrapResamples: 100,
-      researcherBootstrapResamples: 500,
-      researcherSeed: 'Derived deterministically by the validity helper',
-      researcherFailureThreshold: 0.5,
     },
     results: {
       report,
-      researcher: {
-        report: researcherReport,
-        failureGroups: failures.length,
-        failures: failures.map(failure => ({
-          code: failure.code,
-          description: failure.description,
-          samples: failure.evidence.samples,
-        })),
-        proposedChanges: changes,
-      },
     },
     limitations: [
       'The desired outcome direction is explicit; association remains descriptive and does not authorize a rubric change.',
-      'The researcher reports recommendations; this diagnostic does not execute or deploy them.',
       'Constructed perfect correlation establishes neither causal validity nor held-out predictive performance.',
     ],
   }
