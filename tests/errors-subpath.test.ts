@@ -8,9 +8,9 @@ import { afterAll, expect, it } from 'vitest'
 /**
  * `./errors` and `./model-identity` exist so a consumer that only needs the error
  * taxonomy or a model id's snapshot (agent-runtime's `durable.js`) does not pay for
- * the root entry. Asserted on the built package: importing either loads no
- * `dist/index.js`, and the error classes are the very objects the root entry
- * publishes, so `instanceof` holds across the two import sites.
+ * the root entry. Asserted on the built package: importing either loads neither
+ * the root nor any dependency, and the error classes are the very objects the root
+ * entry publishes, so `instanceof` holds across the two import sites.
  */
 
 const execFileAsync = promisify(execFile)
@@ -35,7 +35,7 @@ async function runProbe(name: string, source: string, env: Record<string, string
 it.each([
   ['errors', ['AgentEvalError', 'ConfigError', 'JudgeError', 'NotFoundError', 'ValidationError']],
   ['model-identity', ['HARNESS_NATIVE_MODEL', 'modelHasSnapshot', 'modelSnapshot']],
-])('resolves ./%s through the exports map without loading the root entry', async (entry, names) => {
+])('resolves ./%s through the exports map without the root or a dependency', async (entry, names) => {
   const log = join(scratch, `${entry}-loads.txt`)
   writeFileSync(log, '')
   await runProbe(
@@ -59,6 +59,7 @@ for (const name of ${JSON.stringify(names)}) {
   const loads = readFileSync(log, 'utf8')
   expect(loads).toContain(`/dist/${entry}.js`)
   expect(loads).not.toContain('/dist/index.js')
+  expect(loads).not.toContain('/node_modules/')
 })
 
 it('publishes the root entry\u2019s own error classes', async () => {

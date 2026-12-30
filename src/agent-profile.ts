@@ -8,8 +8,10 @@ import {
 } from '@tangle-network/agent-interface'
 import { ValidationError } from './errors'
 import { canonicalString } from './ledger-core/canonical'
+import { HARNESS_NATIVE_MODEL } from './model-identity'
 
 export type { AgentProfile, HarnessType } from '@tangle-network/agent-interface'
+export { HARNESS_NATIVE_MODEL } from './model-identity'
 
 /**
  * The agentic coding harnesses an eval sweeps by default — the ones we care about
@@ -49,13 +51,6 @@ export interface ProfileAxisSpec {
    *  guaranteed-failing foreign-model cell. */
   keepIncompatible?: boolean
 }
-
-/** Model sentinel for a vendor-locked harness that supports none of the swept models:
- *  it carries no provider prefix, so `harnessSupportsModel` accepts it and the harness
- *  resolves it to its own native default model at runtime. Lets `expandProfileAxes`
- *  snap-instead-of-drop without a per-harness flagship table that would rot as router
- *  catalogs change. */
-export const HARNESS_NATIVE_MODEL = 'default'
 
 /**
  * Expand a base profile across the harness × model matrix into the `AgentProfile[]`
