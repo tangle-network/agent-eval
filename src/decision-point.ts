@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { FindingCalibration, FindingLayer, FindingScope } from './analyst/finding-scope'
 import type { FindingsLedger, FindingsLedgerOutcome } from './analyst/findings-ledger'
 import { type AnalystFinding, type EvidenceRef, makeFinding } from './analyst/types'
+import { CostLedger, type CostLedgerHandle } from './cost-ledger'
 import {
   type DecisionRecord,
   type DecisionRoute,
@@ -12,6 +13,7 @@ import {
   readDecisionRecord,
   validDecisionIdentity,
 } from './decision-point-records'
+import { errorMessage } from './errors'
 import type { EvaluationContext } from './evaluation'
 import { JudgeParseError } from './judges'
 import { hashCanonical, jsonDocument } from './ledger-core/canonical'
@@ -78,7 +80,8 @@ export interface DecisionContext extends EvaluationContext {
    *
    * The value names the attempt, and each name evaluates at most once. Pass a new name when a
    * resumed attempt dies too. The first result written is the decision; a recorded result, even a
-   * failed one, always replays.
+   * failed one, always replays. A resume that ends before the model is called records no result:
+   * it returns an `unavailable` error, and a new name can evaluate once its cause is settled.
    */
   resume?: string
 }
@@ -114,6 +117,25 @@ const cancelled = (): FindingsLedgerOutcome<never> => ({
     message: 'Decision delivery cancelled; any durable observation is retained',
   },
 })
+
+/** Why a resume never reached the model, and which calls to settle before the next one. */
+function notCalled(
+  cause: unknown,
+  attempt: string,
+  costs: CostLedgerHandle,
+): FindingsLedgerOutcome<never> {
+  const unsettled = (costs.listPending?.() ?? []).filter(({ state }) => state !== 'active')
+  const message = [
+    `Resume '${attempt}' ended before the model was called, so no decision was recorded: ${errorMessage(cause)}.`,
+    ...(unsettled.length
+      ? [
+          `Settle ${unsettled.map(({ callId }) => `'${callId}'`).join(', ')} with the cost ledger's reconcile().`,
+        ]
+      : []),
+    'Then resume under a new name.',
+  ].join(' ')
+  return { succeeded: false, error: { kind: 'unavailable', message } }
+}
 
 function decisionErrorKind(
   error: unknown,
@@ -282,7 +304,12 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
       optionOrder: Object.values(config.questions).map(systemOneLabels),
     }),
   )
-  const evaluate = systemOneEvaluator(evaluator)
+  // One cost ledger for every call, so an unsettled call is seen by the next one.
+  const transport: SystemOneEvaluatorOptions = {
+    ...evaluator,
+    pricing: evaluator.pricing && { ...evaluator.pricing },
+    costLedger: evaluator.costLedger ?? new CostLedger(),
+  }
   const analystId = 'decision-point'
   const decisionId = (runId: string, invocationId: string) =>
     `decision:${hashCanonical({ point: config.id, runId, invocationId })}`
@@ -415,8 +442,16 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
       let servedModel: string | null = null
       let receipt: unknown
       let error: DecisionRecord['error'] = null
+      let called = false
       const answers: DecisionRecord['answers'] = Object.create(null)
       try {
+        const evaluate = systemOneEvaluator({
+          ...transport,
+          evaluate: (request, call) => {
+            called = true
+            return transport.evaluate(request, call)
+          },
+        })
         const result = await evaluate(
           { model: config.model, state: input.state, questions: config.questions },
           {
@@ -437,6 +472,10 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
         }
         context.signal?.throwIfAborted()
       } catch (cause) {
+        // The cost ledger refuses new work while a killed call is unsettled. Nothing was evaluated,
+        // so recording a failure here would end the decision for good.
+        if (attempt !== undefined && !called && !context.signal?.aborted)
+          return notCalled(cause, attempt, context.costLedger ?? transport.costLedger!)
         error = decisionErrorKind(cause, context.signal)
       }
       const routes = Object.values(answers).map((answer) => answer.recommendation.action)

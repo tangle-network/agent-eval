@@ -8,7 +8,13 @@ import { createChatClient } from '../src/analyst/chat-client'
 import { openFindingsLedger } from '../src/analyst/index'
 import { chatSystemOneTransport } from '../src/app-grade'
 import { decisionMeasuredChange } from '../src/meta-eval'
-import { answers, finishes, forecast, invocation } from './_fixtures/decision-forecast'
+import {
+  answers,
+  finishes,
+  forecast,
+  invocation,
+  persistedCosts,
+} from './_fixtures/decision-forecast'
 
 let directory: string
 let path: string
@@ -124,10 +130,12 @@ describe('a reserved decision without a result', () => {
     await exited
 
     let calls = 0
-    const point = forecast(path, async () => {
+    const evaluate = async () => {
       calls += 1
       return answers(0.75, [1, 0, 0])
-    })
+    }
+    const costs = persistedCosts(path)
+    const point = forecast(path, evaluate, {}, costs)
     const input = invocation('killed')
     expect(ok(await point.decide(input))).toMatchObject({ record: null, action: 'escalate' })
     expect(await point.decide(input, { resume: ' ' })).toMatchObject({
@@ -136,12 +144,28 @@ describe('a reserved decision without a result', () => {
     expect(
       await point.decide(invocation('killed', { changed: 'yes' }), { resume: 'after-restart' }),
     ).toMatchObject({ error: { kind: 'invalid' } })
+
+    // The killed call is still pending in the cost ledger, which refuses new paid work.
+    const [killed] = costs.listPending()
+    expect(killed).toMatchObject({ state: 'interrupted' })
+    expect(await point.decide(input, { resume: 'after-restart' })).toMatchObject({
+      succeeded: false,
+      error: { kind: 'unavailable', message: expect.stringContaining(`'${killed!.callId}'`) },
+    })
     expect(calls).toBe(0)
+    expect(ok(await point.reliability())).toMatchObject({ decisions: 0, unresolved: 1 })
+    expect(ok(await point.decide(input))).toMatchObject({ record: null, action: 'escalate' })
+    costs.reconcile(killed!.callId, {
+      model: 'forecaster',
+      inputTokens: 1,
+      outputTokens: 0,
+      actualCostUsd: 0,
+    })
 
     const resumed = (
       await Promise.all([
-        point.decide(input, { resume: 'after-restart' }),
-        point.decide(input, { resume: 'after-restart' }),
+        point.decide(input, { resume: 'reconciled' }),
+        point.decide(input, { resume: 'reconciled' }),
       ])
     ).map(ok)
     expect(calls).toBe(1)
@@ -151,7 +175,7 @@ describe('a reserved decision without a result', () => {
     expect(ok(await point.decide(input, { resume: 'again' })).record).toEqual(decided.record)
     expect(calls).toBe(1)
     expect(ok(await point.reliability())).toMatchObject({
-      attempts: 2, // The killed call may have been paid for as well.
+      attempts: 3, // The killed call may have been paid for. The refused resume was not.
       decisions: 1,
       unresolved: 0,
     })

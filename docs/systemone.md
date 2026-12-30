@@ -214,6 +214,12 @@ The first result recorded is the decision. A later one is kept with its receipt 
 reserved, since each may have been paid for. A recorded result, even a failed one,
 replays and is never evaluated again; retry a failure under a new invocation id.
 
+With a persisted `costLedger`, the killed call is still pending there, and the ledger
+refuses new paid work until it is settled. A resume then returns an `unavailable` error
+that names the pending call ids, and records no decision, though `attempts` counts it.
+Look the call up with the provider, settle it with `costLedger.reconcile(callId, usage)`,
+and resume under a new name.
+
 For batches, reuse one open ledger. It looks up a result and its reservation in
 the same verified journal prefix. Only a full ledger read computes the Merkle
 root. The journal validates decision records as it builds the immutable view.

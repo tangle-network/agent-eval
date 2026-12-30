@@ -9,11 +9,17 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 **Breaking**
 
 - `DecisionQuestions` is now any `SystemOneQuestions`. Code that reads a question's `criteria` as a record of options must first check `type === 'choice'`: a `noul` has no criteria and a `score` has a list. Calls to `decisionPoint` need no change.
+- `DispatchContext.resumedFrom` is gone. Nothing ever set it, so delete any code that reads it (#1675).
+- `./rl` drops 18 names that no known consumer imports (#1683). Delete the import:
+  - `PredictiveValidityResearcher` and `PredictiveValidityResearcherOptions`. Call `rubricPredictiveValidity`, which stays.
+  - `bucketLabel`, `BehaviorFeatures`, `EasyModeOptions`, `EasyModeReport`, `FeatureDivergence`, `FeatureShift`, `FidelityReport`, `FidelityVerdict` and `SimFidelityOptions`. No replacement.
+  - `ComputeCurve`, `ComputeCurveBudget`, `ComputeCurvePoint`, `RunComputeCurveOptions`, `SelfConsistencyOptions`, `SelfConsistencyResult` and `EloOptions`. Their functions were never exported. `bestOfN`, `paretoCostScoreFrontier` and `fitBradleyTerry` stay.
+- `PerWorkerRow` has a required `placement`, null when no receipt says where the worker ran. Code that builds this row must set it; code that reads it needs no change (#1677).
 
 **Decisions**
 
 - `decisionPoint` takes `noul` and `score` questions as well as choices, so a decision can state a probability or a number on a stated scale. `reliability()` scores each question's forecasts by its own rule (`forecastError`).
-- `decide(invocation, { resume: 'name' })` evaluates a decision whose process died before it recorded a result, under its own id. If the first call answers late, its result is kept as a `decision-superseded` finding, and `reliability().attempts` counts resumes.
+- `decide(invocation, { resume: 'name' })` evaluates a decision whose process died before it recorded a result, under its own id. When the cost ledger still holds the killed call as pending, the resume returns an `unavailable` error that names it and records nothing: settle it with `reconcile()`, then resume under a new name. If the first call answers late, its result is kept as a `decision-superseded` finding, and `reliability().attempts` counts resumes.
 - A record-only question that has labels is now measured. Its labels were ignored before.
 - `decisionMeasuredChange` accepts `true` for a question's own number.
 - `chatSystemOneTransport` reports `UNREPORTED_MODEL` when its client does not name the model that answered, and the decision records a null `servedModel`, which no calibration matches. It recorded the requested model, so a calibrated decision could act on a model nobody confirmed. Its `confidence` now follows `systemOneConfidence` like every other route.
@@ -22,9 +28,19 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 - `describeArtifact` can return `ComponentEvidence`, and GEPA then revises each component from its own part of the run.
 
+**Campaigns**
+
+- `ctx.checkpoint` keeps each version of an attempt's work, also when the attempt fails. `readAttempts` and `scoreCheckpoints` read and judge it later without running the agent again. A custom `CampaignStorage` needs `list` for this, and nothing else changes for it. [Retained work](docs/retained-work.md) (#1675)
+- `runArms` compares several arms in one campaign, and `contrastCases` and `readBothOrders` in `./meta-eval` test a judge against observed outcomes. [Contrasts](docs/contrasts.md) (#1675)
+
+**Package**
+
+- `"sideEffects": false`, so a bundler keeps only what you import. If you import this package only to give Zod its `.openapi()` method, call `extendZodWithOpenApi(z)` yourself: a bundler now drops that import (#1680).
+- New `./model-identity` entry with `modelHasSnapshot`, `modelSnapshot` and `HARNESS_NATIVE_MODEL`, and the streaming detectors in `./traces`. The old imports still work (#1680).
+
 **Supervisor runs**
 
-- Supervisor reports take a settled Runtime run's tokens and prices from the account Runtime wrote in `result.json`, so every nested worker shows its own use. The run's total is stated only when every part is priced and the root metered its own turns; otherwise it says what is missing. If you build `SupervisorRunSources` yourself, put the settled price in `result.json` as `spentTotal`: `result.spentUsd` in the state document is no longer read.
+- Supervisor reports take a settled Runtime run's tokens and prices from the account Runtime wrote in `result.json`, so every nested worker shows its own use. The run's total is stated only when every part is priced and the root metered its own turns; otherwise it says what is missing. If you build `SupervisorRunSources` yourself, put the settled price in `result.json` as `spentTotal`: `result.spentUsd` in the state document is no longer read (#1677).
 
 ## [4.0.0] — 2026-12-26
 

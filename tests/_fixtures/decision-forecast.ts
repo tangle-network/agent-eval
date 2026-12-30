@@ -1,4 +1,6 @@
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { openFindingsLedger } from '../../src/analyst/index'
+import { CostLedger } from '../../src/cost-ledger'
 import {
   type DecisionQuestionPolicy,
   decisionPoint,
@@ -49,6 +51,7 @@ export function forecast(
   path: string,
   evaluate: SystemOneEvaluatorOptions['evaluate'],
   policy: Partial<Record<keyof typeof questions, DecisionQuestionPolicy>> = {},
+  costLedger?: CostLedger,
 ) {
   return decisionPoint({
     ...identity,
@@ -61,7 +64,30 @@ export function forecast(
       ...policy,
     },
     ledger: openFindingsLedger({ path }),
-    evaluator: { evaluate, pricing: { inputUsdPerMillion: 0, outputUsdPerMillion: 0 } },
+    evaluator: {
+      evaluate,
+      costLedger,
+      pricing: { inputUsdPerMillion: 0, outputUsdPerMillion: 0 },
+    },
+  })
+}
+
+/** A cost ledger that outlives its process, beside the findings ledger at `path`. */
+export function persistedCosts(path: string) {
+  const file = `${path}.costs`
+  const read = () => {
+    const events = existsSync(file) ? readFileSync(file, 'utf8') : ''
+    return { events, revision: `r${events.length}` }
+  }
+  return new CostLedger({
+    persistence: {
+      read,
+      append: (expected, event) => {
+        if (read().revision !== expected) return undefined
+        appendFileSync(file, event)
+        return read().revision
+      },
+    },
   })
 }
 
@@ -105,8 +131,10 @@ export function invocation(invocationId: string, state: Record<string, string> =
 // A process that reserves a decision, starts the call and never gets an answer.
 if (process.env.DECISION_FORECAST_HOLD) {
   setInterval(() => undefined, 1_000)
-  await forecast(process.env.DECISION_FORECAST_HOLD, () => {
+  const path = process.env.DECISION_FORECAST_HOLD
+  const hold = () => {
     console.log('called')
     return new Promise(() => undefined)
-  }).decide(invocation('killed'))
+  }
+  await forecast(path, hold, {}, persistedCosts(path)).decide(invocation('killed'))
 }
