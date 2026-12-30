@@ -204,7 +204,7 @@ describe('learnedRubricMethod', () => {
     // Neither a reader nor a method is handed an outcome, who decided it, or a final case, and the
     // guided search is judged by the rubric alone.
     const handed = JSON.stringify(seen)
-    expect(handed).not.toMatch(/outcome"|authority|observedAt|final-|checker@/)
+    expect(handed).not.toMatch(/"outcome":|authority|observedAt|final-|checker@/)
     expect(new Set(seen.flatMap((entry) => (entry as { judges?: string[] }).judges ?? []))).toEqual(
       new Set(['checker-outcome', 'rubric']),
     )
