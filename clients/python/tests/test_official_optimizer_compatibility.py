@@ -550,6 +550,30 @@ def test_official_gepa_engine_stops_at_the_first_proxy_refusal(tmp_path: Path) -
     usage.close()
 
 
+def test_bridge_imports_litellm_without_downloading_its_price_list() -> None:
+    probe = "\n".join(
+        [
+            "import socket",
+            "def refuse(self, address):",
+            "    raise SystemExit(f'connected to {address}')",
+            "socket.socket.connect = refuse",
+            "import agent_eval_rpc.gepa_bridge",
+            "import litellm",
+            "assert litellm.model_cost",
+        ]
+    )
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name != "LITELLM_LOCAL_MODEL_COST_MAP"
+    }
+    finished = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, env=environment, text=True
+    )
+    assert finished.returncode == 0, finished.stderr
+    assert "model cost map" not in finished.stderr
+
+
 def test_agent_eval_gepa_bridge_resumes_state_from_a_real_prior_run(
     monkeypatch,
     tmp_path: Path,
@@ -683,7 +707,7 @@ def test_agent_eval_gepa_bridge_resumes_state_from_a_real_prior_run(
             )
         first_evaluations = len(evaluations)
         assert first_evaluations == 4
-        input_value["ownerBudgetExhausted"] = True
+        input_value["remainingEvaluations"] = 0
         second = run_bridge("second-run")
         # The resumed attempt answers GEPA's discarded seed re-score from the
         # restored state instead of spending the exhausted budget.
@@ -782,7 +806,7 @@ def test_concurrent_gepa_runs_keep_their_logs_off_the_process_streams(
                     "trainSet": [{"id": "train", "data": {"prompt": "Return READY."}}],
                     "selectionSet": [{"id": "selection", "data": {"prompt": "Return READY."}}],
                     "maxCandidateChars": 1_000,
-                    "maxPopulationCandidates": 4,
+                    "maxPopulationCandidates": 13,
                     "maxEvidenceChars": 10_000,
                     "modelProxy": {
                         "apiKey": "local-model-token",

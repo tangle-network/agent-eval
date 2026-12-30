@@ -16,6 +16,24 @@ from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from typing import Any
 
+# litellm downloads its model price list from GitHub when it is imported, which
+# prints a warning whenever the download fails. The package carries the same
+# list, and agent-eval meters every model call from its own receipts.
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+
+# Set by the TypeScript evaluation callback on every admitted evaluation.
+EVALUATION_HEADER = "x-agent-eval-evaluation"
+
+
+def evaluation_was_charged(response: Any) -> bool:
+    """Whether the owner charged this answer to the evaluation limit.
+
+    A repeat of an already scored candidate and case is answered for free. A
+    callback that sends no header charges every answer it gives.
+    """
+    default = "measured" if response.is_success else None
+    return response.headers.get(EVALUATION_HEADER, default) == "measured"
+
 from filelock import FileLock, Timeout
 
 

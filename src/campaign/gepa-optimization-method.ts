@@ -199,7 +199,15 @@ export function gepaOptimizationMethod<TScenario extends Scenario, TArtifact>(
       const population = verifyBridgeResult(ctx, result)
       const searchHistory = await recordGepaSearchHistory(ctx, result, population)
       const costs = gepaCosts(ctx, result, modelProxy)
-      return buildGepaOutcome(ctx, result, outputDir, modelProxy, searchHistory, costs)
+      return buildGepaOutcome(
+        ctx,
+        result,
+        outputDir,
+        population,
+        modelProxy,
+        searchHistory,
+        costs,
+      )
     },
   }
 }

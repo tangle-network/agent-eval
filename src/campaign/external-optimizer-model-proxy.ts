@@ -18,6 +18,7 @@ import {
   waitForActiveHandlers,
 } from './external-optimizer-http'
 import {
+  isModelContractFault,
   ModelExecutionPersistenceError,
   type ModelProxyWire,
 } from './external-optimizer-model-contract'
@@ -84,6 +85,7 @@ export async function startExternalOptimizerModelProxy(
   let executionRecordCount = 0
   let executionSequence = 0
   const failures: Error[] = []
+  const contractFault = new AbortController()
   let totalRequestCount = args.initialUsage?.requests ?? 0
   let committedForBudget = args.initialUsage?.costUsd ?? 0
   let reservedForBudget = 0
@@ -165,6 +167,14 @@ export async function startExternalOptimizerModelProxy(
       },
       recordFailure: (error) => {
         failures.push(error)
+        if (isModelContractFault(error) && !contractFault.signal.aborted) {
+          contractFault.abort(
+            new Error(
+              `optimizer model callback broke its contract, so the run stopped at its first broken reply: ${error.message}`,
+              { cause: error },
+            ),
+          )
+        }
       },
     }).finally(() => {
       controller.signal.removeEventListener('abort', abortRequest)
@@ -203,6 +213,7 @@ export async function startExternalOptimizerModelProxy(
     }),
     assertExecutionComplete,
     failures: () => [...failures],
+    contractFault: contractFault.signal,
     close,
   }
 

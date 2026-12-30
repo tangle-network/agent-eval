@@ -8,7 +8,8 @@ export interface CapturedModelRequest {
   body: Record<string, unknown>
 }
 
-export async function startModelServer(content: string): Promise<{
+/** `content` is every reply, or a function of the one-based request number. */
+export async function startModelServer(content: string | ((call: number) => string)): Promise<{
   baseUrl: string
   requests: CapturedModelRequest[]
   close: () => Promise<void>
@@ -23,6 +24,7 @@ export async function startModelServer(content: string): Promise<{
       path: request.url,
       body,
     })
+    const reply = typeof content === 'string' ? content : content(requests.length)
     response.writeHead(200, { 'content-type': 'application/json' })
     response.end(
       JSON.stringify({
@@ -30,7 +32,7 @@ export async function startModelServer(content: string): Promise<{
           {
             finish_reason: 'stop',
             index: 0,
-            message: { content, role: 'assistant' },
+            message: { content: reply, role: 'assistant' },
           },
         ],
         created: 0,

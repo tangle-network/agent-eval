@@ -1710,6 +1710,33 @@ describe('CostLedger', () => {
     expect(ledger.summary()).toMatchObject({ totalCalls: 1, accountingComplete: false })
   })
 
+  it("names servedModels when a 'mixed' receipt omits it, and repeats it to later calls", async () => {
+    const ledger = new CostLedger({ costCeilingUsd: 1 })
+    const call = (callId: string, model: string) =>
+      ledger.runPaidCall({
+        callId,
+        channel: 'agent',
+        phase: 'search',
+        actor: 'worker',
+        model,
+        maximumCharge: { model: 'gpt-4o', inputTokens: 0, outputTokens: 10 },
+        execute: async () => 'done',
+        receipt: () => ({ model, inputTokens: 1, outputTokens: 1, actualCostUsd: 0.01 }),
+      })
+
+    const first = await call('first', 'mixed')
+    const later = await call('later', 'gpt-4o')
+
+    expect(first).toMatchObject({
+      succeeded: false,
+      error: { message: expect.stringMatching(/servedModels/) },
+    })
+    expect(later).toMatchObject({
+      succeeded: false,
+      error: { message: expect.stringMatching(/call 'first' failed first: .*servedModels/) },
+    })
+  })
+
   it('strictly validates restored records and clones imported tags', () => {
     const invalid = eventFor(
       {

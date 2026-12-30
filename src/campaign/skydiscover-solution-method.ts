@@ -9,6 +9,7 @@ import {
 import {
   closeExternalOptimizerResources,
   type ExternalOptimizerRunnerCommand,
+  optimizerProcessSignal,
   removeCredentialEnvironment,
   runExternalOptimizerProcess,
   runWithCleanup,
@@ -125,6 +126,7 @@ export function skyDiscoverSolutionOptimizationMethod<TScenario extends Scenario
           }
           return result
         },
+        answered: context.answered,
         observe: evaluations.observe,
         signal: context.signal,
       })
@@ -146,7 +148,7 @@ export function skyDiscoverSolutionOptimizationMethod<TScenario extends Scenario
             module: worker,
             runner,
             timeoutMs,
-            signal: context.signal,
+            ...optimizerProcessSignal(context.signal, modelProxy),
             input: {
               baseline: context.seedCandidate,
               sourceFormat,

@@ -390,7 +390,8 @@ interface ExternalSearchRecordInput {
  * budget decision, so the ledger carries no claim; the final comparison runs
  * outside this search.
  *
- * A composed recipe reports no population: pass `population: null` and GEPA's
+ * A composed recipe's population merges every stage's. A recipe whose engines
+ * keep none reports none: pass `population: null` and GEPA's
  * returned best as `selected`, and every evaluated candidate enters with an
  * `unknown` edge, as SkillOpt's do.
  */

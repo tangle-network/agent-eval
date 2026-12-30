@@ -14,6 +14,7 @@ import {
 import {
   closeExternalOptimizerResources,
   type ExternalOptimizerModelProxy,
+  optimizerProcessSignal,
   removeCredentialEnvironment,
   resolveExternalOptimizerCallbackLimits,
   runExternalOptimizerProcess,
@@ -53,12 +54,17 @@ import {
 import type { GepaOptimizationMethodConfig, GepaRunnerCommand } from './gepa-optimization-method'
 import { assertGepaBridgeOutput, type GepaBridgeOutput } from './gepa-optimization-result'
 import { recordGepaSearch } from './gepa-search-import'
+import { gepaSelectionEvidence, gepaSelectionWarnings } from './gepa-selection-evidence'
 import {
   combineComparisonCosts,
   costFromLedgerSummary,
   optimizationTokenUsageFromSummary,
 } from './optimization-cost'
-import type { OptimizationMethodInput, OptimizationMethodResult } from './optimization-method'
+import type {
+  OptimizationMethodInput,
+  OptimizationMethodProvenance,
+  OptimizationMethodResult,
+} from './optimization-method'
 import type { OpenAICompatibleOptimizerModel } from './optimizer-model'
 import type { SearchHistoryReceipt } from './search-history-receipt'
 import type { SearchAttemptAccounting } from './search-ledger'
@@ -236,6 +242,7 @@ async function startGepaCallback<TScenario extends Scenario, TArtifact>(
       return attemptEvaluationCount
     },
     evaluate,
+    answered: evaluate.answered,
     observe: observationLog.observe,
     ...(config.evaluationCallbackLimits ? { limits: config.evaluationCallbackLimits } : {}),
     ...(signal ? { signal } : {}),
@@ -487,7 +494,7 @@ export async function runBridge<TScenario extends Scenario, TArtifact>(
           runtimeIdentity,
           resume,
           trustedResumeState: config.trustResumeState === true,
-          ownerBudgetExhausted: runBudget.acceptedEvaluations() >= evaluationLimit,
+          remainingEvaluations: Math.max(0, evaluationLimit - runBudget.acceptedEvaluations()),
           evaluationId: config.evaluationId,
           seed: input.seed,
           callbackUrl: callback.url,
@@ -520,7 +527,7 @@ export async function runBridge<TScenario extends Scenario, TArtifact>(
         },
         runner: bridgeRunnerForSpawn(),
         timeoutMs,
-        ...(signal ? { signal } : {}),
+        ...optimizerProcessSignal(signal, modelProxy),
       })
       return { result, outputDir }
     },
@@ -615,8 +622,8 @@ export async function recordGepaSearchHistory<TScenario extends Scenario, TArtif
   population: ReturnType<typeof readGepaCandidatePopulationArtifact> | null,
 ): Promise<SearchHistoryReceipt | undefined> {
   const { storage, runDir, evaluationLimit, runId, observationLog, name, config, input } = ctx
-  // Every recipe records its search. A composed recipe reports no
-  // population, so its candidates enter with `unknown` edges, as SkillOpt's.
+  // Every recipe records its search. A recipe whose engines keep no
+  // population enters its candidates with `unknown` edges, as SkillOpt's.
   const searchHistory: SearchHistoryReceipt | undefined = config.searchLedger
     ? await recordGepaSearch({
         name,
@@ -742,16 +749,53 @@ function gepaUsageCheck<TScenario extends Scenario, TArtifact>(
   return failures
 }
 
+/** Why GEPA's own evaluation total differs from the evaluations this attempt was charged. */
+function evaluationCountGap(
+  upstream: number | undefined,
+  charged: number,
+  reused: number,
+): OptimizationMethodProvenance['evaluationCountGap'] {
+  const evaluations = upstream === undefined ? 0 : upstream - charged
+  if (evaluations === 0) return undefined
+  const reason =
+    evaluations < 0
+      ? `GEPA did not count ${-evaluations} charged evaluation(s) from a batch it discarded before the batch finished`
+      : evaluations <= reused
+        ? `GEPA counts ${evaluations} reused answer(s) that measured nothing and were not charged`
+        : `unexplained: GEPA counts ${evaluations - reused} evaluation(s) the callback never received`
+  return { evaluations, reason }
+}
+
 /** The method result: the winning surface, its cost and the provenance of the run. */
 export function buildGepaOutcome<TScenario extends Scenario, TArtifact>(
   ctx: GepaRun<TScenario, TArtifact>,
   result: GepaBridgeOutput,
   outputDir: string,
+  population: ReturnType<typeof verifyBridgeResult>,
   modelProxy: ExternalOptimizerModelProxy | undefined,
   searchHistory: SearchHistoryReceipt | undefined,
   costs: ReturnType<typeof gepaCosts<TScenario, TArtifact>>,
 ): OptimizationMethodResult {
   const { started, compatibleRunId, runId, runBudget, observationLog, executionLog, config } = ctx
+  const { callback } = ctx
+  const observations = observationLog.summary()
+  const countGap = evaluationCountGap(
+    result.upstreamReportedEvaluations,
+    callback.evaluations(),
+    callback.reusedEvaluations(),
+  )
+  const selectionEvidence = population ? gepaSelectionEvidence(population) : undefined
+  const proposals = modelProxy?.successfulCompletions() ?? 0
+  const warnings = [
+    ...(result.warnings ?? []),
+    ...(countGap?.reason.startsWith('unexplained') ? [countGap.reason] : []),
+    ...(proposals > 0 && observations.submittedCandidates <= 1
+      ? [
+          `${proposals} optimizer model call(s) succeeded but no new candidate was ever scored; read GEPA's run log in artifactDir for why each proposal was dropped`,
+        ]
+      : []),
+    ...gepaSelectionWarnings(selectionEvidence),
+  ]
   const { evaluationCost, tokenUsage, runtime, meteredCost, externalTotalCostUsd } = costs
   return {
     winnerSurface: decodeExternalTextCandidate(result.bestCandidate),
@@ -794,15 +838,19 @@ export function buildGepaOutcome<TScenario extends Scenario, TArtifact>(
       resumed: result.resumed,
       seedApplied: result.seedApplied,
       evaluationCount: runBudget.acceptedEvaluations(),
+      reusedEvaluationCount: callback.reusedEvaluations(),
       ...(result.upstreamReportedEvaluations !== undefined
         ? { upstreamReportedEvaluations: result.upstreamReportedEvaluations }
         : {}),
+      ...(countGap ? { evaluationCountGap: countGap } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
       artifactDir: outputDir,
       ...(tokenUsage ? { tokenUsage } : {}),
-      observations: observationLog.summary(),
+      observations,
       ...(result.candidatePopulation
         ? { gepaCandidatePopulation: result.candidatePopulation }
         : {}),
+      ...(selectionEvidence ? { gepaSelectionEvidence: selectionEvidence } : {}),
       ...(executionLog ? { modelExecutions: executionLog.summary() } : {}),
     },
   }

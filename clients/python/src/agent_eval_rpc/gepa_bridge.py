@@ -8,18 +8,13 @@ engine cannot receive final comparison cases through this bridge.
 from __future__ import annotations
 
 import argparse
-import base64
-import binascii
 import copy
 import hashlib
 import math
 import os
-from functools import wraps
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from threading import Lock
 from typing import Any
-
-import httpx
 
 from agent_eval_rpc.gepa_api import GepaApi, load_gepa_api
 from agent_eval_rpc.gepa_bridge_contract import (
@@ -44,6 +39,10 @@ from agent_eval_rpc.gepa_compat_0_1_4 import (
     GepaRunLog,
     load_restore_observer,
 )
+from agent_eval_rpc.gepa_evaluator import OwnerEvaluator
+from agent_eval_rpc.gepa_evaluator import (
+    _raise_for_callback_status as _raise_for_callback_status,
+)
 from agent_eval_rpc.gepa_model_proxy import (
     ProxyBudgetStopper,
 )
@@ -51,6 +50,14 @@ from agent_eval_rpc.gepa_model_proxy import (
     _official_reflection_model as _official_reflection_model,
 )
 from agent_eval_rpc.gepa_model_proxy import _ProxyUsage as _ProxyUsage
+from agent_eval_rpc.gepa_population import merge_pools, seed_stage_with_pool
+from agent_eval_rpc.gepa_stage import (
+    MIN_IDLE_ROUNDS,
+    GepaStage,
+    StageEngine,
+    gepa_round_cost,
+    stage_warnings,
+)
 from agent_eval_rpc.optimizer_bridge_common import (
     archive_unrestorable_state,
     atomic_write_json,
@@ -101,67 +108,8 @@ def _main() -> None:
     api = load_gepa_api()
     _require_model_proxy_dependencies(input_value)
 
-    evaluation_count = 0
-    evaluation_lock = Lock()
     restore_tracker: GepaRestoreObserver | None = None
-    # GEPA indexes the valset (the selection set) by list position.
-    val_index = {example["id"]: index for index, example in enumerate(input_value["selectionSet"])}
-
-    def evaluate_one(
-        candidate: str | dict[str, str],
-        example: dict[str, Any],
-    ) -> tuple[float, dict[str, Any]]:
-        nonlocal evaluation_count
-        if not isinstance(example.get("id"), str):
-            raise ValueError("GEPA requested an example without a string id")
-        if restore_tracker is not None and candidate == input_value["seedCandidate"]:
-            replayed = restore_tracker.seed_score(val_index.get(example["id"], -1))
-            if replayed is not None:
-                return replayed, {}
-        response = httpx.post(
-            input_value["callbackUrl"],
-            headers={"Authorization": f"Bearer {input_value['callbackToken']}"},
-            json={"candidate": candidate, "exampleId": example["id"]},
-            # The TypeScript owner supplies the same caller-configured deadline
-            # used to bound the bridge process, in milliseconds.
-            timeout=input_value["timeoutMs"] / 1000.0,
-        )
-        # A retained owner budget covers every attempt. A batch on a resumed
-        # engine can reach that ceiling before its own in-process counter.
-        _raise_for_callback_status(response, source_engine=api.config_shape == "engine")
-        with evaluation_lock:
-            evaluation_count += 1
-        payload = response.json()
-        score = payload.get("score")
-        if not isinstance(score, (float, int)) or not math.isfinite(score):
-            raise ValueError("agent-eval callback returned an invalid score")
-        info = payload.get("info")
-        return float(score), _decode_images(info) if isinstance(info, dict) else {}
-
-    def evaluate(
-        candidate: str | dict[str, str],
-        example: dict[str, Any] | None = None,
-    ) -> tuple[float, dict[str, Any]]:
-        if example is not None:
-            if not isinstance(example, dict):
-                raise ValueError("GEPA requested an invalid example")
-            return evaluate_one(candidate, example)
-
-        selection_set = input_value["selectionSet"]
-        comparison_set = selection_set or input_value["trainSet"]
-        if not comparison_set:
-            raise ValueError("GEPA selection re-score requires at least one example")
-        rows = [evaluate_one(candidate, item) for item in comparison_set]
-        return (
-            sum(score for score, _ in rows) / len(rows),
-            {
-                "comparison": ("selection-set" if selection_set else "train-set-fallback"),
-                "examples": [
-                    {"id": item["id"], "score": score, "info": info}
-                    for item, (score, info) in zip(comparison_set, rows, strict=True)
-                ],
-            },
-        )
+    evaluator = OwnerEvaluator(input_value, source_engine=api.config_shape == "engine")
 
     output_root = Path(input_value["outputDir"])
     output_root.mkdir(parents=True, exist_ok=True)
@@ -173,8 +121,7 @@ def _main() -> None:
     )
     upstream = runtime_identity["optimizer"]
     recipe = input_value["recipe"]
-    model_proxy = input_value.get("modelProxy")
-    proxy_usage = _ProxyUsage() if model_proxy is not None else None
+    proxy_usage = _ProxyUsage() if input_value.get("modelProxy") is not None else None
     with locked_run(
         label="GEPA",
         compatible_run_id=input_value["compatibleRunId"],
@@ -203,39 +150,20 @@ def _main() -> None:
                     input_value["attemptId"],
                 )
 
+        run_recipe = _RecipeRun(
+            input_value=input_value,
+            evaluator=evaluator,
+            output_dir=run.run_dir,
+            api=api,
+            proxy_usage=proxy_usage,
+        )
         if restore_tracker is None:
-            result, phase_results = _run_recipe(
-                recipe=recipe,
-                seed=input_value["seed"],
-                seed_candidate=input_value["seedCandidate"],
-                evaluator=evaluate,
-                train_set=input_value["trainSet"],
-                selection_set=input_value["selectionSet"],
-                objective=input_value["objective"],
-                background=input_value.get("background", ""),
-                output_dir=run.run_dir,
-                api=api,
-                model_proxy=model_proxy,
-                proxy_usage=proxy_usage,
-            )
+            result = run_recipe()
             resumed = False
         else:
+            evaluator.restored = restore_tracker
             with restore_tracker:
-                result, phase_results = _run_recipe(
-                    recipe=recipe,
-                    seed=input_value["seed"],
-                    seed_candidate=input_value["seedCandidate"],
-                    evaluator=evaluate,
-                    train_set=input_value["trainSet"],
-                    selection_set=input_value["selectionSet"],
-                    objective=input_value["objective"],
-                    background=input_value.get("background", ""),
-                    output_dir=run.run_dir,
-                    api=api,
-                    model_proxy=model_proxy,
-                    proxy_usage=proxy_usage,
-                    owner_budget_exhausted=input_value.get("ownerBudgetExhausted", False),
-                )
+                result = run_recipe()
             if not restore_tracker.restored:
                 raise RuntimeError(
                     "GEPA did not restore the compatible official state during optimization"
@@ -255,10 +183,11 @@ def _main() -> None:
             or not math.isfinite(best_score)
         ):
             raise RuntimeError("GEPA produced an invalid best score")
-        upstream_evaluations = sum(
-            _result_evaluations(phase_result) for phase_result in phase_results
-        )
-        proposer_cost = _reported_proposer_cost(phase_results)
+        upstream_evaluations = sum(_result_evaluations(item) for item in run_recipe.cost_results)
+        if restore_tracker is not None and api.config_shape == "launcher":
+            # The published package's total continues the restored state's.
+            upstream_evaluations -= restore_tracker.state_evaluations
+        proposer_cost = _reported_proposer_cost(run_recipe.cost_results)
         proxy_snapshot = proxy_usage.snapshot() if proxy_usage is not None else None
         # Agent CLI engines self-report adapter cost from claude output that the
         # reflection proxy hooks never observe, so the equality holds only for
@@ -280,7 +209,11 @@ def _main() -> None:
                 )
         run_id = run.run_dir.name
         candidate_population = _write_candidate_population_artifact(
-            result=result,
+            result=(
+                result
+                if recipe["kind"] == "engine"
+                else merge_pools(run_recipe.stage_results, candidate)
+            ),
             seed_candidate=input_value["seedCandidate"],
             run_id=run_id,
             attempt_id=input_value["attemptId"],
@@ -292,10 +225,8 @@ def _main() -> None:
                 for example in (input_value["selectionSet"] or input_value["trainSet"])
             ],
         )
-        if (
-            recipe["kind"] == "engine"
-            and recipe["run"]["engine"] == "gepa"
-            and candidate_population is None
+        if candidate_population is None and all(
+            engine_run["engine"] == "gepa" for engine_run in _recipe_engine_runs(recipe)
         ):
             raise RuntimeError("GEPA result omitted its candidate population")
 
@@ -303,7 +234,7 @@ def _main() -> None:
     output = {
         "bestCandidate": candidate,
         "bestScore": float(best_score),
-        "totalEvaluations": evaluation_count,
+        "totalEvaluations": evaluator.charged,
         "upstreamReportedEvaluations": upstream_evaluations,
         "recipeKind": recipe["kind"],
         # The run seed reaches only standard gepa engine configs; agent engines
@@ -322,6 +253,9 @@ def _main() -> None:
         "runId": run_id,
         "resumed": resumed,
     }
+    warnings = stage_warnings(run_recipe.stages)
+    if warnings:
+        output["warnings"] = warnings
     if candidate_population is not None:
         output["candidatePopulation"] = candidate_population
     if proxy_snapshot is not None:
@@ -344,205 +278,252 @@ def _main() -> None:
         proxy_usage.close()
 
 
-def _decode_images(value: Any) -> Any:
-    """Only explicit inline PNG evidence becomes GEPA images; never read paths/URLs."""
-    if isinstance(value, list):
-        return [_decode_images(item) for item in value]
-    if not isinstance(value, dict):
-        return value
-    if value.get("type") == "image" and value.get("mimeType") == "image/png":
-        if set(value) != {"type", "mimeType", "data"} or not isinstance(value["data"], str):
-            raise ValueError("GEPA PNG evidence requires only type, mimeType and base64 data")
-        try:
-            data = base64.b64decode(value["data"], validate=True)
-        except (ValueError, binascii.Error) as error:
-            raise ValueError("GEPA PNG evidence contains invalid base64") from error
-        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise ValueError("GEPA PNG evidence has no PNG signature")
-        from gepa import Image
+@dataclass
+class _RecipeRun:
+    """Dispatch one recipe to GEPA's official functions, each engine run in its own stage."""
 
-        return Image(base64_data=value["data"], media_type="image/png")
-    return {key: _decode_images(item) for key, item in value.items()}
+    input_value: dict[str, Any]
+    evaluator: OwnerEvaluator
+    output_dir: Path
+    api: GepaApi
+    proxy_usage: _ProxyUsage | None
+    stages: list[GepaStage] = field(default_factory=list)
+    # Results whose evaluation counts and proposer costs add up to the recipe's.
+    cost_results: list[Any] = field(default_factory=list)
+    # Every engine run's result, in stage order.
+    stage_results: list[Any] = field(default_factory=list)
 
+    def __post_init__(self) -> None:
+        self.seed_candidate = self.input_value["seedCandidate"]
+        self.train_set = self.input_value["trainSet"]
+        self.selection_set = self.input_value["selectionSet"]
+        self.task = {
+            "evaluator": self.evaluator,
+            "dataset": self.train_set,
+            "valset": self.selection_set,
+            "objective": self.input_value["objective"],
+            "background": self.input_value.get("background", ""),
+        }
 
-def _raise_for_callback_status(
-    response: httpx.Response,
-    *,
-    source_engine: bool = False,
-) -> None:
-    if response.status_code == 429:
-        try:
-            payload = response.json()
-        except ValueError:
-            payload = None
-        if payload == {"error": "evaluation limit reached"}:
-            if source_engine:
-                from gepa.oa.budget import BudgetExhausted
+    def __call__(self) -> Any:
+        recipe = self.input_value["recipe"]
+        run = {
+            "engine": self._engine_recipe,
+            "sequential": self._sequential,
+            "adaptive-sequential": self._adaptive_sequential,
+            "best-of": self._best_of_or_vote,
+            "vote": self._best_of_or_vote,
+            "omni": self._omni,
+        }[recipe["kind"]]
+        return run(recipe)
 
-                raise BudgetExhausted("GEPA evaluation limit reached")
-            raise GepaEvaluationBudgetExhausted("GEPA evaluation limit reached")
-    response.raise_for_status()
+    def _engine_recipe(self, recipe: dict[str, Any]) -> Any:
+        run = recipe["run"]
+        # A resumed attempt may spend only what earlier attempts left.
+        limits = [run.get("maxEvaluations"), self.input_value.get("remainingEvaluations")]
+        run = {
+            **run,
+            "maxEvaluations": min((limit for limit in limits if limit is not None), default=None),
+        }
+        if self.api.config_shape == "launcher":
+            result = self._launcher_engine(run)
+        else:
+            config = self._stage_config(run, f"engine '{run['engine']}'", "engine")
+            result = self.api.optimize_anything(self.seed_candidate, **self.task, config=config)
+            self._collect(config)
+        self.cost_results = self.stage_results = [result]
+        return result
 
-
-def _run_recipe(
-    *,
-    recipe: dict[str, Any],
-    seed: int,
-    seed_candidate: str,
-    evaluator: Any,
-    train_set: list[Any],
-    selection_set: list[Any],
-    objective: str,
-    background: str,
-    output_dir: Path,
-    api: GepaApi,
-    model_proxy: dict[str, Any] | None,
-    proxy_usage: _ProxyUsage | None,
-    owner_budget_exhausted: bool = False,
-) -> tuple[Any, list[Any]]:
-    task = {
-        "evaluator": evaluator,
-        "dataset": train_set,
-        "valset": selection_set,
-        "objective": objective,
-        "background": background,
-    }
-
-    def engine_config(run: dict[str, Any], path: Path) -> Any:
-        bounded_run = copy.deepcopy(run)
-        if bounded_run.get("maxEvaluations") is not None:
-            bounded_run["maxEvaluations"] = _upstream_evaluation_limit(
-                bounded_run["maxEvaluations"],
-                bounded_run.get("maxConcurrency", 1) - 1,
-            )
-        return _engine_config(
-            api,
-            bounded_run,
-            path,
-            seed=seed,
-            model_proxy=model_proxy,
-            proxy_usage=proxy_usage,
-            owner_budget_exhausted=owner_budget_exhausted,
-        )
-
-    if recipe["kind"] == "engine":
-        config = engine_config(recipe["run"], output_dir / "engine")
-        # The published launcher lacks the source engine's BudgetExhausted
-        # recovery. Observe its official state; the callback remains the cap.
-        observer = GepaBudgetObserver() if api.config_shape == "launcher" else None
+    def _launcher_engine(self, run: dict[str, Any]) -> Any:
+        """Run the published package, which has no engine to wrap and no budget recovery."""
+        config = self._config(run, "engine")
+        observer = GepaBudgetObserver()
+        stage = self._new_stage(run)(f"engine '{run['engine']}'", run["maxEvaluations"])
+        self.stages.append(stage)
+        # The stage is the limit; GEPA's own counter also counts free answers.
+        config.engine.max_metric_calls = None
+        config.stop_callbacks = [*(config.stop_callbacks or []), stage]
+        config.callbacks = [*(config.callbacks or []), observer]
         callback_failures: list[Exception] = []
-        if observer is not None:
-            config.callbacks = [*(config.callbacks or []), observer]
 
-            @wraps(evaluator)
-            def observe_evaluation(*args: Any, **kwargs: Any) -> Any:
-                try:
-                    return evaluator(*args, **kwargs)
-                except Exception as error:
-                    # GEPA waits for its evaluation pool but surfaces only the
-                    # first failed future. Retain real failures even when a
-                    # faster budget-stop signal is the one it propagates.
-                    callback_failures.append(error)
-                    raise
-
-            task["evaluator"] = observe_evaluation
-        try:
-            result = api.optimize_anything(seed_candidate, **task, config=config)
-        except GepaEvaluationBudgetExhausted:
-            if observer is None:
+        def evaluate(candidate: Any, example: Any = None) -> Any:
+            try:
+                return self.evaluator.evaluate(candidate, example, stage=stage)
+            except Exception as error:
+                # GEPA waits for its evaluation pool but surfaces only the
+                # first failed future. Retain real failures even when a
+                # faster budget-stop signal is the one it propagates.
+                callback_failures.append(error)
                 raise
+
+        try:
+            return self.api.optimize_anything(
+                self.seed_candidate, **{**self.task, "evaluator": evaluate}, config=config
+            )
+        except GepaEvaluationBudgetExhausted:
             if callback_failures:
                 # The evaluator's own error is the failure; the budget exhaustion only followed it.
                 raise callback_failures[0] from None
-            result = observer.result(
+            return observer.result(
                 run_dir=config.engine.run_dir,
-                seed=seed,
-                text_candidate=isinstance(seed_candidate, str),
+                seed=self.input_value["seed"],
+                text_candidate=isinstance(self.seed_candidate, str),
             )
-        return result, [result]
 
-    if recipe["kind"] == "sequential":
-        optimize_sequential = api.composition("optimize_sequential")
-        if optimize_sequential is None:
-            raise _missing_composition(recipe["kind"])
-        configs = [
-            engine_config(run, output_dir / f"stage-{index}")
-            for index, run in enumerate(recipe["runs"])
-        ]
-        result = optimize_sequential(seed_candidate, **task, configs=configs)
-        return result, _nested_results(result, "all_results")
+    def _sequential(self, recipe: dict[str, Any]) -> Any:
+        optimize_sequential = self._composition("optimize_sequential", recipe)
+        configs = self._stage_configs(recipe["runs"], "stage")
+        result = optimize_sequential(self.seed_candidate, **self.task, configs=configs)
+        self._collect(*configs)
+        self.cost_results = self.stage_results = _nested_results(result, "all_results")
+        return result
 
-    if recipe["kind"] == "adaptive-sequential":
-        optimize_adaptive_sequential = api.composition("optimize_adaptive_sequential")
-        if optimize_adaptive_sequential is None:
-            raise _missing_composition(recipe["kind"])
-        configs = [
-            engine_config(run, output_dir / f"stage-{index}")
-            for index, run in enumerate(recipe["runs"])
-        ]
+    def _adaptive_sequential(self, recipe: dict[str, Any]) -> Any:
+        optimize_adaptive_sequential = self._composition("optimize_adaptive_sequential", recipe)
+        configs = self._stage_configs(
+            recipe["runs"], "stage", shared_limit=recipe["maxEvaluations"]
+        )
         result = optimize_adaptive_sequential(
-            seed_candidate,
-            **task,
+            self.seed_candidate,
+            **self.task,
             configs=configs,
             plateau_evals=recipe["plateauEvaluations"],
-            max_evals=_upstream_evaluation_limit(
-                recipe["maxEvaluations"],
-                recipe.get("maxConcurrency", 1) - 1,
-            ),
+            max_evals=recipe["maxEvaluations"],
             patience=recipe.get("patience", 1),
             min_evals_per_stage=recipe.get("minEvaluationsPerStage", 0),
             improvement_epsilon=recipe.get("improvementEpsilon", 0.0),
             cycle=recipe.get("cycle", True),
             max_switches=recipe.get("maxSwitches"),
             max_concurrency=recipe.get("maxConcurrency", 1),
-            output_dir=output_dir / "adaptive-evaluations",
+            output_dir=self.output_dir / "adaptive-evaluations",
         )
-        return result, [result]
+        self._collect(*configs)
+        self.cost_results = [result]
+        self.stage_results = _nested_results(result, "stage_results")
+        return result
 
-    if recipe["kind"] in {"best-of", "vote"}:
-        optimize_best_of = api.composition("optimize_best_of")
-        optimize_vote = api.composition("optimize_vote")
-        if optimize_best_of is None or optimize_vote is None:
-            raise _missing_composition(recipe["kind"])
-        configs = [
-            engine_config(run, output_dir / f"engine-{index}")
-            for index, run in enumerate(recipe["runs"])
-        ]
-        choose = optimize_best_of if recipe["kind"] == "best-of" else optimize_vote
+    def _best_of_or_vote(self, recipe: dict[str, Any]) -> Any:
+        name = "optimize_best_of" if recipe["kind"] == "best-of" else "optimize_vote"
+        return self._parallel(recipe, name, recipe["runs"], "engine")
+
+    def _omni(self, recipe: dict[str, Any]) -> Any:
+        explore = self._parallel(recipe, "optimize_best_of", recipe["explore"], "explore")
+        explore_results = self.stage_results
+        continue_with = recipe["continueWith"]
+        self._carry_population(recipe, explore_results, explore.best_candidate)
+        config = self._stage_config(continue_with, "stage 'continue'", "continue")
+        continuation = self.api.optimize_anything(
+            explore.best_candidate, **self.task, config=config
+        )
+        self._collect(config)
+        self.cost_results = self.stage_results = [*explore_results, continuation]
+        return continuation
+
+    def _parallel(
+        self, recipe: dict[str, Any], composition: str, runs: list[dict[str, Any]], prefix: str
+    ) -> Any:
+        optimize = self._composition(composition, recipe)
+        configs = self._stage_configs(runs, prefix)
+        paced = [config.engine for config in configs if config.engine.name == "gepa"]
+        if len(paced) > 1:
+            paced[0].prime(self.seed_candidate, self.selection_set or self.train_set)
         kwargs: dict[str, Any] = {"configs": configs}
         if recipe.get("maxWorkers") is not None:
             kwargs["max_workers"] = recipe["maxWorkers"]
-        result = choose(seed_candidate, **task, **kwargs)
-        return result, _nested_results(result, "all_results")
+        result = optimize(self.seed_candidate, **self.task, **kwargs)
+        self._collect(*configs)
+        self.cost_results = self.stage_results = _nested_results(result, "all_results")
+        return result
 
-    optimize_best_of = api.composition("optimize_best_of")
-    if optimize_best_of is None:
-        raise _missing_composition(recipe["kind"])
-    explore_configs = [
-        engine_config(run, output_dir / f"explore-{index}")
-        for index, run in enumerate(recipe["explore"])
-    ]
-    explore_kwargs: dict[str, Any] = {"configs": explore_configs}
-    if recipe.get("maxWorkers") is not None:
-        explore_kwargs["max_workers"] = recipe["maxWorkers"]
-    explore = optimize_best_of(seed_candidate, **task, **explore_kwargs)
-    explore_results = _nested_results(explore, "all_results")
-    continuation = api.optimize_anything(
-        explore.best_candidate,
-        **task,
-        config=engine_config(recipe["continueWith"], output_dir / "continue"),
-    )
-    return continuation, [*explore_results, continuation]
-
-
-def _upstream_evaluation_limit(hard_limit: int, concurrency_slack: int) -> int:
-    upstream_limit = hard_limit - concurrency_slack
-    if upstream_limit <= 0:
-        raise ValueError(
-            "GEPA maxEvaluations must exceed the possible concurrent evaluation overshoot "
-            f"of {concurrency_slack}"
+    def _carry_population(
+        self, recipe: dict[str, Any], explore_results: list[Any], best_candidate: Any
+    ) -> None:
+        """Start the continue stage from every explored version, not only the best one."""
+        continue_with = recipe["continueWith"]
+        runs = [*recipe["explore"], continue_with]
+        # A refiner scores a rewrite of the candidate, so its pool's scores are
+        # not the candidate's own; only the best candidate continues.
+        if continue_with["engine"] != "gepa" or any(
+            run["engineConfig"].get("refiner") is not None for run in runs
+        ):
+            return
+        pool = merge_pools(explore_results, best_candidate)
+        if pool is None:
+            return
+        engine_settings = continue_with["engineConfig"].get("engine") or {}
+        seed_stage_with_pool(
+            pool,
+            evaluator=self.evaluator,
+            selection_ids=[item["id"] for item in (self.selection_set or self.train_set)],
+            frontier_type=engine_settings.get("frontier_type", "hybrid"),
+            state_dir=self.output_dir / "continue" / "state",
         )
-    return upstream_limit
+
+    def _composition(self, name: str, recipe: dict[str, Any]) -> Any:
+        function = self.api.composition(name)
+        if function is None:
+            raise _missing_composition(recipe["kind"])
+        return function
+
+    def _stage_configs(
+        self, runs: list[dict[str, Any]], prefix: str, *, shared_limit: int | None = None
+    ) -> list[Any]:
+        return [
+            self._stage_config(
+                run, f"stage '{prefix}-{index}'", f"{prefix}-{index}", shared_limit=shared_limit
+            )
+            for index, run in enumerate(runs)
+        ]
+
+    def _stage_config(
+        self,
+        run: dict[str, Any],
+        label: str,
+        directory: str,
+        *,
+        shared_limit: int | None = None,
+    ) -> Any:
+        config = self._config(run, directory)
+        engine = StageEngine(
+            config,
+            label=label,
+            evaluator=self.evaluator,
+            new_stage=self._new_stage(run),
+            shared_limit=shared_limit,
+        )
+        return replace(config, engine=engine, engine_config={})
+
+    def _config(self, run: dict[str, Any], directory: str) -> Any:
+        return _engine_config(
+            self.api,
+            run,
+            self.output_dir / directory,
+            seed=self.input_value["seed"],
+            model_proxy=self.input_value.get("modelProxy"),
+            proxy_usage=self.proxy_usage,
+        )
+
+    def _new_stage(self, run: dict[str, Any]) -> Any:
+        round_cost, epoch = 0, 1
+        if run["engine"] == "gepa":
+            round_cost, epoch = gepa_round_cost(
+                run["engineConfig"], len(self.train_set), len(self.selection_set)
+            )
+
+        def new_stage(name: str, limit: int | None) -> GepaStage:
+            return GepaStage(
+                name=name,
+                limit=limit,
+                refuse=self.evaluator.budget_exhausted,
+                round_cost=round_cost,
+                idle_rounds=max(MIN_IDLE_ROUNDS, epoch),
+            )
+
+        return new_stage
+
+    def _collect(self, *configs: Any) -> None:
+        for config in configs:
+            self.stages.extend(config.engine.stages)
 
 
 def _selected_candidate(result: Any, recipe_kind: str) -> Any:
@@ -828,14 +809,11 @@ def _engine_config(
     seed: int,
     model_proxy: dict[str, Any] | None,
     proxy_usage: _ProxyUsage | None,
-    owner_budget_exhausted: bool = False,
 ) -> Any:
     engine_config = copy.deepcopy(run["engineConfig"])
     if "stop_callbacks" in engine_config:
         raise ValueError("GEPA engineConfig.stop_callbacks cannot be serialized; use stopAtScore")
     stop_callbacks: list[Any] = []
-    if owner_budget_exhausted:
-        stop_callbacks.append(lambda _state: True)
     agent_cli_run = run["engine"] in AGENT_CLI_ENGINES and bool(
         model_proxy is not None and model_proxy.get("anthropicEndpoint")
     )
