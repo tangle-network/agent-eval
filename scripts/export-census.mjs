@@ -37,6 +37,7 @@ import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from '
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseSync } from 'oxc-parser'
+import { publicSurface } from './public-surface.mjs'
 import { skillDocument, skillOverride, skillPath } from './skill-path.mjs'
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -60,129 +61,6 @@ const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/
 const CONSUMER_SOURCE_FILE = /\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)$/
 const SKIP_DIRECTORIES = new Set(['node_modules', 'dist', 'build', '.git', 'coverage', '.next', 'out'])
 const IDENTIFIER = /[A-Za-z_$][\w$]*/g
-
-// ── Surface enumeration ───────────────────────────────────────────────
-
-/** Subpath -> entry module, from `package.json#exports` and the build map. */
-function subpathEntries() {
-  const packageJson = JSON.parse(readFileSync(join(REPOSITORY_ROOT, 'package.json'), 'utf8'))
-  const buildEntries = readFileSync(join(REPOSITORY_ROOT, 'scripts/build-entries.mjs'), 'utf8')
-  const buildMap = new Map()
-  for (const match of buildEntries.matchAll(/'?([\w./-]+)'?\s*:\s*'([^']+)'/g)) {
-    buildMap.set(match[1], match[2])
-  }
-  const entries = new Map()
-  for (const [subpath, target] of Object.entries(packageJson.exports)) {
-    if (subpath.endsWith('.json')) continue
-    // The build entry is named by the published file, which need not spell
-    // the subpath: `./systemone/protocol` publishes `dist/systemone-protocol.js`.
-    const published = typeof target === 'string' ? target : (target.import ?? target.default)
-    const key = published.replace(/^\.\/dist\//, '').replace(/\.js$/, '')
-    const source = buildMap.get(key)
-    if (source === undefined) {
-      throw new Error(`export-census: no build entry for subpath '${subpath}'`)
-    }
-    entries.set(subpath, source)
-  }
-  return entries
-}
-
-function resolveModule(fromFile, specifier) {
-  const base = resolve(dirname(fromFile), specifier)
-  for (const candidate of [`${base}.ts`, `${base}.tsx`, join(base, 'index.ts')]) {
-    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate
-  }
-  throw new Error(`export-census: cannot resolve '${specifier}' from ${fromFile}`)
-}
-
-function bindingNames(pattern, out = []) {
-  switch (pattern.type) {
-    case 'Identifier':
-      out.push(pattern.name)
-      break
-    case 'ObjectPattern':
-      for (const property of pattern.properties) bindingNames(property.value ?? property.argument, out)
-      break
-    case 'ArrayPattern':
-      for (const element of pattern.elements) if (element) bindingNames(element, out)
-      break
-    case 'AssignmentPattern':
-      bindingNames(pattern.left, out)
-      break
-    case 'RestElement':
-      bindingNames(pattern.argument, out)
-      break
-    default:
-      throw new Error(`export-census: unhandled binding pattern ${pattern.type}`)
-  }
-  return out
-}
-
-const moduleExportCache = new Map()
-
-/** Named exports of one module, `export *` resolved. name -> 'value' | 'type'. */
-function moduleExports(file, visiting = new Set()) {
-  const cached = moduleExportCache.get(file)
-  if (cached) return cached
-  if (visiting.has(file)) return new Map()
-  visiting.add(file)
-  const parsed = parseSync(file, readFileSync(file, 'utf8'))
-  if (parsed.errors.length > 0) {
-    throw new Error(`export-census: parse error in ${file}: ${parsed.errors[0].message}`)
-  }
-  const exports = new Map()
-  const add = (name, kind) => {
-    const existing = exports.get(name)
-    if (existing === undefined || (existing === 'type' && kind === 'value')) exports.set(name, kind)
-  }
-  for (const node of parsed.program.body) {
-    if (node.type === 'ExportNamedDeclaration') {
-      const declaration = node.declaration
-      if (declaration) {
-        const kind =
-          declaration.type === 'TSTypeAliasDeclaration' || declaration.type === 'TSInterfaceDeclaration'
-            ? 'type'
-            : 'value'
-        if (declaration.type === 'VariableDeclaration') {
-          for (const declarator of declaration.declarations) {
-            for (const name of bindingNames(declarator.id)) add(name, 'value')
-          }
-        } else if (declaration.id) {
-          add(declaration.id.name, kind)
-        }
-      }
-      for (const specifier of node.specifiers ?? []) {
-        const kind = node.exportKind === 'type' || specifier.exportKind === 'type' ? 'type' : 'value'
-        add(specifier.exported.name ?? specifier.exported.value, kind)
-      }
-    } else if (node.type === 'ExportAllDeclaration') {
-      if (node.exported) {
-        add(node.exported.name, node.exportKind === 'type' ? 'type' : 'value')
-      } else {
-        const target = resolveModule(file, node.source.value)
-        for (const [name, kind] of moduleExports(target, visiting)) {
-          add(name, node.exportKind === 'type' ? 'type' : kind)
-        }
-      }
-    } else if (node.type === 'ExportDefaultDeclaration') {
-      add('default', 'value')
-    }
-  }
-  moduleExportCache.set(file, exports)
-  return exports
-}
-
-/** Every published value export as { subpath, name }. */
-function publishedValueExports() {
-  const rows = []
-  for (const [subpath, entry] of subpathEntries()) {
-    for (const [name, kind] of moduleExports(join(REPOSITORY_ROOT, entry))) {
-      if (kind === 'value') rows.push({ subpath, name })
-    }
-  }
-  rows.sort((a, b) => a.subpath.localeCompare(b.subpath) || a.name.localeCompare(b.name))
-  return rows
-}
 
 // ── Evidence: this repository ─────────────────────────────────────────
 
@@ -370,7 +248,7 @@ function defaultBranchSources(root, commit) {
 }
 
 function runSweep(specifications) {
-  const names = new Set(publishedValueExports().map((row) => row.name))
+  const names = new Set(publicSurface(REPOSITORY_ROOT).filter(({ kind }) => kind === 'value').map((row) => row.name))
   let previous
   try {
     previous = JSON.parse(readFileSync(CONSUMERS_PATH, 'utf8'))
@@ -562,6 +440,6 @@ const argv = process.argv.slice(2)
 if (argv[0] === '--sweep') {
   runSweep(argv.slice(1))
 } else {
-  writeFileSync(DOCUMENT_PATH, render(classify(publishedValueExports())))
+  writeFileSync(DOCUMENT_PATH, render(classify(publicSurface(REPOSITORY_ROOT).filter(({ kind }) => kind === 'value'))))
   process.stdout.write(`wrote ${relative(REPOSITORY_ROOT, DOCUMENT_PATH)}\n`)
 }
