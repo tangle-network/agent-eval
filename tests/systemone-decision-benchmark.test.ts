@@ -78,9 +78,9 @@ describe('decision configuration comparisons', () => {
         observations.push(row)
       },
     })
-    expect(result.byAxis.configuration!['always-route@v1']!.passRate).toBe(0)
-    expect(result.byAxis.configuration!['abstain@v1']!.passRate).toBe(1)
-    expect(result.summary.totalCostUsd).toBeCloseTo(0.02)
+    expect(result.passRate['always-route@v1']).toBe(0)
+    expect(result.passRate['abstain@v1']).toBe(1)
+    expect(result.run.aggregates.cost.totalCostUsd).toBeCloseTo(0.02)
     expect(ledger.summary().totalCalls).toBe(2)
     expect(observations).toHaveLength(2)
     expect(JSON.stringify(seen)).not.toContain('expected')
@@ -113,8 +113,8 @@ describe('decision configuration comparisons', () => {
       ],
       evaluate,
     })
-    expect(result.byAxis.configuration!['a%40b@c']!.passRate).toBe(1)
-    expect(result.byAxis.configuration!['a@b%40c']!.passRate).toBe(0)
+    expect(result.passRate['a%40b@c']).toBe(1)
+    expect(result.passRate['a@b%40c']).toBe(0)
   })
 
   it('rejects duplicate configuration versions before running the evaluator', async () => {
@@ -157,8 +157,8 @@ describe('decision configuration comparisons', () => {
         throw new Error('storage unavailable')
       },
     })
-    expect(result.summary.overallPassRate).toBe(0)
-    expect(result.summary.totalCostUsd).toBeCloseTo(0.1)
-    expect(result.cells[0]!.runs[0]!.error).toBeDefined()
+    expect(result.passRate['always-route@v1']).toBe(0)
+    expect(result.run.aggregates.cost.totalCostUsd).toBeCloseTo(0.1)
+    expect(result.run.cells[0]!.error).toContain('storage unavailable')
   })
 })

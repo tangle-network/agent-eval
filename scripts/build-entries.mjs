@@ -19,7 +19,6 @@ export const buildEntries = {
   'pipelines/index': 'src/pipelines/index.ts',
   'meta-eval/index': 'src/meta-eval/index.ts',
   'builder-eval/index': 'src/builder-eval/index.ts',
-  'matrix/index': 'src/matrix/index.ts',
   'multishot/index': 'src/multishot/index.ts',
   'multishot/golden/index': 'src/multishot/golden/index.ts',
   'stages/index': 'src/stages/index.ts',

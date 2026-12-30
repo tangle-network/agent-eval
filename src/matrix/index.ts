@@ -1,14 +1,8 @@
 /**
- * @tangle-network/agent-eval/matrix
- *
- * N-axis cartesian runner over substrate types. The matrix is a runner +
- * aggregator: cells carry caller-supplied values (AgentProfile from
- * agent-interface, Driver / Validator from agent-runtime, rubric records, anything), and the
- * runner returns per-axis pass / score / cost / duration summaries.
- *
- * No "Spec" / "Wrapper" / "Config" types around substrate. The only
- * matrix-owned types are orchestration types: `MatrixAxis<V>`, `MatrixCell`,
- * `CellResult`, `AxisSummary`, `MatrixResult`.
+ * The cell scheduler behind `runMultishotMatrix`: the cartesian product of its
+ * axes, a cost ceiling that reads what each cell reports it spent, and per-axis
+ * summaries. `/multishot` exports its result types and `withCellSpend`. Any
+ * other grid is a campaign: `runArms`, `runProfileMatrix` or `runCampaign`.
  */
 
 export { type CellSpend, withCellSpend } from './cell-spend'

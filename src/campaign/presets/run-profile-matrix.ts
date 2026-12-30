@@ -1,18 +1,9 @@
 /**
- * `runProfileMatrix` — the missing keystone between `runAgentMatrix` and the
- * backend-integrity guard.
+ * `runProfileMatrix` — a profile × scenario grid whose cells are `RunRecord`s,
+ * checked by the backend-integrity guard. `assertRealBackend` and
+ * `summarizeBackendIntegrity` read `RunRecord.tokenUsage`, so a grid that
+ * returned bare scores could not be checked for a stub backend.
  *
- * The gap it closes: `runAgentMatrix` is a topology-opaque scheduler whose
- * cells return a bare `{ output, verdict, costUsd }` — no `tokenUsage`, not a
- * `RunRecord`. `assertRealBackend` / `summarizeBackendIntegrity` key on
- * `RunRecord.tokenUsage`, so they cannot run on a raw matrix result. Every
- * consumer therefore hand-writes the same bridge: fan a profile × scenario
- * cartesian, call dispatch, fabricate a `RunRecord` with token usage, thread it
- * back, run the integrity guard. That hand-rolled bridge is exactly the pile of
- * bespoke `eval:*` scripts the adoption skills keep trying (and failing) to
- * forbid.
- *
- * `runProfileMatrix` IS that bridge, once:
  *
  *   - axis 3 (PROFILE) = `profiles: AgentProfile[]`
  *   - axis 1 (PERSONA/SCENARIO) = `scenarios: Scenario[]` (each scenario carries
