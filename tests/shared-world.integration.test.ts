@@ -177,9 +177,17 @@ describe('playWorld', () => {
   it('forks where asked: other actors, another world or other luck, each on its own', async () => {
     const whole = await play()
     const quiet: WorldActor<Move, Seen> = () => {}
-    const without = await play({ actors: { ann: after(0), ben: quiet }, from: { replay: whole, turn: 4 } })
+    const without = await play({
+      actors: { ann: after(0), ben: quiet },
+      from: { replay: whole, turn: 4 },
+    })
     expect(without.turns.slice(0, 4)).toEqual(whole.turns.slice(0, 4))
-    expect(without.turns.slice(4).flatMap(({ actions }) => actions).every(({ actor }) => actor === 'ann')).toBe(true)
+    expect(
+      without.turns
+        .slice(4)
+        .flatMap(({ actions }) => actions)
+        .every(({ actor }) => actor === 'ann'),
+    ).toBe(true)
     expect(without.forks).toMatchObject([{ turn: 4, seed: 1 }])
     expect(without.forks![0]).not.toHaveProperty('state')
 
@@ -195,9 +203,14 @@ describe('playWorld', () => {
     const luckier = await play({ seed: 5, from: { replay: longer, turn: 6 } })
     expect(digests(luckier).slice(0, 6)).toEqual(digests(longer).slice(0, 6))
     expect(digests(luckier)[6]).not.toBe(digests(longer)[6])
-    expect(luckier.forks).toMatchObject([{ turn: 4, seed: 1 }, { turn: 6, seed: 5 }])
+    expect(luckier.forks).toMatchObject([
+      { turn: 4, seed: 1 },
+      { turn: 6, seed: 5 },
+    ])
     for (const fork of [without, longer, luckier]) {
-      expect(await verifyWorldReplay(desk, JSON.parse(JSON.stringify(fork)))).toEqual({ verified: true })
+      expect(await verifyWorldReplay(desk, JSON.parse(JSON.stringify(fork)))).toEqual({
+        verified: true,
+      })
     }
     await expect(play({ from: { replay: whole, turn: 10 } })).rejects.toThrow('has 9 turns')
   })
@@ -274,7 +287,10 @@ it('lets a chat model act only through legal moves, and stops asking once it has
   const replies = [
     [['fly', '{}']],
     [['take', '{"do":']],
-    [['take', '{}'], ['note', '{"text":"too late"}']],
+    [
+      ['take', '{}'],
+      ['note', '{"text":"too late"}'],
+    ],
   ]
   const requests: ChatRequest[] = []
   const transcripts: ChatWorldTurnTranscript[] = []
@@ -316,7 +332,9 @@ it('lets a chat model act only through legal moves, and stops asking once it has
     [1, 'acted', 3],
     [2, 'answered', 1],
   ])
-  const told = transcripts[0]!.messages.filter(({ role }) => role === 'tool').map(({ content }) => content)
+  const told = transcripts[0]!.messages
+    .filter(({ role }) => role === 'tool')
+    .map(({ content }) => content)
   expect(told).toEqual([
     expect.stringContaining("no tool 'fly'"),
     expect.stringContaining('not JSON'),
@@ -347,7 +365,9 @@ describe('worlds built on it', () => {
           }
         },
       })
-      expect(await verifyWorldReplay(model, JSON.parse(JSON.stringify(replay)))).toEqual({ verified: true })
+      expect(await verifyWorldReplay(model, JSON.parse(JSON.stringify(replay)))).toEqual({
+        verified: true,
+      })
       const seen = new Set<string>()
       for (const { guest, day, invitedBy } of last!.record.evenings) {
         if (!seen.has(guest) && !opening!.guests[guest]!.heard) {
@@ -376,8 +396,14 @@ describe('worlds built on it', () => {
       models: [solo, peers],
       measure: { name: 'minutesSaved', of: ({ meanMinutes }) => -meanMinutes! },
       arms: {
-        solo: { ref: 'solo@1', play: (options) => playWorld({ ...options, model: solo, actors: desksOf.solo }) },
-        peers: { ref: 'peers@1', play: (options) => playWorld({ ...options, model: peers, actors: desksOf.peers }) },
+        solo: {
+          ref: 'solo@1',
+          play: (options) => playWorld({ ...options, model: solo, actors: desksOf.solo }),
+        },
+        peers: {
+          ref: 'peers@1',
+          play: (options) => playWorld({ ...options, model: peers, actors: desksOf.peers }),
+        },
       },
     })
     expect(unscored).toEqual([])

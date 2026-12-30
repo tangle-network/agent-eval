@@ -12,14 +12,29 @@ const PLAN: Record<PoolId, { x: number; y: number; shape: string; queue: [number
   stone: {
     x: 452,
     y: 160,
-    shape: '<path d="M-112 8C-118 -50 -60 -84 2 -80C70 -82 116 -44 110 6C106 62 52 84 -8 80C-66 82 -106 60 -112 8Z"/>',
+    shape:
+      '<path d="M-112 8C-118 -50 -60 -84 2 -80C70 -82 116 -44 110 6C106 62 52 84 -8 80C-66 82 -106 60 -112 8Z"/>',
     queue: [372, 292],
   },
-  salt: { x: 716, y: 150, shape: '<rect x="-86" y="-66" width="172" height="132" rx="14"/>', queue: [640, 292] },
+  salt: {
+    x: 716,
+    y: 150,
+    shape: '<rect x="-86" y="-66" width="172" height="132" rx="14"/>',
+    queue: [640, 292],
+  },
   plunge: { x: 872, y: 316, shape: '<circle r="46"/>', queue: [800, 402] },
 }
 const SKIN = ['#e9b48c', '#c98a5e', '#8f5a3c', '#f1c9a5', '#6f4630', '#d9a074']
-const CLOTH = ['#d1495b', '#edae49', '#3f88c5', '#7a9e4b', '#9b5de5', '#f28f3b', '#2a9d8f', '#e07a9b']
+const CLOTH = [
+  '#d1495b',
+  '#edae49',
+  '#3f88c5',
+  '#7a9e4b',
+  '#9b5de5',
+  '#f28f3b',
+  '#2a9d8f',
+  '#e07a9b',
+]
 
 export function drawBathhouse(state: BathhouseState): string {
   const names = Object.keys(state.guests)
@@ -28,7 +43,9 @@ export function drawBathhouse(state: BathhouseState): string {
   const at = new Map<string, [number, number]>()
   const seat = (name: string, x: number, y: number) => at.set(name, [Math.round(x), Math.round(y)])
 
-  for (const [pool, { x, y, queue }] of Object.entries(PLAN) as Array<[PoolId, (typeof PLAN)[PoolId]]>) {
+  for (const [pool, { x, y, queue }] of Object.entries(PLAN) as Array<
+    [PoolId, (typeof PLAN)[PoolId]]
+  >) {
     const bathers = names.filter((name) => state.guests[name]!.where === pool)
     bathers.forEach((name, index) => {
       const turn = (index / Math.max(1, bathers.length)) * Math.PI * 2 + Math.PI
@@ -37,11 +54,15 @@ export function drawBathhouse(state: BathhouseState): string {
     })
     state.queue
       .filter((entry) => entry.pool === pool)
-      .forEach(({ guest }, index) => seat(guest, queue[0] + index * 40, queue[1]))
+      .forEach(({ guest }, index) => {
+        seat(guest, queue[0] + index * 40, queue[1])
+      })
   }
   names
     .filter((name) => state.guests[name]!.where === 'lounge' && !state.guests[name]!.waiting)
-    .forEach((name, index) => seat(name, 150 + (index % 9) * 70, 396 + Math.floor(index / 9) * 48))
+    .forEach((name, index) => {
+      seat(name, 150 + (index % 9) * 70, 396 + Math.floor(index / 9) * 48)
+    })
 
   const pools = Object.entries(PLAN).map(([id, { x, y, shape }]) => {
     const pool = state.pools[id as PoolId]
@@ -66,7 +87,9 @@ export function drawBathhouse(state: BathhouseState): string {
     return `<path d="M${x(from)} 546Q${r((x(from) + x(to)) / 2)} 486 ${x(to)} 546" fill="none" stroke="#ffd98a" stroke-width="2" stroke-dasharray="3 5"/>`
   })
 
-  const people = [...at].map(([name, [x, y]]) => person(name, state.guests[name]!, names.indexOf(name), x, y))
+  const people = [...at].map(([name, [x, y]]) =>
+    person(name, state.guests[name]!, names.indexOf(name), x, y),
+  )
   const placed: Box[] = []
   const bubbles = state.latest.flatMap(({ from, text }) => {
     const [x, y] = at.get(from) ?? [0, 0]
@@ -89,7 +112,8 @@ ${people.join('')}${bubbles.join('')}</svg>`
 
 function person(name: string, guest: Guest, index: number, x: number, y: number): string {
   const felt = guest.memories.at(-1)?.felt
-  const mouth = felt === 'lovely' ? 'M-6 4q6 7 12 0' : felt === 'poor' ? 'M-6 8q6 -7 12 0' : 'M-5 6h10'
+  const mouth =
+    felt === 'lovely' ? 'M-6 4q6 7 12 0' : felt === 'poor' ? 'M-6 8q6 -7 12 0' : 'M-5 6h10'
   return `<g transform="translate(${x} ${y})"><circle r="17" fill="${CLOTH[index % CLOTH.length]}"/><circle r="13" fill="${SKIN[index % SKIN.length]}"/><g fill="none" stroke="#2b2a27" stroke-width="2" stroke-linecap="round"><path d="M-5 -3v1M5 -3v1"/><path d="${mouth}"/></g><text y="31" text-anchor="middle" class="name">${esc(name)}</text></g>`
 }
 

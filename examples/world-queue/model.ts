@@ -46,7 +46,14 @@ export interface QueueState {
   inbox: Record<string, Report[]>
   /** What the last request of an actor came to. */
   answers: Record<string, string>
-  record: { waits: number[]; spans: number[]; spent: number; messages: number; turns: number; clashes: number }
+  record: {
+    waits: number[]
+    spans: number[]
+    spent: number
+    messages: number
+    turns: number
+    clashes: number
+  }
 }
 
 export type QueueAction =
@@ -59,7 +66,14 @@ export interface QueueView {
   now: number
   ends: number
   /** Live figures of the sites this actor can see. */
-  sites: Array<{ site: SiteId; waiting: number; idle: number; servers: number; rented: number; onTheWay: number }>
+  sites: Array<{
+    site: SiteId
+    waiting: number
+    idle: number
+    servers: number
+    rented: number
+    onTheWay: number
+  }>
   /** Reports that arrived since its last turn. */
   inbox: Report[]
   mayAct: readonly SiteId[]
@@ -144,7 +158,8 @@ export function queueWorld(options: QueueOptions): WorldModel<QueueState, QueueA
           ? 'one message each in ten minutes'
           : null
       }
-      if (!mayAct(state, actor).includes(action.site)) return `${action.site} is not yours to change`
+      if (!mayAct(state, actor).includes(action.site))
+        return `${action.site} is not yours to change`
       if (earlier.some((made) => made.do !== 'tell')) return 'one change in ten minutes'
       const site = state.sites[action.site]!
       if (action.do === 'release') return site.rented > 0 ? null : 'nothing there is rented'
@@ -169,7 +184,10 @@ export function queueWorld(options: QueueOptions): WorldModel<QueueState, QueueA
 
     outcome(state) {
       const { waits, spans, spent, messages, turns, clashes } = state.record
-      const open = Object.values(state.sites).flatMap(({ waiting, running }) => [...waiting, ...running])
+      const open = Object.values(state.sites).flatMap(({ waiting, running }) => [
+        ...waiting,
+        ...running,
+      ])
       // An unfinished job counts for the time it has already taken, not for nothing.
       const all = [...spans, ...open.map((job) => state.now - job.at)]
       return {

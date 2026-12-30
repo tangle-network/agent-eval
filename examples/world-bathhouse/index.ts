@@ -29,7 +29,10 @@ mkdirSync(outDir, { recursive: true })
 const seeds = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
 const town = (size: { guests: number }, play: (name: string, index: number) => GuestActor) =>
   Object.fromEntries(guestNames(size.guests).map((name, index) => [name, play(name, index)]))
-const pleasure = { name: 'meanPleasure', of: (outcome: Record<string, number | null>) => outcome.meanPleasure ?? null }
+const pleasure = {
+  name: 'meanPleasure',
+  of: (outcome: Record<string, number | null>) => outcome.meanPleasure ?? null,
+}
 
 // ── Scripted guests, with and without memory ────────────────────────────
 const size = { guests: 16, days: 14 }
@@ -46,7 +49,8 @@ printComparison(
     arms: {
       forgetful: {
         ref: 'forgetful@1',
-        play: (options) => playWorld({ ...options, model, actors: town(size, () => forgetfulGuest) }),
+        play: (options) =>
+          playWorld({ ...options, model, actors: town(size, () => forgetfulGuest) }),
       },
       remembering: {
         ref: 'remembering@1',
@@ -85,11 +89,17 @@ if (failed !== undefined) {
       },
     },
   })
-  writeFileSync(join(outDir, 'mended.html'), await renderWorldReplay(model, mended, { title: 'The same town, boiler mended' }))
-  console.log(`\nThe boiler failed after instant ${failed}. Same town and guests from there, boiler mended:`)
+  writeFileSync(
+    join(outDir, 'mended.html'),
+    await renderWorldReplay(model, mended, { title: 'The same town, boiler mended' }),
+  )
+  console.log(
+    `\nThe boiler failed after instant ${failed}. Same town and guests from there, boiler mended:`,
+  )
   for (const [key, value] of Object.entries(replay.outcome)) {
     const other = mended.outcome[key]
-    if (other !== value) console.log(`  ${key}: ${value?.toFixed(2)} with it broken, ${other?.toFixed(2)} mended`)
+    if (other !== value)
+      console.log(`  ${key}: ${value?.toFixed(2)} with it broken, ${other?.toFixed(2)} mended`)
   }
 }
 
@@ -99,7 +109,13 @@ const defaultModel = process.env.AGENT_MODEL?.trim()
 if (baseUrl && defaultModel) {
   const apiKey = process.env.LLM_API_KEY?.trim()
   if (!apiKey) throw new Error('LLM_API_KEY is required with LLM_BASE_URL')
-  const client = createChatClient({ transport: 'openai-compatible', baseUrl, apiKey, defaultModel, defaultTimeoutMs: 90_000 })
+  const client = createChatClient({
+    transport: 'openai-compatible',
+    baseUrl,
+    apiKey,
+    defaultModel,
+    defaultTimeoutMs: 90_000,
+  })
   const small = { guests: 6, days: 4 }
   const village = bathhouse(small)
   const served = new Map<string, number>()
@@ -117,7 +133,8 @@ if (baseUrl && defaultModel) {
       arms: {
         remembering: {
           ref: 'remembering@1',
-          play: (options) => playWorld({ ...options, model: village, actors: town(small, () => rememberingGuest) }),
+          play: (options) =>
+            playWorld({ ...options, model: village, actors: town(small, () => rememberingGuest) }),
         },
         model: {
           ref: `chat@1:${defaultModel}`,
@@ -127,7 +144,10 @@ if (baseUrl && defaultModel) {
               model: village,
               actors: town(small, (name, index) =>
                 modelGuest(name, index, client, (transcript) => {
-                  appendFileSync(join(outDir, 'transcripts.jsonl'), `${JSON.stringify({ seed: options.seed, ...transcript })}\n`)
+                  appendFileSync(
+                    join(outDir, 'transcripts.jsonl'),
+                    `${JSON.stringify({ seed: options.seed, ...transcript })}\n`,
+                  )
                   for (const { servedModel } of transcript.responses) {
                     const id = servedModel ?? 'model not named'
                     served.set(id, (served.get(id) ?? 0) + 1)
@@ -140,12 +160,17 @@ if (baseUrl && defaultModel) {
             for (const { error } of played.turns.flatMap((turn) => turn.failed)) failures.add(error)
             const acted = played.turns.flatMap(({ actions }) => actions).length
             // A model that never answered is an outage, not a guest who stayed home.
-            if (failures.size > 0 && acted === 0) throw new Error(`no guest could act: ${[...failures].join('; ')}`)
+            if (failures.size > 0 && acted === 0)
+              throw new Error(`no guest could act: ${[...failures].join('; ')}`)
             writeFileSync(
               join(outDir, `model-replay-${options.seed}.html`),
-              await renderWorldReplay(village, played, { title: `Guests played by ${defaultModel}` }),
+              await renderWorldReplay(village, played, {
+                title: `Guests played by ${defaultModel}`,
+              }),
             )
-            const said = played.turns.flatMap(({ actions }) => actions).filter(({ action }) => action.do === 'say' || action.do === 'invite')
+            const said = played.turns
+              .flatMap(({ actions }) => actions)
+              .filter(({ action }) => action.do === 'say' || action.do === 'invite')
             for (const { actor, action } of said.slice(0, 8)) {
               if ('text' in action) console.log(`  ${actor} (${action.do}): ${action.text}`)
             }
@@ -155,7 +180,9 @@ if (baseUrl && defaultModel) {
       },
     }),
   )
-  console.log(`model calls: ${[...served].map(([id, calls]) => `${id} ${calls}`).join(', ') || 'none answered'}`)
+  console.log(
+    `model calls: ${[...served].map(([id, calls]) => `${id} ${calls}`).join(', ') || 'none answered'}`,
+  )
   for (const failure of failures) console.log(`a turn failed: ${failure}`)
 }
 console.log(`\nWrote ${outDir}`)

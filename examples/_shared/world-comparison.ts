@@ -14,7 +14,12 @@ import {
   scoreCheckpoints,
 } from '../../src/campaign'
 import { decidePairedPromotion } from '../../src/paired-promotion-decision'
-import { type PlayWorldOptions, verifyWorldReplay, type WorldModel, type WorldReplay } from '../../src/world'
+import {
+  type PlayWorldOptions,
+  verifyWorldReplay,
+  type WorldModel,
+  type WorldReplay,
+} from '../../src/world'
 
 interface WorldSeed extends Scenario {
   kind: 'world-seed'
@@ -33,7 +38,15 @@ export interface WorldArm<State> {
 
 export interface WorldComparison {
   arms: Array<{ arm: string; played: number; outcome: Record<string, number | null> }>
-  decisions: Array<{ arm: string; against: string; n: number; delta: number; low: number; high: number; verdict: string }>
+  decisions: Array<{
+    arm: string
+    against: string
+    n: number
+    delta: number
+    low: number
+    high: number
+    verdict: string
+  }>
   unscored: Array<{ judge: string; reason: string }>
 }
 
@@ -51,7 +64,9 @@ export async function compareWorldArms<State>(options: {
   maxConcurrency?: number
 }): Promise<WorldComparison> {
   const { runDir, seeds, baseline, arms, models, measure, keepEvery = 20 } = options
-  const tasks = seeds.map((worldSeed): WorldSeed => ({ id: `seed-${worldSeed}`, kind: 'world-seed', worldSeed }))
+  const tasks = seeds.map(
+    (worldSeed): WorldSeed => ({ id: `seed-${worldSeed}`, kind: 'world-seed', worldSeed }),
+  )
   await runArms<WorldSeed, Replay<State>>({
     runDir,
     tasks,
@@ -59,23 +74,28 @@ export async function compareWorldArms<State>(options: {
     expectUsage: 'off',
     maxConcurrency: options.maxConcurrency ?? 4,
     arms: Object.fromEntries(
-      Object.entries(arms).map(([name, { ref, play }]): [string, { ref: string; run: DispatchFn<WorldSeed, Replay<State>> }] => [
-        name,
-        {
-          ref,
-          run: ({ worldSeed }, ctx) =>
-            play({
-              seed: worldSeed,
-              signal: ctx.signal,
-              onTurn: async ({ replay }) => {
-                if (replay.turns.length % keepEvery === 0) {
-                  // Kept, but not offered as an answer: the world has not ended.
-                  await ctx.checkpoint?.(replay, { label: 'so far', submitted: false })
-                }
-              },
-            }),
-        },
-      ]),
+      Object.entries(arms).map(
+        ([name, { ref, play }]): [
+          string,
+          { ref: string; run: DispatchFn<WorldSeed, Replay<State>> },
+        ] => [
+          name,
+          {
+            ref,
+            run: ({ worldSeed }, ctx) =>
+              play({
+                seed: worldSeed,
+                signal: ctx.signal,
+                onTurn: async ({ replay }) => {
+                  if (replay.turns.length % keepEvery === 0) {
+                    // Kept, but not offered as an answer: the world has not ended.
+                    await ctx.checkpoint?.(replay, { label: 'so far', submitted: false })
+                  }
+                },
+              }),
+          },
+        ],
+      ),
     ),
   })
 
@@ -84,10 +104,13 @@ export async function compareWorldArms<State>(options: {
     judgeVersion: `${measure.name}@1`,
     dimensions: [{ key: measure.name, description: `${measure.name}, re-derived from the replay` }],
     score: async ({ artifact }) => {
-      const model = models.find(({ id, version }) => id === artifact.model.id && version === artifact.model.version)
+      const model = models.find(
+        ({ id, version }) => id === artifact.model.id && version === artifact.model.version,
+      )
       if (!model) throw new Error(`no rules for ${artifact.model.id} ${artifact.model.version}`)
       const checked = await verifyWorldReplay(model, artifact)
-      if (!checked.verified) throw new Error(`the replay fails at turn ${checked.turn}: ${checked.reason}`)
+      if (!checked.verified)
+        throw new Error(`the replay fails at turn ${checked.turn}: ${checked.reason}`)
       const value = measure.of(artifact.outcome)
       if (value === null) throw new Error(`${measure.name} was not observed`)
       return {
@@ -101,7 +124,9 @@ export async function compareWorldArms<State>(options: {
   const { unscored } = await scoreCheckpoints({ runDir, tasks, judges: [judge] })
 
   const cells = new Map(readArmRoster({ runDir })!.cells.map((cell) => [cell.cellId, cell]))
-  const scores = new Map(readCheckpointScores({ runDir }).map((row) => [`${row.taskId} ${row.sha256}`, row.score]))
+  const scores = new Map(
+    readCheckpointScores({ runDir }).map((row) => [`${row.taskId} ${row.sha256}`, row.score]),
+  )
   // The finished run of each arm on each seed; versions kept on the way stay on disk.
   const latest = new Map(readAttempts({ runDir }).map((attempt) => [attempt.cellId, attempt]))
   const results = [...latest.values()].flatMap((attempt) => {
@@ -115,11 +140,18 @@ export async function compareWorldArms<State>(options: {
   return {
     unscored,
     arms: Object.keys(arms).map((arm) => {
-      const outcomes = of(arm).map(({ score }) => score.evidence!.outcome as Record<string, number | null>)
+      const outcomes = of(arm).map(
+        ({ score }) => score.evidence!.outcome as Record<string, number | null>,
+      )
       return {
         arm,
         played: outcomes.length,
-        outcome: Object.fromEntries(Object.keys(outcomes[0] ?? {}).map((key) => [key, meanOf(outcomes.map((row) => row[key]!))])),
+        outcome: Object.fromEntries(
+          Object.keys(outcomes[0] ?? {}).map((key) => [
+            key,
+            meanOf(outcomes.map((row) => row[key]!)),
+          ]),
+        ),
       }
     }),
     decisions: candidates.map((arm) => {
@@ -151,15 +183,29 @@ function meanOf(values: ReadonlyArray<number | null>): number | null {
   return seen.length === 0 ? null : seen.reduce((sum, value) => sum + value, 0) / seen.length
 }
 
-export function printComparison(name: string, { arms, decisions, unscored }: WorldComparison): void {
+export function printComparison(
+  name: string,
+  { arms, decisions, unscored }: WorldComparison,
+): void {
   const keys = Object.keys(arms[0]?.outcome ?? {})
-  const show = (value: number | null | undefined) => (value === null || value === undefined ? 'not observed' : value.toFixed(2))
-  console.log(['mean per seed'.padEnd(20), ...arms.map(({ arm, played }) => `${arm} (${played})`.padStart(18))].join(''))
+  const show = (value: number | null | undefined) =>
+    value === null || value === undefined ? 'not observed' : value.toFixed(2)
+  console.log(
+    [
+      'mean per seed'.padEnd(20),
+      ...arms.map(({ arm, played }) => `${arm} (${played})`.padStart(18)),
+    ].join(''),
+  )
   for (const key of keys) {
-    console.log([key.padEnd(20), ...arms.map(({ outcome }) => show(outcome[key]).padStart(18))].join(''))
+    console.log(
+      [key.padEnd(20), ...arms.map(({ outcome }) => show(outcome[key]).padStart(18))].join(''),
+    )
   }
   for (const { arm, against, n, delta, low, high, verdict } of decisions) {
-    console.log(`${name}: ${arm} minus ${against} ${show(delta)} [${show(low)}, ${show(high)}] on ${n} seeds: ${verdict}`)
+    console.log(
+      `${name}: ${arm} minus ${against} ${show(delta)} [${show(low)}, ${show(high)}] on ${n} seeds: ${verdict}`,
+    )
   }
-  for (const reason of new Set(unscored.map((row) => row.reason))) console.log(`not scored: ${reason}`)
+  for (const reason of new Set(unscored.map((row) => row.reason)))
+    console.log(`not scored: ${reason}`)
 }

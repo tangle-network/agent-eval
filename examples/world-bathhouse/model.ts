@@ -201,8 +201,10 @@ export function bathhouse(size: { guests: number; days: number } = { guests: 16,
 
     refuse(state, name, action, earlier) {
       const me = state.guests[name]!
-      const moves = (kind: GuestAction['do']) => kind === 'visit' || kind === 'soak' || kind === 'leave'
-      if (moves(action.do) && earlier.some((made) => moves(made.do))) return 'you have already moved'
+      const moves = (kind: GuestAction['do']) =>
+        kind === 'visit' || kind === 'soak' || kind === 'leave'
+      if (moves(action.do) && earlier.some((made) => moves(made.do)))
+        return 'you have already moved'
       if (earlier.some((made) => made.do === action.do)) return `you have already done that`
       switch (action.do) {
         case 'visit':
@@ -215,7 +217,8 @@ export function bathhouse(size: { guests: number; days: number } = { guests: 16,
           return me.where === action.pool ? 'you are in it' : null
         case 'say':
           if (!wellSaid(action.text)) return 'say something, in under 240 characters'
-          if (action.about !== undefined && !isPool(action.about)) return `there is no pool '${action.about}'`
+          if (action.about !== undefined && !isPool(action.about))
+            return `there is no pool '${action.about}'`
           if (action.felt !== undefined && !['lovely', 'fine', 'poor'].includes(action.felt)) {
             return 'felt is lovely, fine or poor'
           }
@@ -241,7 +244,9 @@ export function bathhouse(size: { guests: number; days: number } = { guests: 16,
         if (action.do === 'visit') {
           moved.add(actor)
           me.until =
-            day(state.now) * DAY + OPENS + TICK * Math.floor(draw('arrives', actor, state.now)() * 4)
+            day(state.now) * DAY +
+            OPENS +
+            TICK * Math.floor(draw('arrives', actor, state.now)() * 4)
         }
         if (action.do === 'leave' || action.do === 'soak') {
           moved.add(actor)
@@ -324,14 +329,14 @@ function openTown(names: readonly string[], days: number, draw: WorldDraw): Bath
     ]),
   )
   // Everyone knows the next in the ring and one other, so word can reach anyone.
-  names.forEach((name, index) => {
+  for (const [index, name] of names.entries()) {
     for (const step of [1, 2 + Math.floor(luck() * Math.max(1, names.length - 3))]) {
       const other = names[(index + step) % names.length]!
       if (other === name) continue
       guests[name]!.ties[other] = 0.4
       guests[other]!.ties[name] = 0.4
     }
-  })
+  }
   const first = Math.floor(luck() * names.length)
   for (const share of [0, 1 / 3, 2 / 3]) {
     guests[names[(first + Math.floor(share * names.length)) % names.length]!]!.heard = true
@@ -395,7 +400,14 @@ function speak(
   from: string,
   { to, text, about, felt }: Extract<GuestAction, { do: 'say' }>,
 ): void {
-  const saying = { at: state.now, from, to, text, ...(about ? { about } : {}), ...(felt ? { felt } : {}) }
+  const saying = {
+    at: state.now,
+    from,
+    to,
+    text,
+    ...(about ? { about } : {}),
+    ...(felt ? { felt } : {}),
+  }
   const here = state.guests[from]!.where
   for (const [name, guest] of Object.entries(state.guests)) {
     if (name === from || guest.where !== here) continue
@@ -441,7 +453,14 @@ function finishSoak(state: BathhouseState, name: string): void {
             ? 'I had a friend with me'
             : 'the water was right'
   const felt: Felt = pleasure > 0.7 ? 'lovely' : pleasure > 0.45 ? 'fine' : 'poor'
-  guest.memories.push({ day: day(state.now), pool: guest.where, felt, because, with: company, waitedMinutes })
+  guest.memories.push({
+    day: day(state.now),
+    pool: guest.where,
+    felt,
+    because,
+    with: company,
+    waitedMinutes,
+  })
   state.record.enjoyed.push(Math.round(Math.max(0, Math.min(1, pleasure)) * 1000) / 1000)
   for (const other of company) if (other > name) closer(state, name, other, 0.05)
   guest.where = 'lounge'
@@ -458,7 +477,10 @@ function admit(state: BathhouseState): void {
     const guest = state.guests[name]!
     const waitedMinutes = state.now - guest.waiting!.since
     state.record.waits.push(waitedMinutes)
-    state.record.evenings.findLast((evening) => evening.guest === name)?.trail.push(pool)
+    state.record.evenings
+      .filter((evening) => evening.guest === name)
+      .at(-1)
+      ?.trail.push(pool)
     guest.where = pool
     guest.waiting = null
     guest.idle = 0

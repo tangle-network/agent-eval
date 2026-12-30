@@ -18,7 +18,9 @@ interface Waits {
 const DRAWS = 20
 
 export async function checkAgainstRealWaits() {
-  const file = JSON.parse(readFileSync(new URL('./public-job-timings.json', import.meta.url), 'utf8')) as {
+  const file = JSON.parse(
+    readFileSync(new URL('./public-job-timings.json', import.meta.url), 'utf8'),
+  ) as {
     source: string
     from: string
     jobs: Row[]
@@ -31,7 +33,10 @@ export async function checkAgainstRealWaits() {
 
   // Starting a machine takes the usual early wait. The machines are the fewest
   // whose queue is no longer than the early one at its 95th percentile.
-  const startup = quantile(early.map(([, waited]) => waited), 0.5)!
+  const startup = quantile(
+    early.map(([, waited]) => waited),
+    0.5,
+  )!
   let servers = 1
   let fitted = await simulate(early, early, servers, startup)
   while (fitted.p95 > observed.early.p95 && servers < 40) {
@@ -61,7 +66,12 @@ export async function checkAgainstRealWaits() {
 }
 
 /** The real arrival times, with run times drawn from `runtimes`, through the same queue. */
-async function simulate(arrivals: readonly Row[], runtimes: readonly Row[], servers: number, startup: number): Promise<Waits> {
+async function simulate(
+  arrivals: readonly Row[],
+  runtimes: readonly Row[],
+  servers: number,
+  startup: number,
+): Promise<Waits> {
   const model = queueWorld({
     organization: 'nobody',
     servers,
@@ -69,7 +79,12 @@ async function simulate(arrivals: readonly Row[], runtimes: readonly Row[], serv
     jobs: (draw) => {
       const luck = draw('runtimes')
       return {
-        runners: arrivals.map(([at]): Job => ({ at, takes: runtimes[Math.floor(luck() * runtimes.length)]![2] + startup })),
+        runners: arrivals.map(
+          ([at]): Job => ({
+            at,
+            takes: runtimes[Math.floor(luck() * runtimes.length)]![2] + startup,
+          }),
+        ),
       }
     },
   })
@@ -87,7 +102,12 @@ async function simulate(arrivals: readonly Row[], runtimes: readonly Row[], serv
     draws.push(summary(waits.map((waited) => waited + startup)))
   }
   const middle = (key: keyof Waits) => mean(draws.map((draw) => draw[key]))!
-  return { median: middle('median'), p90: middle('p90'), p95: middle('p95'), overMinute: middle('overMinute') }
+  return {
+    median: middle('median'),
+    p90: middle('p90'),
+    p95: middle('p95'),
+    overMinute: middle('overMinute'),
+  }
 }
 
 const waitsOf = (rows: readonly Row[]) => summary(rows.map(([, waited]) => waited))

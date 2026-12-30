@@ -57,7 +57,7 @@ What the driver guarantees:
 
 ### Replay, pause and fork
 
-A `WorldReplay` holds the seed, every action in the order it was resolved, and the digest of every state. `verifyWorldReplay` re-derives the run and names the first turn that does not follow. It shows that the record obeys the rules. It does not sample a model again, and it does not prove which model chose an action.
+A `WorldReplay` holds the seed, every action in the order it was resolved, and the digest of every state. `verifyWorldReplay` re-derives the run and names the first turn that does not follow. It shows that the record obeys the rules. It does not sample a model again, and it does not prove which model chose an action. A state that a fork changed is taken as given; the replay carries it and the page says so.
 
 - **Pause:** `until` stops before the first later instant. Pass the replay back as `from` to go on; the result equals an unbroken run when the actors are deterministic.
 - **Fork:** `from: { replay, turn: 12 }` shares the first 12 turns. Give it another actor to change one decision maker, `change` to change the world, or another `seed` to change the luck. The replay lists its forks and carries the shared turns, so it still verifies alone.

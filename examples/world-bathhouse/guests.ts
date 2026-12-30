@@ -38,7 +38,11 @@ export const rememberingGuest: GuestActor = ({ actor, view, past, act }) => {
   if (view.waitingFor) return
   const tried = new Set(tonight.map(({ pool }) => pool))
   const best = rank(view).find(({ pool }) => !tried.has(pool))
-  act(tonight.length >= 2 || !best || best.score < 0.4 ? { do: 'leave' } : { do: 'soak', pool: best.pool })
+  act(
+    tonight.length >= 2 || !best || best.score < 0.4
+      ? { do: 'leave' }
+      : { do: 'soak', pool: best.pool },
+  )
 }
 
 /** The control: same tastes, but it trusts the board every time and never writes. */
@@ -59,7 +63,10 @@ function rank(view: GuestView): Array<{ pool: PoolId; score: number }> {
       const board = Math.max(0, 1 - Math.abs(posted - view.likes.water) / 12)
       const own = view.memories.filter((memory) => memory.pool === pool).slice(-2)
       const told = view.heard.filter(({ about, felt }) => about === pool && felt)
-      const evidence = [...own.flatMap(({ felt }) => [WORTH[felt], WORTH[felt]]), ...told.map(({ felt }) => WORTH[felt!])]
+      const evidence = [
+        ...own.flatMap(({ felt }) => [WORTH[felt], WORTH[felt]]),
+        ...told.map(({ felt }) => WORTH[felt!]),
+      ]
       const sum = evidence.reduce((total, worth) => total + worth, board)
       return { pool, score: sum / (evidence.length + 1) }
     })
@@ -70,10 +77,12 @@ type Past = Parameters<GuestActor>[0]['past']
 
 function inviteSomeone(view: GuestView, past: Past, act: (action: GuestAction) => unknown): void {
   const written = new Set(
-    past.flatMap(({ actions }) => actions.flatMap((action) => (action.do === 'invite' ? [action.friend] : []))),
+    past.flatMap(({ actions }) =>
+      actions.flatMap((action) => (action.do === 'invite' ? [action.friend] : [])),
+    ),
   )
   const friend = view.friends.find(({ name }) => !written.has(name))
-  const best = view.memories.findLast(({ felt }) => felt !== 'poor')!
+  const best = view.memories.filter(({ felt }) => felt !== 'poor').at(-1)!
   if (friend) {
     act({
       do: 'invite',
@@ -166,11 +175,15 @@ export function modelGuest(
           'You have written to',
           past.flatMap(({ at, actions }) =>
             actions.flatMap((action) =>
-              action.do === 'invite' ? [`${action.friend} on day ${Math.floor(at / 1440) + 1}`] : [],
+              action.do === 'invite'
+                ? [`${action.friend} on day ${Math.floor(at / 1440) + 1}`]
+                : [],
             ),
           ),
         ),
-        view.place === 'home' ? 'Do you visit this evening, write to anyone, or stay home?' : 'What do you do now?',
+        view.place === 'home'
+          ? 'Do you visit this evening, write to anyone, or stay home?'
+          : 'What do you do now?',
       ]
         .filter(Boolean)
         .join('\n'),
