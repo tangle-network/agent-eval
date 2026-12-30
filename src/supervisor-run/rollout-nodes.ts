@@ -33,7 +33,6 @@ import {
 import { memberSpend } from './member-spend'
 import {
   asRecord,
-  measuredUsd,
   parseJsonRecord,
   parseSupervisorTree,
   type SpawnRow,
@@ -296,12 +295,6 @@ function rootRolloutNode(ctx: RolloutContext): RolloutLine | null {
     cost: {
       ...EMPTY_COST,
       ...ctx.spend.root,
-      usd:
-        tree.journalDialect === 'flat' &&
-        src.limits.spendUsd === null &&
-        tree.brain.usdUnknownCount === 0
-          ? (measuredUsd(stateResult.spentUsd, stateResult) ?? ctx.spend.root.usd)
-          : ctx.spend.root.usd,
       wall_s: wallMs === null ? null : wallMs / 1000,
     },
     artifacts: {

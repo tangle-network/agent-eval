@@ -2,9 +2,11 @@ import {
   type CloseRow,
   foldSpend,
   type MeteredRow,
+  parseJsonRecord,
   type SpawnRow,
   type SupervisorTreeFacts,
 } from './source-facts'
+import { readSettledAccount, type SpendTotals, settledOver, settles } from './settled-account'
 import type { SupervisorRunSources, WorkerLogSource } from './types'
 
 function measuredUsage(
@@ -22,6 +24,19 @@ function measuredUsage(
   }
 }
 
+/** Runtime's settled figures for one node, with the journal's on any channel it left open. */
+function settledUsage(node: SpendTotals, journal: ReturnType<typeof measuredUsage> | null) {
+  const settled = measuredUsage(node, true)
+  const tokens = settles(node, 'tokens')
+  return {
+    tokens_in: tokens ? settled.tokens_in : (journal?.tokens_in ?? null),
+    tokens_out: tokens ? settled.tokens_out : (journal?.tokens_out ?? null),
+    cache_read: (tokens ? settled.cache_read : null) ?? journal?.cache_read ?? null,
+    cache_write: (tokens ? settled.cache_write : null) ?? journal?.cache_write ?? null,
+    usd: settled.usd ?? journal?.usd ?? null,
+  }
+}
+
 export interface MemberSpend {
   own: ReturnType<typeof measuredUsage>
   subtree: ReturnType<typeof measuredUsage> | null
@@ -30,11 +45,19 @@ export interface MemberSpend {
   source?: WorkerLogSource
 }
 
-/** A node's invocation receipts and, separately, the accounting receipts for its subtree. */
+/**
+ * What each invocation used itself and, separately, what its whole subtree used: Runtime's settled
+ * figures where it completed them, and the journal's receipts for the rest.
+ */
 export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSources) {
   const limits = sources.limits.perInvocation ?? sources.limits
   const priced = limits.spendUsd === null
-  const root = measuredUsage(tree.brain, priced, limits.managerTokens === null)
+  const account = readSettledAccount(parseJsonRecord(sources.result))
+  const root = measuredUsage(
+    settledOver(account?.root, tree.brain),
+    priced,
+    limits.managerTokens === null,
+  )
   const metersById = new Map<string, MeteredRow[]>()
   const ambiguous = new Set<string>()
   for (const row of tree.meteredRows) {
@@ -119,5 +142,22 @@ export function memberSpend(tree: SupervisorTreeFacts, sources: SupervisorRunSou
       driver,
     })
   }
-  return { root, members, spawns, rootChildCloses, childMeters, missingChildMeters, ambiguous }
+  for (const [id, member] of members) {
+    const node = account?.nodes.get(id)
+    if (node === undefined) continue
+    member.own = settledUsage(node.own, member.own)
+    member.subtree = settledUsage(node.subtree, member.subtree)
+    // Repeated journal rows leave a cost open only while Runtime has not settled it.
+    if (settles(node.own, 'tokens') && settles(node.own, 'usd')) ambiguous.delete(id)
+  }
+  return {
+    root,
+    account,
+    members,
+    spawns,
+    rootChildCloses,
+    childMeters,
+    missingChildMeters,
+    ambiguous,
+  }
 }

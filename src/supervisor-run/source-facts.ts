@@ -7,6 +7,7 @@ import {
   type SupervisorRunNodeRole,
   type SupervisorRunSources,
   unavailable,
+  type WorkerPlacement,
 } from './types'
 
 // ---------------------------------------------------------------------------
@@ -72,7 +73,7 @@ function recordedAmount(value: unknown): number | null {
 }
 
 /** An unflagged legacy price is measured unless the receipt identifies it as an estimate. */
-export function measuredUsd(amount: unknown, receipt: Record<string, unknown>): number | null {
+function measuredUsd(amount: unknown, receipt: Record<string, unknown>): number | null {
   return receipt.usdKnown === true ||
     (receipt.usdKnown === undefined && receipt.usdEstimated === undefined)
     ? recordedAmount(amount)
@@ -104,7 +105,7 @@ function readResources(value: unknown): Measured<readonly NamedResourceReceipt[]
   })
 }
 
-function readSpend(v: unknown): SpendLike {
+export function readSpend(v: unknown): SpendLike {
   const rec = asRecord(v)
   const tok = asRecord(rec.tokens)
   const input = recordedAmount(tok.input)
@@ -348,6 +349,8 @@ export interface SupervisorTreeFacts {
   readonly meteredRows: readonly MeteredRow[]
   /** The journal tree each node's first spawn row was written in; null for a flat row. */
   readonly spawnTrees: ReadonlyMap<string, string | null>
+  /** Where each node ran, from its last known materialization and execution receipts. */
+  readonly placements: ReadonlyMap<string, WorkerPlacement>
   /** Which dialect(s) the journal's rows were actually written in. */
   readonly journalDialect: SupervisorJournalDialect
   /** Parsed once with the journal and worker artifacts. */
@@ -437,7 +440,7 @@ type JournalRowReading =
       kind: TreeEventKind
       event: JournalEvent
     }
-  | { outcome: 'ignored'; dialect: JournalRowDialect; kind: string }
+  | { outcome: 'ignored'; dialect: JournalRowDialect; kind: string; event?: object }
   | { outcome: 'unreadable' }
 
 /**
@@ -471,7 +474,7 @@ function readJournalRow(row: Record<string, unknown>): JournalRowReading {
     }
     // The envelope proves this IS a journaled event, so an unmodelled kind is recorded by
     // name rather than called unreadable — the caller sees exactly what went uncounted.
-    return { outcome: 'ignored', dialect: 'runtime-envelope', kind: innerKind }
+    return { outcome: 'ignored', dialect: 'runtime-envelope', kind: innerKind, event: inner }
   }
 
   const tree = treeEventKind(kind)
@@ -606,6 +609,35 @@ interface JournalReading {
   resourceRecords: ResourceSpendRecord[]
   meteredRows: MeteredRow[]
   spawnTrees: Map<string, string | null>
+  placements: Map<string, WorkerPlacement>
+}
+
+/** Keep where a node ran. A receipt that says `unknown` never erases an earlier known one. */
+function notePlacement(
+  placements: Map<string, WorkerPlacement>,
+  event: Record<string, unknown>,
+): void {
+  const id = nonEmptyString(event.id)
+  const receipt = recordOrNull(event.receipt)
+  const bound = recordOrNull(event.binding)
+  if (id === null || (receipt ?? bound) === null) return
+  const known = receipt?.status === 'known'
+  const model = known ? recordOrNull(receipt.model) : null
+  const ran = recordOrNull((known ? receipt : bound)?.execution)
+  const kind = nonEmptyString(ran?.kind)
+  const ranAs = nonEmptyString(ran?.id)
+  const execution = kind === null || ranAs === null ? null : { kind, id: ranAs }
+  const attempt = bound?.status === 'known' || execution !== null ? bound : null
+  if (!known && attempt === null) return
+  const last = placements.get(id)
+  placements.set(id, {
+    backend: (known ? nonEmptyString(receipt.backend) : null) ?? last?.backend ?? null,
+    model: (model?.status === 'known' ? nonEmptyString(model.id) : null) ?? last?.model ?? null,
+    execution: execution ?? last?.execution ?? null,
+    attemptId: nonEmptyString(attempt?.attemptId) ?? last?.attemptId ?? null,
+    binding:
+      (recordOrNull(attempt?.descriptor) as WorkerPlacement['binding']) ?? last?.binding ?? null,
+  })
 }
 
 function readJournal(events: Record<string, unknown>[]): JournalReading {
@@ -619,6 +651,7 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
   const meteredRows: MeteredRow[] = []
   const metersSeen = new Set<string>()
   const spawnTrees = new Map<string, string | null>()
+  const placements = new Map<string, WorkerPlacement>()
   for (const [sourceRow, row] of events.entries()) {
     const expanded = expandJournalEventGroup(row)
     if (!expanded.succeeded) {
@@ -638,6 +671,7 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
       dialectsSeen.add(reading.dialect)
       if (reading.outcome === 'ignored') {
         ignoredByKind.set(reading.kind, (ignoredByKind.get(reading.kind) ?? 0) + 1)
+        notePlacement(placements, asRecord(reading.event))
         continue
       }
       const { kind, event: ev } = reading
@@ -699,6 +733,7 @@ function readJournal(events: Record<string, unknown>[]): JournalReading {
     resourceRecords,
     meteredRows,
     spawnTrees,
+    placements,
   }
 }
 
@@ -917,6 +952,7 @@ export function parseSupervisorTree(src: SupervisorRunSources): SupervisorTreeFa
     resourceRecords,
     meteredRows,
     spawnTrees,
+    placements,
   } = readJournal(events)
   const rootTree = rootId === null ? null : (spawnTrees.get(rootId) ?? rootId)
   const brain = foldSpend(
@@ -968,6 +1004,7 @@ export function parseSupervisorTree(src: SupervisorRunSources): SupervisorTreeFa
     journalMeteredRows: meteredRows.length,
     meteredRows,
     spawnTrees,
+    placements,
     journalDialect: summarizeDialect(dialectsSeen),
     state,
     startedAt,

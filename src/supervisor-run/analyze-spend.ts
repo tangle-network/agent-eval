@@ -1,12 +1,13 @@
 import { roundDecimal as round } from '../math/round-decimal'
 import type { Analysis } from './analyze-context'
+import { nameNodes, type SpendChannel, settledOver, settles } from './settled-account'
 import { asRecord, foldSpend } from './source-facts'
 import { type Measured, type SpendMeasurements, unavailable } from './types'
 
 /** Spend records of the root and its children, split into reporting and unreporting. */
 export function collectSpendFacts(a: Analysis) {
   const { tree, rootId } = a
-  const { rootChildCloses, childMeters, missingChildMeters, ambiguous } = a.spend
+  const { account, rootChildCloses, childMeters, missingChildMeters, ambiguous } = a.spend
   // Runtime marks a spend record `usdKnown: false` / `tokensKnown: false` when the work
   // HAPPENED but no provider receipt covered its price or its tokens. Folding such a record
   // in prices unreported work at zero; dropping the whole channel discards every record that
@@ -32,15 +33,6 @@ export function collectSpendFacts(a: Analysis) {
   const usdKnownRecords = tree.brain.usdKnownCount + workerSpend.usdKnownCount
   const usdUnknownRecords = tree.brain.usdUnknownCount + workerSpend.usdUnknownCount
   const usdUnknownNodes = [...new Set([...brainUsdUnknownNodes, ...workerUsdUnknownNodes])]
-  // The named nodes are what makes the gap actionable, but a fleet run can have hundreds,
-  // and this string lands in a report line. Name the first few and count the rest.
-  const NAMED_NODE_LIMIT = 5
-  const nameNodes = (nodes: readonly string[]): string => {
-    if (nodes.length === 0) return ''
-    const shown = nodes.slice(0, NAMED_NODE_LIMIT)
-    const rest = nodes.length - shown.length
-    return ` (${shown.join(', ')}${rest === 0 ? '' : ` +${rest} more`})`
-  }
   const unpriced = (unknown: number, total: number, nodes: readonly string[]): string =>
     `Runtime recorded usdKnown:false on ${unknown} of ${total} spend record(s)${nameNodes(nodes)}`
   // A token total is a bare `Measured<number>` with no record denominator beside it, so a
@@ -70,7 +62,19 @@ export function collectSpendFacts(a: Analysis) {
       ? null
       : unpriced(workerUsdUnknownNodes.length, rootChildSpends.length, workerUsdUnknownNodes)
   return {
-    rootChildCloses,
+    /** What the report states per role: Runtime's settled figure, else the journal's. */
+    brain: settledOver(account?.root, tree.brain),
+    workers: settledOver(account?.children, workerSpend),
+    account,
+    /** A settled run names the nodes that left a channel open, not the gap in its journal. */
+    limit: (journal: string | null, channel: SpendChannel): string | null =>
+      journal === null ? null : (account?.openReason(channel) ?? journal),
+    // Runtime settles a root that metered no turn at a known zero. True of a controller that calls
+    // no model; a caller's own driver that ran one unmetered looks the same, so say which it is.
+    unmeteredRoot:
+      account !== null && tree.brain.meteredCount === 0
+        ? ' — the root metered no turn, so Runtime settled it at zero'
+        : '',
     rootChildSpends,
     workerUsdUnknownNodes,
     workerTokensUnknownNodes,
@@ -92,94 +96,82 @@ export function collectSpendFacts(a: Analysis) {
   }
 }
 
-/** Worker token totals: journal spend plus harness session counts, or the reason they are absent. */
+/** Worker token totals: Runtime's settled count, else journal spend plus harness session counts. */
 export function measureWorkerTokens(a: Analysis, f: SpendFacts) {
   const { src, gap, haveJournal } = a
-  const { rootChildSpends, workerTokensUnknownNodes, workerSpend, unreportedTokens } = f
-  const { tokensIn: journalWorkerIn, tokensOut: journalWorkerOut } = workerSpend
-  const sq = src.harnessWorkerTokens
-  const harnessGapReason =
-    src.harnessMissingReason ?? 'harness session store unavailable and journal settled spend is 0'
-  const workerTokenLimit = src.limits.workerTokens ?? f.childMeterGap
-  const workerTokensUnreported =
-    workerTokensUnknownNodes.length === 0
-      ? null
-      : unreportedTokens(
-          workerTokensUnknownNodes.length,
-          rootChildSpends.length,
-          workerTokensUnknownNodes,
-        )
+  const { account, rootChildSpends, workerTokensUnknownNodes, unreportedTokens } = f
+  const settled = settles(account?.children, 'tokens')
+  const sq = settled ? null : src.harnessWorkerTokens
+  const workerTokenLimit = settled
+    ? null
+    : f.limit(src.limits.workerTokens ?? f.childMeterGap, 'tokens')
+  const absent = settled
+    ? null
+    : (workerTokenLimit ??
+      (workerTokensUnknownNodes.length > 0
+        ? unreportedTokens(
+            workerTokensUnknownNodes.length,
+            rootChildSpends.length,
+            workerTokensUnknownNodes,
+          )
+        : sq === null && !haveJournal
+          ? (src.harnessMissingReason ??
+            'harness session store unavailable and journal settled spend is 0')
+          : null))
   const workerIn: Measured<number> =
-    workerTokenLimit !== null
-      ? gap('workers.tokensIn', workerTokenLimit)
-      : workerTokensUnreported !== null
-        ? gap('workers.tokensIn', workerTokensUnreported)
-        : sq !== null
-          ? journalWorkerIn + sq.input
-          : haveJournal
-            ? journalWorkerIn
-            : gap('workers.tokensIn', harnessGapReason)
+    absent === null ? f.workers.tokensIn + (sq?.input ?? 0) : gap('workers.tokensIn', absent)
   const workerOut: Measured<number> =
-    workerTokenLimit !== null
-      ? unavailable(workerTokenLimit)
-      : workerTokensUnreported !== null
-        ? unavailable(workerTokensUnreported)
-        : sq !== null
-          ? journalWorkerOut + sq.output
-          : haveJournal
-            ? journalWorkerOut
-            : unavailable(harnessGapReason)
-  return { sq, workerTokenLimit, workerIn, workerOut }
+    absent === null ? f.workers.tokensOut + (sq?.output ?? 0) : unavailable(absent)
+  return { settled, sq, workerTokenLimit, workerIn, workerOut }
 }
 
 /** Total USD and the close record it is read against. */
 export function measureTotalUsd(a: Analysis, f: SpendFacts) {
   const { src, gap, journalMissing, haveJournal, tree, state, result } = a
-  const { journalWorkerUsd, usdKnownRecords, usdUnknownRecords, usdUnknownNodes, unpriced } = f
-  const stateResult = asRecord(state?.result)
-  const stateUsd = typeof stateResult.spentUsd === 'number' ? stateResult.spentUsd : null
-  const resultSpentTotal = asRecord(result?.spentTotal)
-  const resultCloseUsd =
-    typeof resultSpentTotal.usd === 'number' && Number.isFinite(resultSpentTotal.usd)
-      ? resultSpentTotal.usd
-      : null
-  // The close record: what the store wrote as settled when the run closed.
-  const closeUsd = stateUsd ?? resultCloseUsd
+  const { account, journalWorkerUsd, usdKnownRecords, usdUnknownRecords, usdUnknownNodes } = f
+  // The close record: what Runtime wrote as settled when the run closed. It carries its own
+  // completeness flag: `usdKnown: false` prices only part of the run, so it is a floor.
+  const spentTotal = asRecord(result?.spentTotal)
+  const closeUsd =
+    typeof spentTotal.usd === 'number' && Number.isFinite(spentTotal.usd) ? spentTotal.usd : null
+  const closeUsdUnreported = closeUsd !== null && spentTotal.usdKnown === false
   // A store that logs tokens but never a price yields usd 0 from every sum. That
   // 0 is the store's silence, not a free run, so the limit outranks the sum.
   const usdLimit = src.limits.spendUsd ?? f.childMeterGap
-  // The close record carries its own completeness flag: `spentTotal.usdKnown: false` means
-  // Runtime priced part of the run from a catalog, so the number is a floor, not a total.
-  const closeUsdUnreported =
-    stateUsd === null && resultCloseUsd !== null && resultSpentTotal.usdKnown === false
-  const usdUnreportedReason = unpriced(
+  const usdUnreportedReason = f.unpriced(
     usdUnknownRecords,
     usdKnownRecords + usdUnknownRecords,
     usdUnknownNodes,
   )
-  // Which numbers may be partial, and which must go absent: a number may be a floor only
-  // when its own record carries the known/unknown split beside it — `SpendMeasurement`
-  // has `records`/`unknownRecords`, and `RoleSpend` has `source`. `totalUsd` is a bare
-  // scalar, so a floor there is an unlabelled understatement and stays unavailable; the
-  // partial sum with its denominators lives in `spend.journalDerived`, which this type's
-  // own doc already names as the field to prefer.
+  // `totalUsd` is a bare scalar, so a floor there would be an unlabelled understatement: it is
+  // stated only when complete. The partial sum with its denominators is `spend.journalDerived`.
+  const settledUsd = account !== null && settles(account.total, 'usd') ? account.total.usd : null
+  const totalUsdGap =
+    settledUsd !== null
+      ? null
+      : account !== null
+        ? account.openReason('usd')
+        : (usdLimit ??
+          (!haveJournal ? journalMissing : usdUnknownRecords > 0 ? usdUnreportedReason : null))
   const totalUsd: Measured<number> =
-    usdLimit !== null
-      ? gap('totalUsd', usdLimit)
-      : stateUsd !== null
-        ? round(stateUsd, 6)
-        : !haveJournal
-          ? gap('totalUsd', journalMissing)
-          : usdUnknownRecords > 0
-            ? gap('totalUsd', usdUnreportedReason)
-            : round(tree.brain.usd + journalWorkerUsd, 6)
+    totalUsdGap === null
+      ? round(settledUsd ?? tree.brain.usd + journalWorkerUsd, 6)
+      : gap('totalUsd', totalUsdGap)
+  const totalUsdSource =
+    totalUsdGap ??
+    (settledUsd === null
+      ? 'journal metered + settled usd'
+      : `result.json spentTotal${f.unmeteredRoot}`)
   return {
-    stateResult,
-    stateUsd,
+    stateResult: asRecord(state?.result),
     usdLimit,
     totalUsd,
+    totalUsdSource,
     closeUsd,
     closeUsdUnreported,
+    // A store limit describes its journal. It leaves a close record that states its own
+    // completeness standing.
+    closeUsdLimit: spentTotal.usdKnown === undefined ? usdLimit : null,
     usdUnreportedReason,
   }
 }
@@ -194,12 +186,12 @@ export function buildSpend(a: Analysis, f: SpendFacts, t: TotalUsd): SpendMeasur
     usdPartial,
     usdAllUnknown,
   } = f
-  const { usdLimit, closeUsd, closeUsdUnreported, usdUnreportedReason } = t
+  const { usdLimit, closeUsd, closeUsdLimit, closeUsdUnreported, usdUnreportedReason } = t
   const journalSpendRecords = usdKnownRecords
   // `journalDerived` keeps its partial sum: `records` and `unknownRecords` state exactly
   // how much of the run it covers. Only an all-unreported channel has nothing to report.
   const journalDerivedAvailable = usdLimit === null && haveJournal && !usdAllUnknown
-  const closeRecordAvailable = usdLimit === null && closeUsd !== null && !closeUsdUnreported
+  const closeRecordAvailable = closeUsdLimit === null && closeUsd !== null && !closeUsdUnreported
   const spend: SpendMeasurements = {
     journalDerived: {
       usd: journalDerivedAvailable
@@ -214,10 +206,10 @@ export function buildSpend(a: Analysis, f: SpendFacts, t: TotalUsd): SpendMeasur
       usd: closeRecordAvailable
         ? round(closeUsd as number, 6)
         : unavailable(
-            usdLimit ??
+            closeUsdLimit ??
               (closeUsdUnreported
                 ? 'close record incomplete: result.json spentTotal.usdKnown is false'
-                : 'no close record: neither state.json result.spentUsd nor result.json spentTotal.usd is present'),
+                : 'no close record: result.json spentTotal.usd is absent'),
           ),
       records: closeRecordAvailable ? 1 : 0,
       unknownRecords: closeUsdUnreported ? 1 : 0,

@@ -93,7 +93,6 @@ export function fixtureJournal(plan: JournalPlan): string {
 export function fixtureState(plan: {
   startSec: number
   endSec: number
-  usd?: number
   verdict?: string
 }): string {
   return JSON.stringify({
@@ -102,7 +101,7 @@ export function fixtureState(plan: {
     startedAt: fixtureAt(plan.startSec),
     completedAt: fixtureAt(plan.endSec),
     verdict: plan.verdict ?? 'delivered',
-    result: { delivered: true, spentTokens: 1000, spentUsd: plan.usd ?? 0.5 },
+    result: { delivered: true, spentTokens: 1000 },
   })
 }
 
