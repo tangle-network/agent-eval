@@ -41,7 +41,7 @@ Mean difference from `solo` in the checker's score, which runs from 0 to 1, for 
 
 Each verdict rests on **24 independent units**, the maps of one kind. The two repetitions of a map are averaged first. The second run used the same maps and seeds, so it checks the timing and adds no units. Every run is on the page: 240 for each kind of map.
 
-The differences follow from how the arms are built:
+How the arms are built is enough to explain the differences on towns. No run tested these causes apart:
 
 - **Members take turns.** Four members share the 300 ms, so each has about 75 ms. On towns, `solo` itself scored 0.60 at 75 ms and 0.71 at 300 ms; the teams reached 0.62 to 0.63. A team whose members work at the same time was not tried.
 - **The relay hands in its latest route, not its best.** On towns the best route it had seen scored 0.70 on average, and the one it handed in 0.65 to 0.66. A fresh worker starts at a heat of 0.02, a number chosen by hand.
