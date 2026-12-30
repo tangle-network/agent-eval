@@ -37,6 +37,8 @@ No new dependencies, peer deps, or `@opentelemetry/*` in the agent-eval manifest
 
 ## Supervisor-run resource receipts and transcript coverage
 
+The `/supervisor-run` reader takes a settled run's tokens and price from the account Runtime wrote in `result.json` (`spentTotal`, `spentSplit`, `ownSpent`, `spendGaps`). It folds `spawn-journal.jsonl` only for a run with no such account, or a channel the account leaves open ([settled-account tests](../tests/supervisor-run/runtime-settled-account.integration.test.ts)). `economics.perWorker[].placement` says where each worker ran.
+
 The `/supervisor-run` reader preserves named-resource measurements in `economics.resourceRecords`.
 A false `known` flag means a recorded subtotal, not complete usage. Missing maps, empty maps, and invalid fields stay distinct from measured zero; child usage is not an additive total. The reporter reads evidence—it does not enforce budgets ([named-resources tests](../src/supervisor-run/named-resources.test.ts)).
 

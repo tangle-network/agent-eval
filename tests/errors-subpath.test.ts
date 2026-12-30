@@ -6,12 +6,11 @@ import { promisify } from 'node:util'
 import { afterAll, expect, it } from 'vitest'
 
 /**
- * `@tangle-network/agent-eval/errors` exists so a consumer that only needs the
- * error taxonomy (agent-runtime's `durable.js`) can bind `AgentEvalError`
- * without paying for the root entry. Both halves are asserted on the built
- * package: importing the subpath loads no `dist/index.js`, and the classes it
- * publishes are the very objects the root entry publishes, so `instanceof`
- * holds across the two import sites.
+ * `./errors` and `./model-identity` exist so a consumer that only needs the error
+ * taxonomy or a model id's snapshot (agent-runtime's `durable.js`) does not pay for
+ * the root entry. Asserted on the built package: importing either loads neither
+ * the root nor any dependency, and the error classes are the very objects the root
+ * entry publishes, so `instanceof` holds across the two import sites.
  */
 
 const execFileAsync = promisify(execFile)
@@ -33,11 +32,14 @@ async function runProbe(name: string, source: string, env: Record<string, string
   return stdout
 }
 
-it('resolves ./errors through the exports map without loading the root entry', async () => {
-  const log = join(scratch, 'loads.txt')
+it.each([
+  ['errors', ['AgentEvalError', 'ConfigError', 'JudgeError', 'NotFoundError', 'ValidationError']],
+  ['model-identity', ['HARNESS_NATIVE_MODEL', 'modelHasSnapshot', 'modelSnapshot']],
+])('resolves ./%s through the exports map without the root or a dependency', async (entry, names) => {
+  const log = join(scratch, `${entry}-loads.txt`)
   writeFileSync(log, '')
   await runProbe(
-    'errors-only',
+    `${entry}-only`,
     `import { registerHooks } from 'node:module'
 import { appendFileSync } from 'node:fs'
 registerHooks({
@@ -47,16 +49,17 @@ registerHooks({
     return resolved
   },
 })
-const errors = await import('@tangle-network/agent-eval/errors')
-for (const name of ['AgentEvalError', 'ConfigError', 'JudgeError', 'NotFoundError', 'ValidationError']) {
-  if (typeof errors[name] !== 'function') throw new Error('missing ' + name)
+const loaded = await import('@tangle-network/agent-eval/${entry}')
+for (const name of ${JSON.stringify(names)}) {
+  if (loaded[name] === undefined) throw new Error('missing ' + name)
 }
 `,
     { AGENT_EVAL_LOAD_LOG: log },
   )
   const loads = readFileSync(log, 'utf8')
-  expect(loads).toContain('/dist/errors.js')
+  expect(loads).toContain(`/dist/${entry}.js`)
   expect(loads).not.toContain('/dist/index.js')
+  expect(loads).not.toContain('/node_modules/')
 })
 
 it('publishes the root entry\u2019s own error classes', async () => {
