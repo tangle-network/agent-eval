@@ -367,8 +367,9 @@ function agreementOf(
   // The digest of a copy stands for the work, so large pictures are hashed once.
   const workOf = (pair: BallotPair, side: 'A' | 'B') => works.get(pair[side])!.shown!.sha256
   const lengths = new Map(
-    [...works.values()].flatMap(({ id, shown }) =>
-      shown?.form === 'text' ? [[shown.sha256, copies.get(id)!.toString('utf8').length]] : [],
+    [...works.values()].flatMap(
+      ({ id, shown }): Array<[string, number]> =>
+        shown?.form === 'text' ? [[shown.sha256, copies.get(id)!.toString('utf8').length]] : [],
     ),
   )
   const people = readings.filter(({ kind }) => kind === 'human')
@@ -405,11 +406,13 @@ function describe(readings: readonly BallotVotes[], agreement: BallotEvidence['a
       `people agree with each other on ${percent(betweenPeople.estimate)} of ${betweenPeople.ballots} pairs`,
     withinPerson &&
       `a person asked again gives the same side on ${percent(withinPerson.estimate)} of ${withinPerson.ballots} pairs`,
-    ...Object.entries(agreement.judges).map(([judge, { accuracy, decisive }]) =>
+    ...Object.entries(agreement.judges).flatMap(([judge, { accuracy, decisive, choseFirst }]) => [
       accuracy
         ? `${judge} agrees with people on ${percent(accuracy.estimate)} of ${decisive} decisive choices (${percent(accuracy.low)} to ${percent(accuracy.high)}, ${accuracy.families} families)`
         : `${judge} shares no decisive choice with a person`,
-    ),
+      choseFirst !== null &&
+        `${judge} takes the side shown first ${percent(choseFirst)} of the time`,
+    ]),
   ]
     .filter(Boolean)
     .join('\n')
@@ -498,7 +501,8 @@ export function ballotFromRun(input: {
     )
     const last = offered.at(-1)
     if (!last) {
-      const nothing = label === undefined ? 'no work was submitted' : `nothing is labelled '${label}'`
+      const nothing =
+        label === undefined ? 'no work was submitted' : `nothing is labelled '${label}'`
       const why = attempt.error ?? attempt.unretained
       return missing(why ? `${nothing}: ${why}` : nothing)
     }
@@ -511,8 +515,9 @@ export function ballotFromRun(input: {
     return { ...work, file, sha256: digestOf(Buffer.from(shown)) }
   })
   const baselines = new Map(
-    roster.cells.flatMap(({ cellId, arm, taskId, rep }) =>
-      arm === roster.baseline ? [[canonicalString([taskId, rep]), cellId]] : [],
+    roster.cells.flatMap(
+      ({ cellId, arm, taskId, rep }): Array<[string, string]> =>
+        arm === roster.baseline ? [[canonicalString([taskId, rep]), cellId]] : [],
     ),
   )
   const pairs = roster.cells

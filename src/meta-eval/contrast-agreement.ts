@@ -95,7 +95,8 @@ export function contrastAgreement<T>(input: {
       )
     }
     const [a, b] = [hashCanonical(A), hashCanonical(B)]
-    if (a === b) throw new ValidationError(`contrastAgreement: contrast '${id}' shows one work twice`)
+    if (a === b)
+      throw new ValidationError(`contrastAgreement: contrast '${id}' shows one work twice`)
     // One frame per pair of works, so a pair asked again with its sides exchanged is recognized.
     const flip = a > b
     const key = hashCanonical([question, ...[a, b].sort()])
@@ -176,7 +177,9 @@ export function contrastAgreement<T>(input: {
       const right = answer === 'A' ? 1 : 0
       errors.push(
         stated
-          ? brierScore(sides.map((vote) => ({ evalScore: statedProbability(vote), outcome: right })))
+          ? brierScore(
+              sides.map((vote) => ({ evalScore: statedProbability(vote), outcome: right })),
+            )
           : null,
       )
     }

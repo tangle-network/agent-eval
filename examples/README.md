@@ -22,6 +22,7 @@ pnpm exec tsx examples/evaluate-a-change/index.ts
 | Record and compare scores over time | [`scorecard`](./scorecard/) | Offline |
 | Run the same cases across several profiles | [`profile-matrix`](./profile-matrix/) | Offline |
 | Race profiles and render the decision page | [`profile-matrix-report`](./profile-matrix-report/) | Offline; your own cell rows |
+| Ask people whether direction or reuse made better work | [`creative-direction`](./creative-direction/) | Offline; a maker command to run a model |
 | Run an agent across a simulated quarter where results land late | [`world-launch-quarter`](./world-launch-quarter/) | Offline; an LLM endpoint to run a model |
 
 ## Improve A Surface

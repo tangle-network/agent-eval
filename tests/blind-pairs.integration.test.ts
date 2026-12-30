@@ -191,9 +191,17 @@ it('keeps every reader apart and reads a judge against how far people agree', as
     at.vote('open/evidence.json', kind, reader, rule)
   const long = (id: string) => id.startsWith('zeta') === (Number(id.slice(-1)) % 2 === 0)
   const files = [
-    vote('human', 'synthetic-person-1', prefers((id) => id.startsWith('zeta'))),
+    vote(
+      'human',
+      'synthetic-person-1',
+      prefers((id) => id.startsWith('zeta')),
+    ),
     // Disagrees with the first on two briefs: one with the longer zeta text, one with the shorter.
-    vote('human', 'synthetic-person-2', prefers((id) => id.startsWith('zeta') !== /[23]$/.test(id))),
+    vote(
+      'human',
+      'synthetic-person-2',
+      prefers((id) => id.startsWith('zeta') !== /[23]$/.test(id)),
+    ),
     vote('judge', 'synthetic-judge', (pair) => {
       const { pick } = prefers((id) => id.startsWith('zeta'))(pair)
       return { pick, pA: pick === 'A' ? 0.8 : 0.2 }
@@ -267,7 +275,12 @@ it('takes a person through the page by keyboard and replays the file it saves', 
   onTestFinished(() => browser.close())
   const at = workspace()
   const { pairs, scenarios, ...draw } = essays(at.root)
-  const input = at.save('manifest.json', { ...draw, scenarios, repeat: 0, pairs: pairs.slice(0, 4) })
+  const input = at.save('manifest.json', {
+    ...draw,
+    scenarios,
+    repeat: 0,
+    pairs: pairs.slice(0, 4),
+  })
   expect(at.run(input, 'open').status).toBe(0)
 
   const page = await browser.newPage()
@@ -281,7 +294,7 @@ it('takes a person through the page by keyboard and replays the file it saves', 
   await page.goto(address)
   const place = (text: string) => page.getByText(text, { exact: true }).waitFor()
   await place('1 of 4')
-  expect(await page.locator('#A').innerText()).toContain('<script>window.taken = true</script>')
+  expect(await page.locator('#A').textContent()).toContain('<script>window.taken = true</script>')
   await page.keyboard.press('r')
   await page.keyboard.type('better opening, by a mile')
   await page.keyboard.press('Enter')
@@ -294,7 +307,7 @@ it('takes a person through the page by keyboard and replays the file it saves', 
   // Look at one work large, exchange it for the other, and vote from there.
   await page.keyboard.press('z')
   await page.keyboard.press('Space')
-  expect(await page.locator('#side').innerText()).toBe('B')
+  expect(await page.locator('#side').textContent()).toBe('B')
   await page.keyboard.press('a')
   await place('4 of 4')
   await page.keyboard.press('ArrowRight')
@@ -331,7 +344,10 @@ it('makes a ballot of the work each arm left, with the reason where it left none
     about: string
   }
   const maker = (direction: string) => async (task: Brief, ctx: DispatchContext) => {
-    await ctx.checkpoint!({ text: `Idea on ${task.about}${direction}` }, { label: 'concept', submitted: false })
+    await ctx.checkpoint!(
+      { text: `Idea on ${task.about}${direction}` },
+      { label: 'concept', submitted: false },
+    )
     return { text: `Finished piece on ${task.about}${direction}` }
   }
   const tasks = ['tides', 'bread', 'glass'].map((about) => ({ id: about, kind: 'brief', about }))
@@ -366,7 +382,9 @@ it('makes a ballot of the work each arm left, with the reason where it left none
   expect(opened.stdout).toContain('3/6 pairs ready')
   const { artifacts, pairs } = at.read('ballot/evidence.json')
   expect(artifacts.filter(({ problem }: any) => problem?.includes('burned down'))).toHaveLength(3)
-  expect(new Set(pairs.map(({ family }: any) => family))).toEqual(new Set(['tides', 'bread', 'glass']))
+  expect(new Set(pairs.map(({ family }: any) => family))).toEqual(
+    new Set(['tides', 'bread', 'glass']),
+  )
   for (const file of readdirSync(join(at.root, 'ballot/review'))) {
     const shown = readFileSync(join(at.root, 'ballot/review', file), 'utf8')
     expect(shown).not.toMatch(/alone|directed|broken|burned|synthetic|Idea on/)

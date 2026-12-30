@@ -1,3 +1,10 @@
+export {
+  type BallotVotes,
+  type BallotWork,
+  ballotFromRun,
+  contrastsFromBallot,
+  votesToOutcomes,
+} from '../blind-pairs'
 export type {
   CalibrationResult,
   CandidateScore,
@@ -17,13 +24,6 @@ export {
   selfPreference,
   verbosityBias,
 } from '../judge-calibration'
-export {
-  type BallotVotes,
-  type BallotWork,
-  ballotFromRun,
-  contrastsFromBallot,
-  votesToOutcomes,
-} from '../blind-pairs'
 export * from './calibration'
 export * from './cluster-bootstrap'
 export {
