@@ -24,6 +24,8 @@ Declare the independent unit before pairing observations. Preserve source identi
 
 Start with [session intake](./code-agent-intake.md) for existing transcripts, [stages and paths](./stages-and-paths.md) for product-flow measurements, or [multi-turn optimization](./multi-turn-optimization.md) for whole conversations. The [package exports](../package.json) own the full list of entry points.
 
+Import from the root in anything you bundle, such as a Cloudflare Worker: the package has no import-time side effects, so the bundler keeps only what you use. Node loads all of the entry you name, so a process that starts often should import the narrow one, such as `./errors` for the error classes or `./model-identity` for what a model id pins.
+
 ## What a campaign result reports: the mean and the spread
 
 Read the distribution and measured coverage alongside the mean. A judge splitting cases between zero and one can have the same mean as a judge giving every case half credit. Check which cases account for the difference and whether both arms measured them. Failure to distinguish two methods leaves equivalence unresolved. [Profile matrix report](../examples/profile-matrix-report/)
