@@ -54,10 +54,12 @@ A refused agent is the best lesson there is: work the rubric preferred and the o
 |---|---|
 | Which work does the agent search prefer? | the rubric in force, and nothing else |
 | Is a new rubric kept? | pairs from families it was not fitted on, and every control |
-| Is a new agent accepted? | the independent judges, on selection cases |
+| Is a new agent accepted? | the independent judges, when it scores better on selection cases |
 | Is the method better? | `compareOptimizationMethods`, on final cases |
 
 The first three are selection. Only the last is a claim, and a continuous score needs at least 20 independent families for one.
+
+A tie refuses the new agent. Where the outcome cannot tell two agents apart, accepting one would let the rubric decide alone. A coarse outcome, such as pass or fail on cases every agent passes, therefore accepts nothing.
 
 The arm to beat is `agentMethod` alone. A learned rubric measures every agent several times to teach itself, so it costs more; it earns that only where the rubric tells the search something the bare outcome does not.
 
@@ -115,6 +117,7 @@ The unit is the family and the cost is the reader's tokens for it.
 
 ## What the host must do
 
-- Keep `runDir` away from the agents and from `rubricMethod`: outcomes are stored there.
+- Keep `runDir` away from the agents and from both methods: outcomes are stored there, and after a first run the final ones too.
+- Pass the `claim` shown above. No method receives a final case either way, but without a claim on `family` only case ids are compared, and a final case may belong to a family the rubric learned from.
 - Judge the outcome with an instrument the rubric's author does not control. If the independent judge is a model with the same taste as the reader, this loop only makes them agree.
 - `readWith` should answer a pair as `judgeWith` would score it. The first is what gets tested and the second is what steers.

@@ -54,6 +54,9 @@ import type {
   Scenario,
 } from './types'
 
+/** Scores closer than this differ by arithmetic, not by work. */
+const ROUNDING = 1e-9
+
 /** One attempt at a task, and what an independent instrument found it to be worth. */
 export interface OutcomeAttempt<A> {
   id: string
@@ -136,7 +139,7 @@ export function contrastsFromAttempts<A>(input: {
       for (const B of usable.slice(index + 1)) {
         const gap = Math.abs(A.outcome - B.outcome)
         // Scores such as 0.9 and 0.8 differ by a hair less than 0.1.
-        if (gap < minGap - 1e-9 || A.digest === B.digest) continue
+        if (gap < minGap - ROUNDING || A.digest === B.digest) continue
         eligible.push({ ids: [A.id, B.id], taskId, family: A.family, gap, A, B })
         stages.set(A.id, 'not-selected')
         stages.set(B.id, 'not-selected')
@@ -335,7 +338,8 @@ const DECISIONS = 'learned-rubric.jsonl'
  * 2. `rubricMethod` fits the rubric on train families, and the result is kept only when it orders
  *    pairs from the selection families better, better than abstaining, and passes every control;
  * 3. `agentMethod` improves the agent with the kept rubric as its only judge;
- * 4. the independent judges accept the new agent only when it is no worse on selection cases.
+ * 4. the independent judges accept the new agent only when it scores better on selection cases.
+ *    A tie is no evidence, and accepting one would leave the choice to the rubric.
  *
  * A refused agent is the strongest lesson available: work the rubric preferred and the outcome did
  * not. Its attempts join the evidence of the next round. A rubric that orders selection pairs no
@@ -519,7 +523,11 @@ function coImprovementStages<S extends Scenario, A>(
         selectionScenarios: parts.selectionScenarios,
         dispatchWithSurface: parts.dispatchWithSurface,
         judges: parts.judges,
-        runDir: join(stage.runDir, 'rubric-method'),
+        runDir: searchDir(join(stage.runDir, 'rubric-method'), [
+          readRef,
+          surfaceContentHash(rubric),
+          ...parts.judges.map(judgeVersionFor),
+        ]),
         seed: input.seed,
         runOptions: readOptions,
         costLedger: stage.costLedger,
@@ -657,7 +665,8 @@ function coImprovementStages<S extends Scenario, A>(
   const guided: OptimizationMethod<S, A> = {
     ...agentMethod,
     optimize: async (stage) => {
-      inForce = stage.baselineSurface
+      // A method may edit the surface it is given, and the outcome compares with what was in force.
+      inForce = structuredClone(stage.baselineSurface)
       if (!steers) {
         return { winnerSurface: stage.baselineSurface, cost: combineComparisonCosts([]) }
       }
@@ -669,7 +678,15 @@ function coImprovementStages<S extends Scenario, A>(
         executionRef,
         `rubric:${surfaceContentHash(rubric)}`,
       ].join('/')
-      return agentMethod.optimize({ ...stage, judges: [{ ...judge, judgeVersion }] })
+      return agentMethod.optimize({
+        ...stage,
+        judges: [{ ...judge, judgeVersion }],
+        runDir: searchDir(stage.runDir, [
+          judge.name,
+          judgeVersion,
+          surfaceContentHash(stage.baselineSurface),
+        ]),
+      })
     },
   }
 
@@ -696,7 +713,8 @@ function coImprovementStages<S extends Scenario, A>(
         if (!means) refusal = 'no selection case was scored under both agents'
         else if (means.lost > 0)
           refusal = `it left ${means.lost} attempts unscored where the agent in force was scored`
-        else if (means.after < means.before) refusal = 'the independent judges scored it worse'
+        else if (means.after <= means.before + ROUNDING)
+          refusal = 'the independent judges scored it no better'
       }
       const accepted = refusal === undefined
       record({
@@ -706,7 +724,7 @@ function coImprovementStages<S extends Scenario, A>(
         previous: surfaceContentHash(incumbent),
         rubric: surfaceContentHash(rubric),
         accepted,
-        reason: refusal ?? 'the independent judges scored it no worse',
+        reason: refusal ?? 'the independent judges scored it better',
         outcome: {
           before: means?.before ?? null,
           after: means?.after ?? null,
@@ -718,6 +736,13 @@ function coImprovementStages<S extends Scenario, A>(
   })
 
   return (round) => [...(rubricMethod ? [learn(round, rubricMethod)] : []), guided, accept(round)]
+}
+
+/** A finished search is reopened from its directory, and its ledger does not name the judge or the
+ *  pairs it ran on. Each set of them gets its own, so a changed one searches again. */
+function searchDir(place: string, identity: readonly string[]): string {
+  const digest = hashCanonical(identity).slice('sha256:'.length, 'sha256:'.length + 16)
+  return join(place, `search-${digest}`)
 }
 
 function digestOf(artifact: unknown): string | undefined {
