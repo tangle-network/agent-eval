@@ -60,4 +60,5 @@ and optional `preregistrationHash`. Reports without preregistration carry a post
 
 Do not apply when paired N is below the hard floor, the comparator was chosen post-hoc, mid-run judge/rubric/infra
 shift broke exchangeability, scenarios leak across runs, or cost distributions make the marginal CI misleading.
-For interim looks use `pairedEvalueSequence` / `evaluateInterimReleaseConfidence`; `researchReport` remains the single-look summary.
+The report throws when it is given runs and none is on the split it reads (`holdout` unless you set `split`).
+For interim looks use `pairedEvalueSequence`, or `evaluateInterimReleaseConfidence` with `pairedDeltaSeries`. Its verdict is `withheld` until every dealt pair is scored on both sides, or the share you set in `minCoverage`; `researchReport` remains the single-look summary.

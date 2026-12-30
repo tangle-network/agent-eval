@@ -1,5 +1,6 @@
 /** Tables and library-independent chart specifications from scored runs. */
 
+import { ValidationError } from './errors'
 import type { HeldOutGateDecision } from './held-out-gate'
 import { interpolatedQuantile } from './math/quantile'
 import { paretoFrontier } from './pareto'
@@ -60,12 +61,21 @@ export interface SummaryTable {
  * Table 1 helper. Buckets runs by `candidateId`, computes mean +
  * bootstrap CI on the chosen split, and (when a comparator is given)
  * BH-adjusted Wilcoxon p + paired Cohen's dz versus that comparator.
+ * Throws when there are runs and none is on the split, because the empty
+ * table would read as a result.
  */
 export function summaryTable(runs: RunRecord[], opts: SummaryTableOptions = {}): SummaryTable {
   const split = opts.split ?? 'holdout'
   const confidence = opts.confidence ?? 0.95
   const fdr = opts.fdr ?? 0.05
   const comparator = opts.comparator ?? null
+
+  if (runs.length > 0 && !runs.some((run) => run.splitTag === split)) {
+    const found = [...new Set(runs.map((run) => run.splitTag))].sort().join(', ')
+    throw new ValidationError(
+      `none of the ${runs.length} runs is on the '${split}' split; they are on: ${found}. Pass the split to read, or set splitTag where the records are made (campaignToRunRecords writes 'search' by default)`,
+    )
+  }
 
   const byCandidate = new Map<string, { runs: RunRecord[]; scores: number[] }>()
   for (const r of runs) {
