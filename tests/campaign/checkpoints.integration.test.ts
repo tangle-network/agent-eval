@@ -77,12 +77,7 @@ it('keeps every acknowledged version of a killed run and lists it after the run 
   const resumed = await runDrafts(dir)
   expect(resumed.cells.every((cell) => cell.error === undefined && !cell.cached)).toBe(true)
   const all = readAttempts({ runDir: dir })
-  expect(all.map(({ ended }) => ended)).toEqual([
-    'unsettled',
-    'unsettled',
-    'finished',
-    'finished',
-  ])
+  expect(all.map(({ ended }) => ended)).toEqual(['unsettled', 'unsettled', 'finished', 'finished'])
   expect(all.slice(0, 2)).toEqual(killed)
   for (const attempt of all.slice(2)) {
     expect(attempt.checkpoints.map(({ label }) => label)).toEqual([
@@ -352,7 +347,9 @@ it('changes nothing for a campaign that never checkpoints', async () => {
   }
   const campaign = await runCampaign(options)
   // SHA-256 of the canonical manifest, as releases before checkpoints computed it.
-  expect(campaign.manifestHash).toBe('c3ea22e86563676e2ad3c3c42f5e754e514f7c02743f7f55782b6b5861a9fd58')
+  expect(campaign.manifestHash).toBe(
+    'c3ea22e86563676e2ad3c3c42f5e754e514f7c02743f7f55782b6b5861a9fd58',
+  )
   const { dir } = readAttempts(options)[0]!
   expect(readdirSync(dir).sort()).toEqual(['artifacts', 'identity.json', 'result.json', 'trace'])
   const cached = JSON.parse(readFileSync(join(dir, '../../../cached-result.json'), 'utf8'))
