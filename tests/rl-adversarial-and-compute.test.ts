@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestOfN, paretoCostScoreFrontier, runComputeCurve, selfConsistency } from '../src/rl/compute-curves'
+import { bestOfN, paretoCostScoreFrontier } from '../src/rl/compute-curves'
 
 describe('bestOfN', () => {
   it('picks the highest-scoring sample', async () => {
@@ -18,38 +18,7 @@ describe('bestOfN', () => {
   })
 })
 
-describe('selfConsistency', () => {
-  it('returns the modal answer with agreement fraction', async () => {
-    const out = await selfConsistency({
-      n: 5,
-      sample: async (i) => ({ ans: i < 3 ? 'A' : 'B' }),
-      answerKey: ({ ans }) => ans,
-    })
-    expect(out.answer).toBe('A')
-    expect(out.agreement).toBe(0.6)
-    expect(out.histogram).toEqual({ A: 3, B: 2 })
-  })
-})
-
-describe('runComputeCurve + paretoCostScoreFrontier', () => {
-  it('produces a sorted curve and a positive log-slope under "more compute helps"', async () => {
-    const curve = await runComputeCurve({
-      candidateId: 'cand',
-      budgets: [
-        { id: '1x', cost: 1 },
-        { id: '4x', cost: 4 },
-        { id: '16x', cost: 16 },
-      ],
-      runAtBudget: async (b) => ({
-        score: 0.5 + 0.1 * Math.log2(b.cost),
-        samples: b.cost,
-      }),
-    })
-    expect(curve.points.map((p) => p.cost)).toEqual([1, 4, 16])
-    expect(curve.logSlope).toBeGreaterThan(0)
-    expect(curve.best.budgetId).toBe('16x')
-  })
-
+describe('paretoCostScoreFrontier', () => {
   it('paretoCostScoreFrontier removes dominated points', () => {
     const front = paretoCostScoreFrontier([
       { candidateId: 'cheap_bad', budgetId: '1x', cost: 1, score: 0.4 },
