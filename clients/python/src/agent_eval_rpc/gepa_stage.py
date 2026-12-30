@@ -99,6 +99,11 @@ def stage_warnings(stages: list[GepaStage]) -> list[str]:
         by_name.setdefault(stage.name, []).append(stage)
     warnings = []
     for name, runs in by_name.items():
+        warnings.extend(
+            f"GEPA {name} stopped early: {run.stop_reason}"
+            for run in runs
+            if run.stop_reason and not run.round_cost
+        )
         reasons = [run.stop_reason for run in runs if run.stop_reason and run.round_cost]
         if reasons and not any(run.rounds for run in runs):
             warnings.append(
@@ -230,11 +235,29 @@ class StageEngine:
             config = replace(
                 config, engine_config={**config.engine_config, "stop_callbacks": [*stops, stage]}
             )
+        samples = None
+        if (
+            self.name == "best_of_n"
+            and remaining is not None
+            and config.engine_config.get("max_n") is None
+        ):
+            # Repeats are free and a reply without a candidate is never scored, so the
+            # evaluation limit alone would not end the sampling.
+            samples = math.ceil(remaining / len(task.train_set or task.val_set or [None]))
+            config = replace(config, engine_config={**config.engine_config, "max_n": samples})
         server.eval_fn = evaluate
         budget.record = record_charged
         try:
             self._engine = get_engine_cls(self.name)(config)
-            return self._engine.run(task, server)
+            result = self._engine.run(task, server)
+            left = 0 if samples is None else max_evals - stage.charged
+            if left > 0 and result.metadata["n_samples"] >= samples:
+                stage.stop_reason = (
+                    f"it drew {samples} samples, as many as its limit could pay for, and "
+                    f"{left} of {max_evals} evaluations are left because samples repeated "
+                    "or held no candidate; set max_n to draw more"
+                )
+            return result
         finally:
             server.eval_fn = eval_fn
             budget.record = record

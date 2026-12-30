@@ -223,6 +223,37 @@ officialIt(
   300_000,
 )
 
+officialIt(
+  'returns the best version by real scores when an explore stage could not measure it',
+  async () => {
+    // The baseline is best, but nothing scores it until the second explore stage starts:
+    // its shared first scoring and the first stage's own both fail.
+    const attempts = new Map<string, number>()
+    const run = await tune({
+      recipe: omni(28, 40),
+      selectionCases: 4,
+      score: (candidate, scenarioId) => {
+        const version = versionOf(candidate)
+        if (scenarioId.startsWith('train-')) return { correctness: 0.3 + version * 0.01 }
+        return { correctness: version === 0 ? 0.9 : 0.6 }
+      },
+      fails: (candidate, scenarioId) => {
+        if (versionOf(candidate) !== 0 || !scenarioId.startsWith('selection-')) return false
+        const attempt = (attempts.get(scenarioId) ?? 0) + 1
+        attempts.set(scenarioId, attempt)
+        return attempt <= 2
+      },
+    })
+
+    expect(Math.min(...attempts.values())).toBeGreaterThanOrEqual(3)
+    const { candidates, bestIndex } = run.population!
+    expect(candidates.length).toBeGreaterThan(1)
+    expect(candidates[bestIndex]!.candidate).toBe('version 0')
+    expect(candidates[bestIndex]!.aggregateScore).toBeCloseTo(0.9)
+  },
+  300_000,
+)
+
 /** Mean 0.0025, and positive on half the cases. */
 const NOISE = [0.1, -0.09, 0.1, -0.09, 0.05, -0.055]
 
@@ -285,6 +316,14 @@ for (const { lead, cases, failing = 0, verdict, says } of [
       })
       const leads = (run.provenance!.warnings ?? []).filter((warning) => warning.includes('lead of'))
       expect(leads).toEqual(says ? [expect.stringMatching(says)] : [])
+      const leftOut = (run.provenance!.warnings ?? []).filter((warning) =>
+        warning.includes('left out of the comparison'),
+      )
+      expect(leftOut).toEqual(
+        failing
+          ? [expect.stringContaining(`${failing} of ${cases} selection cases are left out`)]
+          : [],
+      )
     },
     300_000,
   )

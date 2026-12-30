@@ -185,6 +185,11 @@ def _main() -> None:
             or not math.isfinite(best_score)
         ):
             raise RuntimeError("GEPA produced an invalid best score")
+        population = run_recipe.population(run_recipe.stage_results, candidate)
+        if population is not None and population.rescored:
+            # GEPA chose with a failure penalty that a later stage's real score replaced.
+            candidate = population.best_candidate
+            best_score = population.val_aggregate_scores[population.best_idx]
         upstream_evaluations = sum(_result_evaluations(item) for item in run_recipe.cost_results)
         if restore_tracker is not None and api.config_shape == "launcher":
             # The published package's total continues the restored state's.
@@ -211,17 +216,14 @@ def _main() -> None:
                 )
         run_id = run.run_dir.name
         candidate_population = _write_candidate_population_artifact(
-            result=merge_pools(run_recipe.stage_results, candidate),
+            result=population,
             seed_candidate=input_value["seedCandidate"],
             run_id=run_id,
             attempt_id=input_value["attemptId"],
             output_root=output_root,
             max_candidates=input_value["maxPopulationCandidates"],
             max_candidate_chars=input_value["maxCandidateChars"],
-            selection_scenario_ids=[
-                example["id"]
-                for example in (input_value["selectionSet"] or input_value["trainSet"])
-            ],
+            selection_scenario_ids=run_recipe.selection_ids,
         )
         if candidate_population is None and all(
             engine_run["engine"] == "gepa" for engine_run in _recipe_engine_runs(recipe)
@@ -296,6 +298,7 @@ class _RecipeRun:
         self.seed_candidate = self.input_value["seedCandidate"]
         self.train_set = self.input_value["trainSet"]
         self.selection_set = self.input_value["selectionSet"]
+        self.selection_ids = [item["id"] for item in (self.selection_set or self.train_set)]
         self.task = {
             "evaluator": self.evaluator,
             "dataset": self.train_set,
@@ -315,6 +318,21 @@ class _RecipeRun:
             "omni": self._omni,
         }[recipe["kind"]]
         return run(recipe)
+
+    def population(self, results: list[Any], selected: Any) -> Any | None:
+        """Every version the stages kept, each with its real scores."""
+        # A refiner scores a rewrite of the candidate, so its pool's scores are
+        # not the candidate's own.
+        refined = any(
+            run["engineConfig"].get("refiner") is not None
+            for run in _recipe_engine_runs(self.input_value["recipe"])
+        )
+        return merge_pools(
+            results,
+            selected,
+            selection_ids=self.selection_ids,
+            evaluator=None if refined else self.evaluator,
+        )
 
     def _engine_recipe(self, recipe: dict[str, Any]) -> Any:
         run = recipe["run"]
@@ -446,7 +464,7 @@ class _RecipeRun:
             run["engineConfig"].get("refiner") is not None for run in runs
         ):
             return
-        pool = merge_pools(explore_results, best_candidate)
+        pool = self.population(explore_results, best_candidate)
         if pool is None:
             if any(map(candidate_pool, explore_results)):
                 self.warnings.append(
@@ -459,7 +477,7 @@ class _RecipeRun:
         seed_stage_with_pool(
             pool,
             evaluator=self.evaluator,
-            selection_ids=[item["id"] for item in (self.selection_set or self.train_set)],
+            selection_ids=self.selection_ids,
             frontier_type=engine_settings.get("frontier_type", "hybrid"),
             state_dir=self.output_dir / "continue" / "state",
         )

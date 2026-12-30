@@ -1,6 +1,7 @@
 import { isRecord } from '../llm-client/json'
 import { decidePairedPromotion } from '../paired-promotion-decision'
 import { bonferroniConfidence } from '../statistics/multiplicity'
+import { BOOTSTRAP_GATE_MIN_N } from '../statistics/paired-tests'
 import type { ExternalOptimizerEvaluationObservation } from './external-optimizer-contracts'
 import type {
   GepaCandidatePopulationArtifact,
@@ -21,11 +22,13 @@ export interface GepaSelectionComparison {
   candidateIndex: number
   /** Selection cases on which this attempt measured both candidates. */
   cases: number
-  /** Mean selected-minus-other score over those cases. */
-  delta: number
+  /** Selection cases left out: a run failed, or was measured before this attempt resumed. */
+  excluded: number
+  /** Mean selected-minus-other score over `cases`. Null when none is left. */
+  delta: number | null
   /** Interval on `delta`, at the confidence corrected for every candidate compared. */
-  low: number
-  high: number
+  low: number | null
+  high: number | null
   /** Cases the paired test needs before it can decide. */
   minimumCases: number
   verdict: GepaSelectionVerdict
@@ -48,20 +51,24 @@ const CONFIDENCE = 0.95
  * winner was chosen from. The selection itself is unchanged: the caller's
  * final comparison on unseen cases decides promotion.
  *
- * GEPA keeps a zero for a case that failed to run. Only cases the observations
- * show as scored are compared, so a resumed run counts none from before it
- * resumed. A recipe whose first engine keeps no pool has no baseline scores,
- * and then only the runner-up is compared.
+ * GEPA keeps a zero for a case that failed to run, so scores come from the
+ * observations. A case one candidate has no score for is excluded, and a
+ * resumed run excludes those from before it resumed. With no case left the
+ * verdict is `too-few-cases`. A recipe whose first engine keeps no pool has no
+ * baseline scores, and then only the runner-up is compared.
  */
 export function gepaSelectionEvidence(
-  population: Pick<GepaCandidatePopulationArtifact, 'bestIndex' | 'candidates'>,
+  population: Pick<GepaCandidatePopulationArtifact, 'bestIndex' | 'candidates'> & {
+    summary: Pick<GepaCandidatePopulationArtifact['summary'], 'scenarioIds'>
+  },
   baselineHash: string,
   observations: readonly ExternalOptimizerEvaluationObservation[],
 ): GepaSelectionEvidence | undefined {
   const best = population.candidates.find(({ index }) => index === population.bestIndex)
   if (!best || best.candidateHash === baselineHash) return undefined
   const baseline = population.candidates.find((entry) => entry.candidateHash === baselineHash)
-  const measured = measuredCases(observations)
+  const measured = measuredScores(observations)
+  const { scenarioIds } = population.summary
   const runnerUp = population.candidates
     .filter(({ index, aggregateScore }) => index !== best.index && aggregateScore !== null)
     .reduce<GepaCandidatePopulationCandidate | undefined>(
@@ -74,23 +81,38 @@ export function gepaSelectionEvidence(
     against: GepaSelectionComparison['against'],
     other: GepaCandidatePopulationCandidate,
   ): void => {
-    const otherScores = new Map(other.selectionScores.map((row) => [row.scenarioId, row.score]))
-    const paired = best.selectionScores.filter(
-      ({ scenarioId }) =>
-        otherScores.has(scenarioId) &&
-        measured.has(caseKey(best.candidateHash, scenarioId)) &&
-        measured.has(caseKey(other.candidateHash, scenarioId)),
-    )
-    if (paired.length === 0) return
-    const decision = decidePairedPromotion(
-      paired.map(({ scenarioId }) => otherScores.get(scenarioId)!),
-      paired.map(({ score }) => score),
-      { confidence: bonferroniConfidence(CONFIDENCE, population.candidates.length - 1) },
-    )
+    const selectedScores: number[] = []
+    const otherScores: number[] = []
+    for (const scenarioId of scenarioIds) {
+      const selected = measured.get(caseKey(best.candidateHash, scenarioId))
+      const compared = measured.get(caseKey(other.candidateHash, scenarioId))
+      if (selected === undefined || compared === undefined) continue
+      selectedScores.push(selected)
+      otherScores.push(compared)
+    }
+    const excluded = scenarioIds.length - selectedScores.length
+    if (selectedScores.length === 0) {
+      comparisons.push({
+        against,
+        candidateIndex: other.index,
+        cases: 0,
+        excluded,
+        delta: null,
+        low: null,
+        high: null,
+        minimumCases: BOOTSTRAP_GATE_MIN_N,
+        verdict: 'too-few-cases',
+      })
+      return
+    }
+    const decision = decidePairedPromotion(otherScores, selectedScores, {
+      confidence: bonferroniConfidence(CONFIDENCE, population.candidates.length - 1),
+    })
     comparisons.push({
       against,
       candidateIndex: other.index,
       cases: decision.n,
+      excluded,
       delta: decision.delta,
       low: decision.low,
       high: decision.high,
@@ -111,35 +133,50 @@ export function gepaSelectionEvidence(
 
 const caseKey = (candidateHash: string, scenarioId: string) => `${candidateHash}:${scenarioId}`
 
-/** Every candidate and case with a score and no failed run, so no penalty is read as quality. */
-function measuredCases(
+/** The score of every candidate and case that ran, so no failure penalty is read as quality. */
+function measuredScores(
   observations: readonly ExternalOptimizerEvaluationObservation[],
-): ReadonlySet<string> {
-  const scored = new Set<string>()
-  const failed = new Set<string>()
+): ReadonlyMap<string, number> {
+  const scores = new Map<string, number>()
   for (const observation of observations) {
     if (observation.kind !== 'evaluation') continue
     const { response, candidateHash, exampleId } = observation
-    const info = isRecord(response) ? response.info : undefined
-    const status = isRecord(info) ? info.status : undefined
-    if (status === 'scored') scored.add(caseKey(candidateHash, exampleId))
-    if (status === 'failed') failed.add(caseKey(candidateHash, exampleId))
+    if (!isRecord(response) || !isRecord(response.info)) continue
+    if (response.info.status !== 'scored' || typeof response.score !== 'number') continue
+    scores.set(caseKey(candidateHash, exampleId), response.score)
   }
-  return new Set([...scored].filter((key) => !failed.has(key)))
+  return scores
 }
 
-/** One plain sentence per comparison the selection cases cannot settle. */
+/** Plain sentences: what the selection cases cannot settle, and how many of them were left out. */
 export function gepaSelectionWarnings(evidence: GepaSelectionEvidence | undefined): string[] {
   return (evidence?.comparisons ?? []).flatMap((comparison) => {
-    const { against, cases, delta, minimumCases, verdict } = comparison
-    if (verdict === 'separated') return []
-    const lead = `the selected candidate's lead of ${delta.toFixed(4)} over the ${against} on ${cases} selection case${cases === 1 ? '' : 's'}`
-    if (verdict === 'too-few-cases') {
-      return [`${lead} is untested: telling it from luck needs ${minimumCases} cases`]
+    const { against, cases, excluded } = comparison
+    const left = `${excluded} of ${cases + excluded} selection cases`
+    const why = 'a run failed there, or was measured before this attempt resumed'
+    if (comparison.delta === null) {
+      return [
+        `the selected candidate's lead over the ${against} is untested: ${left} have no score for both (${why})`,
+      ]
     }
-    if (verdict === 'no-spread') {
-      return [`${lead} is the same on every case, so a paired test cannot judge it`]
-    }
-    return [`${lead} is within noise; add cases or repetitions before calling it better`]
+    return [
+      ...unsettledLead(comparison, comparison.delta),
+      ...(excluded > 0
+        ? [`${left} are left out of the comparison with the ${against}: ${why}`]
+        : []),
+    ]
   })
+}
+
+function unsettledLead(comparison: GepaSelectionComparison, delta: number): string[] {
+  const { against, cases, minimumCases, verdict } = comparison
+  if (verdict === 'separated') return []
+  const lead = `the selected candidate's lead of ${delta.toFixed(4)} over the ${against} on ${cases} selection case${cases === 1 ? '' : 's'}`
+  if (verdict === 'too-few-cases') {
+    return [`${lead} is untested: telling it from luck needs ${minimumCases} cases`]
+  }
+  if (verdict === 'no-spread') {
+    return [`${lead} is the same on every case, so a paired test cannot judge it`]
+  }
+  return [`${lead} is within noise; add cases or repetitions before calling it better`]
 }

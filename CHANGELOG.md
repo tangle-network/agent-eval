@@ -6,6 +6,21 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ## Unreleased
 
+**Breaking**
+
+- `ExternalOptimizerEvaluationObservation.evaluationNumber` is optional: an answer reused from an earlier evaluation has none. Check for `undefined` where you read it. An older version of this package refuses an observation log that holds such a line (#1679).
+- `ExternalTextOptimizerContext` has a required `answered(request)`. Code that builds this context itself, such as a test double, must add it; return false when nothing is reused (#1679).
+- `maxEvaluations` counts new measurements only, for every external optimizer. A repeated candidate and case is answered from its first score, is not charged, and shows in `provenance.reusedEvaluationCount`. The same limit therefore buys more search than before: lower it to keep the old spend (#1679).
+- An external optimizer run stops at the first model reply or cost receipt it cannot read, or when its first reply comes from another model. It went on before. Make your `call` return `raw`, and `servedModels` when a receipt's model is `mixed` (#1679).
+
+**Optimization**
+
+- Omni continues from every version its explore stages kept, and returns the best by measured scores. A failed run's zero no longer hides a later real score (#1679).
+- A GEPA round starts only when its evaluations can pay for all of it, and a search ends after ten rounds that measure nothing new. A `best_of_n` run without `max_n` ends after the samples its evaluations could pay for (#1679).
+- Read `provenance.warnings`, which names what makes a result worth less than it looks. `gepaSelectionEvidence` says whether the winner's lead is more than chance and how many selection cases had to be left out (#1679).
+
+**Supervisor runs**
+
 - Supervisor reports take a settled Runtime run's tokens and prices from the account Runtime wrote in `result.json`, so every nested worker shows its own use. The run's total is stated only when every part is priced and the root metered its own turns; otherwise it says what is missing. If you build `SupervisorRunSources` yourself, put the settled price in `result.json` as `spentTotal`: `result.spentUsd` in the state document is no longer read.
 
 ## [4.0.0] — 2026-12-26

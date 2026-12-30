@@ -850,6 +850,177 @@ def test_concurrent_gepa_runs_keep_their_logs_off_the_process_streams(
         assert (run_dir / stage / "state" / "run_log.txt").read_text().strip()
 
 
+def _run_source_bridge(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    recipe: dict[str, Any],
+    measure: Any,
+    **settings: Any,
+) -> dict[str, Any]:
+    """Run the bridge on one train and one selection case, against an owner that answers
+    repeats of a scored case for free. `measure` gives a score, or None for a failed run."""
+    import httpx
+
+    from agent_eval_rpc import gepa_bridge
+
+    _assert_installed_gepa_runtime()
+    scored: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def callback_post(url: str, **kwargs: Any) -> httpx.Response:
+        key = (kwargs["json"]["candidate"], kwargs["json"]["exampleId"])
+        answer = scored.get(key)
+        charged = "reused" if answer else "measured"
+        if answer is None:
+            score = measure(*key)
+            if score is None:
+                answer = {"score": 0, "info": {"status": "failed"}}
+            else:
+                info = {"status": "scored", "scores": {"quality": score}}
+                answer = scored[key] = {"score": score, "info": info}
+        return httpx.Response(
+            200,
+            json=answer,
+            headers={"x-agent-eval-evaluation": charged},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx, "post", callback_post)
+    input_path, output_path = tmp_path / "input.json", tmp_path / "output.json"
+    input_path.write_text(
+        json.dumps(
+            {
+                "engineModules": [],
+                "attemptId": "attempt",
+                "compatibleRunId": "c" * 64,
+                "runId": f"{'c' * 64}-attempt",
+                "runtimeIdentity": gepa_bridge._runtime_identity([]),
+                "resume": "never",
+                "trustedResumeState": False,
+                "evaluationId": "source-bridge-test",
+                "seed": 7,
+                "callbackUrl": "http://127.0.0.1:9/evaluate",
+                "callbackToken": "local-callback-token",
+                "timeoutMs": 1_800_000,
+                "recipe": recipe,
+                "objective": "Raise the scripted score.",
+                "seedCandidate": "BASELINE",
+                "trainSet": [{"id": "train", "data": {}}],
+                "selectionSet": [{"id": "selection", "data": {}}],
+                "maxCandidateChars": 1_000,
+                "maxPopulationCandidates": 50,
+                "maxEvidenceChars": 10_000,
+                "outputDir": str(tmp_path / "bridge-output"),
+                **settings,
+            }
+        )
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["gepa-bridge", "--input", str(input_path), "--output", str(output_path)]
+    )
+    gepa_bridge.main()
+    return json.loads(output_path.read_text())
+
+
+def test_omni_returns_the_best_version_by_real_scores_after_a_failed_stage(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    failures = 0
+
+    def measure(candidate: str, case: str) -> float | None:
+        nonlocal failures
+        if case == "train":
+            return 0.5 if candidate == "WORSE" else 0.3
+        if candidate == "WORSE":
+            return 0.6
+        # The shared first scoring and the first explore stage fail; the second stage measures.
+        failures += 1
+        return None if failures <= 2 else 0.9
+
+    def gepa_run(max_evaluations: int) -> dict[str, Any]:
+        return {
+            "engine": "gepa",
+            "engineConfig": {
+                "engine": {"capture_stdio": False, "max_workers": 1, "parallel": False},
+                "reflection": {"reflection_minibatch_size": 1, "skip_perfect_score": False},
+            },
+            "maxEvaluations": max_evaluations,
+        }
+
+    with _local_chat_server("```\nWORSE\n```") as (base_url, _):
+        output = _run_source_bridge(
+            monkeypatch,
+            tmp_path,
+            {
+                "kind": "omni",
+                "maxWorkers": 1,
+                "explore": [gepa_run(8), gepa_run(8)],
+                "continueWith": gepa_run(8),
+            },
+            measure,
+            modelProxy={
+                "apiKey": "local-model-token",
+                "baseUrl": base_url,
+                "model": "local-model",
+                "budget": {
+                    "maxRequests": 100,
+                    "maxRequestBytes": 100_000,
+                    "maxResponseBytes": 100_000,
+                    "maxOutputTokensPerRequest": 256,
+                    "requestTimeoutMs": 5_000,
+                },
+            },
+        )
+
+    assert failures == 3
+    population = json.loads(Path(output["candidatePopulation"]["path"]).read_text())
+    scores = {row["candidate"]: row["aggregateScore"] for row in population["candidates"]}
+    assert scores == {"BASELINE": 0.9, "WORSE": 0.6}
+    assert (output["bestCandidate"], output["bestScore"]) == ("BASELINE", 0.9)
+
+
+@pytest.mark.parametrize("reply", ["```\nSAME\n```", ""], ids=["repeated", "no-candidate"])
+def test_best_of_n_ends_when_its_samples_cost_no_evaluation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reply: str
+) -> None:
+    from gepa.oa.engines import best_of_n
+
+    calls = 0
+
+    class Model:
+        total_cost = 0.0
+
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def __call__(self, _prompt: str) -> str:
+            nonlocal calls
+            calls += 1
+            # The engine ends on a model error, so a run without its own end still returns.
+            if calls > 200:
+                raise RuntimeError("nothing else ended the sampling")
+            return reply
+
+    monkeypatch.setattr(best_of_n, "LM", Model)
+    output = _run_source_bridge(
+        monkeypatch,
+        tmp_path,
+        {
+            "kind": "engine",
+            "run": {
+                "engine": "best_of_n",
+                "engineConfig": {"model": "local-model", "temperature": 0},
+                "maxEvaluations": 6,
+            },
+        },
+        lambda candidate, _case: 0.5,
+    )
+
+    assert calls == 6
+    assert output["totalEvaluations"] == (1 if reply else 0)
+    [warning] = output["warnings"]
+    assert "drew 6 samples" in warning
+
+
 def test_installed_skillopt_runs_reflact_with_packaged_prompts(
     tmp_path: Path,
 ) -> None:

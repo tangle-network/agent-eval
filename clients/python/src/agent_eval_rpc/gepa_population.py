@@ -26,11 +26,23 @@ def candidate_pool(result: Any) -> Any | None:
     return pool if isinstance(subscores, list) and any(subscores) else None
 
 
-def merge_pools(results: list[Any], selected: Any) -> Any | None:
-    """Join stage pools in stage order, first score wins, with `selected` as the best.
+def merge_pools(
+    results: list[Any],
+    selected: Any,
+    *,
+    selection_ids: list[str],
+    evaluator: OwnerEvaluator | None,
+) -> Any | None:
+    """Join stage pools in stage order, with `selected` as the best.
 
     GEPA adds a version again when a later proposal repeats its text, so each
     distinct version is listed once.
+
+    A pool keeps a penalty of zero for a case that failed to run, also when a
+    later stage measured that case. `evaluator` holds the real scores, and they
+    replace the penalties. If that changes any score, `rescored` is true and the
+    best version is chosen again. A case that never ran keeps its penalty. Pass
+    no evaluator when a pool's scores are not its versions' own.
     Returns None when no stage kept a pool or `selected` is in none of them.
     """
     merged = SimpleNamespace(
@@ -40,6 +52,7 @@ def merge_pools(results: list[Any], selected: Any) -> Any | None:
         val_subscores=[],
         discovery_eval_counts=[],
         _str_candidate_key=None,
+        rescored=False,
     )
     index_by_key: dict[str, int] = {}
     counted = 0
@@ -56,8 +69,17 @@ def merge_pools(results: list[Any], selected: Any) -> Any | None:
                 # A stage's own root started from the recipe's root.
                 merged.parents.append(sorted(parents) or ([0] if index else [None]))
                 merged.candidates.append(candidate)
-                merged.val_aggregate_scores.append(pool.val_aggregate_scores[position])
-                merged.val_subscores.append(pool.val_subscores[position])
+                kept = pool.val_subscores[position]
+                scores = kept
+                if evaluator is not None:
+                    version = _external(candidate, merged._str_candidate_key)
+                    scores = _real_scores(version, kept, evaluator, selection_ids)
+                aggregate = pool.val_aggregate_scores[position]
+                if scores != kept:
+                    merged.rescored = True
+                    aggregate = sum(scores.values()) / len(scores)
+                merged.val_aggregate_scores.append(aggregate)
+                merged.val_subscores.append(scores)
                 merged.discovery_eval_counts.append(
                     counted + pool.discovery_eval_counts[position]
                 )
@@ -66,7 +88,11 @@ def merge_pools(results: list[Any], selected: Any) -> Any | None:
     best = index_by_key.get(_candidate_key(selected, merged._str_candidate_key))
     if best is None:
         return None
+    if merged.rescored:
+        means = merged.val_aggregate_scores
+        best = max(range(len(means)), key=lambda index: (means[index], index == best))
     merged.best_idx = best
+    merged.best_candidate = _external(merged.candidates[best], merged._str_candidate_key)
     return merged
 
 
@@ -110,6 +136,21 @@ def seed_stage_with_pool(
     state.total_num_evals = 0
     state_dir.mkdir(parents=True, exist_ok=True)
     state.save(str(state_dir))
+
+
+def _real_scores(
+    candidate: Any,
+    scores: dict[Any, float],
+    evaluator: OwnerEvaluator,
+    selection_ids: list[str],
+) -> dict[Any, float]:
+    """`scores`, with the measured score of every case that has one."""
+    real = {}
+    for val_id, score in scores.items():
+        case = selection_ids[val_id] if isinstance(val_id, int) else val_id
+        answer = evaluator.answer(candidate, case)
+        real[val_id] = score if answer is None else answer.score
+    return real
 
 
 def _external(candidate: Any, string_key: str | None) -> Any:
