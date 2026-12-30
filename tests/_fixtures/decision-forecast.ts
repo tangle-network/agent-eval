@@ -24,24 +24,25 @@ const questions = {
 } as const
 
 const record = { action: 'record' } as const
-const finishes: DecisionQuestionPolicy = {
+/** Acts on a confident yes from the model the certificate names. */
+export const finishes = (servedModel: string): DecisionQuestionPolicy => ({
   minimumProbability: 0.7,
   minimumMargin: 0.2,
   options: { true: { action: 'act', route: 'continue' }, false: record },
   calibration: {
-    servedModel: identity.model,
+    servedModel,
     gold_n: 20,
     agreement: 0.95,
     kappa: 0.9,
     questionDigest: decisionQuestionDigest({
       ...identity,
-      servedModel: identity.model,
+      servedModel,
       name: 'finishes',
       question: questions.finishes,
     }),
     evidenceRefs: [{ kind: 'artifact', uri: 'artifact://labels/finishes' }],
   },
-}
+})
 const measured = { recordOnly: true, minimumProbability: 0, minimumMargin: 0 }
 
 export function forecast(
@@ -54,7 +55,7 @@ export function forecast(
     layers: ['turn'],
     questions,
     policy: {
-      finishes,
+      finishes: finishes(identity.model),
       effort: { ...measured, options: { 0: record, 1: record, 2: record } },
       risk: { ...measured, options: { tests: record, scope: record } },
       ...policy,

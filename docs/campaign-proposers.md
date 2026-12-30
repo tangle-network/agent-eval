@@ -72,7 +72,7 @@ describeArtifact: (run) => ({
 })
 ```
 
-GEPA shows a component its own entry and `shared`. Other external optimizers receive `info.componentEvidence`. A search scoped to some components gets only theirs. [Behavior](../tests/campaign/component-evidence.integration.test.ts)
+GEPA shows a component its own entry and `shared`. Other external optimizers receive `info.componentEvidence`. A search scoped to some components gets only theirs. Leave a component undefined when the run never reached it. A name the complete candidate does not have is refused as a misspelling, so put evidence about anything else in `shared`. [Behavior](../tests/campaign/component-evidence.integration.test.ts)
 
 ## Runtime controls
 

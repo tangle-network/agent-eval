@@ -7,6 +7,7 @@
 import type { ChatClient } from '../analyst/chat-client'
 import type { CustomTokenPricing } from '../cost-ledger'
 import { stripFencedJson } from '../llm-client/json'
+import { UNREPORTED_MODEL } from '../systemone-protocol'
 
 export interface AppGradeJudge {
   /** The reference every receipt and review digest names, e.g. `router:gpt-5.6-luna`. */
@@ -25,9 +26,6 @@ export interface AppGradeJudge {
    */
   readonly notionalUsd?: () => number | null
 }
-
-/** Recorded when the client names no served model, so the requested id never stands in for one. */
-export const UNREPORTED_MODEL = 'unreported'
 
 export interface JudgeReply {
   content: string

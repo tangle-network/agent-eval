@@ -130,7 +130,10 @@ export type DescribeArtifact<TArtifact, TScenario extends Scenario> = (
  */
 export interface ComponentEvidence {
   readonly kind: 'component-evidence'
-  /** Component name to its evidence. A component the candidate does not hold is left out. */
+  /**
+   * Component name to its evidence, undefined for a component this run never reached. Each name
+   * must be a component of the complete candidate; a scoped search leaves out those it does not hold.
+   */
   readonly components: Readonly<Record<string, unknown>>
   /** Evidence every component's revision reads, such as the final answer. */
   readonly shared?: unknown
@@ -179,16 +182,21 @@ function cellArtifactEvidence<TArtifact, TScenario extends Scenario>(
   }
   const described = structuredClone(describeArtifact(artifact, scenario))
   if (described === undefined) return undefined
-  assertJsonValue(described, `described artifact for '${scenario.id}'`)
-  const excerpt = (value: unknown) => (typeof value === 'string' ? excerptEvidence(value) : value)
-  if (!isComponentEvidence(described)) return excerpt(described)
-  return {
-    ...described,
-    components: Object.fromEntries(
-      Object.entries(described.components).map(([name, value]) => [name, excerpt(value)]),
-    ),
-    ...(described.shared === undefined ? {} : { shared: excerpt(described.shared) }),
+  const excerpt = (value: unknown) => {
+    assertJsonValue(value, `described artifact for '${scenario.id}'`)
+    return typeof value === 'string' ? excerptEvidence(value) : value
   }
+  if (!isComponentEvidence(described)) return excerpt(described)
+  const { kind, components, shared } = described
+  return {
+    kind,
+    components: Object.fromEntries(
+      Object.entries(components)
+        .filter(([, value]) => value !== undefined)
+        .map(([name, value]) => [name, excerpt(value)]),
+    ),
+    ...(shared === undefined ? {} : { shared: excerpt(shared) }),
+  } satisfies ComponentEvidence
 }
 
 /** An informative contrast needs two complete grades and two observed artifacts

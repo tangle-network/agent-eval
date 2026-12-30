@@ -48,6 +48,7 @@ export {
   SystemOneResponseError,
   systemOneConfidence,
   systemOneUsage,
+  UNREPORTED_MODEL,
 } from './systemone-protocol'
 export * from './systemone-review'
 

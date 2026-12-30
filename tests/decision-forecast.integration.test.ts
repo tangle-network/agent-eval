@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createChatClient } from '../src/analyst/chat-client'
+import { openFindingsLedger } from '../src/analyst/index'
 import { chatSystemOneTransport } from '../src/app-grade'
 import { decisionMeasuredChange } from '../src/meta-eval'
-import { answers, forecast, invocation } from './_fixtures/decision-forecast'
+import { answers, finishes, forecast, invocation } from './_fixtures/decision-forecast'
 
 let directory: string
 let path: string
@@ -150,13 +151,13 @@ describe('a reserved decision without a result', () => {
     expect(ok(await point.decide(input, { resume: 'again' })).record).toEqual(decided.record)
     expect(calls).toBe(1)
     expect(ok(await point.reliability())).toMatchObject({
-      attempts: 1,
+      attempts: 2, // The killed call may have been paid for as well.
       decisions: 1,
       unresolved: 0,
     })
   }, 60_000)
 
-  it('keeps the first recorded result when the original call answers after a resume', async () => {
+  it('decides by the first recorded result and keeps the receipt of a later one', async () => {
     const original = Promise.withResolvers<unknown>()
     const called = Promise.withResolvers<void>()
     const slow = forecast(path, () => {
@@ -171,12 +172,31 @@ describe('a reserved decision without a result', () => {
     )
     original.resolve(answers(0.25, [1, 0, 0]))
     expect(ok(await slow)).toMatchObject({ record: resumed.record, replayed: true, action: 'act' })
+    const { findings } = ok(await openFindingsLedger({ path }).read())
+    expect(
+      findings
+        .filter((finding) => finding.area === 'decision-superseded')
+        .map((finding) => finding.metadata!.decision_point),
+    ).toMatchObject([
+      { answers: { finishes: { value: 0.25 } }, receipt: { inputTokens: 1, outputTokens: 1 } },
+    ])
+    expect(ok(await forecast(path, async () => null).reliability())).toMatchObject({
+      attempts: 2,
+      decisions: 1,
+      unresolved: 0,
+    })
   })
 })
 
 describe('what the transport and the ledger say', () => {
   it('escalates when a chat transport cannot say which model answered', async () => {
-    for (const servedModel of [undefined, null, 'forecaster']) {
+    // Two unknown models are not the same model, so naming one in a certificate changes nothing.
+    for (const [servedModel, certified] of [
+      [undefined, 'forecaster'],
+      [null, 'forecaster'],
+      [null, 'unreported'],
+      ['forecaster', 'forecaster'],
+    ] as const) {
       const client = createChatClient({
         transport: 'custom',
         chat: async ({ model }) => ({
@@ -197,14 +217,16 @@ describe('what the transport and the ledger say', () => {
       })
       const pricing = { inputUsdPerMillion: 0, outputUsdPerMillion: 0 }
       const judge = { ref: 'forecaster', model: 'forecaster', client, pricing, bound: pricing }
-      const file = join(directory, `${servedModel}.jsonl`)
-      const point = forecast(file, chatSystemOneTransport({ judge }))
+      const file = join(directory, `${servedModel}-${certified}.jsonl`)
+      const point = forecast(file, chatSystemOneTransport({ judge }), {
+        finishes: finishes(certified),
+      })
       const { record } = ok(await point.decide(invocation('chat')))
       expect(record).toMatchObject(
         servedModel
           ? { servedModel, action: 'act', answers: { finishes: { reason: 'threshold' } } }
           : {
-              servedModel: 'unreported',
+              servedModel: null,
               action: 'escalate',
               answers: { finishes: { reason: 'model-mismatch' } },
             },

@@ -16,7 +16,7 @@ import {
 import { localOptimizerModel, startModelServer } from './official-optimizer-test-support'
 
 interface Artifact {
-  nodes: Record<string, string>
+  nodes: { router: string; planner?: string }
   answer: string
 }
 
@@ -33,12 +33,19 @@ afterEach(() => rm(runDir, { recursive: true, force: true }))
 
 const describeNodes = (artifact: Artifact): ComponentEvidence => ({
   kind: 'component-evidence',
-  components: artifact.nodes,
+  components: { router: artifact.nodes.router, planner: artifact.nodes.planner },
   shared: artifact.answer,
 })
 
+const always = () => true
 /** Every run is a two-node graph whose nodes and final answer each leave their own trace. */
-function compare(method: OptimizationMethod<Scenario, Artifact>, reps = 1) {
+function compare(
+  method: OptimizationMethod<Scenario, Artifact>,
+  {
+    reps = 1,
+    reachesPlanner = always,
+  }: { reps?: number; reachesPlanner?: (rep: number) => boolean } = {},
+) {
   const graphCase = (id: string) => ({ id, kind: 'graph' })
   return compareOptimizationMethods<Scenario, Artifact>({
     methods: [method],
@@ -47,7 +54,10 @@ function compare(method: OptimizationMethod<Scenario, Artifact>, reps = 1) {
     selectionScenarios: [graphCase('selection')],
     testScenarios: [graphCase('test-1'), graphCase('test-2')],
     dispatchWithSurface: async (_surface, _scenario, { rep }) => ({
-      nodes: { router: `ROUTER_TRACE_${rep}`, planner: `PLANNER_TRACE_${rep}` },
+      nodes: {
+        router: `ROUTER_TRACE_${rep}`,
+        ...(reachesPlanner(rep) ? { planner: `PLANNER_TRACE_${rep}` } : {}),
+      },
       answer: `FINAL_ANSWER_${rep}`,
     }),
     judges: [
@@ -99,15 +109,14 @@ function observer(
   })
 }
 
-it('gives a component search only the evidence about the components it holds', async () => {
-  const shown: ExternalTextEvaluationResponse['info'][] = []
-  await compare(observer(shown, describeNodes))
-  const router = scopedOptimizationMethod<Scenario, Artifact>({
-    name: 'router-only',
-    method: observer(shown, describeNodes),
+/** The same search over one component of the baseline. */
+function only(component: string, method: OptimizationMethod<Scenario, Artifact>) {
+  return scopedOptimizationMethod<Scenario, Artifact>({
+    name: `${component}-only`,
+    method,
     project: (surface) => ({
       kind: 'components',
-      components: { router: (surface as ComponentSurface).components.router! },
+      components: { [component]: (surface as ComponentSurface).components[component]! },
     }),
     merge: (whole, part) => ({
       kind: 'components',
@@ -117,8 +126,13 @@ it('gives a component search only the evidence about the components it holds', a
       },
     }),
   })
+}
+
+it('gives a component search only the evidence about the components it holds', async () => {
+  const shown: ExternalTextEvaluationResponse['info'][] = []
+  await compare(observer(shown, describeNodes))
   await rm(runDir, { recursive: true, force: true })
-  await compare(router)
+  await compare(only('router', observer(shown, describeNodes)))
   expect(shown).toMatchObject([
     {
       artifact: 'FINAL_ANSWER_0',
@@ -149,13 +163,31 @@ it('shares the evidence limit between components instead of dropping one', async
   }
 })
 
-it('refuses evidence that names no component of the candidate', async () => {
-  const misspelled = () => ({ kind: 'component-evidence', components: { ruoter: 'trace' } })
-  await expect(compare(observer([], misspelled))).rejects.toThrow(/ruoter.*router, planner/s)
+it('keeps searching when a run never reaches a component', async () => {
+  const shown: ExternalTextEvaluationResponse['info'][] = []
+  const routerAnswers = { reachesPlanner: () => false }
+  await compare(observer(shown, describeNodes), routerAnswers)
+  await rm(runDir, { recursive: true, force: true })
+  await compare(only('planner', observer(shown, describeNodes)), routerAnswers)
+  expect(shown).toMatchObject([
+    { artifact: 'FINAL_ANSWER_0', componentEvidence: { router: 'ROUTER_TRACE_0' } },
+    { artifact: 'FINAL_ANSWER_0', status: 'scored' },
+  ])
+  expect(shown[1]).not.toHaveProperty('componentEvidence')
+})
+
+it('refuses a misspelled component even when the other names are right', async () => {
+  const misspelled = observer([], ({ nodes }) => ({
+    kind: 'component-evidence',
+    components: { router: nodes.router, plannr: nodes.planner },
+  }))
+  await expect(compare(misspelled)).rejects.toThrow(/plannr.*router, planner/s)
+  await rm(runDir, { recursive: true, force: true })
+  await expect(compare(only('router', misspelled))).rejects.toThrow(/plannr.*router, planner/s)
 })
 
 /** The reflection requests official GEPA sent, by the component whose text each one revises. */
-async function reflections(contrastive: boolean) {
+async function reflections(contrastive: boolean, reachesPlanner: (rep: number) => boolean) {
   const server = await startModelServer('```\nREVISED_PROMPT\n```')
   try {
     await compare(
@@ -194,7 +226,7 @@ async function reflections(contrastive: boolean) {
           : {}),
         runner: { command: officialPython!, args: ['-m', 'agent_eval_rpc.gepa_bridge'] },
       }),
-      contrastive ? 2 : 1,
+      { reps: contrastive ? 2 : 1, reachesPlanner },
     )
     const sent = server.requests.map(({ body }) => JSON.stringify(body))
     const about = (prompt: string) => sent.filter((request) => request.includes(prompt))
@@ -204,10 +236,15 @@ async function reflections(contrastive: boolean) {
   }
 }
 
-it.skipIf(!officialPython).each([false, true])(
-  'lets official GEPA revise each component from its own evidence (contrast: %s)',
-  async (contrastive) => {
-    const { router, planner } = await reflections(contrastive)
+it.skipIf(!officialPython).each([
+  { contrastive: false, planner: 'always', reachesPlanner: always },
+  { contrastive: false, planner: 'never', reachesPlanner: () => false },
+  { contrastive: true, planner: 'always', reachesPlanner: always },
+  { contrastive: true, planner: 'in the failure only', reachesPlanner: (rep: number) => rep === 0 },
+])(
+  'lets official GEPA revise each component from its own evidence (contrast: $contrastive, planner runs: $planner)',
+  async ({ contrastive, reachesPlanner }) => {
+    const { router, planner } = await reflections(contrastive, reachesPlanner)
     expect(router.length).toBeGreaterThan(0)
     expect(planner.length).toBeGreaterThan(0)
     for (const request of router) {
@@ -217,7 +254,9 @@ it.skipIf(!officialPython).each([false, true])(
       if (contrastive) expect(request).toContain('ROUTER_TRACE_1')
     }
     for (const request of planner) {
-      expect(request).toContain('PLANNER_TRACE_0')
+      expect(request).toContain('FINAL_ANSWER_0')
+      expect(request.includes('PLANNER_TRACE_0')).toBe(reachesPlanner(0))
+      if (contrastive) expect(request.includes('PLANNER_TRACE_1')).toBe(reachesPlanner(1))
       expect(request).not.toContain('ROUTER_TRACE')
     }
   },

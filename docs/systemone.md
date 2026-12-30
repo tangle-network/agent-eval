@@ -189,8 +189,9 @@ error and preserve that error as the `cause` when wrapping it. Reopening the
 ledger and repeating the invocation returns the recorded outcome.
 
 `servedModel` is what the transport says answered. The chat transport for a judge,
-`chatSystemOneTransport`, records `unreported` when its client cannot say, so a
-certificate for the requested model never passes on an assumption. The record holds
+`chatSystemOneTransport`, answers `UNREPORTED_MODEL` when its client cannot say, and
+your own transport can too. The record then has a null `servedModel`, which matches no
+certificate, so the decision escalates. The record holds
 no state text, only its digest, and the evaluator receives the state unredacted: call
 `redact` first if the model must not see part of it.
 
@@ -208,7 +209,9 @@ An intent without a result escalates every time, because its process may have pa
 before it died. To evaluate it again under its own id, so later outcomes still join,
 pass `decide(invocation, { resume: 'after-restart' })`. Each resume name evaluates at
 most once, however many callers use it; if that attempt dies too, pass a new name.
-The first result recorded is the decision. A recorded result, even a failed one,
+The first result recorded is the decision. A later one is kept with its receipt as a
+`decision-superseded` finding, and `reliability().attempts` counts every evaluation
+reserved, since each may have been paid for. A recorded result, even a failed one,
 replays and is never evaluated again; retry a failure under a new invocation id.
 
 For batches, reuse one open ledger. It looks up a result and its reservation in

@@ -323,6 +323,7 @@ async function scoreOneScenario<TScenario extends Scenario, TArtifact>(args: {
   const contrast = args.contrastiveEvidence
   let evidence: SplitEvidence = {}
   try {
+    const complete = args.input.surfaceToRoot?.(args.candidate) ?? args.candidate
     if (!contrast) {
       evidence = splitEvidence(
         campaignEvidence(campaign.cells, {
@@ -330,6 +331,7 @@ async function scoreOneScenario<TScenario extends Scenario, TArtifact>(args: {
           ...(args.describeArtifact ? { describeArtifact: args.describeArtifact } : {}),
         }).get(args.scenario.id),
         args.candidate,
+        complete,
       )
     } else if (contrast.training) {
       evidence = splitContrast(
@@ -340,6 +342,7 @@ async function scoreOneScenario<TScenario extends Scenario, TArtifact>(args: {
           args.describeArtifact,
         ),
         args.candidate,
+        complete,
       )
     }
   } catch (error) {
@@ -362,27 +365,33 @@ type SplitEvidence = Pick<ExternalTextEvaluationResponse['info'], 'artifact' | '
 type Candidate = string | ComponentSurface
 
 /** Give each component of the candidate its own evidence; a text candidate reads all of it. */
-function splitEvidence(evidence: unknown, candidate: Candidate): SplitEvidence {
+function splitEvidence(
+  evidence: unknown,
+  candidate: Candidate,
+  complete: MutableSurface,
+): SplitEvidence {
   if (evidence === undefined) return {}
   if (typeof candidate === 'string' || !isComponentEvidence(evidence)) return { artifact: evidence }
-  const described = Object.keys(evidence.components)
-  const held = described.filter((name) => Object.hasOwn(candidate.components, name))
-  // A scoped search holds a subset, so other names are expected; none at all is a misspelling.
-  if (described.length > 0 && held.length === 0) {
-    const names = Object.keys(candidate.components).join(', ')
-    throw new Error(
-      `component evidence describes ${described.join(', ')}, none of which the candidate holds (${names})`,
+  const { components, shared } = evidence
+  // A scoped search holds a subset of the names, and a run may reach none of them. Only the
+  // complete candidate can tell that from a misspelling, which would hide a component's evidence.
+  if (typeof complete !== 'string' && complete.kind === 'components') {
+    const misnamed = Object.keys(components).filter(
+      (name) => !Object.hasOwn(complete.components, name),
     )
+    if (misnamed.length > 0) {
+      const names = Object.keys(complete.components).join(', ')
+      throw new Error(
+        `component evidence describes ${misnamed.join(', ')}, not a component of the candidate (${names}); put evidence about anything else in 'shared'`,
+      )
+    }
   }
+  const held = Object.entries(components).filter(([name]) =>
+    Object.hasOwn(candidate.components, name),
+  )
   return {
-    ...(evidence.shared === undefined ? {} : { artifact: evidence.shared }),
-    ...(held.length > 0
-      ? {
-          componentEvidence: Object.fromEntries(
-            held.map((name) => [name, evidence.components[name]]),
-          ),
-        }
-      : {}),
+    ...(shared === undefined ? {} : { artifact: shared }),
+    ...(held.length > 0 ? { componentEvidence: Object.fromEntries(held) } : {}),
   }
 }
 
@@ -390,17 +399,23 @@ function splitEvidence(evidence: unknown, candidate: Candidate): SplitEvidence {
 function splitContrast(
   contrast: ReturnType<typeof campaignContrastiveEvidence>,
   candidate: Candidate,
+  complete: MutableSurface,
 ): SplitEvidence {
   if (!contrast) return {}
-  const failure = splitEvidence(contrast.failure.artifact, candidate)
-  const success = splitEvidence(contrast.success.artifact, candidate)
+  const failure = splitEvidence(contrast.failure.artifact, candidate, complete)
+  const success = splitEvidence(contrast.success.artifact, candidate, complete)
   const names = new Set(
     [failure, success].flatMap((side) => Object.keys(side.componentEvidence ?? {})),
   )
+  // A side that never reached the component keeps its score and shows no artifact.
+  const show = <Side extends { artifact: unknown }>(
+    { artifact: _, ...side }: Side,
+    own: unknown,
+  ) => (own === undefined ? side : { ...side, artifact: own })
   const of = (pick: (side: SplitEvidence) => unknown) => ({
     ...contrast,
-    failure: { ...contrast.failure, artifact: pick(failure) },
-    success: { ...contrast.success, artifact: pick(success) },
+    failure: show(contrast.failure, pick(failure)),
+    success: show(contrast.success, pick(success)),
   })
   return {
     artifact: of((side) => side.artifact),

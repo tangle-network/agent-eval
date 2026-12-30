@@ -82,6 +82,12 @@ export interface SystemOneResult<Q extends SystemOneRecordedQuestions = SystemOn
   readonly usage: { readonly input_tokens: number; readonly output_tokens: number }
 }
 
+/**
+ * The `model` a transport returns when nothing says which model answered. A decision records it as
+ * a null served model, which matches no calibration.
+ */
+export const UNREPORTED_MODEL = 'unreported'
+
 export class SystemOneResponseError extends Error {
   constructor(message: string) {
     super(`System One: ${message}`)

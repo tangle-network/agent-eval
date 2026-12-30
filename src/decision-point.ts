@@ -28,6 +28,7 @@ import {
   type SystemOneState,
   systemOneDistribution,
   systemOneLabels,
+  UNREPORTED_MODEL,
 } from './systemone-protocol'
 
 /**
@@ -218,7 +219,7 @@ function validateDecisionDefinition<Q extends DecisionQuestions>(
 function recommendDecisionAnswer(
   config: Omit<DecisionPointOptions<DecisionQuestions>, 'ledger' | 'evaluator'>,
   name: string,
-  servedModel: string,
+  servedModel: string | null,
   answer: SystemOneAnswer,
 ): DecisionRecord['answers'][string] {
   const policy = config.policy[name]!
@@ -428,7 +429,8 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
         )
         if (!validDecisionIdentity(result.value.model))
           throw new TypeError('Invalid served model identity')
-        servedModel = result.value.model
+        // Two unknown models are not the same model, so an unknown one has no name to match.
+        servedModel = result.value.model === UNREPORTED_MODEL ? null : result.value.model
         receipt = result.receipt
         for (const [name, answer] of Object.entries((result.value as SystemOneResult).answers)) {
           answers[name] = recommendDecisionAnswer(config, name, servedModel, answer)
@@ -471,8 +473,18 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
       }
       const saved = await ledger.append(input.runId, [finding])
       if (!saved.succeeded) {
-        // Another attempt at this decision recorded its result first, and that one stands.
         if (saved.error.kind !== 'conflict') return saved
+        // Another attempt recorded its result first, and that one stands. This one was paid for
+        // too, so its answer and receipt are kept beside the decision.
+        const kept = await ledger.append(input.runId, [
+          {
+            ...finding,
+            area: 'decision-superseded',
+            claim: 'Decision result superseded by an earlier one',
+            finding_id: `${reservation.finding_id}:superseded`,
+          },
+        ])
+        if (!kept.succeeded) return kept
         const recorded = await readReplay(input, inputDigest, id)
         if (context.signal?.aborted) return cancelled()
         return recorded ?? saved

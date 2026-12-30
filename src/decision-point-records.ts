@@ -218,7 +218,9 @@ export async function decisionPointReliability(
   FindingsLedgerOutcome<{
     ledgerRoot: string
     recordOnlyQuestions: string[]
+    /** Evaluations reserved, resumes included. Each may have been paid for. */
     attempts: number
+    /** Decisions without a result. */
     unresolved: number
     decisions: number
     failed: number
@@ -307,20 +309,22 @@ export async function decisionPointReliability(
     }
     if (complete) labeled++
   }
-  const attempts = read.value.findings.filter(
-    (finding) =>
-      finding.analyst_id === 'decision-point' &&
-      finding.area === 'decision-intent' &&
-      (finding.metadata?.decision_point as Record<string, unknown> | undefined)
-        ?.definitionDigest === definitionDigest,
-  ).length
+  const reserved = (area: string) =>
+    read.value.findings.filter(
+      (finding) =>
+        finding.analyst_id === 'decision-point' &&
+        finding.area === area &&
+        (finding.metadata?.decision_point as Record<string, unknown> | undefined)
+          ?.definitionDigest === definitionDigest,
+    ).length
+  const invocations = reserved('decision-intent')
   return {
     succeeded: true,
     value: {
       ledgerRoot: read.value.merkleRoot,
       recordOnlyQuestions: [...recordOnly],
-      attempts,
-      unresolved: attempts - decisions.length,
+      attempts: invocations + reserved('decision-resume'),
+      unresolved: invocations - decisions.length,
       failed: decisions.filter(({ record }) => record.error !== null).length,
       decisions: decisions.length,
       labeled,
