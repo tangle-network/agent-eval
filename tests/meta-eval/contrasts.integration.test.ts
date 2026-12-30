@@ -97,7 +97,9 @@ it('gives readers the pair and never its answer', () => {
   expect(contrastCases(flipped, { seed: 'draw' }).judge.judgeVersion).not.toBe(judge.judgeVersion)
   expect(() => contrastCases([pairs[0]!, pairs[0]!], { seed: 'draw' })).toThrow('duplicate')
   // Agreement with a constructed pair and with a checker cannot share a mean or a name.
-  expect(() => contrastCases([...pairs, metadata], { seed: 'draw' })).toThrow('checker, constructed')
+  expect(() => contrastCases([...pairs, metadata], { seed: 'draw' })).toThrow(
+    'checker, constructed',
+  )
   expect(judge.name).toBe('checker-outcome')
   expect(contrastCases([metadata], { seed: 'draw' }).judge.name).toBe('constructed-outcome')
 })

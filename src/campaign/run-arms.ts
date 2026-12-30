@@ -59,10 +59,11 @@ export interface ArmRoster {
  * Run every arm on every task and repetition. Each arm meets a task under the same seed, and all
  * arms draw on one spend ledger. Every arm takes its turn at a task before any arm repeats it, and
  * the arm that goes first rotates by task and repetition, so provider drift and an exhausted
- * ceiling fall on all arms alike. The plan is written
- * before the first dispatch and a run directory accepts only that plan: a new arm, task, revision
- * or budget needs a new directory. There are no judges here: `scoreCheckpoints` judges afterwards,
- * so an arm never sees a score or pays for one.
+ * ceiling fall on all arms alike.
+ *
+ * The plan is written before the first dispatch and a run directory accepts only that plan: a new
+ * arm, task, revision or budget needs a new directory. There are no judges here:
+ * `scoreCheckpoints` judges afterwards, so an arm never sees a score or pays for one.
  */
 export async function runArms<S extends Scenario, A>(
   options: Omit<
