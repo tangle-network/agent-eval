@@ -168,6 +168,7 @@ function show() {
     $('said').textContent = kept ? '' : 'This browser does not keep your place. Save before you close the page.'
     $('reader').value = state.reader
     $('clear').hidden = true
+    $('reader').focus()
     return
   }
   const pair = current()

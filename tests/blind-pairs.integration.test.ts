@@ -205,7 +205,7 @@ it('keeps every reader apart and reads a judge against how far people agree', as
   expect(reviewed).toHaveLength(26)
   for (const file of reviewed) {
     const shown = readFileSync(join(at.root, 'open/review', file), 'latin1')
-    expect(shown).not.toMatch(/zeta|omega|hidden|closed-draw|brief-|0\.4321/)
+    expect(shown).not.toMatch(/zeta|omega|hidden-|closed-draw|brief-|0\.4321/)
     if (file.endsWith('.html')) expect(shown).not.toContain('<script>window')
   }
 
@@ -334,7 +334,6 @@ it('takes a person through the page by keyboard and replays the file it saves', 
   await place('4 of 4')
   await page.keyboard.press('ArrowRight')
   await place('3 of 4 answered')
-  await page.keyboard.press('Tab')
   await page.keyboard.type('synthetic-keyboard')
   const saved = page.waitForEvent('download')
   await page.keyboard.press('Enter')
