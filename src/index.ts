@@ -143,6 +143,7 @@ export { buildReflectionPrompt, parseReflectionResponse } from './reflective-mut
 export { mintRolloutRows } from './rollout/index'
 export {
   evaluateInterimReleaseConfidence,
+  pairedDeltaSeries,
   pairedEvalueSequence,
   sequentialCrossingHorizon,
   sequentialPairedPower,

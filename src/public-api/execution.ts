@@ -59,6 +59,7 @@ export type {
 export type {
   InterimReleaseConfidence,
   InterimReleaseConfidenceInput,
+  PairedDeltaSeries,
   PairedEvalueOptions,
   PairedEvalueSequence,
   PairedEvalueStep,

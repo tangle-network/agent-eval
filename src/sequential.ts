@@ -1,4 +1,7 @@
+import { ValidationError } from './errors'
+import { pairCandidateRunRecords } from './paired-arms'
 import { drawValue, type PairedValueLaw } from './paired-promotion-power'
+import { type RunRecord, runTaskScore } from './run-record'
 import { wilson } from './statistics/paired-binary'
 import { mulberry32 } from './statistics/random'
 
@@ -148,8 +151,50 @@ export function sequentialCrossingHorizon(
   })
 }
 
+/** One candidate against the comparator: the scored pairs, and how many pairs there were to score. */
+export interface PairedDeltaSeries {
+  candidateId: string
+  /** Candidate minus comparator, for each pair scored on both sides. */
+  deltas: number[]
+  /** Every pair the comparison was given: scored, failed, unjudged or run on one side only. */
+  dealt: number
+}
+
+/**
+ * Pair every candidate with the comparator by experiment, scenario and seed. A failed or unjudged
+ * run stays in `dealt`, so pass its record too: a record left out is a pair nobody counts.
+ */
+export function pairedDeltaSeries(
+  runs: readonly RunRecord[],
+  comparator: string,
+): PairedDeltaSeries[] {
+  const baseline = runs.filter((run) => run.candidateId === comparator)
+  const candidateIds = new Set(runs.map((run) => run.candidateId))
+  candidateIds.delete(comparator)
+  return [...candidateIds].map((candidateId) => {
+    const { pairs, unpairedBaseline, unpairedCandidate } = pairCandidateRunRecords(
+      baseline,
+      runs.filter((run) => run.candidateId === candidateId),
+    )
+    return {
+      candidateId,
+      deltas: pairs.flatMap((pair) => {
+        const before = runTaskScore(pair.baseline)
+        const after = runTaskScore(pair.candidate)
+        return before === undefined || after === undefined ? [] : [after - before]
+      }),
+      dealt: pairs.length + unpairedBaseline.length + unpairedCandidate.length,
+    }
+  })
+}
+
 export interface InterimReleaseConfidenceInput {
-  deltaSeries: Array<{ candidateId: string; deltas: number[] }>
+  deltaSeries: PairedDeltaSeries[]
+  /**
+   * Smallest share of dealt pairs that must be scored, for every candidate, before there is a
+   * verdict. Default 1: a candidate must not be promoted on the pairs it did not fail.
+   */
+  minCoverage?: number
   alpha?: number
   bound?: number
   rope?: { low: number; high: number }
@@ -158,21 +203,36 @@ export interface InterimReleaseConfidenceInput {
 export interface InterimReleaseConfidence {
   candidates: Array<{
     candidateId: string
-    decision: SequentialDecision
+    /** `withheld` when too few of the dealt pairs were scored. */
+    decision: SequentialDecision | 'withheld'
     decisionFiredAt: number | null
     finalEvalue: number
     finalPValue: number
     pairs: number
+    dealt: number
     csLow: number
     csHigh: number
   }>
-  recommendation: { decision: SequentialDecision; candidateId: string | null }
+  /** `withheld` when any candidate's verdict is, or when there is no candidate. */
+  recommendation: { decision: SequentialDecision | 'withheld'; candidateId: string | null }
 }
 
 export function evaluateInterimReleaseConfidence(
   input: InterimReleaseConfidenceInput,
 ): InterimReleaseConfidence {
+  const minCoverage = input.minCoverage ?? 1
+  if (!(minCoverage >= 0 && minCoverage <= 1)) {
+    throw new ValidationError(
+      `evaluateInterimReleaseConfidence: minCoverage must be from 0 to 1, got ${minCoverage}`,
+    )
+  }
   const candidates = input.deltaSeries.map((s) => {
+    if (!Number.isSafeInteger(s.dealt) || s.dealt < s.deltas.length) {
+      throw new ValidationError(
+        `evaluateInterimReleaseConfidence: candidate '${s.candidateId}' has ${s.deltas.length} deltas and dealt ${s.dealt}; dealt must count every pair, scored or not (pairedDeltaSeries does)`,
+      )
+    }
+    const withheld = (s.dealt === 0 ? 0 : s.deltas.length / s.dealt) < minCoverage
     const seq = pairedEvalueSequence(s.deltas, {
       alpha: input.alpha,
       bound: input.bound,
@@ -181,16 +241,20 @@ export function evaluateInterimReleaseConfidence(
     const last = seq.steps[seq.steps.length - 1]
     return {
       candidateId: s.candidateId,
-      decision: seq.finalDecision,
-      decisionFiredAt: seq.decisionFiredAt,
+      decision: withheld ? ('withheld' as const) : seq.finalDecision,
+      decisionFiredAt: withheld ? null : seq.decisionFiredAt,
       finalEvalue: last?.evalue ?? 1,
       finalPValue: last?.pValue ?? 1,
       pairs: seq.steps.length,
+      dealt: s.dealt,
       csLow: last?.csLow ?? Number.NEGATIVE_INFINITY,
       csHigh: last?.csHigh ?? Number.POSITIVE_INFINITY,
     }
   })
 
+  if (candidates.length === 0 || candidates.some((c) => c.decision === 'withheld')) {
+    return { candidates, recommendation: { decision: 'withheld', candidateId: null } }
+  }
   const promote = candidates.find((c) => c.decision === 'promote_now')
   if (promote)
     return {
