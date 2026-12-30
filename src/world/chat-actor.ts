@@ -101,7 +101,7 @@ export async function runChatToolLoop(
           ...(maxTokens !== undefined ? { maxTokens } : {}),
           ...(temperature !== undefined ? { temperature } : {}),
         },
-        ...(signal ? [{ signal }] : []),
+        signal ? { signal } : undefined,
       )
       const calls = response.toolCalls ?? []
       responses.push({

@@ -4,6 +4,7 @@
  * the seed is the unit of the decision.
  */
 import {
+  type DispatchFn,
   type JudgeConfig,
   readArmRoster,
   readAttempts,
@@ -58,7 +59,7 @@ export async function compareWorldArms<State>(options: {
     expectUsage: 'off',
     maxConcurrency: options.maxConcurrency ?? 4,
     arms: Object.fromEntries(
-      Object.entries(arms).map(([name, { ref, play }]) => [
+      Object.entries(arms).map(([name, { ref, play }]): [string, { ref: string; run: DispatchFn<WorldSeed, Replay<State>> }] => [
         name,
         {
           ref,
