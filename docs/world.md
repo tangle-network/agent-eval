@@ -1,6 +1,81 @@
 # World
 
-Simulated multi-day environments for comparing policies under delay, noise, and approval constraints.
+Simulated environments in which agents act and the consequences are measured. There are two drivers, and they differ in when a move takes effect:
+
+| You have | Use | Because |
+|---|---|---|
+| One agent, working through a budget over weeks | `runWorldEpisode` | Each spend takes effect at once, inside the agent's session. |
+| Several actors in one place | `playWorld` | Everyone due at an instant acts on the same state, and the world settles all of their moves together. |
+
+## Several actors in one world
+
+A world is one `WorldModel`: plain functions over a JSON state. This one is complete.
+
+```ts
+import { playWorld, renderWorldReplay, verifyWorldReplay, type WorldModel } from '@tangle-network/agent-eval/world'
+
+interface Well { day: number; water: number; drawn: Record<string, number> }
+
+const well: WorldModel<Well, { take: number }, { water: number; mine: number }> = {
+  id: 'village-well',
+  version: '1',
+  assumptions: ['Rain is uniform between 0 and 6. Fitted to nothing.'],
+  start: () => ({ day: 1, water: 20, drawn: {} }),
+  next: (state) => (state.day > 30 ? null : { at: state.day, actors: ['ann', 'ben', 'cho'] }),
+  view: (state, actor) => ({ water: state.water, mine: state.drawn[actor] ?? 0 }),
+  refuse: (_state, _actor, { take }) => (take > 0 && take <= 5 ? null : 'take 1 to 5'),
+  step(state, { at, actions, draw }) {
+    for (const { actor, action } of actions) {
+      const got = Math.min(state.water, action.take)
+      state.water -= got
+      state.drawn[actor] = (state.drawn[actor] ?? 0) + got
+    }
+    state.water = Math.min(30, state.water + Math.floor(draw('rain', at)() * 7))
+    state.day += 1
+    return state
+  },
+  outcome: (state) => ({ drawn: Object.values(state.drawn).reduce((a, b) => a + b, 0) }),
+}
+
+const greedy = ({ act }) => void act({ take: 5 })
+const replay = await playWorld({ model: well, seed: 1, actors: { ann: greedy, ben: greedy, cho: greedy } })
+await verifyWorldReplay(well, replay)
+const page = await renderWorldReplay(well, replay)
+```
+
+An actor is any function that gets a turn: a script, a person behind a form, or a model through `chatWorldActor`, which gives a chat model tools and one actor's own view. A new domain needs no change here.
+
+What the driver guarantees:
+
+- **Speed decides nothing.** Actors due at one instant see the same frozen state and may run at once. Their actions reach `step` in an order drawn from the seed and the instant, so neither the faster model nor the first name wins a contest.
+- **`accepted` means legal now.** Whether the action won a contest shows in the actor's next view.
+- **Nobody is asked for nothing.** `next` names who may act. An instant with no actors costs no inference, so a world may tick as finely as it needs.
+- **Luck is named.** `draw('rain', 12)` is the same stream however often anyone looked, and two runs on one seed meet the same luck.
+- **A failure is a consequence.** An actor that throws or exceeds `turnTimeoutMs` is recorded in `failed`, and what it had done by then stands. A call after its turn closed is refused. An error in the world's own rules stops the run.
+- **Messages are actions.** The world decides who hears them, so word can be lost, late or overheard.
+- **The evaluator's facts stay with the evaluator.** An actor gets what `view` returns and nothing else. `outcome` reads the full state and is never given to an actor; null in it means not observed.
+
+### Replay, pause and fork
+
+A `WorldReplay` holds the seed, every action in the order it was resolved, and the digest of every state. `verifyWorldReplay` re-derives the run and names the first turn that does not follow. It shows that the record obeys the rules. It does not sample a model again, and it does not prove which model chose an action.
+
+- **Pause:** `until` stops before the first later instant. Pass the replay back as `from` to go on; the result equals an unbroken run when the actors are deterministic.
+- **Fork:** `from: { replay, turn: 12 }` shares the first 12 turns. Give it another actor to change one decision maker, `change` to change the world, or another `seed` to change the luck. The replay lists its forks and carries the shared turns, so it still verifies alone.
+- **Memory:** `turn.past` holds what this actor saw and did before, and is rebuilt after a fork. A model's hidden session is not restored; an actor that keeps other memory must rebuild it from `past`.
+
+`renderWorldReplay` returns one offline page with the drawn state, a slider, who did what, what was refused, the outcome and the assumptions. By default it leaves out what each actor saw and redacts the words in actions and in the drawing's text elements. `private: true` keeps both. `draw` receives the whole state, so do not draw what a reader may not know.
+
+### Compare ways of playing
+
+Make each way an arm of `runArms`, with one task per world seed, and keep the run so far with `ctx.checkpoint(replay)` from `onTurn`. A judge then reads the replay afterwards, and `decidePairedPromotion` compares the arms on the same seeds. See [retained work](retained-work.md) and [`examples/_shared/world-comparison.ts`](../examples/_shared/world-comparison.ts). The seed is the independent unit: a continuous outcome needs 20 of them, and more turns do not make up for fewer seeds.
+
+Two worlds are built this way: a [bathhouse](../examples/world-bathhouse/) that fills by word of mouth, and [three queues](../examples/world-queue/) run by one lead, a manager or peers.
+
+A score inside a world is a fact about that world. Say in `assumptions` what it was fitted to, and check it against measurements it has not seen before reading a decision off it.
+
+## One agent, a budget and a clock
+
+`runWorldEpisode` plays one agent through a multi-day scenario to compare policies under delay, noise, and approval constraints.
 
 A lever takes a daily spend and returns outcomes later. The key sets five things about it:
 
@@ -31,7 +106,7 @@ An episode re-derives from its log: `replayWorld(scenario, seed, worldActions(ep
 
 `worldDecisionCosts()` prices each accepted action by replaying the episode without it and every other action held fixed. `realizedCost` is that difference on the episode's own seed, so it includes luck. `expectedCost` averages it over fresh noise seeds; read that one.
 
-A scenario claims to reward some behavior. Prove it with scripted policies first: `compareWorldPolicies()` runs every policy on every seed and tests each contrast on the per-seed differences.
+A scenario claims to reward some behavior. Prove it with scripted policies first. `compareWorldPolicies()` runs every policy on every seed and tests each contrast on the per-seed differences.
 A contrast is `beyondNoise` when the better policy ended higher on every seed and its mean lead is more than twice the larger of the two policies' standard deviations across seeds.
 
 If the patient policy does not beat the impulsive one beyond noise, the scenario is wrong. Change the scenario; never tune the baseline until it loses.
@@ -54,3 +129,7 @@ const agent = chatWorldAgent({
 const episode = await runWorldEpisode({ scenario: launchQuarterScenario, seed: 1, agent })
 const costs = worldDecisionCosts(launchQuarterScenario, episode)
 ```
+
+### Moving off `compareWorldPolicies`
+
+`beyondNoise` asks for a win on every seed by twice the seed noise. That is a check that a scenario ranks scripted policies as designed, not a test of a difference. To compare agents, make each policy an arm of `runArms` whose `run` calls `runWorldEpisode`, one task per seed, and read `decidePairedPromotion` on `episode.end.value`. A run then keeps its episodes, resumes after a kill and can be judged again without rerunning an agent.

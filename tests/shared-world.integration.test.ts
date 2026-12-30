@@ -1,0 +1,401 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { compareWorldArms } from '../examples/_shared/world-comparison'
+import { rememberingGuest } from '../examples/world-bathhouse/guests'
+import { type BathhouseState, bathhouse, guestNames } from '../examples/world-bathhouse/model'
+import { checkAgainstRealWaits } from '../examples/world-queue/calibrate'
+import { desksOf } from '../examples/world-queue/desks'
+import { type QueueState, queueWorld } from '../examples/world-queue/model'
+import type { ChatRequest } from '../src/analyst/chat-client'
+import { createChatClient } from '../src/analyst/chat-client'
+import {
+  type ChatWorldTurnTranscript,
+  chatWorldActor,
+  type PlayWorldOptions,
+  playWorld,
+  renderWorldReplay,
+  verifyWorldReplay,
+  type WorldActor,
+  type WorldModel,
+  type WorldReplay,
+  type WorldReplayTurn,
+} from '../src/world'
+
+// A synthetic world with one desk and two people who want it. It is idle every
+// third instant, and holds a value only the evaluator may read.
+interface Desk {
+  now: number
+  ends: number
+  holder: string | null
+  taken: Record<string, number>
+  luck: number
+  evaluatorOnly: string
+}
+type Move = { do: 'take' } | { do: 'note'; text: string }
+interface Seen {
+  holder: string | null
+  mine: number
+}
+const MARKER = 'the-key-nobody-may-see'
+
+const desk: WorldModel<Desk, Move, Seen> = {
+  id: 'one-desk',
+  version: '1',
+  assumptions: ['Synthetic: made for this test.'],
+  start: (draw) => ({
+    now: 1,
+    ends: 9,
+    holder: null,
+    taken: {},
+    luck: draw('opening')(),
+    evaluatorOnly: MARKER,
+  }),
+  next: (state) =>
+    state.now > state.ends
+      ? null
+      : { at: state.now, actors: state.now % 3 === 0 ? [] : ['ann', 'ben'] },
+  view: (state, actor) => ({ holder: state.holder, mine: state.taken[actor] ?? 0 }),
+  refuse: (state, actor, action, earlier) =>
+    earlier.length > 0
+      ? 'one move each'
+      : action.do === 'take' && state.holder === actor
+        ? 'you already hold it'
+        : null,
+  step: async (state, { at, actions, draw }) => {
+    await Promise.resolve()
+    state.holder = null
+    for (const { actor, action } of actions) {
+      if (action.do !== 'take' || state.holder) continue
+      state.holder = actor
+      state.taken[actor] = (state.taken[actor] ?? 0) + 1
+    }
+    state.luck = draw('instant', at)()
+    state.now += 1
+    return state
+  },
+  outcome: (state) => ({ taken: Object.keys(state.taken).length, neverMeasured: null }),
+  draw: (state) =>
+    `<svg xmlns="http://www.w3.org/2000/svg"><text>${state.holder ?? 'nobody'} holds it, write to owner@example.com</text><script>top.hacked = 1</script></svg>`,
+}
+
+const after =
+  (ms: number): WorldActor<Move, Seen> =>
+  async ({ act }) => {
+    await new Promise((resolve) => setTimeout(resolve, ms))
+    act({ do: 'take' })
+  }
+const play = (options: Partial<PlayWorldOptions<Desk, Move, Seen>> = {}) =>
+  playWorld({ model: desk, seed: 1, actors: { ann: after(0), ben: after(0) }, ...options })
+const digests = (replay: WorldReplay<any, any>) => replay.turns.map((turn) => turn.stateSha256)
+
+describe('playWorld', () => {
+  it('settles a contest by the seed, never by who answered first', async () => {
+    const slowAnn = await play({ actors: { ann: after(6), ben: after(0) } })
+    const slowBen = await play({ actors: { ben: after(6), ann: after(0) }, maxConcurrency: 1 })
+    expect(slowBen).toEqual(slowAnn)
+
+    const winners = await Promise.all(
+      Array.from({ length: 60 }, async (_, seed) => {
+        const { turns } = await play({ seed, until: 1 })
+        return turns[0]!.actions[0]!.actor
+      }),
+    )
+    const ann = winners.filter((winner) => winner === 'ann').length
+    expect(ann).toBeGreaterThan(15)
+    expect(ann).toBeLessThan(45)
+  })
+
+  it('asks nobody at an idle instant and shows nobody what only the evaluator may see', async () => {
+    const asked: number[] = []
+    const shown: string[] = []
+    const watching: WorldActor<Move, Seen> = ({ at, view, past, act }) => {
+      asked.push(at)
+      shown.push(JSON.stringify([view, past]))
+      expect(() => {
+        ;(view as { holder: string }).holder = 'me'
+      }).toThrow(TypeError)
+      act({ do: 'take' })
+    }
+    const replay = await play({ actors: { ann: watching, ben: watching } })
+    expect(asked).toEqual([1, 1, 2, 2, 4, 4, 5, 5, 7, 7, 8, 8])
+    expect(replay.turns.map(({ at }) => at)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(replay.ended).toBe('finished')
+    expect(replay.outcome).toEqual({ taken: 2, neverMeasured: null })
+    expect(shown.join()).not.toContain(MARKER)
+    expect(JSON.stringify(replay.turns)).not.toContain(MARKER)
+  })
+
+  it('re-derives a stored run and names the turn where an altered one stops following', async () => {
+    const replay = JSON.parse(JSON.stringify(await play()))
+    expect(await verifyWorldReplay(desk, replay)).toEqual({ verified: true })
+
+    const altered = (index: number, change: (turn: WorldReplayTurn<Move>) => object) => ({
+      ...replay,
+      turns: replay.turns.map((turn: WorldReplayTurn<Move>, place: number) =>
+        place === index ? { ...turn, ...change(turn) } : turn,
+      ),
+    })
+    const cases: Array<[number, WorldReplay<Desk, Move>, string]> = [
+      [4, altered(4, () => ({ actions: [] })), 'another state'],
+      [0, altered(0, ({ actions }) => ({ actions: [...actions].reverse() })), 'drawn order'],
+      [2, altered(2, () => ({ actions: [{ actor: 'ann', action: { do: 'take' } }] })), 'not due'],
+      [3, altered(3, () => ({ at: 77 })), 'next instant'],
+      [9, { ...replay, outcome: { taken: 9, neverMeasured: null } }, 'outcome'],
+      [9, { ...replay, ended: 'paused' }, 'finished'],
+      [0, { ...replay, model: { ...replay.model, version: '2' } }, 'another world'],
+    ]
+    for (const [turn, changed, reason] of cases) {
+      expect(await verifyWorldReplay(desk, changed)).toEqual({
+        verified: false,
+        turn,
+        reason: expect.stringContaining(reason),
+      })
+    }
+  })
+
+  it('pauses and resumes to the same run, with each actor given its own past again', async () => {
+    const pasts: Record<string, unknown[]> = { whole: [], resumed: [] }
+    const recording =
+      (into: string): WorldActor<Move, Seen> =>
+      ({ actor, at, past, act }) => {
+        if (at === 8) pasts[into]!.push([actor, past])
+        act({ do: 'take' })
+      }
+    const both = (into: string) => ({ ann: recording(into), ben: recording(into) })
+    const whole = await play({ actors: both('whole') })
+    const paused = await play({ actors: both('resumed'), until: 5 })
+    expect(paused).toMatchObject({ ended: 'paused', turns: { length: 5 } })
+    expect(await verifyWorldReplay(desk, paused)).toEqual({ verified: true })
+    const stored = JSON.parse(JSON.stringify(paused))
+    expect(await play({ actors: both('resumed'), from: { replay: stored } })).toEqual(whole)
+    expect(pasts.resumed).toEqual(pasts.whole)
+    expect(pasts.whole).toHaveLength(2)
+  })
+
+  it('forks where asked: other actors, another world or other luck, each on its own', async () => {
+    const whole = await play()
+    const quiet: WorldActor<Move, Seen> = () => {}
+    const without = await play({ actors: { ann: after(0), ben: quiet }, from: { replay: whole, turn: 4 } })
+    expect(without.turns.slice(0, 4)).toEqual(whole.turns.slice(0, 4))
+    expect(without.turns.slice(4).flatMap(({ actions }) => actions).every(({ actor }) => actor === 'ann')).toBe(true)
+    expect(without.forks).toMatchObject([{ turn: 4, seed: 1 }])
+    expect(without.forks![0]).not.toHaveProperty('state')
+
+    const longer = await play({
+      from: { replay: whole, turn: 4, change: (state) => ({ ...state, ends: 12 }) },
+    })
+    expect(longer.turns).toHaveLength(12)
+    expect(longer.turns.map(({ actions }) => actions).slice(0, 9)).toEqual(
+      whole.turns.map(({ actions }) => actions),
+    )
+    expect(longer.forks![0]!.state).toMatchObject({ ends: 12 })
+
+    const luckier = await play({ seed: 5, from: { replay: longer, turn: 6 } })
+    expect(digests(luckier).slice(0, 6)).toEqual(digests(longer).slice(0, 6))
+    expect(digests(luckier)[6]).not.toBe(digests(longer)[6])
+    expect(luckier.forks).toMatchObject([{ turn: 4, seed: 1 }, { turn: 6, seed: 5 }])
+    for (const fork of [without, longer, luckier]) {
+      expect(await verifyWorldReplay(desk, JSON.parse(JSON.stringify(fork)))).toEqual({ verified: true })
+    }
+    await expect(play({ from: { replay: whole, turn: 10 } })).rejects.toThrow('has 9 turns')
+  })
+
+  it('records an actor that fails or runs out of time and lets the world go on', async () => {
+    let late: Promise<unknown> | undefined
+    const replay = await play({
+      until: 2,
+      turnTimeoutMs: 30,
+      actors: {
+        ann: ({ act }) => {
+          act({ do: 'note', text: 'before it broke' })
+          act({ do: 'take' })
+          throw new Error('ann broke')
+        },
+        ben: ({ at, act, signal }) => {
+          if (at === 2) return
+          late = new Promise((resolve) => {
+            signal.addEventListener('abort', () => setTimeout(() => resolve(act({ do: 'take' }))))
+          })
+          return new Promise(() => {})
+        },
+      },
+    })
+    expect(replay.turns).toHaveLength(2)
+    expect(replay.turns[0]!.actions).toEqual([
+      { actor: 'ann', action: { do: 'note', text: 'before it broke' } },
+    ])
+    expect(replay.turns[0]!.refused).toMatchObject([{ actor: 'ann', reason: 'one move each' }])
+    const failed = [...replay.turns[0]!.failed].sort((a, b) => (a.actor < b.actor ? -1 : 1))
+    expect(failed).toEqual([
+      { actor: 'ann', error: 'ann broke' },
+      { actor: 'ben', error: 'no answer within 30 ms' },
+    ])
+    expect(await late).toEqual({ accepted: false, reason: 'this turn has closed' })
+    expect(await verifyWorldReplay(desk, replay)).toEqual({ verified: true })
+
+    const cancelled = new AbortController()
+    await expect(
+      play({
+        signal: cancelled.signal,
+        onTurn: () => cancelled.abort(new Error('stopped by the owner')),
+      }),
+    ).rejects.toThrow('stopped by the owner')
+    await expect(play({ actors: { ann: after(0) } })).rejects.toThrow("nobody plays 'ben'")
+  })
+
+  it('renders one page that hides views, redacts words and runs no drawing', async () => {
+    const replay = await play({
+      until: 2,
+      actors: {
+        ann: ({ act }) => {
+          act({ do: 'note', text: 'mail me at ann@example.com </script><script>alert(1)</script>' })
+        },
+        ben: after(0),
+      },
+    })
+    const shared = await renderWorldReplay(desk, replay)
+    expect(shared).not.toContain('example.com')
+    expect(shared.match(/<script/g)).toHaveLength(2)
+    expect(shared).toContain('Synthetic: made for this test.')
+    expect(shared).toContain("default-src 'none'")
+    expect(shared).not.toContain('saw {')
+    const own = await renderWorldReplay(desk, replay, { private: true })
+    expect(own).toContain('ann@example.com')
+    expect(own).toContain('saw {')
+    const altered = { ...replay, turns: replay.turns.map((turn) => ({ ...turn, actions: [] })) }
+    await expect(renderWorldReplay(desk, altered)).rejects.toThrow('fails at turn 0')
+  })
+})
+
+it('lets a chat model act only through legal moves, and stops asking once it has moved', async () => {
+  // Synthetic replies, one per model call.
+  const replies = [
+    [['fly', '{}']],
+    [['take', '{"do":']],
+    [['take', '{}'], ['note', '{"text":"too late"}']],
+  ]
+  const requests: ChatRequest[] = []
+  const transcripts: ChatWorldTurnTranscript[] = []
+  const client = createChatClient({
+    transport: 'custom',
+    defaultModel: 'synthetic',
+    chat: async (request) => {
+      requests.push(structuredClone(request))
+      const calls = replies[requests.length - 1] ?? []
+      return {
+        content: calls.length === 0 ? 'I will wait.' : '',
+        toolCalls: calls.map(([name, argumentsJson], index) => ({
+          id: `call-${requests.length}-${index}`,
+          name: name!,
+          argumentsJson: argumentsJson!,
+        })),
+        usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+        model: 'synthetic',
+        servedModel: 'synthetic',
+      } as never
+    },
+  })
+  const tool = (name: string) => ({ name, description: name, inputSchema: { type: 'object' } })
+  const ann = chatWorldActor<Move, Seen>({
+    client,
+    systemPrompt: 'You are Ann.',
+    tools: [tool('take'), tool('note')],
+    prompt: ({ view, past }) => `Held by ${view.holder}. You have had ${past.length} turns.`,
+    toAction: (name, input) => ({ ...(input as object), do: name }) as Move,
+    oneActionPerTurn: true,
+    onTranscript: (transcript) => void transcripts.push(transcript),
+  })
+  const replay = await play({ actors: { ann, ben: () => {} }, until: 2 })
+  expect(replay.turns.map(({ actions }) => actions)).toEqual([
+    [{ actor: 'ann', action: { do: 'take' } }],
+    [],
+  ])
+  expect(transcripts.map(({ at, ended, responses }) => [at, ended, responses.length])).toEqual([
+    [1, 'acted', 3],
+    [2, 'answered', 1],
+  ])
+  const told = transcripts[0]!.messages.filter(({ role }) => role === 'tool').map(({ content }) => content)
+  expect(told).toEqual([
+    expect.stringContaining("no tool 'fly'"),
+    expect.stringContaining('not JSON'),
+    '{"accepted":true}',
+    expect.stringContaining('already acted'),
+  ])
+  expect(requests[3]!.messages.at(-1)!.content).toBe('Held by ann. You have had 1 turns.')
+})
+
+describe('worlds built on it', () => {
+  it('fills a bathhouse only by word of mouth that can be traced back', async () => {
+    const model = bathhouse({ guests: 12, days: 8 })
+    const actors = Object.fromEntries(guestNames(12).map((name) => [name, rememberingGuest]))
+    let last: BathhouseState | undefined
+    let invitedFrom = 0
+    for (const seed of [1, 2, 3]) {
+      let opening: BathhouseState | undefined
+      const replay = await playWorld({
+        model,
+        seed,
+        actors,
+        onTurn: ({ state }) => {
+          opening ??= state
+          last = state
+          for (const [pool, { places }] of Object.entries(state.pools)) {
+            const bathers = Object.values(state.guests).filter(({ where }) => where === pool)
+            expect(bathers.length).toBeLessThanOrEqual(places)
+          }
+        },
+      })
+      expect(await verifyWorldReplay(model, JSON.parse(JSON.stringify(replay)))).toEqual({ verified: true })
+      const seen = new Set<string>()
+      for (const { guest, day, invitedBy } of last!.record.evenings) {
+        if (!seen.has(guest) && !opening!.guests[guest]!.heard) {
+          // Nobody who had not heard arrives without a letter, sent earlier by an earlier visitor.
+          expect(invitedBy).toMatchObject({ to: guest })
+          expect(invitedBy!.arrivesOn).toBeLessThanOrEqual(day)
+          expect(invitedBy!.remembers).toBeLessThan(invitedBy!.sentOn)
+          expect(seen.has(invitedBy!.from)).toBe(true)
+          invitedFrom += 1
+        }
+        seen.add(guest)
+      }
+    }
+    expect(invitedFrom).toBeGreaterThan(3)
+  })
+
+  it('compares organizations on the same days, judged from the replays, and refuses a verdict on three', async () => {
+    const runDir = mkdtempSync(join(tmpdir(), 'shared-world-'))
+    onTestFinished(() => rmSync(runDir, { recursive: true, force: true }))
+    const solo = queueWorld({ organization: 'solo' })
+    const peers = queueWorld({ organization: 'peers' })
+    const { arms, decisions, unscored } = await compareWorldArms<QueueState>({
+      runDir,
+      seeds: [1, 2, 3],
+      baseline: 'solo',
+      models: [solo, peers],
+      measure: { name: 'minutesSaved', of: ({ meanMinutes }) => -meanMinutes! },
+      arms: {
+        solo: { ref: 'solo@1', play: (options) => playWorld({ ...options, model: solo, actors: desksOf.solo }) },
+        peers: { ref: 'peers@1', play: (options) => playWorld({ ...options, model: peers, actors: desksOf.peers }) },
+      },
+    })
+    expect(unscored).toEqual([])
+    expect(arms.map(({ arm, played, outcome }) => [arm, played, outcome.messages! > 0])).toEqual([
+      ['solo', 3, false],
+      ['peers', 3, true],
+    ])
+    expect(decisions).toMatchObject([{ arm: 'peers', n: 3, verdict: 'not enough seeds: 3 of 20' }])
+    expect(existsSync(join(runDir, 'arms.json'))).toBe(true)
+  })
+
+  it('reports how far the queue model misses waits it was not fitted to', async () => {
+    const { rows, missed, fit, verdict } = await checkAgainstRealWaits()
+    expect(fit.jobs).toBeGreaterThan(100)
+    const [, , observed, predicted] = rows
+    expect(missed).toBe(
+      Math.abs(predicted!.waits.p95 - observed!.waits.p95) > 0.5 * observed!.waits.p95,
+    )
+    expect(verdict).toContain(missed ? 'misses' : 'within')
+  })
+})
