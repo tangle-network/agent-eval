@@ -14,7 +14,6 @@ import {
 } from '@tangle-network/agent-core/telemetry'
 import type { RunTokenUsage } from '../run-record'
 
-export type ExtractedUsage = RunTokenUsage
 export type SseUsageMode = 'cumulative' | 'delta'
 
 export interface ExtractUsageFromSseOptions {
@@ -74,7 +73,7 @@ function nestedNumber(
  * body. Accepts a top-level `usage` object (the common case) or a body that IS
  * the usage object. Returns null only when none of those categories is present.
  */
-export function extractUsage(body: unknown): ExtractedUsage | null {
+export function extractUsage(body: unknown): RunTokenUsage | null {
   if (!body || typeof body !== 'object') return null
   const obj = body as Record<string, unknown>
   const usage = tokenUsageSource(obj)
@@ -107,7 +106,7 @@ export function extractUsage(body: unknown): ExtractedUsage | null {
     cacheWrite === undefined
   )
     return null
-  const result: ExtractedUsage = {
+  const result: RunTokenUsage = {
     input: (input ?? 0) + (inputOther ?? 0),
     output:
       (output ?? (inclusiveReasoning !== undefined ? inclusiveReasoning : 0)) +
@@ -127,7 +126,7 @@ export function extractUsage(body: unknown): ExtractedUsage | null {
 export function extractUsageFromSse(
   text: string,
   options: ExtractUsageFromSseOptions = {},
-): ExtractedUsage | null {
+): RunTokenUsage | null {
   const mode = options.mode ?? 'cumulative'
   let input = 0
   let output = 0

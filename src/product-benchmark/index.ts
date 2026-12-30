@@ -67,8 +67,6 @@ export interface AgentProfileRuntimeReceipt {
   readonly reasoningEffort?: string
 }
 
-export type RuntimeResolution = AgentProfileRuntimeReceipt
-
 export interface ProductBenchmarkRecord {
   readonly schemaVersion: 1
   readonly projectId: string
@@ -82,8 +80,8 @@ export interface ProductBenchmarkRecord {
     readonly id: string
     readonly hash: string
     readonly path: string
-    readonly declared: RuntimeResolution
-    readonly resolved: RuntimeResolution
+    readonly declared: AgentProfileRuntimeReceipt
+    readonly resolved: AgentProfileRuntimeReceipt
   }
   readonly model: {
     readonly provider: string
@@ -242,7 +240,7 @@ function expectDimensions(value: unknown, path: string): Record<string, number> 
   return out
 }
 
-function expectRuntimeResolution(value: unknown, path: string): RuntimeResolution {
+function expectRuntimeResolution(value: unknown, path: string): AgentProfileRuntimeReceipt {
   const obj = expectObject(value, path)
   return {
     model: expectString(obj.model, `${path}.model`),

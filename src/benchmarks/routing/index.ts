@@ -16,10 +16,9 @@ import { deterministicSplit } from '../types'
 import { ROUTING_DATASET, type RoutingItem } from './dataset'
 
 export type { RoutingItem }
-export type RoutingPayload = RoutingItem
-export type RoutingDatasetItem = BenchmarkDatasetItem<RoutingPayload>
+export type RoutingDatasetItem = BenchmarkDatasetItem<RoutingItem>
 
-class RoutingAdapter implements BenchmarkAdapter<RoutingDatasetItem, RoutingPayload> {
+class RoutingAdapter implements BenchmarkAdapter<RoutingDatasetItem, RoutingItem> {
   readonly id = 'first-party/routing'
   readonly family = 'first-party'
   readonly taskKind = 'routing'

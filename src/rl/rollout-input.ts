@@ -61,7 +61,7 @@ export interface RolloutLineContext
 export interface LineContextRequirement {
   /** Exporter label, e.g. `'DPO export'`. */
   exporter: string
-  /** The context type the caller must pass, e.g. `'DpoLineContext'`. */
+  /** The context type the caller must pass, e.g. `'RolloutLineContext'`. */
   contextType: string
   /** Why this exporter cannot see the gate without lines. One sentence. */
   because: string

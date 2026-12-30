@@ -20,6 +20,7 @@ import {
   BackendIntegrityError,
   summarizeAgentReceiptIntegrity,
 } from '../integrity/backend-integrity'
+import type { RunTokenUsage } from '../run-record'
 import { checkReportedProblems } from './agent-problems'
 import {
   cachedCellReceiptProblem,
@@ -47,7 +48,6 @@ import type {
   CampaignArtifactWriter,
   CampaignCellResult,
   CampaignCostMeter,
-  CampaignTokenUsage,
   DispatchContext,
   JudgeScore,
   Scenario,
@@ -437,7 +437,7 @@ function measureAgentUsage<TScenario extends Scenario, TArtifact>(
   costTags: Record<string, string>,
 ) {
   const agentCost = args.costLedger.summary({ channel: 'agent', tags: costTags })
-  const tokenUsage: CampaignTokenUsage = {
+  const tokenUsage: RunTokenUsage = {
     input: agentCost.inputTokens,
     output: agentCost.outputTokens,
     ...(agentCost.usageComplete ? {} : { tokensKnown: false as const }),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RunRecord } from '../run-record'
-import type { VerifiableRewardSource } from './verifiable-reward'
+import type { VerificationStrategySource } from '../verification-strategy'
 import {
   extractVerifiableRewardsFromRecords,
   filterDeterministicallyRewarded,
@@ -178,7 +178,7 @@ describe('open strategy family — reward sources beyond the answer key', () => 
   })
 
   it('every family member is assignable as a reward source; the answer-key literals still compile', () => {
-    const closedEra: VerifiableRewardSource[] = [
+    const closedEra: VerificationStrategySource[] = [
       'compile',
       'test',
       'schema',
@@ -186,7 +186,7 @@ describe('open strategy family — reward sources beyond the answer key', () => 
       'judge',
       'composite',
     ]
-    const openEra: VerifiableRewardSource[] = [
+    const openEra: VerificationStrategySource[] = [
       'proof-kernel',
       'invariant',
       'replication',

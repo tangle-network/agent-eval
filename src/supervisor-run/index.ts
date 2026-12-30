@@ -113,7 +113,6 @@ export {
   type TerminalFailure,
   type Unavailable,
   unavailable,
-  type WallDistribution,
   type WorkerLogSource,
   type WorkerNativeSession,
   type WorkerPlacement,

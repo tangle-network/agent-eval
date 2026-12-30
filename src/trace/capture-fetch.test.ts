@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import type { RunTokenUsage } from '../run-record'
 import { captureFetchToRawSink } from './capture-fetch'
-import type { ExtractedUsage } from './extract-usage'
 import { InMemoryRawProviderSink } from './raw-provider-sink'
 
 const CTX = {
@@ -20,7 +20,7 @@ function jsonFetch(body: unknown, init?: { sse?: boolean }): typeof fetch {
 describe('captureFetchToRawSink onUsage wiring', () => {
   it('emits parsed usage from a JSON chat-completions response', async () => {
     const sink = new InMemoryRawProviderSink()
-    const seen: ExtractedUsage[] = []
+    const seen: RunTokenUsage[] = []
     const wrapped = captureFetchToRawSink(
       jsonFetch({ usage: { prompt_tokens: 11, completion_tokens: 4 } }),
       sink,
@@ -38,7 +38,7 @@ describe('captureFetchToRawSink onUsage wiring', () => {
 
   it('supports providers that emit SSE usage as deltas', async () => {
     const sink = new InMemoryRawProviderSink()
-    const seen: ExtractedUsage[] = []
+    const seen: RunTokenUsage[] = []
     const sse = [
       'data: {"usage":{"input_tokens":2,"output_tokens":1}}',
       '',

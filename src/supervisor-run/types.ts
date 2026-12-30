@@ -419,13 +419,6 @@ export interface PerWorkerRow {
   readonly workspaceCaptures: readonly RolloutWorkspaceCapture[] | null
 }
 
-/**
- * `SeriesDistribution` (from `../statistics`) over per-worker wall
- * milliseconds. The fold itself is `summarizeNumberSeries`, exported for any
- * series — fleet wall medians, tokens-per-claim spreads — not only wall.
- */
-export type WallDistribution = SeriesDistribution
-
 /** One spend measurement and the number of source records behind it. */
 export interface SpendMeasurement {
   readonly usd: Measured<number>
@@ -506,7 +499,7 @@ export interface EconomicsMetrics {
   /** The record `totalUsd` was read from, or why there is none. */
   readonly totalUsdSource: string
   readonly costPerAcceptedPatchUsd: Measured<number>
-  readonly workerWallMsDistribution: Measured<WallDistribution>
+  readonly workerWallMsDistribution: Measured<SeriesDistribution>
   readonly perWorker: Measured<readonly PerWorkerRow[]>
 }
 
