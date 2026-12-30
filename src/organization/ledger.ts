@@ -475,9 +475,7 @@ class ToolBook {
 function argumentOf(call: TraceAnalystSpan, name: string): unknown {
   const args = spanArguments(call)
   if (!args.known || typeof args.value !== 'object' || args.value === null) return undefined
-  return Object.hasOwn(args.value, name)
-    ? (args.value as Record<string, unknown>)[name]
-    : undefined
+  return Object.hasOwn(args.value, name) ? (args.value as Record<string, unknown>)[name] : undefined
 }
 
 const atLeast = (count: number, doubt: string | null): Measured<number> =>

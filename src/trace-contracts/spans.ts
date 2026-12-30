@@ -363,8 +363,7 @@ const parseStructure = (value: unknown): unknown =>
   typeof value === 'string' && /^\s*[[{]/u.test(value) ? parseJsonString(value) : value
 
 /** Whether a text begins as a structure does. One that could be parsed is no text any more. */
-const isCutStructure = (text: string): boolean =>
-  /^\s*(?:\{\s*["']|\[\s*[[{])/u.test(text)
+const isCutStructure = (text: string): boolean => /^\s*(?:\{\s*["']|\[\s*[[{])/u.test(text)
 
 function parseJsonString(value: unknown): unknown {
   if (typeof value !== 'string') return value
