@@ -1,0 +1,163 @@
+/**
+ * The write half of retained work: what `ctx.checkpoint` stores while an attempt runs, and what
+ * that attempt had spent when it stored it. `checkpoints.ts` reads it back.
+ */
+
+import { join } from 'node:path'
+import type { CostLedgerHandle } from '../cost-ledger'
+import { ValidationError } from '../errors'
+import { canonicalString, hashCanonical, jsonDocument } from '../ledger-core/canonical'
+import { optimizationTokenUsageFromSummary } from './optimization-cost'
+import type { CampaignStorage } from './storage'
+import type { CampaignCheckpoint, CheckpointNote, CheckpointSpend, DispatchContext } from './types'
+
+/** Rows of one attempt's checkpoints, in the order they were acknowledged. */
+export const CHECKPOINT_ROWS = 'checkpoints.jsonl'
+/** Label a reader gives the artifact the dispatch returned. */
+export const RETURNED_LABEL = 'returned'
+
+export function unknownSpend(unknown: string): CheckpointSpend {
+  return { tokens: null, usd: null, source: null, unknown }
+}
+
+/**
+ * What the calls under `tags` have spent. Settled receipts answer when at least one exists, none
+ * is pending and every one reports its usage; otherwise the executor's own meter does, and
+ * without one the spend is unknown with the reason. No receipt at all is unknown, not zero.
+ */
+export function attemptSpend(
+  ledger: CostLedgerHandle,
+  tags: Record<string, string>,
+  meter?: CheckpointNote['meter'],
+): CheckpointSpend {
+  const filter = { channel: 'agent' as const, tags }
+  const summary = ledger.summary(filter)
+  const receipts = ledger.list(filter)
+  const usage =
+    receipts.length > 0 && summary.pendingCalls === 0
+      ? optimizationTokenUsageFromSummary(summary, receipts)
+      : undefined
+  if (usage) {
+    const usd = summary.costProvenance.usd
+    return {
+      tokens: usage.totalTokens,
+      usd,
+      source: 'receipts',
+      ...(usd === null ? { unknown: summary.incompleteReasons.join('; ') } : {}),
+    }
+  }
+  const missing =
+    summary.pendingCalls > 0
+      ? `${summary.pendingCalls} paid call(s) had not settled`
+      : receipts.length === 0
+        ? 'no paid call had settled a receipt'
+        : summary.incompleteReasons.join('; ')
+  if (!meter) return unknownSpend(missing)
+  const absent = (['tokens', 'usd'] as const).filter((axis) => meter[axis] === undefined)
+  return {
+    tokens: meter.tokens ?? null,
+    usd: meter.usd ?? null,
+    source: 'executor',
+    meter: meter.source,
+    ...(absent.length > 0
+      ? { unknown: `${missing}, and the executor's meter reported no ${absent.join(' or ')}` }
+      : {}),
+  }
+}
+
+/** The checkpoints of one attempt. Every write is complete before `checkpoint` resolves. */
+export function openCheckpoints(input: {
+  storage: CampaignStorage
+  attemptDir: string
+  cellId: string
+  ledger: CostLedgerHandle
+  tags: Record<string, string>
+  signal: AbortSignal
+}): {
+  startedMs: number
+  taken: CampaignCheckpoint[]
+  checkpoint: NonNullable<DispatchContext['checkpoint']>
+  close(): void
+} {
+  const { storage, attemptDir, cellId } = input
+  const startedMs = Date.now()
+  const taken: CampaignCheckpoint[] = []
+  let rowBytes = 0
+  let closed = false
+  return {
+    startedMs,
+    taken,
+    close() {
+      closed = true
+    },
+    async checkpoint(artifact, note = {}) {
+      if (closed || input.signal.aborted) {
+        throw new ValidationError(
+          `checkpoint: the dispatch of cell '${cellId}' has ended, so its retained work is final`,
+        )
+      }
+      assertNote(note)
+      const elapsedMs = Date.now() - startedMs
+      const document = checkpointDocument(artifact)
+      const seq = taken.length + 1
+      const path = `checkpoints/${seq}.json`
+      const row: CampaignCheckpoint = {
+        seq,
+        sha256: hashCanonical(document),
+        path,
+        elapsedMs,
+        spend: attemptSpend(input.ledger, input.tags, note.meter),
+        submitted: note.submitted ?? true,
+        ...(note.label === undefined ? {} : { label: note.label }),
+        ...(note.member === undefined ? {} : { member: note.member }),
+      }
+      // The bytes land before the row that names them, and the row before the acknowledgement,
+      // so a killed process leaves every acknowledged version readable and no row without bytes.
+      storage.ensureDir(join(attemptDir, 'checkpoints'))
+      storage.write(join(attemptDir, path), canonicalString(document))
+      const next = storage.append(
+        join(attemptDir, CHECKPOINT_ROWS),
+        `${JSON.stringify(row)}\n`,
+        rowBytes,
+      )
+      if (next === undefined) {
+        throw new ValidationError(
+          `checkpoint: ${CHECKPOINT_ROWS} of cell '${cellId}' changed under its attempt; nothing was acknowledged`,
+        )
+      }
+      rowBytes = next
+      taken.push(row)
+      return { seq, sha256: row.sha256 }
+    },
+  }
+}
+
+function checkpointDocument(artifact: unknown): unknown {
+  try {
+    const document = jsonDocument(artifact)
+    canonicalString(document)
+    return document
+  } catch (cause) {
+    throw new ValidationError(
+      `checkpoint: retained work must be JSON or text; write files through ctx.artifacts under a fresh name and checkpoint a reference to them (${(cause as Error).message})`,
+      { cause },
+    )
+  }
+}
+
+function assertNote(note: CheckpointNote): void {
+  if (note.label === RETURNED_LABEL) {
+    throw new ValidationError(`checkpoint: the label '${RETURNED_LABEL}' names the returned work`)
+  }
+  const { meter } = note
+  if (meter === undefined) return
+  if (typeof meter.source !== 'string' || !meter.source.trim()) {
+    throw new ValidationError('checkpoint: meter.source must name the executor that reported it')
+  }
+  for (const axis of ['tokens', 'usd'] as const) {
+    const value = meter[axis]
+    if (value !== undefined && !(Number.isFinite(value) && value >= 0)) {
+      throw new ValidationError(`checkpoint: meter.${axis} must be a non-negative number`)
+    }
+  }
+}

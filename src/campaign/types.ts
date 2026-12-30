@@ -70,8 +70,6 @@ export interface DispatchContext {
   cost: CampaignCostMeter
   /** Populated when this run is part of a multi-cycle improvement loop. */
   cycleId?: string
-  /** Populated when the substrate resumed from a prior cache hit. */
-  resumedFrom?: string
   /**
    * Opaque placement key supplied by `RunCampaignOptions.cellPlacement`.
    * The substrate forwards it through unchanged; placement-aware Dispatch
@@ -103,6 +101,57 @@ export interface DispatchContext {
    * builds by hand.
    */
   observeAgentReport?: (report: AgentReport) => void
+  /**
+   * Retain the exact work so far: JSON or text, with files written through `artifacts` under a
+   * fresh name and referred to. It is durable once this resolves, whatever ends the attempt, and
+   * nothing about its quality comes back. Refused once the dispatch has settled, timed out or
+   * been cancelled. Absent on contexts a caller builds by hand.
+   */
+  checkpoint?: (
+    artifact: unknown,
+    note?: CheckpointNote,
+  ) => Promise<Pick<CampaignCheckpoint, 'seq' | 'sha256'>>
+}
+
+/** What a dispatch may say about work it retains. */
+export interface CheckpointNote {
+  label?: string
+  /** The team member that made it. */
+  member?: string
+  /** False retains the work without offering it as the arm's answer. Default true. */
+  submitted?: boolean
+  /** The executor's own cumulative reading since the attempt began, for spend no settled receipt
+   *  covers yet. `source` names the executor. */
+  meter?: { tokens?: number; usd?: number; source: string }
+}
+
+/** What an attempt had spent at one moment. A value nothing measured is null, never zero. */
+export interface CheckpointSpend {
+  /** Every token class: input, cache reads and writes, and output. */
+  tokens: number | null
+  usd: number | null
+  source: 'receipts' | 'executor' | null
+  /** The executor's meter that reported the values, when `source` is `executor`. */
+  meter?: string
+  /** Why a value is null. */
+  unknown?: string
+}
+
+/** One version of an attempt's work, retained as its author made it and never scored for it. */
+export interface CampaignCheckpoint {
+  /** Position in the attempt, from 1. */
+  seq: number
+  /** SHA-256 of the stored canonical JSON bytes. */
+  sha256: `sha256:${string}`
+  /** Where the bytes are, relative to the attempt directory. */
+  path: string
+  /** Time since the dispatch started. */
+  elapsedMs: number
+  spend: CheckpointSpend
+  /** The arm offers this as its work. False: retained only. */
+  submitted: boolean
+  label?: string
+  member?: string
 }
 
 /** The harness a runtime reports it ran: `{harness, harnessVersion}`, as agent-interface's
@@ -740,6 +789,12 @@ export interface CampaignCellResult<TArtifact> {
    *  Missing when the first attempt produced this result. Each earlier
    *  attempt keeps its own artifacts, trace, result, and failure receipt. */
   retryAttempts?: number
+  /** What the producing attempt alone spent, present when earlier attempts are
+   *  included in `costUsd` and `tokenUsage`. */
+  attemptSpend?: CheckpointSpend
+  /** The versions the producing attempt retained through `ctx.checkpoint`, on
+   *  failed cells too. Absent when it retained none. */
+  checkpoints?: CampaignCheckpoint[]
   /**
    * What the agent reported about its own run: its status, and the problems it reported through
    * `ctx.reportProblem`, each with the verdict of the campaign's `problemCheckers` when one
