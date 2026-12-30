@@ -22,6 +22,10 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 - `describeArtifact` can return `ComponentEvidence`, and GEPA then revises each component from its own part of the run.
 
+**Supervisor runs**
+
+- Supervisor reports take a settled Runtime run's tokens and prices from the account Runtime wrote in `result.json`, so every nested worker shows its own use. The run's total is stated only when every part is priced and the root metered its own turns; otherwise it says what is missing. If you build `SupervisorRunSources` yourself, put the settled price in `result.json` as `spentTotal`: `result.spentUsd` in the state document is no longer read.
+
 ## [4.0.0] — 2026-12-26
 
 Older Claude Code scores can't be compared with new ones: a `claude -p` run that reports an error now counts as failed, even with exit code 0.

@@ -127,8 +127,8 @@ export interface HeldOutTextGuardOptions {
   maxDocuments?: number
 }
 
-const WORD_SEGMENTER = new Intl.Segmenter('und', { granularity: 'word' })
-const GRAPHEME_SEGMENTER = new Intl.Segmenter('und', { granularity: 'grapheme' })
+const WORD_SEGMENTER = /* @__PURE__ */ new Intl.Segmenter('und', { granularity: 'word' })
+const GRAPHEME_SEGMENTER = /* @__PURE__ */ new Intl.Segmenter('und', { granularity: 'grapheme' })
 
 /** Invisible format characters (soft hyphen, zero-width space, word joiner, ...): a copy may carry them or drop them. */
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
