@@ -24,7 +24,6 @@ export type {
 } from '../completion-verifier'
 export type { CanaryLeak } from '../contamination-guard'
 export type {
-  DeployGateLayerInput,
   DeployGateStageInput,
   DeployRunner,
   DeployRunResult,

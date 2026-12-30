@@ -76,7 +76,6 @@ export type {
   SpanHandle,
   TraceEmitterOptions,
 } from '../trace/emitter'
-export type { ExtractedUsage } from '../trace/extract-usage'
 export type { RunIntegrityReport } from '../trace/integrity'
 export type { OtlpExport } from '../trace/otel'
 export type { OtlpFlatLine } from '../trace/otlp-flat'
