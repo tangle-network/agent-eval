@@ -38,22 +38,44 @@ it('replays masked artifacts and joins only matched, decisive, independently sup
       const bytes = patch(gray)
       if (i !== 3) writeFileSync(png, bytes)
       const sha256 = createHash('sha256').update(bytes).digest('hex')
-      return { id: `private-${i}`, png, sha256: i === 4 ? '0'.repeat(64) : sha256,
-        ...(i === 0 && { costUsd: 0, source: 'private-source' }) }
+      return {
+        id: `private-${i}`,
+        png,
+        sha256: i === 4 ? '0'.repeat(64) : sha256,
+        ...(i === 0 && { costUsd: 0, source: 'private-source' }),
+      }
     })
-    const manifest = { seed: 'sealed', scenarios, pairs: [[0,1],[1,2],[0,2],[0,3],[0,4]].map(
-      row => row.map(i => scenarios[i]!.id)) }
+    const manifest = {
+      seed: 'sealed',
+      scenarios,
+      pairs: [
+        [0, 1],
+        [1, 2],
+        [0, 2],
+        [0, 3],
+        [0, 4],
+      ].map((row) => row.map((i) => scenarios[i]!.id)),
+    }
     const input = save('manifest.json', manifest)
     function run(out: string, ...votes: string[]) {
-      return spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'blind-pairs', input,
-        join(root, out), ...votes], { encoding: 'utf8' })
+      return spawnSync(
+        process.execPath,
+        ['--import', 'tsx', 'src/cli.ts', 'blind-pairs', input, join(root, out), ...votes],
+        { encoding: 'utf8' },
+      )
     }
     const read = (name: string) => JSON.parse(readFileSync(join(root, name), 'utf8'))
     const first = run('first')
     expect(first.status, first.stderr || first.stdout).toBe(0)
     const report = read('first/evidence.json')
     expect(report.calibration).toBeNull()
-    expect(report.artifacts.map((a: any) => a.problem)).toEqual([null,null,null,'unreadable','digest mismatch'])
+    expect(report.artifacts.map((a: any) => a.problem)).toEqual([
+      null,
+      null,
+      null,
+      'unreadable',
+      'digest mismatch',
+    ])
     expect(report.artifacts[0].costUsd).toBe(0)
     expect(report.artifacts[1]).toMatchObject({ costUsd: null, source: null })
     expect(report.pairs.filter((p: any) => !p.ready)).toHaveLength(2)
@@ -61,7 +83,7 @@ it('replays masked artifacts and joins only matched, decisive, independently sup
     expect(sheet).toHaveLength(3)
     expect(run('again').status).toBe(0)
     const files = readdirSync(join(root, 'first/review'))
-    expect(files).toHaveLength(7)
+    expect(files).toHaveLength(8)
     for (const file of files) {
       const bytes = readFileSync(join(root, 'first/review', file))
       expect(bytes.toString('latin1')).not.toMatch(/secret|private|sealed/)
@@ -69,16 +91,23 @@ it('replays masked artifacts and joins only matched, decisive, independently sup
     }
     expect(readFileSync(scenarios[0]!.png)).toEqual(patch(0))
     // Test controls only. An automated response cannot stand in for a missing human.
-    const votes = (kind: string, picks: string[]) => save(kind, { kind, reader: kind,
-      votes: picks.map((pick,i) => ({ ballot: sheet[i].ballot, pick })) })
-    const judge = votes('judge', ['A','B','A'])
+    const votes = (kind: string, picks: string[]) =>
+      save(kind, {
+        kind,
+        reader: kind,
+        votes: picks.map((pick, i) => ({ ballot: sheet[i].ballot, pick })),
+      })
+    const judge = votes('judge', ['A', 'B', 'A'])
     expect(run('alone', judge).status).toBe(0)
     expect(read('alone/evidence.json')).toMatchObject({ human: null, calibration: null })
-    const human = votes('human', ['A','A','tie'])
+    const human = votes('human', ['A', 'A', 'tie'])
     expect(run('both', human, judge).status).toBe(0)
     expect(read('both/evidence.json').calibration).toMatchObject({ n: 2, mae: 0.5 })
     expect(run('first').status).not.toBe(0)
     expect(run('bad', judge, judge).status).not.toBe(0)
+    writeFileSync(scenarios[1]!.png, patch(20))
+    expect(run('changed', human).stderr).toContain('unavailable')
+    writeFileSync(scenarios[1]!.png, patch(80))
     save('manifest.json', { ...manifest, seed: 'another' })
     expect(run('stale', human).status).not.toBe(0)
   } finally {

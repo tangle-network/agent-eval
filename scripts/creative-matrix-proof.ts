@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { retainedPicture } from '../src/retained-picture'
 import { CostLedger, type CostReceiptInput } from '../src/cost-ledger'
 import { runCampaign } from '../src/campaign/run-campaign'
 import { measureCampaignCost } from '../src/campaign/cost-breakdown'
@@ -25,6 +26,11 @@ interface ProofManifest {
   receiptSource?: string
   sandbox?: { seconds: number; cpu: number; memoryGB: number; diskGB: number }
 }
+function picture(scenario: RetainedScenario) {
+  const bytes = retainedPicture(scenario)
+  if (!bytes) throw new Error(`PNG digest mismatch: ${scenario.id}`)
+  return bytes
+}
 const [manifestPath, outputPath, python] = process.argv.slice(2)
 if (!manifestPath || !outputPath || !python) throw new Error('Expected manifest.json output-dir python')
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as ProofManifest
@@ -34,8 +40,7 @@ mkdirSync(root, { recursive: true })
 const ledger = new CostLedger()
 const objectives = [...new Set(manifest.scenarios.flatMap((s) => Object.keys(s.objectives)))]
 for (const scenario of manifest.scenarios) {
-  const bytes = readFileSync(scenario.png)
-  if (createHash('sha256').update(bytes).digest('hex') !== scenario.sha256) throw new Error(`PNG digest mismatch: ${scenario.id}`)
+  picture(scenario)
   if (!scenario.source || objectives.some((key) => !Number.isFinite(scenario.objectives[key]))) throw new Error(`Missing source/objective: ${scenario.id}`)
 }
 const evaluator = createExternalTextEvaluator({
@@ -61,7 +66,7 @@ const evaluator = createExternalTextEvaluator({
   maxCandidateChars: 1_000, maxEvidenceChars: 8_000_000,
   describeArtifact: (artifact: RetainedScenario) => ({
     source: artifact.source, sha256: artifact.sha256,
-    image: { type: 'image', mimeType: 'image/png', data: readFileSync(artifact.png).toString('base64') },
+    image: { type: 'image', mimeType: 'image/png', data: picture(artifact).toString('base64') },
   }),
 })
 const responses = []
