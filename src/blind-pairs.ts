@@ -383,6 +383,20 @@ export function runBlindPairs([input, out, ...files]: string[]) {
       `works without a family: ${undeclared}, counted as one observation. Add each work's family to the manifest: the ballot and its votes stay valid.`,
     )
   }
+  const met = new Map<string, Set<string>>()
+  const contentOf = (id: string) => works.get(id)!.shown!.sha256
+  for (const { A, B } of available) {
+    const [one, two] = [contentOf(A), contentOf(B)]
+    met.set(one, (met.get(one) ?? new Set<string>()).add(two))
+    met.set(two, (met.get(two) ?? new Set<string>()).add(one))
+  }
+  const partners = [...met.values()].map(({ size }) => size)
+  const [least, most] = [Math.min(...partners), Math.max(...partners)]
+  if (least < most) {
+    console.log(
+      `not fully blind: some works meet ${most} others and some only ${least}. A reader can recognise a work that returns. If those come from one source, such as the baseline of a run with several arms, the reader knows its side.`,
+    )
+  }
   console.log(describe(readings, agreement) || `No votes yet. Open ${page} to vote.`)
   return 0
 }
@@ -499,13 +513,18 @@ function refuseJudge({ kind, reader }: BallotVotes) {
 }
 
 /**
- * A manifest from a `runArms` run: for every task and repetition, the work each arm submitted last
- * against the baseline's. An arm that failed or left nothing to show keeps its pair, with the
+ * A manifest from a `runArms` run: for every task and repetition, the work one arm submitted last
+ * against the baseline's, so every work is in one pair. An arm that failed or left nothing to show keeps its pair, with the
  * reason, so a preference is never read from the attempts that happened to succeed. The manifest
  * gets a new random seed; keep the file, since reading the votes needs the same one.
  */
 export function ballotFromRun(input: {
   runDir: string
+  /** The arm to compare with the baseline. A run with only one needs no name here. Name several and
+   *  the ballot is not fully blind: the baseline's work returns with each arm and every other work
+   *  is in one pair, so a reader can recognise it and know its side. The same reader learns the
+   *  same from the ballots of two arms. */
+  arm?: string | readonly string[]
   /** What readers are asked, for the whole run or for each task. */
   question: string | ((taskId: string) => string)
   /** A new folder. It names the arms, so keep it from readers. */
@@ -517,15 +536,28 @@ export function ballotFromRun(input: {
   label?: string
   repeat?: number
 }): { manifestPath: string; unavailable: Array<{ cellId: string; reason: string }> } {
-  const { runDir, question, view, label, repeat } = input
+  const { runDir, arm: named, question, view, label, repeat } = input
   const roster = readArmRoster({ runDir })
   if (!roster) throw new ValidationError(`ballotFromRun: ${runDir} holds no runArms plan`)
+  const others = Object.keys(roster.arms).filter((arm) => arm !== roster.baseline)
+  const compared = typeof named === 'string' ? [named] : (named ?? others)
+  if (!named && others.length > 1) {
+    throw new ValidationError(
+      `ballotFromRun: name the arm to compare with '${roster.baseline}', one of ${others.join(', ')}. A ballot of several shows readers which work is the baseline's`,
+    )
+  }
+  if (!compared.length || compared.some((arm) => !others.includes(arm))) {
+    throw new ValidationError(
+      `ballotFromRun: '${compared.join(', ')}' is not among the arms to compare with '${roster.baseline}': ${others.join(', ')}`,
+    )
+  }
+  const cells = roster.cells.filter(({ arm }) => arm === roster.baseline || compared.includes(arm))
   const outDir = resolve(input.outDir)
   mkdirSync(outDir, { mode: 0o700 })
   // Oldest first, so the entry that stays is each cell's latest attempt.
   const latest = new Map(readAttempts({ runDir }).map((attempt) => [attempt.cellId, attempt]))
   const unavailable: Array<{ cellId: string; reason: string }> = []
-  const scenarios = roster.cells.map(({ cellId, arm, unit }, index): BallotWork => {
+  const scenarios = cells.map(({ cellId, arm, unit }, index): BallotWork => {
     const attempt = latest.get(cellId)
     const work: BallotWork = {
       id: cellId,
@@ -568,12 +600,12 @@ export function ballotFromRun(input: {
     return { ...work, file, sha256: digestOf(Buffer.from(shown)) }
   })
   const baselines = new Map(
-    roster.cells.flatMap(
+    cells.flatMap(
       ({ cellId, arm, taskId, rep }): Array<[string, string]> =>
         arm === roster.baseline ? [[canonicalString([taskId, rep]), cellId]] : [],
     ),
   )
-  const pairs = roster.cells
+  const pairs = cells
     .filter(({ arm }) => arm !== roster.baseline)
     .map(({ cellId, taskId, rep }) => [
       baselines.get(canonicalString([taskId, rep]))!,

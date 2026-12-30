@@ -6,6 +6,9 @@
  * Every arm goes through the same three steps: a concept, a first build, a final piece. Only the
  * words the maker gets differ. Each step is a checkpoint, so one ballot can ask about the ideas
  * and another about the finished pieces.
+ *
+ * Every arm gets ballots of its own. In one ballot of all arms the baseline's work would return
+ * four times per brief and every other work once, so a reader could tell which side it is.
  */
 
 import { mkdtempSync } from 'node:fs'
@@ -96,20 +99,24 @@ await runArms({
 })
 
 const brief = new Map(tasks.map((task) => [task.id, task.brief]))
-for (const [name, label, question] of [
-  ['idea', 'concept', 'Which idea would you build?'],
-  ['piece', undefined, 'Which one would you put up?'],
-] as const) {
-  const { manifestPath, unavailable } = ballotFromRun({
-    runDir,
-    question: (taskId) => `${brief.get(taskId)}\n${question}`,
-    outDir: join(root, name),
-    view: (work) => (work as { text: string }).text,
-    label,
-    repeat: 0.25,
-  })
-  console.log(`${name}: ${unavailable.length} works unavailable`)
-  console.log(
-    `  pnpm exec tsx src/cli.ts blind-pairs ${manifestPath} ${join(root, `${name}-ballot`)}`,
-  )
+for (const arm of Object.keys(directions).filter((name) => name !== 'direct')) {
+  for (const [step, label, question] of [
+    ['idea', 'concept', 'Which idea would you build?'],
+    ['piece', undefined, 'Which one would you put up?'],
+  ] as const) {
+    const name = `${arm}-${step}`
+    const { manifestPath, unavailable } = ballotFromRun({
+      runDir,
+      arm,
+      question: (taskId) => `${brief.get(taskId)}\n${question}`,
+      outDir: join(root, name),
+      view: (work) => (work as { text: string }).text,
+      label,
+      repeat: 0.25,
+    })
+    console.log(`${name}: ${unavailable.length} works unavailable`)
+    console.log(
+      `  pnpm exec tsx src/cli.ts blind-pairs ${manifestPath} ${join(root, `${name}-ballot`)}`,
+    )
+  }
 }

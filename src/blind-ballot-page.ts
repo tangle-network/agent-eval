@@ -129,18 +129,26 @@ const $ = (name) => document.getElementById(name)
 const keys = { a: 'A', b: 'B', t: 'tie', g: 'both', n: 'neither', u: 'unsure' }
 const slot = 'ballot:' + id
 const fresh = () => ({ at: 0, reader: '', picks: {}, reasons: {} })
-// Everyone who voted in this browser, stored only here, so a reload or a pause loses nothing.
-let readers = []
+const stored = (key) => { try { return JSON.parse(localStorage.getItem(key)) } catch { return null } }
+// Everyone who voted in this browser, stored only here, so a reload or a pause loses nothing. Each
+// reader has a key of their own, so a tab never writes over another reader. Older pages kept one
+// list under one key: it stays as it is, and whoever continues from it gets a key too.
+const readers = new Map([].concat(stored(slot) || []).map((one, index) => [slot + ':' + index, one]))
 try {
-  readers = [].concat(JSON.parse(localStorage.getItem(slot) || '[]'))
-    .map((one) => ({ ...fresh(), ...one }))
-    .filter(({ picks, reasons }) => Object.keys({ ...picks, ...reasons }).length)
+  for (const key of Object.keys(localStorage).sort()) if (key.startsWith(slot + ':')) readers.set(key, stored(key))
 } catch {}
+let mine
 let state = fresh()
 let kept = true
 let moving = false
 let zoomed = 'A'
-const keep = () => { try { localStorage.setItem(slot, JSON.stringify(readers)) } catch { kept = false } }
+// One reader may have two tabs. Every change is made to what is stored now, so a tab keeps what the
+// other one added, and the last answer to a pair counts. Each tab has its own place.
+function keep(change) {
+  if (kept) state = { ...state, ...stored(mine), at: state.at }
+  change()
+  try { localStorage.setItem(mine, JSON.stringify(state)) } catch { kept = false }
+}
 const answered = ({ picks } = state) => pairs.filter(({ ballot }) => picks[ballot]).length
 const current = () => pairs[state.at]
 
@@ -198,31 +206,52 @@ function show() {
   for (const side of coming ? ['A', 'B'] : []) if (coming[side].png) new Image().src = coming[side].png
 }
 
-function begin(one) {
-  state = one
-  if (!readers.includes(one)) readers.push(one)
+function begin(key, one) {
+  mine = key
+  state = { ...fresh(), ...one, ...stored(key) }
   $('who').hidden = true
   show()
 }
+const beginNew = () => begin(slot + ':' + Date.now().toString(36) + Math.random().toString(36).slice(2))
 
 function go(at) {
   if (moving) return
-  state.at = Math.max(0, Math.min(pairs.length, at))
-  keep()
+  keep(() => { state.at = Math.max(0, Math.min(pairs.length, at)) })
   show()
 }
 
 function vote(pick) {
   if (moving || state.at >= pairs.length) return
-  state.picks[current().ballot] = { pick, at: new Date().toISOString() }
-  keep()
+  const { ballot } = current()
+  // The reason on the screen goes with the pick, whatever another tab wrote beside an earlier one.
+  keep(() => {
+    state.picks[ballot] = { pick, at: new Date().toISOString() }
+    state.reasons[ballot] = $('reason').value
+  })
   if ($('zoom').open) $('zoom').close()
   for (const button of document.querySelectorAll('[data-pick]')) {
     button.setAttribute('aria-pressed', String(button.dataset.pick === pick))
   }
-  // The choice stays visible for a moment, and a second key press cannot land on the next pair.
-  moving = true
-  setTimeout(() => { moving = false; go(state.at + 1) }, 220)
+  $('next').textContent = 'Next'
+  // The choice stays visible for a moment, and nothing done in that moment reaches the next pair.
+  moving = setTimeout(() => { moving = false; go(state.at + 1) }, 220)
+}
+
+// So a click does nothing in that moment, nor after it when its press began in it: by mouse, by
+// touch or with Space on a button.
+let early = false
+for (const press of ['pointerdown', 'keydown']) addEventListener(press, () => { early = Boolean(moving) }, true)
+addEventListener('click', (event) => {
+  if (moving || early) {
+    event.stopPropagation()
+    event.preventDefault()
+  }
+  early = false
+}, true)
+// Whoever turns to the reason in that moment means the pair just answered, so the page stays there.
+$('reason').onpointerdown = $('reason').onfocus = () => {
+  clearTimeout(moving)
+  moving = early = false
 }
 
 function enlarge(side) {
@@ -239,8 +268,7 @@ function enlarge(side) {
 const flip = () => enlarge(zoomed === 'A' ? 'B' : 'A')
 
 function save() {
-  state.reader = $('reader').value.trim()
-  keep()
+  keep(() => { state.reader = $('reader').value.trim() })
   if (!state.reader) {
     $('said').textContent = 'Add your name or initials first, so your votes stay apart from others.'
     $('reader').focus()
@@ -257,7 +285,7 @@ function save() {
   link.download = 'votes.json'
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 60000)
-  $('said').textContent = 'Saved votes.json. Send that file back; this page sends nothing.'
+  $('said').textContent = 'Saved votes.json, ' + votes.length + ' of ' + pairs.length + ' answered. Send that file back; this page sends nothing.'
   $('other').hidden = false
 }
 
@@ -271,9 +299,9 @@ $('next').onclick = () => go(state.at + 1)
 $('finish').onclick = () => go(pairs.length)
 $('again').onclick = () => go(Math.max(0, pairs.findIndex(({ ballot }) => !state.picks[ballot])))
 $('save').onclick = save
-$('other').onclick = $('new').onclick = () => begin(fresh())
-$('reason').oninput = () => { state.reasons[current().ballot] = $('reason').value; keep() }
-$('reader').oninput = () => { state.reader = $('reader').value; keep() }
+$('other').onclick = $('new').onclick = beginNew
+$('reason').oninput = () => keep(() => { state.reasons[current().ballot] = $('reason').value })
+$('reader').oninput = () => keep(() => { state.reader = $('reader').value })
 
 addEventListener('keydown', (event) => {
   // A held Enter would press the same button on pair after pair.
@@ -289,8 +317,9 @@ addEventListener('keydown', (event) => {
   const open = $('zoom').open
   if (keys[key]) vote(keys[key])
   else if (open && (key === ' ' || key === 'arrowleft' || key === 'arrowright')) flip()
-  else if (open || moving) return
+  else if (open) return
   else if (key === 'r') $('reason').focus()
+  else if (moving) return
   else if (key === 'z') enlarge('A')
   else if (key === 'arrowleft') go(state.at - 1)
   else if (key === 'arrowright') go(state.at + 1)
@@ -299,17 +328,19 @@ addEventListener('keydown', (event) => {
 })
 
 // Whoever opens the page may not be the last one who voted here, so ask before showing any pick.
-for (const one of readers) {
+for (const [key, held] of readers) {
+  const one = { ...fresh(), ...held }
+  if (!Object.keys({ ...one.picks, ...one.reasons }).length) continue
   const button = document.createElement('button')
   button.className = 'pick'
   button.textContent = 'Continue ' + (one.reader ? 'as ' + one.reader : 'without a name') + ', ' + answered(one) + ' of ' + pairs.length + ' answered'
-  button.onclick = () => begin(one)
+  button.onclick = () => begin(key, one)
   $('known').append(button)
 }
-if (readers.length) {
+if ($('known').childElementCount) {
   $('vote').hidden = true
   $('who').hidden = false
-} else begin(fresh())
+} else beginNew()
 `
 
 const digest = createHash('sha256').update(SCRIPT).digest('base64')

@@ -4,7 +4,9 @@
  * Run with: pnpm exec tsx examples/creative-direction/population.ts [new folder]
  *
  * The unit is a population: its works share parents, so they are one observation, not many. Every
- * generation is a checkpoint, and the ballot shows one work drawn from each final population.
+ * generation is a checkpoint, and a ballot shows one work drawn from each final population. Each
+ * policy has its own ballot: in one of all three the work of `fresh` would return and give its side
+ * away.
  */
 
 import { mkdtempSync } from 'node:fs'
@@ -113,13 +115,16 @@ for (const attempt of readAttempts({ runDir })) {
   console.log(`${arm} / ${taskId}: shared words by generation ${shares.join(' ')}`)
 }
 
-const { manifestPath } = ballotFromRun({
-  runDir,
-  question: (theme) => `A line about ${theme}.\nWhich would you want to see more of?`,
-  outDir: join(root, 'works'),
-  view: (work) => {
-    const { works } = work as Generation
-    return draw(works, works.join())[0]!
-  },
-})
-console.log(`pnpm exec tsx src/cli.ts blind-pairs ${manifestPath} ${join(root, 'ballot')}`)
+for (const arm of Object.keys(policies).filter((name) => name !== 'fresh')) {
+  const { manifestPath } = ballotFromRun({
+    runDir,
+    arm,
+    question: (theme) => `A line about ${theme}.\nWhich would you want to see more of?`,
+    outDir: join(root, arm),
+    view: (work) => {
+      const { works } = work as Generation
+      return draw(works, works.join())[0]!
+    },
+  })
+  console.log(`pnpm exec tsx src/cli.ts blind-pairs ${manifestPath} ${join(root, `${arm}-ballot`)}`)
+}

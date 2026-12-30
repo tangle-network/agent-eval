@@ -30,17 +30,19 @@ The first command writes `first/review/index.html`. Open it, vote and save. Run 
 - `costUsd` is an actual charge. Null means unknown.
 - The third field of a pair is the question. Readers see it, so leave names out. Choose the pairs before you read any score.
 
-From a [`runArms`](./retained-work.md) run, `ballotFromRun` writes the manifest: what each arm submitted last against the baseline, for every task, under a new random seed. `label` compares an earlier version instead, such as the concept before it was built.
+From a [`runArms`](./retained-work.md) run, `ballotFromRun` writes the manifest: what one arm submitted last against the baseline, for every task, under a new random seed. `arm` names that arm, and a run with several refuses to choose for you. `label` compares an earlier version instead, such as the concept before it was built.
 
 ```ts
 import { ballotFromRun } from '@tangle-network/agent-eval/meta-eval'
 
 const { manifestPath, unavailable } = ballotFromRun({
-  runDir, outDir: 'private/manifest', repeat: 0.25,
+  runDir, arm: 'director', outDir: 'private/manifest', repeat: 0.25,
   question: (taskId) => `${briefs[taskId]}\nWhich would you keep reading?`,
   view: (work) => (work as { text: string }).text, // or { png, sha256 } of a retained picture
 })
 ```
+
+**A ballot of several arms is not fully blind.** `arm: ['director', 'rewritten']` is accepted, but the baseline's work then returns once per arm for every task, and every other work appears in one pair. A reader who recognises the returning work knows which side is the baseline. Random sides and masked files do not hide that. The ballots of two arms tell the same reader the same thing, so give each reader one arm. The command prints `not fully blind` for any ballot in which some works meet more partners than others. Repeat that remark wherever you report its votes.
 
 A work that cannot be shown keeps its pair in `evidence.json` with `ready: false` and its `problem`: a missing file, a missing or wrong digest, an unsupported format, or an arm whose attempt failed. A draft such an arm submitted before it failed is not shown as its final piece; ask about it with `label`. `source` in `evidence.json` says how each attempt `ended`. Two works with the same content are listed the same way, since there is nothing to choose. Read those before the votes. An arm that often leaves nothing has lost pairs nobody could vote on.
 
@@ -54,17 +56,17 @@ Give readers the **review/** folder and nothing else. The manifest and `evidence
 | T | tie |
 | G, N | both good, neither |
 | U | unsure |
-| R | write a reason, which is optional |
+| R | write a reason, which is optional. Straight after an answer it keeps that pair open |
 | Z, then Space | see one work large, and exchange it for the other in place |
 | ← → | go back, skip |
 
-The page keeps its place in the browser. On the last screen the reader adds a name or initials and saves `votes.json`. It sends nothing, and its content policy refuses any address outside its folder. Text is shown as text, so markup in a work does not run.
+The page keeps its place in the browser, apart for every reader and every ballot. On the last screen the reader adds a name or initials and saves `votes.json`. It sends nothing, and its content policy refuses any address outside its folder. Text is shown as text, so markup in a work does not run.
 
 Copies leave out PNG text chunks, EXIF, timestamps and the front matter a .md or .txt work opens with: a block between `---` and `---` or `...` that starts with a key or a comment. A text that opens with a rule stays whole, unless its next line reads as `key: value`. They keep pixels, color profiles and words, which can still name a source. Look through a ballot for logos, signatures and bylines before you send it. The seed, the source IDs and the digests fix the draw. Changing any of them, or a question, gives new ballot IDs and old votes are refused.
 
 Every reader sees the same sides, so two people who both favour the left side would seem to agree. Read `people.choseFirst` before `people.betweenPeople`: far from 0.5, the agreement may be habit.
 
-Several people can vote in one browser. The page asks who is voting before it shows any earlier pick.
+Several people can vote in one browser, also in two tabs at once. The page asks who is voting before it shows any earlier pick. One reader may continue in two tabs: both add to the same votes, and the last pick for a pair counts, with the reason on that tab's screen. A tab shows what the other one added when you move to another pair.
 
 ## Votes
 

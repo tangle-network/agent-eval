@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { crc32, deflateSync } from 'node:zlib'
 import { chromium } from 'playwright'
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, type TestContext } from 'vitest'
 import { type DispatchContext, runArms, type Scenario } from '../src/campaign'
 import {
   type BallotVotes,
@@ -450,13 +450,18 @@ it('gives a study of outcomes one named person and never a judge', async () => {
   expect(tie).toMatchObject({ metrics: {}, labels: { reader: 'synthetic', pick: 'tie' } })
 })
 
-it('takes a person through the page by keyboard and replays the file it saves', async (test) => {
+async function openBrowser(test: TestContext) {
   const browser = await chromium.launch().catch((error: Error) => {
     if (/Executable doesn't exist/.test(error.message)) return null
     throw error
   })
   if (!browser) return test.skip('no browser is installed here')
   onTestFinished(() => browser.close())
+  return browser
+}
+
+it('takes a person through the page by keyboard and replays the file it saves', async (test) => {
+  const browser = await openBrowser(test)
   const at = workspace()
   const { pairs, scenarios, ...draw } = essays(at.root)
   const input = at.save('manifest.json', {
@@ -542,8 +547,143 @@ it('takes a person through the page by keyboard and replays the file it saves', 
   ])
 })
 
-/** Three synthetic arms on three briefs. The broken one leaves a draft, then fails. */
-async function studio(root: string) {
+/** A ballot of four pairs, and tabs of one browser that show its page. */
+async function sharedPage(test: TestContext) {
+  const browser = await openBrowser(test)
+  const at = workspace()
+  const { pairs, ...draw } = essays(at.root)
+  const input = at.save('manifest.json', { ...draw, repeat: 0, pairs: pairs.slice(0, 4) })
+  expect(at.run(input, 'open').status).toBe(0)
+  const context = await browser.newContext()
+  const address = pathToFileURL(join(at.root, 'open/review/index.html')).href
+  const open = async () => {
+    const page = await context.newPage()
+    await page.goto(address)
+    const place = (text: string) => page.getByText(text, { exact: true }).waitFor()
+    return { page, place, known: page.locator('#known button') }
+  }
+  return { at, open }
+}
+
+it('keeps the votes of two readers who have the page open in two tabs', async (test) => {
+  const { open } = await sharedPage(test)
+  const [first, second] = [await open(), await open()]
+  for (const [{ page, place }, reader] of [
+    [first, 'synthetic-1'],
+    [second, 'synthetic-2'],
+  ] as const) {
+    await place('1 of 4')
+    await page.keyboard.press('a')
+    await place('2 of 4')
+    await page.locator('#finish').click()
+    await page.keyboard.type(reader)
+  }
+  const { place, known } = await open()
+  await place('Who is voting?')
+  expect((await known.allTextContents()).sort()).toEqual([
+    'Continue as synthetic-1, 1 of 4 answered',
+    'Continue as synthetic-2, 1 of 4 answered',
+  ])
+})
+
+it('joins the votes one reader gives in two tabs and those an older page stored', async (test) => {
+  const { at, open } = await sharedPage(test)
+  const sheet = at.read('open/review/ballot.json')
+  const { page: older } = await open()
+  // The form of the first version of the page: every reader in one list, under the ballot's name.
+  const list = [
+    { at: 1, reader: 'synthetic', picks: { [sheet[0].ballot]: { pick: 'A' } }, reasons: {} },
+  ]
+  const { id } = JSON.parse((await older.locator('#pairs').textContent())!)
+  await older.evaluate(
+    `localStorage.setItem(${JSON.stringify(`ballot:${id}`)}, ${JSON.stringify(JSON.stringify(list))})`,
+  )
+  const [first, second] = [await open(), await open()]
+  for (const { page, place } of [first, second]) {
+    await page.getByText('Continue as synthetic, 1 of 4 answered').click()
+    await place('2 of 4')
+  }
+  await first.page.keyboard.press('t')
+  await first.place('3 of 4')
+  // The second tab still shows the pair as open. Its later pick is the one that counts.
+  await second.page.keyboard.press('b')
+  await second.place('3 of 4')
+  await second.page.keyboard.press('a')
+  await second.place('4 of 4')
+  await first.page.locator('#finish').click()
+  await first.page.locator('#reader').waitFor()
+  const saved = first.page.waitForEvent('download')
+  await first.page.keyboard.press('Enter')
+  await (await saved).saveAs(join(at.root, 'votes.json'))
+  const { reader, votes } = at.read('votes.json')
+  expect({ reader, picks: votes.map(({ pick }: any) => pick) }).toEqual({
+    reader: 'synthetic',
+    picks: ['A', 'B', 'A'],
+  })
+  const { place, known } = await open()
+  await place('Who is voting?')
+  expect(await known.allTextContents()).toEqual(['Continue as synthetic, 3 of 4 answered'])
+})
+
+it('lets nothing done in the pause after a vote reach the next pair', async (test) => {
+  const browser = await openBrowser(test)
+  const at = workspace()
+  const scenarios = Array.from({ length: 6 }, (_, index) => {
+    const png = join(at.root, `${index}.png`)
+    const bytes = patch(40 * index)
+    writeFileSync(png, bytes)
+    return { id: `${index}`, png, sha256: sha256(bytes) }
+  })
+  const pairs = [
+    ['0', '1'],
+    ['2', '3'],
+    ['4', '5'],
+  ]
+  const input = at.save('manifest.json', { seed: 'pause', scenarios, pairs })
+  expect(at.run(input, 'open').status).toBe(0)
+  // The page's clock stands still, so the pause lasts until the test ends it.
+  const open = async () => {
+    const page = await (await browser.newContext()).newPage()
+    await page.clock.install({ time: 0 })
+    await page.goto(pathToFileURL(join(at.root, 'open/review/index.html')).href)
+    await page.clock.pauseAt(3_600_000)
+    await page.getByText('1 of 3', { exact: true }).waitFor()
+    return page
+  }
+
+  const clicked = await open()
+  await clicked.keyboard.press('a')
+  await clicked.locator('#A img').dispatchEvent('click')
+  const enlarged = await clicked.locator('#zoom').isVisible()
+
+  // A press that begins on the first pair and ends on the second.
+  const held = await open()
+  await held.locator('[data-pick=B]').hover()
+  await held.keyboard.press('a')
+  await held.mouse.down()
+  await held.clock.runFor(300)
+  await held.getByText('2 of 3', { exact: true }).waitFor()
+  await held.mouse.up()
+  const votedByRelease = await held.locator('[aria-pressed=true]').count()
+
+  const typed = await open()
+  await typed.keyboard.press('a')
+  await typed.keyboard.press('r')
+  await typed.keyboard.type('bright')
+  await typed.clock.runFor(300)
+  const reason = await typed.locator('#reason').inputValue()
+  const place = await typed.locator('#place').textContent()
+
+  expect({ enlarged, votedByRelease, reason, place }).toEqual({
+    enlarged: false,
+    votedByRelease: 0,
+    reason: 'bright',
+    place: '1 of 3',
+  })
+})
+
+/** Synthetic arms on three briefs. The broken one leaves a draft, then fails. */
+async function studio(root: string, others = ['directed', 'broken']) {
   const runDir = join(root, 'run')
   interface Brief extends Scenario {
     about: string
@@ -562,22 +702,22 @@ async function studio(root: string) {
     return { text: `${header}Finished piece on ${task.about}${direction}` }
   }
   const tasks = ['tides', 'bread', 'glass'].map((about) => ({ id: about, kind: 'brief', about }))
+  const run: Record<string, ReturnType<typeof maker>> = {
+    alone: maker('.'),
+    directed: maker(', from the side.'),
+    broken: async (task, ctx) => {
+      await drafts(task, ctx, ', in a hurry.')
+      throw new Error('the studio burned down')
+    },
+  }
   await runArms({
     runDir,
     tasks,
     baseline: 'alone',
     expectUsage: 'off',
-    arms: {
-      alone: { ref: 'synthetic-alone@1', run: maker('.') },
-      directed: { ref: 'synthetic-directed@1', run: maker(', from the side.') },
-      broken: {
-        ref: 'synthetic-broken@1',
-        run: async (task, ctx) => {
-          await drafts(task, ctx, ', in a hurry.')
-          throw new Error('the studio burned down')
-        },
-      },
-    },
+    arms: Object.fromEntries(
+      ['alone', ...others].map((arm) => [arm, { ref: `synthetic-${arm}@1`, run: run[arm]! }]),
+    ),
   })
   return { runDir, view: (work: unknown) => (work as { text: string }).text }
 }
@@ -585,8 +725,10 @@ async function studio(root: string) {
 it('makes a ballot of the work each arm left, with the reason where it left none', async () => {
   const at = workspace()
   const run = await studio(at.root)
+  const arm = ['directed', 'broken']
   const final = ballotFromRun({
     ...run,
+    arm,
     question: (taskId) => `Which says more about ${taskId}?`,
     outDir: join(at.root, 'final'),
   })
@@ -605,6 +747,7 @@ it('makes a ballot of the work each arm left, with the reason where it left none
   }
   const ideas = ballotFromRun({
     ...run,
+    arm,
     question: 'Which idea would you build?',
     outDir: join(at.root, 'ideas'),
     label: 'concept',
@@ -614,16 +757,65 @@ it('makes a ballot of the work each arm left, with the reason where it left none
   expect(readFileSync(join(at.root, 'idea-ballot/review', idea.A), 'utf8')).toMatch(/^Idea on/)
 })
 
+it('shows a work once unless several arms are named, and says what that reveals', async () => {
+  const at = workspace()
+  const run = await studio(at.root)
+  const ideas = (name: string, arm?: string | string[]) => {
+    const outDir = join(at.root, name)
+    return ballotFromRun({ ...run, arm, question: 'Which?', outDir, label: 'concept' }).manifestPath
+  }
+  /** Whose works appear in more than one pair, and what the command printed. */
+  const ballot = (name: string, arm: string | string[]) => {
+    const { status, stdout, stderr } = at.run(ideas(name, arm), `${name}-ballot`)
+    expect(status, stderr).toBe(0)
+    const { artifacts, pairs } = at.read(`${name}-ballot/evidence.json`)
+    const shown = pairs.flatMap(({ A, B }: any) => [A, B])
+    const returning = artifacts
+      .filter(({ id }: any) => shown.filter((one: string) => one === id).length > 1)
+      .map(({ source }: any) => JSON.parse(source).arm)
+    return { returning, stdout }
+  }
+  const one = ballot('one', 'directed')
+  expect(one.returning, 'a work returns in the ballot of one arm').toEqual([])
+  expect(one.stdout).toContain('3/3 pairs ready')
+  expect(one.stdout).not.toContain('not fully blind')
+  const several = ballot('several', ['directed', 'broken'])
+  expect(several.returning).toEqual(['alone', 'alone', 'alone'])
+  expect(several.stdout).toContain('not fully blind: some works meet 2 others and some only 1')
+  expect(() => ideas('unnamed')).toThrow(/name the arm to compare with 'alone'/)
+  expect(() => ideas('unknown', 'direct')).toThrow(/'direct' is not among the arms/)
+  expect(() => ideas('itself', 'alone')).toThrow(/'alone' is not among the arms/)
+})
+
+it('says when works return unevenly in a ballot', () => {
+  const at = workspace()
+  const scenarios = ['north', 'south', 'east'].map((words) =>
+    written(at.root, `${words}.txt`, words),
+  )
+  const pairs = [
+    ['north.txt', 'south.txt'],
+    ['north.txt', 'east.txt'],
+  ]
+  const uneven = at.save('uneven.json', { seed: 'returns', scenarios, pairs })
+  expect(at.run(uneven, 'uneven').stdout).toContain('not fully blind')
+  // Where every work returns equally often, returning says nothing about a source.
+  const round = [...pairs, ['south.txt', 'east.txt']]
+  const even = at.save('even.json', { seed: 'returns', scenarios, pairs: round })
+  expect(at.run(even, 'even').stdout).not.toContain('not fully blind')
+})
+
 it('never shows the draft of a failed arm as its final piece', async () => {
   const at = workspace()
   const run = await studio(at.root)
-  const final = ballotFromRun({ ...run, question: 'Which?', outDir: join(at.root, 'final') })
+  const arm = 'broken'
+  const final = ballotFromRun({ ...run, arm, question: 'Which?', outDir: join(at.root, 'final') })
   expect(final.unavailable.map(({ reason }) => reason)).toEqual(
     Array(3).fill(expect.stringMatching(/left no final piece: .*the studio burned down/)),
   )
   // Asked for by name the draft is shown, and the private record says how its attempt ended.
   const draft = ballotFromRun({
     ...run,
+    arm,
     question: 'Which draft?',
     outDir: join(at.root, 'draft'),
     label: 'first build',
@@ -635,14 +827,13 @@ it('never shows the draft of a failed arm as its final piece', async () => {
     .read('ballot/evidence.json')
     .artifacts.map(({ source }: any) => JSON.parse(source))
     .map(({ arm, ended }: any) => `${arm} ${ended}`)
-  expect(new Set(ended)).toEqual(
-    new Set(['alone finished', 'directed finished', 'broken dispatch-failed']),
-  )
+  expect(new Set(ended)).toEqual(new Set(['alone finished', 'broken dispatch-failed']))
 })
 
 it('draws a new private seed for every ballot of a run', async () => {
   const at = workspace()
-  const run = await studio(at.root)
+  // With one arm beside the baseline there is nothing to name.
+  const run = await studio(at.root, ['directed'])
   const seeds = ['one', 'two'].map((name) => {
     const outDir = join(at.root, name)
     const { manifestPath } = ballotFromRun({ ...run, question: 'Which?', outDir })
