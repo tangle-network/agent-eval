@@ -11,6 +11,7 @@
     "url": "https://github.com/tangle-network/agent-eval/issues"
   },
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -23,6 +24,11 @@
       "types": "./dist/errors.d.ts",
       "import": "./dist/errors.js",
       "default": "./dist/errors.js"
+    },
+    "./model-identity": {
+      "types": "./dist/model-identity.d.ts",
+      "import": "./dist/model-identity.js",
+      "default": "./dist/model-identity.js"
     },
     "./systemone": {
       "types": "./dist/systemone.d.ts",
