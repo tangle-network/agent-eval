@@ -11,7 +11,7 @@ import { ValidationError } from '../errors'
 import { canonicalString, compareCodeUnits, hashCanonical } from '../ledger-core/canonical'
 import { judgeVersionFor } from './campaign-manifest'
 import { CHECKPOINT_ROWS, RETURNED_LABEL, unknownSpend } from './checkpoint-writer'
-import { campaignScenarioIdentity } from './coverage'
+import { campaignScenarioIdentity, judgeScoreProblems } from './coverage'
 import { runJudgeCell } from './judge-cell'
 import { readArmRoster } from './run-arms'
 import { resolveRunDir } from './run-dir'
@@ -32,6 +32,8 @@ const SCORES = 'checkpoint-scores'
 export interface RetainedAttempt {
   cellId: string
   scenarioId: string
+  /** The exact scenario dispatched. Absent on attempts written before it was recorded. */
+  scenarioDigest?: string
   rep: number
   seed: number
   runAttemptId: string
@@ -47,9 +49,9 @@ export interface RetainedAttempt {
   traceRef?: SearchTraceRef
 }
 
-type AttemptIdentity = Pick<
+type AttemptIdentity = Omit<
   RetainedAttempt,
-  'cellId' | 'scenarioId' | 'rep' | 'seed' | 'runAttemptId' | 'number' | 'startedAt'
+  'dir' | 'ended' | 'error' | 'checkpoints' | 'end' | 'traceRef'
 >
 
 /** Every attempt on disk, retries and interrupted ones included, oldest first. */
@@ -80,12 +82,13 @@ export function readAttempts(input: {
 
 function readAttempt(storage: CampaignStorage, dir: string): RetainedAttempt | undefined {
   // The identity is written before the dispatch starts, so an attempt without one did no work.
-  const identity = readJson(storage, join(dir, 'identity.json')) as AttemptIdentity | undefined
-  if (!identity) return undefined
-  const { cellId, scenarioId, rep, seed, runAttemptId, number, startedAt } = identity
+  const stamp = readJson(storage, join(dir, 'identity.json')) as AttemptIdentity | undefined
+  if (!stamp) return undefined
+  const { cellId, scenarioId, scenarioDigest, rep, seed, runAttemptId, number, startedAt } = stamp
   const attempt: RetainedAttempt = {
     cellId,
     scenarioId,
+    ...(scenarioDigest === undefined ? {} : { scenarioDigest }),
     rep,
     seed,
     runAttemptId,
@@ -239,16 +242,19 @@ export async function scoreCheckpoints<S extends Scenario, A>(options: {
   for (const attempt of readAttempts({ runDir, storage })) {
     const cell = rosterCells.get(attempt.cellId)
     const taskId = cell?.taskId ?? attempt.scenarioId
-    const supplied = tasks.get(taskId)
-    if (supplied && cell && cell.taskDigest !== supplied.taskDigest) {
-      throw new ValidationError(
-        `scoreCheckpoints: task '${taskId}' is not the task this run was given`,
-      )
-    }
+    const given = cell?.taskDigest ?? attempt.scenarioDigest
+    const found = tasks.get(taskId)
+    // Work answers the task it was given, so another task under the same id cannot judge it.
+    const supplied = found && found.taskDigest === given ? found : undefined
+    const reason = !found
+      ? `task '${taskId}' was not supplied`
+      : given === undefined
+        ? 'the attempt recorded no task identity'
+        : `task '${taskId}' differs from the one the attempt was given`
     for (const { seq, sha256 } of attempt.checkpoints) {
       for (const { judge, judgeVersion } of judges) {
         if (!supplied) {
-          unscored.push({ sha256, judge: judge.name, reason: `task '${taskId}' was not supplied` })
+          unscored.push({ sha256, judge: judge.name, reason })
           continue
         }
         const { task, taskDigest } = supplied
@@ -286,9 +292,10 @@ export async function scoreCheckpoints<S extends Scenario, A>(options: {
           costPhase: SCORES,
           costTags: { taskDigest, sha256, judge: judge.name, judgeVersion },
         })
-        const problem = scoreProblem(score)
-        if (problem) unscored.push({ sha256, judge: judge.name, reason: problem })
-        else {
+        const problems = judgeScoreProblems({ [judge.name]: score })
+        if (problems.length > 0) {
+          unscored.push({ sha256, judge: judge.name, reason: problems.join('; ') })
+        } else {
           storage.write(path, JSON.stringify({ ...identity, score } satisfies CheckpointScore))
           scored += 1
         }
@@ -320,17 +327,6 @@ export function readCheckpointScores(input: {
         `checkpoint score ${join(dir, name)} is incomplete; run scoreCheckpoints again to replace it`,
       )
     })
-}
-
-/** Why a returned score carries no usable reading, by the rule `campaignCoverage` applies. */
-function scoreProblem(score: JudgeScore): string | undefined {
-  if (score.failed === true) return score.notes || 'the judge reported a failed score'
-  if (score.failedJudges?.length) {
-    return `judge panel incomplete: ${score.failedJudges.join(', ')}`
-  }
-  return [score.composite, ...Object.values(score.dimensions)].every(Number.isFinite)
-    ? undefined
-    : 'the judge returned a non-finite score'
 }
 
 function children(storage: CampaignStorage, dir: string): string[] {

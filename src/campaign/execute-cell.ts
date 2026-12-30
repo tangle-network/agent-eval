@@ -33,6 +33,7 @@ import {
 } from './cell-cache'
 import { cellAttemptDirectory, cellDirectory, stableCostTagsFor } from './cell-schedule'
 import { attemptSpend, openCheckpoints } from './checkpoint-writer'
+import { campaignScenarioIdentity } from './coverage'
 import { runJudgeCell } from './judge-cell'
 import type {
   CampaignCellFailureReceipt,
@@ -174,6 +175,7 @@ function openAttempt<TScenario extends Scenario, TArtifact>(
         manifestHash: args.manifestHash,
         cellId: args.slot.cellId,
         scenarioId: args.slot.scenario.id,
+        scenarioDigest: campaignScenarioIdentity(args.slot.scenario).scenarioDigest,
         rep: args.slot.rep,
         seed: args.slot.cellSeed,
         startedAt: args.now().toISOString(),

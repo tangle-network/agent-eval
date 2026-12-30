@@ -64,7 +64,7 @@ An executor that wraps a whole run in one paid call has no receipt until the end
 
 ## Judging
 
-A judge receives the task and the work, not the arm, the way the attempt ended or its spend. Every distinct version is scored once per task, judge and judge version, under `checkpoint-scores/`. Judges are charged to a ledger of their own there, and `costCeiling` caps one pass. A judge that fails is listed in `unscored` and tried again by the next pass.
+A judge receives the task and the work, not the arm, the way the attempt ended or its spend. Every distinct version is scored once per task, judge and judge version, under `checkpoint-scores/`. Judges are charged to a ledger of their own there, and `costCeiling` caps one pass. A judge that fails is listed in `unscored` and tried again by the next pass. So is work whose task you did not supply, or supplied with a different payload under the same id.
 
 If the agents optimize against a checker, judge with a different one.
 

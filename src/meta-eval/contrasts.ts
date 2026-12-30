@@ -128,13 +128,12 @@ export function contrastCases<T>(
         }
         const { asShown, swapped } = artifact
         const y = sideProbability(outcome)
-        const matches = (pick: ContrastPick) => pick !== 'unsure' && sideProbability(pick) === y
         const mean = (value: (vote: ContrastVote, first: 'A' | 'B') => number) =>
           (value(asShown, 'A') + value(swapped, 'B')) / 2
         return {
           composite: mean((vote) => 1 - (statedProbability(vote) - y) ** 2),
           dimensions: {
-            correct: mean(({ pick }) => Number(matches(pick))),
+            correct: mean(({ pick }) => Number(pick === outcome)),
             answered: mean(({ pick }) => Number(isSide(pick))),
             sameBothOrders: asShown.pick === swapped.pick ? 1 : 0,
             choseFirst: mean(({ pick }, first) => (isSide(pick) ? Number(pick === first) : 0.5)),

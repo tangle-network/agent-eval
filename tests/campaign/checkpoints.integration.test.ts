@@ -313,14 +313,19 @@ it('judges retained work apart from the run, once per version, without naming th
   await expect(
     runArms<Task, string>({ ...options, budget: { axis: 'usd', cap: 1, decideAt: 2 } }),
   ).rejects.toThrow('no more than the cap')
-  await expect(
-    scoreCheckpoints({
-      runDir,
-      storage,
-      tasks: [{ ...tasks[0]!, brief: 'edited' }],
-      judges: [judge('v1')],
-    }),
-  ).rejects.toThrow('not the task this run was given')
+  const edited = await scoreCheckpoints({
+    runDir,
+    storage,
+    tasks: [{ ...tasks[0]!, brief: 'edited' }],
+    judges: [judge('v3')],
+  })
+  expect(edited).toMatchObject({ scored: 0, reused: 0 })
+  expect(new Set(edited.unscored.map(({ reason }) => reason))).toEqual(
+    new Set([
+      "task 'one' differs from the one the attempt was given",
+      "task 'two' was not supplied",
+    ]),
+  )
   expect(dispatches).toBe(before)
 })
 
@@ -357,4 +362,17 @@ it('changes nothing for a campaign that never checkpoints', async () => {
   expect(Object.keys(cached)).not.toContain('attemptSpend')
   expect((await runCampaign(options)).cells.every((cell) => cell.cached)).toBe(true)
   expect(dispatches).toBe(2)
+
+  // Work of an ordinary campaign is judged against the scenario it was given, and no other.
+  const { runDir, scenarios, judges } = options
+  const altered = [{ ...scenarios[0]!, kind: 'altered' }]
+  expect(await scoreCheckpoints({ runDir, tasks: altered, judges })).toMatchObject({
+    scored: 0,
+    unscored: [{ reason: expect.stringContaining('differs') }, {}],
+  })
+  expect(await scoreCheckpoints({ runDir, tasks: scenarios, judges })).toEqual({
+    scored: 1,
+    reused: 0,
+    unscored: [],
+  })
 })

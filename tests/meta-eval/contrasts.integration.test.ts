@@ -142,6 +142,10 @@ it('separates knowing, guessing by position, abstaining and false confidence', a
     composite: 1,
     correct: 1,
   })
+  expect(await read(async () => ({ pick: 'both' }), [metadata])).toMatchObject({
+    composite: 1,
+    correct: 0,
+  })
   expect(await read(async () => ({ pick: 'A' }), [metadata])).toMatchObject({
     composite: 0.75,
     correct: 0,
