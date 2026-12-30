@@ -402,6 +402,25 @@ describe('learnedRubricMethod', () => {
     )
   })
 
+  it('searches again when the revision behind the rubric judge changes', async () => {
+    // The two judges have the same source and differ in what they close over, as a judge that
+    // calls another model does.
+    const judgedAs = (heeds: string) => () => ({
+      ...judgeWith(heeds),
+      score: (input: Parameters<JudgeConfig<Answer, Question>['score']>[0]) =>
+        judgeWith(heeds).score(input),
+    })
+    const runDir = directory()
+    const winner = async (executionRef: string, heeds: string) => {
+      const judge = judgedAs(heeds)
+      const method = learned({ executionRef, judgeWith: judge, rubricMethod: null, rounds: 1 })
+      const { scores } = await compareOptimizationMethods(comparing(runDir, [method]))
+      return scores[0]!.winnerSurface
+    }
+    expect(await winner('model/1', LONGER)).toBe(PLAIN)
+    expect(await winner('model/2', RIGHT)).toBe(CAREFUL)
+  })
+
   it('composes with other methods without losing a cent to rounding', async () => {
     const pays = (name: string, amounts: number[]): OptimizationMethod<Question, Answer> => ({
       name,

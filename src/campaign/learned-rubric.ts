@@ -662,8 +662,13 @@ function coImprovementStages<S extends Scenario, A>(
         return { winnerSurface: stage.baselineSurface, cost: combineComparisonCosts([]) }
       }
       const judge = captureJudge(options.judgeWith(structuredClone(rubric)))
-      // A judge built from a rubric usually differs only in what it closes over.
-      const judgeVersion = `${judgeVersionFor(judge)}/rubric:${surfaceContentHash(rubric)}`
+      // The rubric and the model behind a judge usually live in what it closes over, which its own
+      // version cannot see.
+      const judgeVersion = [
+        judgeVersionFor(judge),
+        executionRef,
+        `rubric:${surfaceContentHash(rubric)}`,
+      ].join('/')
       return agentMethod.optimize({ ...stage, judges: [{ ...judge, judgeVersion }] })
     },
   }
