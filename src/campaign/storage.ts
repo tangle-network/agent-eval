@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { CostLedger } from '../cost-ledger'
 import { appendSearchLedgerLine, tryWithSearchLedgerFileLock } from './search-ledger-file'
 
@@ -34,6 +34,9 @@ export interface CampaignStorage {
   /** Append only when the current UTF-8 byte length matches `expectedBytes`.
    * Returns the new length, or undefined when another writer won. */
   append(path: string, content: string, expectedBytes: number): number | undefined
+  /** Names of the files and directories directly inside `dir`; `[]` when it is
+   * missing. Reading retained attempts needs it. */
+  list?(dir: string): string[]
 }
 
 /** Node-filesystem storage — the default. Lazily requires `node:fs` so the
@@ -45,7 +48,7 @@ export interface CampaignStorage {
  *  the shape this package publishes. */
 export function fsCampaignStorage(): CampaignStorage {
   const nodeRequire = createRequire(import.meta.url)
-  const { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } = nodeRequire(
+  const { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } = nodeRequire(
     'node:fs',
   ) as typeof import('node:fs')
   return {
@@ -79,6 +82,15 @@ export function fsCampaignStorage(): CampaignStorage {
         return expectedBytes + Buffer.byteLength(content)
       })
       return result.acquired ? result.value : undefined
+    },
+    list(dir) {
+      try {
+        return readdirSync(dir)
+      } catch (error) {
+        const { code } = error as NodeJS.ErrnoException
+        if (code === 'ENOENT' || code === 'ENOTDIR') return []
+        throw error
+      }
     },
   }
 }
@@ -117,6 +129,11 @@ export function inMemoryCampaignStorage(): CampaignStorage {
       if (currentBytes !== expectedBytes) return undefined
       files.set(path, `${currentText}${content}`)
       return currentBytes + new TextEncoder().encode(content).byteLength
+    },
+    list(dir) {
+      const prefix = `${dir}${sep}`
+      const inside = [...files.keys(), ...dirs].filter((path) => path.startsWith(prefix))
+      return [...new Set(inside.map((path) => path.slice(prefix.length).split(sep)[0]!))]
     },
   }
 }
