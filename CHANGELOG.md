@@ -8,6 +8,28 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 - Supervisor reports take a settled Runtime run's tokens and prices from the account Runtime wrote in `result.json`, so every nested worker shows its own use. The run's total is stated only when every part is priced and the root metered its own turns; otherwise it says what is missing. If you build `SupervisorRunSources` yourself, put the settled price in `result.json` as `spentTotal`: `result.spentUsd` in the state document is no longer read.
 
+5.0.0 removes every deprecated name and every second name for the same thing. Stored run records, campaign cells, ledgers, search records, multishot files and findings load as before; no record format changed.
+
+**What to change when you upgrade**
+
+| Old name | Use | What differs |
+|---|---|---|
+| `runEvalCampaign` and its types | `runCampaign`, or `runArms` to compare variants (`/campaign`) | A dispatch returns its artifact and pays through `ctx.cost.runPaidCall`. Under a cost ceiling every paid call states `maximumCharge`. For the old capture check, open a `TraceEmitter` and a raw provider sink in the dispatch and call `assertRunCaptured`. `campaignToRunRecords` (`/rl`) and `researchReport` (`/reporting`) make the records and the report. |
+| `runRLCampaign` and its types (`/rl`) | `runCampaign`, then `campaignToRunRecords`, `extractPreferences`, `buildRlDataset` | You call the steps yourself. |
+| `runAgentMatrix` and the `/matrix` entry | `runArms`, or `runProfileMatrix` for profile × scenario grids | The ceiling reserves each call's maximum before it starts instead of adding up spend afterwards. `withCellSpend`, `CellSpend`, `MatrixResult`, `CellResult`, `MatrixCell` and `AxisSummary` are now in `/multishot`. |
+| `CostTracker`, `CostEntry`, `CostSummary`, `ScenarioCost` | `CostLedger` | Record a call with `runPaidCall`; label it with `tags: { scenarioId }` and read `summary({ tags })`. An unpriced model is in `unpricedModels`, a missing usage makes `usageComplete` false. |
+| `ProductClient`, `ProductClientConfig`, `RouteMap` | Your app's own HTTP client | No replacement here. |
+| `MultiLayerVerifier` | `StageVerifier` | Name only. Certificates keep the checker name `agent-eval:multi-layer-verifier`. |
+| `deployGateLayer`, `DeployGateLayerInput` | `deployGateStage`, `DeployGateStageInput` | Name only. |
+| `correlateLayers`, `ThreeLayerProjectReport` | `correlateStages`, `ProjectStageReport` | Name only. |
+| `treatmentArm` option of `pairArms` and `comparePairedArms` | `candidateArm` | Name only. Result fields keep their names. |
+| `CandidateArmSelection`, `CompareCandidateArmsOptions` | `PairArmsOptions`, `ComparePairedArmsOptions` | Name only. |
+| `pairRunRecords`, `PairRunRecordsResult`, `MatchedRunRecordPair` | `pairCandidateRunRecords` | A pair holds `candidate` and the leftovers are `unpairedCandidate`, not `treatment` and `unpairedTreatment`. Its result has no named type; use `ReturnType`. |
+| `ExtractedUsage`, `CampaignTokenUsage` | `RunTokenUsage` | Type name only. |
+| `WallDistribution`, `SearchClaimPlantRate`, `RoutingPayload`, `RuntimeResolution` | `SeriesDistribution`, `JudgePlantRate`, `RoutingItem`, `AgentProfileRuntimeReceipt` | Type name only. |
+| `SftExportOptions`, `TrainingLineSelectionOptions` | `TrainingExportOptions` (`/rollout`) | Type name only. |
+| `DpoLineContext`, `VerifiableRewardSource` | `RolloutLineContext`, `VerificationStrategySource` | Type name only. |
+
 ## [4.0.0] — 2026-12-26
 
 Older Claude Code scores can't be compared with new ones: a `claude -p` run that reports an error now counts as failed, even with exit code 0.
