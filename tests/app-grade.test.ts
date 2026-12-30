@@ -352,7 +352,7 @@ describe('SystemOne transport over a judge', () => {
     expect(result.answers.outcome).toEqual({
       type: 'choice',
       choice: 'good',
-      confidence: 0.9,
+      confidence: 0.8,
       probabilities: { good: 0.9, bad: 0.1 },
     })
     expect(parseSystemOneResult(result, request).answers.outcome).toEqual(result.answers.outcome)

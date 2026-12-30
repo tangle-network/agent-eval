@@ -26,8 +26,12 @@ export interface AppGradeJudge {
   readonly notionalUsd?: () => number | null
 }
 
+/** Recorded when the client names no served model, so the requested id never stands in for one. */
+export const UNREPORTED_MODEL = 'unreported'
+
 export interface JudgeReply {
   content: string
+  /** The model the client says answered, or `UNREPORTED_MODEL`; never the requested id. */
   servedModel: string
   inputTokens: number
   outputTokens: number
@@ -67,7 +71,7 @@ export async function askJudge(
   )
   return {
     content: result.content,
-    servedModel: result.servedModel ?? result.model,
+    servedModel: result.servedModel ?? UNREPORTED_MODEL,
     inputTokens: result.usage.promptTokens,
     outputTokens: result.usage.completionTokens,
     costUsd: result.costUsd,

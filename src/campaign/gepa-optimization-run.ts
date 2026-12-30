@@ -37,6 +37,7 @@ import {
   decodeExternalTextCandidate,
   describeExternalScenario,
   type ExternalOptimizationExample,
+  type ExternalTextEvaluationResponse,
   encodeExternalTextCandidate,
   mapExternalScenarios,
 } from './external-text-optimization'
@@ -235,11 +236,31 @@ async function startGepaCallback<TScenario extends Scenario, TArtifact>(
       attemptEvaluationCount += 1
       return attemptEvaluationCount
     },
-    evaluate,
+    evaluate: async (...request) => gepaSideInfo(await evaluate(...request)),
     observe: observationLog.observe,
     ...(config.evaluationCallbackLimits ? { limits: config.evaluationCallbackLimits } : {}),
     ...(signal ? { signal } : {}),
   })
+}
+
+/**
+ * GEPA reads `<component>_specific_info` only while it revises that component, merged over the
+ * fields every component's revision reads.
+ */
+function gepaSideInfo({ score, info }: ExternalTextEvaluationResponse) {
+  const { componentEvidence = {}, ...shared } = info
+  return {
+    score,
+    info: {
+      ...shared,
+      ...Object.fromEntries(
+        Object.entries(componentEvidence).map(([name, evidence]) => [
+          `${name}_specific_info`,
+          { componentEvidence: evidence },
+        ]),
+      ),
+    },
+  }
 }
 
 /** The settled inputs of one GEPA run: its identity, budgets, evaluation callback and logs. */

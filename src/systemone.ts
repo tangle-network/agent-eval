@@ -21,7 +21,7 @@ import {
 import { contentHash } from './verdict-cache'
 
 export * from './decision-point'
-export type { DecisionRecord, DecisionRoute } from './decision-point-records'
+export type { DecisionForecastError, DecisionRecord, DecisionRoute } from './decision-point-records'
 export * from './evaluation'
 export * from './systemone-domain-match'
 export type {

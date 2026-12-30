@@ -2,8 +2,20 @@ import { z } from 'zod'
 import { findingCalibrationSchema, findingEvidenceRefSchema } from './analyst/finding-primitives'
 import type { FindingsLedger, FindingsLedgerOutcome } from './analyst/findings-ledger'
 import type { AnalystFinding } from './analyst/types'
-import { calibrationFromPairs } from './meta-eval/calibration'
-import { SYSTEM_ONE_PROBABILITY_TOLERANCE } from './systemone-protocol'
+import {
+  brierScore,
+  type CalibrationPair,
+  type CategoricalForecast,
+  calibrationFromPairs,
+  multiclassBrierScore,
+  rankedProbabilityScore,
+} from './meta-eval/calibration'
+import {
+  SYSTEM_ONE_PROBABILITY_TOLERANCE,
+  type SystemOneQuestion,
+  type SystemOneQuestions,
+  systemOneLabels,
+} from './systemone-protocol'
 
 const identity = z
   .string()
@@ -43,8 +55,12 @@ export type DecisionRoute = z.infer<typeof decisionRouteSchema>
 
 export const decisionAnswerSchema = z
   .object({
+    /** Every allowed answer. A noul question's are `true` and `false`, a score's are its levels. */
     probabilities: z.record(identity, probability),
+    /** The most likely answer. */
     choice: identity,
+    /** A noul's probability of yes, or a score's expected level. A choice has no number. */
+    value: z.number().finite().optional(),
     recommendation: decisionRouteSchema,
     reason: z.enum(['threshold', 'uncalibrated', 'uncertain', 'model-mismatch', 'record-only']),
   })
@@ -127,12 +143,76 @@ export function readDecisionRecord(finding: AnalystFinding): DecisionRecord | nu
   return parsed.success ? parsed.data : null
 }
 
-/** Exact-definition reliability, never workflow success. Record-only choices have no label duty.
+/**
+ * How far off the stated probabilities were, by the proper scoring rule for the question's type.
+ * Lower is better, and 0 is a certain forecast that was right every time.
+ */
+export interface DecisionForecastError {
+  /** `brier` for noul, `multiclass-brier` for choice, `ranked-probability` for score. */
+  rule: 'brier' | 'multiclass-brier' | 'ranked-probability'
+  value: number
+}
+
+type LabeledAnswer = { answer: DecisionRecord['answers'][string]; label: string }
+
+const CURVE_OUTCOME = {
+  noul: 'observed-yes',
+  score: 'observed-level',
+  choice: 'observed-answer-correct',
+} as const
+
+/** What a question's own number is compared with: 1 for yes, the level that occurred, or a hit. */
+function calibrationPair(type: SystemOneQuestion['type'], labeled: LabeledAnswer): CalibrationPair {
+  const { answer, label } = labeled
+  if (type === 'noul') return { evalScore: answer.value!, outcome: Number(label === 'true') }
+  if (type === 'score') return { evalScore: answer.value!, outcome: Number(label) }
+  return {
+    evalScore: answer.probabilities[answer.choice]!,
+    outcome: Number(answer.choice === label),
+  }
+}
+
+function forecastError(
+  question: SystemOneQuestion,
+  labeled: readonly LabeledAnswer[],
+): DecisionForecastError | null {
+  if (!labeled.length) return null
+  if (question.type === 'noul') {
+    const pairs = labeled.map((item) => calibrationPair('noul', item))
+    return { rule: 'brier', value: brierScore(pairs) }
+  }
+  // A stored distribution may miss 1 by the protocol's rounding tolerance; the scoring rules
+  // allow only floating-point error.
+  const labels = systemOneLabels(question)
+  const forecasts = labeled.map(({ answer, label }): CategoricalForecast => {
+    const sum = labels.reduce((total, name) => total + answer.probabilities[name]!, 0)
+    return {
+      probabilities: Object.fromEntries(
+        labels.map((name) => [name, answer.probabilities[name]! / sum]),
+      ),
+      outcome: label,
+    }
+  })
+  return question.type === 'choice'
+    ? { rule: 'multiclass-brier', value: multiclassBrierScore(forecasts) }
+    : {
+        rule: 'ranked-probability',
+        value: rankedProbabilityScore(
+          forecasts.map(({ probabilities, outcome }) => ({
+            probabilities: labels.map((name) => probabilities[name]!),
+            outcome: Number(outcome),
+          })),
+        ),
+      }
+}
+
+/** Exact-definition reliability, never workflow success. Record-only questions have no label duty:
+ * one is measured once it has a label, and never makes a decision incomplete.
  * Capture-specific definitions do not form a cross-map probability calibration curve. */
 export async function decisionPointReliability(
   ledger: FindingsLedger,
   definitionDigest: string,
-  questionNames: readonly string[],
+  definition: SystemOneQuestions,
   recordOnlyQuestionNames: readonly string[] = [],
 ): Promise<
   FindingsLedgerOutcome<{
@@ -150,7 +230,11 @@ export async function decisionPointReliability(
         n: number
         predictions: number
         missingLabels: number
+        /** Null until the question has a label. */
+        forecastError: DecisionForecastError | null
+        /** The answer's number against what was observed; a choice's is P(chosen) against a hit. */
         curve: ReturnType<typeof calibrationFromPairs>
+        /** Whether the most likely answer was right, at each probability a policy could require. */
         thresholds: Array<{ threshold: number; n: number; accuracy: number }>
       }
     >
@@ -197,33 +281,29 @@ export async function decisionPointReliability(
       }
     }
   }
-  const pairs = new Map(
-    questionNames.map((name) => [name, [] as Array<{ evalScore: number; outcome: number }>]),
-  )
+  const questionNames = Object.keys(definition)
+  const answered = new Map(questionNames.map((name) => [name, [] as LabeledAnswer[]]))
   const predictions = new Map(questionNames.map((name) => [name, 0]))
   const recordOnly = new Set(recordOnlyQuestionNames)
   let labeled = 0
   for (const { finding, record } of decisions) {
     let complete = Object.keys(record.answers).some((name) => !recordOnly.has(name))
     for (const [question, answer] of Object.entries(record.answers)) {
-      if (recordOnly.has(question)) continue
       predictions.set(question, (predictions.get(question) ?? 0) + 1)
       const label = outcomes.get(JSON.stringify([finding.run_id, finding.finding_id, question]))
       if (label === undefined) {
-        complete = false
+        complete &&= recordOnly.has(question)
         continue
       }
-      if (!Object.hasOwn(answer.probabilities, label))
+      if (
+        !Object.hasOwn(answer.probabilities, label) ||
+        (answer.value === undefined && definition[question]?.type !== 'choice')
+      )
         return {
           succeeded: false,
           error: { kind: 'invalid', message: 'Outcome does not label a stored answer' },
         }
-      const list = pairs.get(question) ?? []
-      list.push({
-        evalScore: answer.probabilities[answer.choice]!,
-        outcome: Number(answer.choice === label),
-      })
-      pairs.set(question, list)
+      answered.get(question)?.push({ answer, label })
     }
     if (complete) labeled++
   }
@@ -246,28 +326,41 @@ export async function decisionPointReliability(
       labeled,
       missingOutcomes: decisions.length - labeled,
       questions: Object.fromEntries(
-        [...pairs].map(([question, values]) => [
-          question,
-          {
-            n: values.length,
-            predictions: predictions.get(question) ?? 0,
-            missingLabels: (predictions.get(question) ?? 0) - values.length,
-            curve: calibrationFromPairs(values, question, 'observed-answer-correct', {
-              range: { lo: 0, hi: 1 },
-            }),
-            // Development evidence for an explicit policy revision, never an automatic activation.
-            thresholds: [...new Set(values.map((pair) => pair.evalScore))]
-              .sort((a, b) => a - b)
-              .map((threshold) => {
-                const selected = values.filter((pair) => pair.evalScore >= threshold)
-                return {
-                  threshold,
-                  n: selected.length,
-                  accuracy: selected.reduce((sum, pair) => sum + pair.outcome, 0) / selected.length,
-                }
-              }),
-          },
-        ]),
+        [...answered]
+          .filter(([name, values]) => values.length > 0 || !recordOnly.has(name))
+          .map(([name, values]) => {
+            const question = definition[name]!
+            const highest = question.type === 'score' ? question.criteria.length - 1 : 1
+            const count = predictions.get(name)!
+            const chosen = values.map((item) => calibrationPair('choice', item))
+            return [
+              name,
+              {
+                n: values.length,
+                predictions: count,
+                missingLabels: count - values.length,
+                forecastError: forecastError(question, values),
+                curve: calibrationFromPairs(
+                  values.map((item) => calibrationPair(question.type, item)),
+                  name,
+                  CURVE_OUTCOME[question.type],
+                  { range: { lo: 0, hi: highest } },
+                ),
+                // Development evidence for an explicit policy revision, never an automatic activation.
+                thresholds: [...new Set(chosen.map((pair) => pair.evalScore))]
+                  .sort((a, b) => a - b)
+                  .map((threshold) => {
+                    const selected = chosen.filter((pair) => pair.evalScore >= threshold)
+                    return {
+                      threshold,
+                      n: selected.length,
+                      accuracy:
+                        selected.reduce((sum, pair) => sum + pair.outcome, 0) / selected.length,
+                    }
+                  }),
+              },
+            ]
+          }),
       ),
     },
   }

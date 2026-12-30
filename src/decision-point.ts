@@ -22,18 +22,26 @@ import { systemOneChoiceMargin } from './systemone-domain-match'
 import {
   parseSystemOneQuestions,
   type SystemOneAnswer,
-  type SystemOneQuestion,
+  type SystemOneQuestions,
   SystemOneResponseError,
   type SystemOneResult,
   type SystemOneState,
+  systemOneDistribution,
+  systemOneLabels,
 } from './systemone-protocol'
 
-export type DecisionQuestions = Record<string, Extract<SystemOneQuestion, { type: 'choice' }>>
+/**
+ * Any System One question. A `noul` states the probability of yes, from 0 to 1. A `score` states a
+ * number from 0 to its highest level. Each answer is stored as one probability per allowed label:
+ * a choice's options, a noul's `true` and `false`, or a score's levels `"0"` upward.
+ */
+export type DecisionQuestions = SystemOneQuestions
 export interface DecisionQuestionPolicy {
-  /** Capture an ancillary choice without routing authority or a calibration certificate. */
+  /** Measure an answer that may not route anything, so it takes no calibration certificate. */
   recordOnly?: boolean
   minimumProbability: number
   minimumMargin: number
+  /** What to do for each allowed label. */
   options: Record<string, DecisionRoute>
   /** Identity of an independently labeled calibration, bound to the exact question and model. */
   calibration?: FindingCalibration & {
@@ -62,11 +70,22 @@ export interface DecisionInvocation {
   at: string
   evidenceRefs: EvidenceRef[]
 }
+export interface DecisionContext extends EvaluationContext {
+  /**
+   * Evaluate a reserved decision that has no result, under its own id. Its process may have paid
+   * before it died, so this can pay twice; without it the reservation keeps escalating.
+   *
+   * The value names the attempt, and each name evaluates at most once. Pass a new name when a
+   * resumed attempt dies too. The first result written is the decision; a recorded result, even a
+   * failed one, always replays.
+   */
+  resume?: string
+}
 export interface DecisionPointResult {
   record: DecisionRecord | null
   finding: AnalystFinding
   replayed: boolean
-  /** A reserved call without a durable result must escalate, including after a process crash. */
+  /** A reserved call without a durable result escalates until a `resume` attempt records one. */
   action: DecisionRoute['action']
 }
 
@@ -79,9 +98,7 @@ export function decisionQuestionDigest(input: {
   name: string
   question: DecisionQuestions[string]
 }): string {
-  return hashCanonical(
-    jsonDocument({ ...input, optionOrder: Object.keys(input.question.criteria) }),
-  )
+  return hashCanonical(jsonDocument({ ...input, optionOrder: systemOneLabels(input.question) }))
 }
 
 const invalid = (message: string): FindingsLedgerOutcome<never> => ({
@@ -151,7 +168,7 @@ function validateDecisionDefinition<Q extends DecisionQuestions>(
     config.version,
     config.model,
     ...Object.keys(config.questions),
-    ...Object.values(config.questions).flatMap((q) => Object.keys(q.criteria)),
+    ...Object.values(config.questions).flatMap(systemOneLabels),
   ]
   if (names.some((name) => !validDecisionIdentity(name)))
     throw new TypeError('Decision identities must be nonempty without surrounding space')
@@ -161,8 +178,7 @@ function validateDecisionDefinition<Q extends DecisionQuestions>(
     throw new TypeError('Policy must cover every question')
   for (const [name, question] of Object.entries(config.questions)) {
     const policy = config.policy[name]
-    if (question.type !== 'choice' || !policy)
-      throw new TypeError('Decision points require choice questions with policies')
+    if (!policy) throw new TypeError('Policy must cover every question')
     if (
       !Number.isFinite(policy.minimumProbability) ||
       policy.minimumProbability < 0 ||
@@ -185,7 +201,7 @@ function validateDecisionDefinition<Q extends DecisionQuestions>(
         Object.values(policy.options).some((route) => route.action !== 'record'))
     )
       throw new TypeError('Record-only questions cannot route or carry calibration')
-    const choices = Object.keys(question.criteria)
+    const choices = systemOneLabels(question)
     if (choices.length < 2) throw new TypeError('A decision needs at least two options')
     if (
       Object.keys(policy.options).length !== choices.length ||
@@ -203,11 +219,18 @@ function recommendDecisionAnswer(
   config: Omit<DecisionPointOptions<DecisionQuestions>, 'ledger' | 'evaluator'>,
   name: string,
   servedModel: string,
-  answer: Extract<SystemOneAnswer, { type: 'choice' }>,
+  answer: SystemOneAnswer,
 ): DecisionRecord['answers'][string] {
   const policy = config.policy[name]!
-  const p = answer.probabilities[answer.choice]!
-  const margin = systemOneChoiceMargin(answer.probabilities, answer.choice)
+  const probabilities = systemOneDistribution(answer)
+  const choice =
+    answer.type === 'choice'
+      ? answer.choice
+      : Object.keys(probabilities).reduce((best, label) =>
+          probabilities[label]! > probabilities[best]! ? label : best,
+        )
+  const p = probabilities[choice]!
+  const margin = systemOneChoiceMargin(probabilities, choice)
   const calibration = policy.calibration
   const calibrated =
     calibration &&
@@ -231,13 +254,16 @@ function recommendDecisionAnswer(
           ? 'uncertain'
           : 'threshold'
   return {
-    probabilities: { ...answer.probabilities },
-    choice: answer.choice,
+    probabilities,
+    choice,
+    ...(answer.type === 'choice'
+      ? {}
+      : { value: answer.type === 'noul' ? answer.noul : answer.score }),
     recommendation:
       reason === 'record-only'
         ? { action: 'record' }
         : reason === 'threshold'
-          ? policy.options[answer.choice]!
+          ? policy.options[choice]!
           : { action: 'escalate' },
     reason,
   }
@@ -252,7 +278,7 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
     jsonDocument({
       ...config,
       questionOrder: Object.keys(config.questions),
-      optionOrder: Object.values(config.questions).map((q) => Object.keys(q.criteria)),
+      optionOrder: Object.values(config.questions).map(systemOneLabels),
     }),
   )
   const evaluate = systemOneEvaluator(evaluator)
@@ -326,9 +352,11 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
     definitionDigest,
     async decide(
       invocation: DecisionInvocation,
-      context: EvaluationContext = {},
+      { resume, ...context }: DecisionContext = {},
     ): Promise<FindingsLedgerOutcome<DecisionPointResult>> {
       if (context.signal?.aborted) return cancelled()
+      if (resume !== undefined && !validDecisionIdentity(resume))
+        return invalid('A resume names its attempt without surrounding space')
       let input: DecisionInvocation
       let inputDigest: string
       try {
@@ -351,25 +379,30 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
       const id = decisionId(input.runId, input.invocationId)
       const replay = await readReplay(input, inputDigest, id)
       if (context.signal?.aborted) return cancelled()
-      if (replay) return replay
+      const attempt = replay?.succeeded && !replay.value.record ? resume : undefined
+      if (replay && attempt === undefined) return replay
       // Competing owners append different tokens at the same ledger event id. Exactly one can infer.
-      const intent: AnalystFinding = {
+      const kind = attempt === undefined ? 'decision-intent' : 'decision-resume'
+      const reservation: AnalystFinding = {
         ...baseFinding(
           input,
-          'decision-intent',
-          'Decision invocation reserved; unresolved intent requires escalation',
+          kind,
+          attempt === undefined
+            ? 'Decision invocation reserved; unresolved intent requires escalation'
+            : 'Unresolved decision evaluated again because its caller asked',
         ),
-        finding_id: `${id}:intent`,
+        finding_id:
+          attempt === undefined ? `${id}:intent` : `${id}:resume:${encodeURIComponent(attempt)}`,
         metadata: {
           decision_point: {
-            kind: 'decision-intent',
+            kind,
             definitionDigest,
             inputDigest,
             owner: randomUUID(),
           },
         },
       }
-      const reserved = await ledger.append(input.runId, [intent])
+      const reserved = await ledger.append(input.runId, [reservation])
       if (!reserved.succeeded) {
         if (reserved.error.kind === 'conflict') {
           const replay = await readReplay(input, inputDigest, id)
@@ -398,7 +431,6 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
         servedModel = result.value.model
         receipt = result.receipt
         for (const [name, answer] of Object.entries((result.value as SystemOneResult).answers)) {
-          if (answer.type !== 'choice') throw new TypeError('Expected choice answer')
           answers[name] = recommendDecisionAnswer(config, name, servedModel, answer)
         }
         context.signal?.throwIfAborted()
@@ -434,11 +466,17 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
         metadata: { decision_point: record },
         evidence_refs: [
           ...input.evidenceRefs,
-          { kind: 'finding', uri: `finding://${intent.finding_id}` },
+          { kind: 'finding', uri: `finding://${reservation.finding_id}` },
         ],
       }
       const saved = await ledger.append(input.runId, [finding])
-      if (!saved.succeeded) return saved
+      if (!saved.succeeded) {
+        // Another attempt at this decision recorded its result first, and that one stands.
+        if (saved.error.kind !== 'conflict') return saved
+        const recorded = await readReplay(input, inputDigest, id)
+        if (context.signal?.aborted) return cancelled()
+        return recorded ?? saved
+      }
       if (context.signal?.aborted) return cancelled()
       return { succeeded: true, value: { record, finding, replayed: false, action } }
     },
@@ -507,7 +545,7 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
       decisionPointReliability(
         ledger,
         definitionDigest,
-        Object.keys(config.questions).filter((name) => !config.policy[name]!.recordOnly),
+        config.questions,
         Object.keys(config.questions).filter((name) => config.policy[name]!.recordOnly),
       ),
   }

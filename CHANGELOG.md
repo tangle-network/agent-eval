@@ -4,6 +4,20 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## Unreleased
+
+**Decisions**
+
+- `decisionPoint` takes `noul` and `score` questions as well as choices, so a decision can state a probability or a number on a stated scale. `reliability()` scores each question's forecasts by its own rule (`forecastError`).
+- `decide(invocation, { resume: 'name' })` evaluates a decision whose process died before it recorded a result, under its own id.
+- A record-only question that has labels is now measured. Its labels were ignored before.
+- `decisionMeasuredChange` accepts `true` for a question's own number.
+- `chatSystemOneTransport` records the served model as `unreported` when its client does not name one. It recorded the requested model, so a calibrated decision could act on a model nobody confirmed. Its `confidence` now follows `systemOneConfidence` like every other route.
+
+**Optimization**
+
+- `describeArtifact` can return `ComponentEvidence`, and GEPA then revises each component from its own part of the run.
+
 ## [4.0.0] — 2026-12-26
 
 Older Claude Code scores can't be compared with new ones: a `claude -p` run that reports an error now counts as failed, even with exit code 0.
