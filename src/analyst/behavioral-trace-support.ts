@@ -1,8 +1,7 @@
 import { z } from 'zod'
-import type { DecisionQuestions } from '../decision-point'
 import { type DecisionRecord, decisionAnswerSchema } from '../decision-point-records'
 import { canonicalString, hashCanonical, jsonDocument } from '../ledger-core/canonical'
-import type { SystemOneState } from '../systemone-protocol'
+import type { SystemOneQuestion, SystemOneState } from '../systemone-protocol'
 import {
   BEHAVIORAL_TRACE_QUESTIONS,
   type BehavioralTraceEventMap,
@@ -95,11 +94,12 @@ export function behavioralEventMap(window: BehavioralTraceWindow): BehavioralTra
   })
 }
 
+type SupportQuestions = Record<string, Extract<SystemOneQuestion, { type: 'choice' }>>
 const supportName = (id: BehavioralTraceQuestionId) => `evidence.${id}`
 const sourceMapOwner = supportName('unverified-completion')
 
 /** The exact ordered map is part of the existing persisted definition, not state-only metadata. */
-export function behavioralSupportQuestions(window: BehavioralTraceWindow): DecisionQuestions {
+export function behavioralSupportQuestions(window: BehavioralTraceWindow): SupportQuestions {
   const map = behavioralEventMap(window)
   return Object.fromEntries(
     Object.entries(BEHAVIORAL_TRACE_QUESTIONS)
@@ -133,7 +133,7 @@ export function behavioralJudgedSupport(
   window: BehavioralTraceWindow,
 ): BehavioralTraceSupport {
   const name = supportName(questionId)
-  const definition = record.definition as { questions?: DecisionQuestions }
+  const definition = record.definition as { questions?: SupportQuestions }
   const question = definition.questions?.[name]
   const instructions = question?.instructions as Record<string, unknown> | undefined
   const owner = definition.questions?.[sourceMapOwner]?.instructions as

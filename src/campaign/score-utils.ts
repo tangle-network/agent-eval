@@ -123,6 +123,32 @@ export type DescribeArtifact<TArtifact, TScenario extends Scenario> = (
   scenario: TScenario,
 ) => unknown
 
+/**
+ * What a `describeArtifact` hook returns to say which part of the evidence concerns which
+ * component of the candidate, for example each graph node's own output. GEPA then revises a
+ * component from that component's part and `shared`, not from every other component's evidence.
+ */
+export interface ComponentEvidence {
+  readonly kind: 'component-evidence'
+  /**
+   * Component name to its evidence, undefined for a component this run never reached. Each name
+   * must be a component of the complete candidate; a scoped search leaves out those it does not hold.
+   */
+  readonly components: Readonly<Record<string, unknown>>
+  /** Evidence every component's revision reads, such as the final answer. */
+  readonly shared?: unknown
+}
+
+export function isComponentEvidence(value: unknown): value is ComponentEvidence {
+  if (!value || typeof value !== 'object') return false
+  const { kind, components } = value as Partial<ComponentEvidence>
+  if (kind !== 'component-evidence') return false
+  if (!components || typeof components !== 'object' || Array.isArray(components)) {
+    throw new TypeError('component evidence needs a components object, keyed by component name')
+  }
+  return true
+}
+
 export interface ArtifactEvidenceOptions<TArtifact, TScenario extends Scenario> {
   /** Overrides the default artifact excerpt. Return undefined to omit the artifact. */
   describeArtifact?: DescribeArtifact<TArtifact, TScenario>
@@ -141,8 +167,8 @@ export interface ContrastiveEvidencePolicy {
 /**
  * What a scored cell shows an optimizer about what the agent did. An explicit
  * descriptor selects the evidence for any artifact. Without one, only a
- * nonblank string artifact is shown. String evidence is excerpted and other
- * JSON values are kept whole.
+ * nonblank string artifact is shown. String evidence is excerpted, a
+ * component's own string evidence too, and other JSON values are kept whole.
  */
 function cellArtifactEvidence<TArtifact, TScenario extends Scenario>(
   artifact: TArtifact,
@@ -156,8 +182,21 @@ function cellArtifactEvidence<TArtifact, TScenario extends Scenario>(
   }
   const described = structuredClone(describeArtifact(artifact, scenario))
   if (described === undefined) return undefined
-  assertJsonValue(described, `described artifact for '${scenario.id}'`)
-  return typeof described === 'string' ? excerptEvidence(described) : described
+  const excerpt = (value: unknown) => {
+    assertJsonValue(value, `described artifact for '${scenario.id}'`)
+    return typeof value === 'string' ? excerptEvidence(value) : value
+  }
+  if (!isComponentEvidence(described)) return excerpt(described)
+  const { kind, components, shared } = described
+  return {
+    kind,
+    components: Object.fromEntries(
+      Object.entries(components)
+        .filter(([, value]) => value !== undefined)
+        .map(([name, value]) => [name, excerpt(value)]),
+    ),
+    ...(shared === undefined ? {} : { shared: excerpt(shared) }),
+  } satisfies ComponentEvidence
 }
 
 /** An informative contrast needs two complete grades and two observed artifacts

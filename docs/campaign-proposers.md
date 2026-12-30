@@ -60,6 +60,20 @@ Bind the optimizer's caller to the execution owner. Supply a dollar cap when tha
 
 Budget an aggregate evaluation for every train case it scores. A budget exhausted partway through can register an unusable candidate score. Allow for the CLI's multiple model calls and keep credentials out of persisted engine settings. [Engine setup and compatibility](../clients/python/README.md#gepa)
 
+## Show each component its own evidence
+
+When a candidate has several components, such as the prompts of a graph's nodes, say which part of the run each one produced. Otherwise every component is revised from the whole run. Return `ComponentEvidence` from `describeArtifact`:
+
+```ts
+describeArtifact: (run) => ({
+  kind: 'component-evidence',
+  components: { router: run.nodes.router, planner: run.nodes.planner },
+  shared: run.answer,
+})
+```
+
+GEPA shows a component its own entry and `shared`. Other external optimizers receive `info.componentEvidence`. A search scoped to some components gets only theirs. Leave a component undefined when the run never reached it. A name the complete candidate does not have is refused as a misspelling, so put evidence about anything else in `shared`. [Behavior](../tests/campaign/component-evidence.integration.test.ts)
+
 ## Runtime controls
 
 Set limits at the layer that incurs the work. A process timeout, model-call ceiling and campaign dispatch shutdown deadline protect different resources. Include retries and in-flight settlements when reconciling spend. Qualify results against the model actually served.

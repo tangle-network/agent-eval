@@ -8,7 +8,12 @@ import {
 import { canonicalString, hashCanonical, jsonDocument } from './ledger-core/canonical'
 import { deepFreezeCanonicalJson } from './ledger-core/deep-freeze'
 import type { SystemOneQuestions, SystemOneRequest, SystemOneResult } from './systemone-protocol'
-import { parseSystemOneRequest, parseSystemOneResult } from './systemone-protocol'
+import {
+  parseSystemOneRequest,
+  parseSystemOneResult,
+  systemOneDistribution,
+  systemOneLabels,
+} from './systemone-protocol'
 
 const name = z.string().trim().min(1)
 const probability = z.number().finite().gt(0).max(1)
@@ -79,13 +84,6 @@ export interface SystemOneReviewReport {
   assessments: SystemOneReviewAssessment[]
 }
 
-function alternatives(question: SystemOneQuestions[string]): string[] {
-  if (question.type === 'noul') return ['true', 'false']
-  return question.type === 'choice'
-    ? Object.keys(question.criteria)
-    : question.criteria.map((_, index) => String(index))
-}
-
 /** Validate before paid admission; make a detached, frozen snapshot without rewriting native JSON. */
 export function prepareSystemOneReview<const Q extends SystemOneQuestions>(
   input: SystemOneReviewInput<Q>,
@@ -108,7 +106,7 @@ export function prepareSystemOneReview<const Q extends SystemOneQuestions>(
   for (const key of keys) {
     const check = checkSchema.parse(snapshot.checks[key])
     const labels = [...check.supports, ...check.refutes]
-    const allowed = alternatives(snapshot.request.questions[key]!)
+    const allowed = systemOneLabels(snapshot.request.questions[key]!)
     if (
       new Set(labels).size !== labels.length ||
       labels.some((label) => !allowed.includes(label))
@@ -123,7 +121,7 @@ export function prepareSystemOneReview<const Q extends SystemOneQuestions>(
       throw new TypeError('Review metadata must not require normalization')
     }
   }
-  const order = keys.map((key) => [key, alternatives(snapshot.request.questions[key]!)])
+  const order = keys.map((key) => [key, systemOneLabels(snapshot.request.questions[key]!)])
   return deepFreezeCanonicalJson({ ...snapshot, digest: hashCanonical({ snapshot, order }) })
 }
 
@@ -138,8 +136,7 @@ export function assessSystemOneReview<Q extends SystemOneQuestions>(
   const result = parseSystemOneResult(raw, prepared.request)
   const assessments = Object.entries(prepared.checks).map(([question, check]) => {
     const answer = result.answers[question]!
-    const probabilities: Record<string, number> =
-      answer.type === 'noul' ? { true: answer.noul, false: 1 - answer.noul } : answer.probabilities
+    const probabilities = systemOneDistribution(answer)
     const sum = (labels: string[]) =>
       labels.reduce((total, label) => total + probabilities[label]!, 0)
     const supportProbability = sum(check.supports)

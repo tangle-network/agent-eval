@@ -16,12 +16,14 @@ import {
   campaignContrastiveEvidence,
   campaignEvidence,
   type DescribeArtifact,
+  isComponentEvidence,
 } from './score-utils'
 import { type CampaignCellMeasurement, campaignCellMeasurement } from './search-campaign-cell'
 import { surfaceContentHash } from './surface-identity'
 import type {
   CampaignCellResult,
   CampaignResult,
+  ComponentSurface,
   DispatchContext,
   MutableSurface,
   Scenario,
@@ -41,6 +43,8 @@ export interface ExternalTextEvaluationResponse {
     scores?: Record<string, number>
     notes?: string
     artifact?: unknown
+    /** Component name to its own evidence, when the artifact's description is `ComponentEvidence`. */
+    componentEvidence?: Readonly<Record<string, unknown>>
     /** The optimizer score is a finite protocol value; Eval remains the
      * authority for whether the underlying cell actually produced a score. */
     status?: 'scored' | 'failed'
@@ -219,9 +223,7 @@ export function decodeExternalTextCandidate(candidate: ExternalTextCandidate): M
 async function scoreOneScenario<TScenario extends Scenario, TArtifact>(args: {
   input: OptimizationMethodInput<TScenario, TArtifact>
   label: string
-  candidate:
-    | string
-    | { readonly kind: 'components'; readonly components: Readonly<Record<string, string>> }
+  candidate: Candidate
   scenario: TScenario
   runDir: string
   compatibleRunId: string
@@ -319,20 +321,32 @@ async function scoreOneScenario<TScenario extends Scenario, TArtifact>(args: {
   }
   // Keep a described artifact as JSON so it can carry structure and inline images.
   const contrast = args.contrastiveEvidence
-  let artifact: unknown
-  if (!contrast) {
-    artifact = campaignEvidence(campaign.cells, {
-      scenarios: [args.scenario],
-      ...(args.describeArtifact ? { describeArtifact: args.describeArtifact } : {}),
-    }).get(args.scenario.id)
-  }
-  if (contrast?.training) {
-    artifact = campaignContrastiveEvidence(
-      campaign.cells,
-      args.scenario,
-      contrast.policy,
-      args.describeArtifact,
-    )
+  let evidence: SplitEvidence = {}
+  try {
+    const complete = args.input.surfaceToRoot?.(args.candidate) ?? args.candidate
+    if (!contrast) {
+      evidence = splitEvidence(
+        campaignEvidence(campaign.cells, {
+          scenarios: [args.scenario],
+          ...(args.describeArtifact ? { describeArtifact: args.describeArtifact } : {}),
+        }).get(args.scenario.id),
+        args.candidate,
+        complete,
+      )
+    } else if (contrast.training) {
+      evidence = splitContrast(
+        campaignContrastiveEvidence(
+          campaign.cells,
+          args.scenario,
+          contrast.policy,
+          args.describeArtifact,
+        ),
+        args.candidate,
+        complete,
+      )
+    }
+  } catch (error) {
+    return { cells, refusal: error instanceof Error ? error : new Error(String(error)) }
   }
   return respond({
     score: row.composite,
@@ -342,9 +356,77 @@ async function scoreOneScenario<TScenario extends Scenario, TArtifact>(args: {
       scores: { ...breakdown.dimensions },
       status: 'scored',
       ...(!contrast && row.notes ? { notes: row.notes } : {}),
-      ...(artifact !== undefined ? { artifact } : {}),
+      ...evidence,
     },
   })
+}
+
+type SplitEvidence = Pick<ExternalTextEvaluationResponse['info'], 'artifact' | 'componentEvidence'>
+type Candidate = string | ComponentSurface
+
+/** Give each component of the candidate its own evidence; a text candidate reads all of it. */
+function splitEvidence(
+  evidence: unknown,
+  candidate: Candidate,
+  complete: MutableSurface,
+): SplitEvidence {
+  if (evidence === undefined) return {}
+  if (typeof candidate === 'string' || !isComponentEvidence(evidence)) return { artifact: evidence }
+  const { components, shared } = evidence
+  // A scoped search holds a subset of the names, and a run may reach none of them. Only the
+  // complete candidate can tell that from a misspelling, which would hide a component's evidence.
+  if (typeof complete !== 'string' && complete.kind === 'components') {
+    const misnamed = Object.keys(components).filter(
+      (name) => !Object.hasOwn(complete.components, name),
+    )
+    if (misnamed.length > 0) {
+      const names = Object.keys(complete.components).join(', ')
+      throw new Error(
+        `component evidence describes ${misnamed.join(', ')}, not a component of the candidate (${names}); put evidence about anything else in 'shared'`,
+      )
+    }
+  }
+  const held = Object.entries(components).filter(([name]) =>
+    Object.hasOwn(candidate.components, name),
+  )
+  return {
+    ...(shared === undefined ? {} : { artifact: shared }),
+    ...(held.length > 0 ? { componentEvidence: Object.fromEntries(held) } : {}),
+  }
+}
+
+/** The same split for a contrast: a component reads its own part of the failure and the success. */
+function splitContrast(
+  contrast: ReturnType<typeof campaignContrastiveEvidence>,
+  candidate: Candidate,
+  complete: MutableSurface,
+): SplitEvidence {
+  if (!contrast) return {}
+  const failure = splitEvidence(contrast.failure.artifact, candidate, complete)
+  const success = splitEvidence(contrast.success.artifact, candidate, complete)
+  const names = new Set(
+    [failure, success].flatMap((side) => Object.keys(side.componentEvidence ?? {})),
+  )
+  // A side that never reached the component keeps its score and shows no artifact.
+  const show = <Side extends { artifact: unknown }>(
+    { artifact: _, ...side }: Side,
+    own: unknown,
+  ) => (own === undefined ? side : { ...side, artifact: own })
+  const of = (pick: (side: SplitEvidence) => unknown) => ({
+    ...contrast,
+    failure: show(contrast.failure, pick(failure)),
+    success: show(contrast.success, pick(success)),
+  })
+  return {
+    artifact: of((side) => side.artifact),
+    ...(names.size > 0
+      ? {
+          componentEvidence: Object.fromEntries(
+            [...names].map((name) => [name, of((side) => side.componentEvidence?.[name])]),
+          ),
+        }
+      : {}),
+  }
 }
 
 function measureByRep<TArtifact>(
@@ -453,41 +535,48 @@ function boundEvidence(
 ): ExternalTextEvaluationResponse | undefined {
   if (JSON.stringify(response).length <= maxChars) return response
   const { info } = response
-  const fitResponse = (artifactAsText: boolean): ExternalTextEvaluationResponse | undefined => {
-    const artifact =
-      typeof info.artifact === 'string'
-        ? info.artifact
-        : artifactAsText && info.artifact !== undefined
-          ? JSON.stringify(info.artifact)
-          : undefined
-    const fields: Array<['notes' | 'message' | 'artifact', string]> = []
-    if (info.notes !== undefined) fields.push(['notes', info.notes])
-    if (info.error) fields.push(['message', info.error.message])
-    if (artifact !== undefined) fields.push(['artifact', artifact])
-    const build = (texts: readonly string[]): ExternalTextEvaluationResponse => {
-      const text = new Map(fields.map(([name], index) => [name, texts[index]!]))
-      const notes = text.get('notes')
-      const message = text.get('message')
-      const excerpted = text.get('artifact')
-      return {
-        ...response,
-        info: {
-          ...info,
-          ...(notes === undefined ? {} : { notes }),
-          ...(message === undefined || !info.error ? {} : { error: { ...info.error, message } }),
-          ...(excerpted === undefined ? {} : { artifact: excerpted }),
-        },
+  const { error } = info
+  const described = Object.entries(info.componentEvidence ?? {})
+  type Info = ExternalTextEvaluationResponse['info']
+  const fitResponse = (describedAsText: boolean): ExternalTextEvaluationResponse | undefined => {
+    const fields: Array<{ text: string; put: (at: Info, text: string) => Info }> = []
+    const evidence = (value: unknown, put: (at: Info, text: string) => Info) => {
+      if (typeof value === 'string') fields.push({ text: value, put })
+      else if (describedAsText && value !== undefined) {
+        fields.push({ text: JSON.stringify(value), put })
       }
     }
+    if (info.notes !== undefined) {
+      fields.push({ text: info.notes, put: (at, notes) => ({ ...at, notes }) })
+    }
+    if (error) {
+      fields.push({
+        text: error.message,
+        put: (at, message) => ({ ...at, error: { ...error, message } }),
+      })
+    }
+    evidence(info.artifact, (at, artifact) => ({ ...at, artifact }))
+    for (const [name, value] of described) {
+      evidence(value, (at, text) => ({
+        ...at,
+        componentEvidence: { ...at.componentEvidence, [name]: text },
+      }))
+    }
+    const build = (texts: readonly string[]): ExternalTextEvaluationResponse => ({
+      ...response,
+      info: fields.reduce((at, { put }, index) => put(at, texts[index]!), info),
+    })
     const texts = fitTexts(
-      fields.map(([, value]) => value),
+      fields.map(({ text }) => text),
       (candidate) => JSON.stringify(build(candidate)).length,
       maxChars,
     )
     return texts && build(texts)
   }
-  const describedArtifact = info.artifact !== undefined && typeof info.artifact !== 'string'
-  return fitResponse(false) ?? (describedArtifact ? fitResponse(true) : undefined)
+  const structured = [info.artifact, ...described.map(([, value]) => value)].some(
+    (value) => value !== undefined && typeof value !== 'string',
+  )
+  return fitResponse(false) ?? (structured ? fitResponse(true) : undefined)
 }
 
 /**

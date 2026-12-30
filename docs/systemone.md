@@ -188,6 +188,13 @@ A custom HTTP evaluator can attach the numeric `status` or `statusCode` to its
 error and preserve that error as the `cause` when wrapping it. Reopening the
 ledger and repeating the invocation returns the recorded outcome.
 
+`servedModel` is what the transport says answered. The chat transport for a judge,
+`chatSystemOneTransport`, answers `UNREPORTED_MODEL` when its client cannot say, and
+your own transport can too. The record then has a null `servedModel`, which matches no
+certificate, so the decision escalates. The record holds
+no state text, only its digest, and the evaluator receives the state unredacted: call
+`redact` first if the model must not see part of it.
+
 The findings ledger is the sole persistence owner. Every invocation first
 appends a 1.1.0 intent with a unique owner token. Competing callers cannot both
 infer. Completed calls record state/input/definition digests, the policy and
@@ -196,9 +203,16 @@ receipt. Failed or cancelled evaluations record escalation with accounting when
 available. A persistence failure returns a typed error and withholds action.
 Exact `(point id, runId, invocationId)` replay reuses the original result, across
 restart; changed inputs or definitions conflict. The input includes its original
-`at`, so callers retain it. An intent without a result remains explicit and
-escalates; deliberate recovery uses a new invocation id instead of silently
-repeating a possibly paid call. The journal's normal lock/dead-owner rules apply.
+`at`, so callers retain it. The journal's normal lock/dead-owner rules apply.
+
+An intent without a result escalates every time, because its process may have paid
+before it died. To evaluate it again under its own id, so later outcomes still join,
+pass `decide(invocation, { resume: 'after-restart' })`. Each resume name evaluates at
+most once, however many callers use it; if that attempt dies too, pass a new name.
+The first result recorded is the decision. A later one is kept with its receipt as a
+`decision-superseded` finding, and `reliability().attempts` counts every evaluation
+reserved, since each may have been paid for. A recorded result, even a failed one,
+replays and is never evaluated again; retry a failure under a new invocation id.
 
 For batches, reuse one open ledger. It looks up a result and its reservation in
 the same verified journal prefix. Only a full ledger read computes the Merkle
@@ -207,26 +221,40 @@ A replay checks the journal and its trusted head again and returns independent
 answer objects. Custom ledgers can supply `findFirst` or keep using `read`.
 Their records are validated on every lookup.
 
-Decision records persist each named choice and its probabilities, so an explicit
+A question can be any System One type. Its policy names what to do for every allowed
+label, and `observe` takes the same labels:
+
+| Type | Labels | `value` in the record | `forecastError.rule` in `reliability()` |
+| --- | --- | --- | --- |
+| `noul` | `true`, `false` | P(yes), from 0 to 1 | `brier` |
+| `score` | `0` to the highest level | expected level | `ranked-probability` |
+| `choice` | its options | none | `multiclass-brier` |
+
+Decision records persist each answer and its probabilities, so an explicit
 evidence-ID question uses the same ledger and replay path. They do not automatically
 retain arbitrary native response extensions or convert a selected ID into an `EvidenceRef`.
 The record's `reason` (for example, `uncalibrated`) is a computed policy reason, not a
 model-authored rationale; the receipt records accounting. Each additional routing question
 needs its own policy and calibration, and an uncalibrated routing question escalates the invocation.
-An explicitly `recordOnly: true` policy captures an ancillary choice without routing authority:
-all its options must use `action: 'record'`, and it cannot carry a calibration certificate.
+An explicitly `recordOnly: true` policy captures an ancillary answer without routing authority:
+all its options must use `action: 'record'`, and it cannot carry a calibration certificate,
+which exists only to authorize a route.
 Its answer has `reason: 'record-only'`; provider failures still escalate. This policy does
 not bypass the calibration or thresholds of another question. Reliability lists these questions
-in `recordOnlyQuestions` and excludes them from outcome completeness and calibration curves;
-a fully labeled decision needs at least one answered routing question.
+in `recordOnlyQuestions` and excludes them from outcome completeness; a fully labeled decision
+needs at least one answered routing question. Label one with `observe` and `reliability()`
+measures it like any other.
 
 Call `observe({ runId, invocationId, labels, at, evidenceRefs })` later to join
 independently observed option labels to a decision. This is the answer's truth,
 not whether a downstream workflow happened to succeed. Retain the original
 observation timestamp for exact replay. Conflicting labels refuse append.
 `reliability()` reads the same ledger and returns total decisions, labeled and
-missing outcomes, and per-question sample counts, empirical curves and threshold
-accuracy. A curve needs two labels; otherwise it is `null`. Threshold tables are
+missing outcomes, and per-question sample counts, forecast error, empirical curves
+and threshold accuracy. A curve needs two labels; otherwise it is `null`. It compares
+a noul's or score's own number with what was observed, and a choice's P(chosen) with
+whether it was right. Forecast error is 0 at best; compare it only between forecasts
+of the same question. Threshold tables are
 development evidence for an explicit policy revision and fresh confirmation,
 not automatic tuning or activation. Failed calls remain in the denominator.
 
