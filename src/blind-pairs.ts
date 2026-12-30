@@ -328,7 +328,9 @@ export function runBlindPairs([input, out, ...files]: string[]) {
   for (const file of files) {
     const reading = votesSchema.parse(readJson(file))
     if (readings.some(({ reader }) => reader === reading.reader)) {
-      throw new Error(`Expected one file per reader, and '${reading.reader}' has two`)
+      throw new Error(
+        `Expected one file per reader, and '${reading.reader}' has two. They are not joined, since two people can share a name. Give two people different names. One person who uses two tabs should open the second after the first vote and choose Continue`,
+      )
     }
     const remaining = new Set(allowed)
     for (const { ballot } of reading.votes) {

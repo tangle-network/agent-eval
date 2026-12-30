@@ -237,21 +237,24 @@ function vote(pick) {
   moving = setTimeout(() => { moving = false; go(state.at + 1) }, 220)
 }
 
-// So a click does nothing in that moment, nor after it when its press began in it: by mouse, by
-// touch or with Space on a button.
-let early = false
-for (const press of ['pointerdown', 'keydown']) addEventListener(press, () => { early = Boolean(moving) }, true)
+// So a click counts only where its press began: by mouse, by touch or with a key on a button. A
+// press made in that moment belongs to no pair.
+let pressedAt = null
+const press = () => { pressedAt = moving ? -1 : state.at }
+addEventListener('pointerdown', press, true)
+addEventListener('keydown', ({ key, repeat }) => { if (!repeat && (key === ' ' || key === 'Enter')) press() }, true)
 addEventListener('click', (event) => {
-  if (moving || early) {
+  if (moving || (pressedAt !== null && pressedAt !== state.at)) {
     event.stopPropagation()
     event.preventDefault()
   }
-  early = false
+  pressedAt = null
 }, true)
 // Whoever turns to the reason in that moment means the pair just answered, so the page stays there.
 $('reason').onpointerdown = $('reason').onfocus = () => {
   clearTimeout(moving)
-  moving = early = false
+  moving = false
+  pressedAt = null
 }
 
 function enlarge(side) {

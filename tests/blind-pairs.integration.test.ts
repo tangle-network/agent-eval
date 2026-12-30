@@ -182,7 +182,7 @@ it('masks pictures, keeps unavailable work listed and refuses votes on another b
     sameBothOrders: null,
   })
   expect(run(input, 'first').status).not.toBe(0)
-  expect(run(input, 'twice', judge, judge).status).not.toBe(0)
+  expect(run(input, 'twice', judge, judge).stderr).toContain('They are not joined')
   writeFileSync(scenarios[1]!.png, patch(20))
   expect(run(input, 'changed', human).stderr).toContain('unavailable')
   writeFileSync(scenarios[1]!.png, patch(80))
@@ -656,15 +656,20 @@ it('lets nothing done in the pause after a vote reach the next pair', async (tes
   await clicked.locator('#A img').dispatchEvent('click')
   const enlarged = await clicked.locator('#zoom').isVisible()
 
-  // A press that begins on the first pair and ends on the second.
-  const held = await open()
-  await held.locator('[data-pick=B]').hover()
-  await held.keyboard.press('a')
-  await held.mouse.down()
-  await held.clock.runFor(300)
-  await held.getByText('2 of 3', { exact: true }).waitFor()
-  await held.mouse.up()
-  const votedByRelease = await held.locator('[aria-pressed=true]').count()
+  // A press that begins on the first pair, before its vote or in the pause, and ends on the second.
+  const votesAfterRelease = async (when: 'before' | 'pause') => {
+    const held = await open()
+    await held.locator('[data-pick=B]').hover()
+    if (when === 'before') await held.mouse.down()
+    await held.keyboard.press('a')
+    if (when === 'pause') await held.mouse.down()
+    await held.clock.runFor(300)
+    await held.getByText('2 of 3', { exact: true }).waitFor()
+    await held.mouse.up()
+    return held.locator('[aria-pressed=true]').count()
+  }
+  const heldBefore = await votesAfterRelease('before')
+  const heldInPause = await votesAfterRelease('pause')
 
   const typed = await open()
   await typed.keyboard.press('a')
@@ -674,9 +679,10 @@ it('lets nothing done in the pause after a vote reach the next pair', async (tes
   const reason = await typed.locator('#reason').inputValue()
   const place = await typed.locator('#place').textContent()
 
-  expect({ enlarged, votedByRelease, reason, place }).toEqual({
+  expect({ enlarged, heldBefore, heldInPause, reason, place }).toEqual({
     enlarged: false,
-    votedByRelease: 0,
+    heldBefore: 0,
+    heldInPause: 0,
     reason: 'bright',
     place: '1 of 3',
   })

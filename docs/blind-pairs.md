@@ -66,7 +66,7 @@ Copies leave out PNG text chunks, EXIF, timestamps and the front matter a .md or
 
 Every reader sees the same sides, so two people who both favour the left side would seem to agree. Read `people.choseFirst` before `people.betweenPeople`: far from 0.5, the agreement may be habit.
 
-Several people can vote in one browser, also in two tabs at once. The page asks who is voting before it shows any earlier pick. One reader may continue in two tabs: both add to the same votes, and the last pick for a pair counts, with the reason on that tab's screen. A tab shows what the other one added when you move to another pair.
+Several people can vote in one browser, also in two tabs at once. The page asks who is voting before it shows any earlier pick. One reader may use two tabs: open the second after the first vote and choose **Continue**. Both then add to the same votes, and the last pick for a pair counts, with the reason on that tab's screen. A tab shows what the other one added when you move to another pair. Whoever starts as a new reader in both tabs gets two sets of votes and two files. The command refuses two files with one name and does not join them, since two people can share a name.
 
 ## Votes
 
