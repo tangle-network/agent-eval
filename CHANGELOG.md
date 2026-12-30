@@ -4,6 +4,10 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ---
 
+## Unreleased
+
+- Supervisor reports now state a cost for most settled Runtime runs. On 204 recorded runs, 166 of the 171 that Runtime priced get a total, up from 3. If you build `SupervisorRunSources` yourself, put the settled price in `result.json` as `spentTotal`: `result.spentUsd` in the state document is no longer read.
+
 ## [4.0.0] — 2026-12-26
 
 Older Claude Code scores can't be compared with new ones: a `claude -p` run that reports an error now counts as failed, even with exit code 0.

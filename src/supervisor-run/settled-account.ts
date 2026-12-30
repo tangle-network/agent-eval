@@ -71,7 +71,7 @@ export function readSettledAccount(result: Record<string, unknown> | null): Sett
   }
   return {
     total: totals(total),
-    root: totals(root),
+    root: totals(root, recordOrNull(result?.tree)?.root),
     children: totals(children),
     nodes,
     openReason: (channel) =>
