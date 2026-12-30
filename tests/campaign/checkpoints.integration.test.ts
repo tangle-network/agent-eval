@@ -85,7 +85,11 @@ it('keeps every acknowledged version of a killed run and lists it after the run 
   ])
   expect(all.slice(0, 2)).toEqual(killed)
   for (const attempt of all.slice(2)) {
-    expect(attempt.checkpoints.map(({ label }) => label)).toEqual([undefined, 'revision', 'returned'])
+    expect(attempt.checkpoints.map(({ label }) => label)).toEqual([
+      undefined,
+      'revision',
+      'returned',
+    ])
     expect(readCheckpointArtifact(attempt, 3)).toEqual({
       synthetic: true,
       text: `${armOf(attempt.cellId)}: final`,
@@ -195,7 +199,10 @@ it('judges retained work apart from the run, once per version, without naming th
     expectUsage: 'off' as const,
     baseline: 'steady',
     budget: { axis: 'usd' as const, cap: 2, decideAt: 1 },
-    cellRetry: { attempts: 2, retryable: ({ error }: { error: { message: string } }) => error.message === 'flake' },
+    cellRetry: {
+      attempts: 2,
+      retryable: (failure: { error: { message: string } }) => failure.error.message === 'flake',
+    },
     arms: {
       steady: arm('steady', async (task) => `shared answer to ${task.brief}`),
       breaks: arm('breaks', async (task, ctx) => {
@@ -238,7 +245,9 @@ it('judges retained work apart from the run, once per version, without naming th
   // Each try of a retried slot answers for its own spend, and the cell for both.
   const flakyCell = cellsOf('flaky').find(({ retryAttempts }) => retryAttempts === 1)!
   expect(flakyCell.costUsd).toBe(2)
-  const tries = readAttempts({ runDir, storage }).filter(({ cellId }) => cellId === flakyCell.cellId)
+  const tries = readAttempts({ runDir, storage }).filter(
+    ({ cellId }) => cellId === flakyCell.cellId,
+  )
   expect(tries.map(({ number, ended, end }) => [number, ended, end.spend])).toEqual([
     [1, 'dispatch-failed', { tokens: 100, usd: 1, source: 'receipts' }],
     [2, 'finished', { tokens: 100, usd: 1, source: 'receipts' }],
@@ -265,7 +274,12 @@ it('judges retained work apart from the run, once per version, without naming th
         model: 'gpt-4.1',
         tags: input.costTags,
         execute: async () => (input.artifact.startsWith('better') ? 1 : 0.5),
-        receipt: () => ({ model: 'gpt-4.1', inputTokens: 1, outputTokens: 1, actualCostUsd: 0.01 }),
+        receipt: () => ({
+          model: 'gpt-4.1',
+          inputTokens: 1,
+          outputTokens: 1,
+          actualCostUsd: 0.01,
+        }),
       })
       if (!call.succeeded) throw call.error
       return { composite: call.value, dimensions: {}, notes: '' }
@@ -290,7 +304,9 @@ it('judges retained work apart from the run, once per version, without naming th
     expect(own.map(({ score }) => score.composite).sort()).toEqual([0.5, 0.5, 0.5, 0.5, 1, 1])
   }
   // The work of an arm that failed is scored, and its cell stays failed.
-  const failed = readAttempts({ runDir, storage }).find(({ checkpoints }) => checkpoints.length === 2)!
+  const failed = readAttempts({ runDir, storage }).find(
+    ({ checkpoints }) => checkpoints.length === 2,
+  )!
   expect(failed.ended).toBe('dispatch-failed')
   expect(scores.map(({ sha256 }) => sha256)).toContain(failed.checkpoints[1]!.sha256)
   expect(dispatches).toBe(before)

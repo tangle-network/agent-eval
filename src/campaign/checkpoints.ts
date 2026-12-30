@@ -124,19 +124,16 @@ function readAttempt(storage: CampaignStorage, dir: string): RetainedAttempt | u
   return attempt
 }
 
-/** A retried attempt records its own spend, because its cell's totals cover the earlier tries too. */
+/** A retried attempt records its own spend: its cell's totals cover the earlier tries too. */
 function resultSpend(result: CampaignCellResult<unknown>): CheckpointSpend {
   if (result.attemptSpend) return result.attemptSpend
   const { tokenUsage, costProvenance } = result
   if (tokenUsage.tokensKnown === false) {
     return unknownSpend('the attempt settled without complete paid-call receipts')
   }
+  const { input, output, cached = 0, cacheWrite = 0 } = tokenUsage
   return {
-    tokens:
-      tokenUsage.input +
-      tokenUsage.output +
-      (tokenUsage.cached ?? 0) +
-      (tokenUsage.cacheWrite ?? 0),
+    tokens: input + output + cached + cacheWrite,
     usd: costProvenance.usd,
     source: 'receipts',
     ...(costProvenance.usd === null ? { unknown: 'a paid call reported no price' } : {}),
@@ -226,7 +223,7 @@ export async function scoreCheckpoints<S extends Scenario, A>(options: {
     ]),
   )
   const judges = options.judges.map((judge) => ({ judge, judgeVersion: judgeVersionFor(judge) }))
-  const rosterCells = new Map(roster?.cells.map((cell) => [cell.cellId, cell]))
+  const rosterCells = new Map((roster?.cells ?? []).map((cell) => [cell.cellId, cell]))
   const unscored: Array<{ sha256: string; judge: string; reason: string }> = []
   const seen = new Set<string>()
   const jobs: Array<{
