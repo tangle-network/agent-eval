@@ -54,7 +54,11 @@ import {
 import type { GepaOptimizationMethodConfig, GepaRunnerCommand } from './gepa-optimization-method'
 import { assertGepaBridgeOutput, type GepaBridgeOutput } from './gepa-optimization-result'
 import { recordGepaSearch } from './gepa-search-import'
-import { gepaSelectionEvidence, gepaSelectionWarnings } from './gepa-selection-evidence'
+import {
+  gepaKeepsBaseline,
+  gepaSelectionEvidence,
+  gepaSelectionWarnings,
+} from './gepa-selection-evidence'
 import {
   combineComparisonCosts,
   costFromLedgerSummary,
@@ -816,7 +820,9 @@ export function buildGepaOutcome<TScenario extends Scenario, TArtifact>(
   ]
   const { evaluationCost, tokenUsage, runtime, meteredCost, externalTotalCostUsd } = costs
   return {
-    winnerSurface: decodeExternalTextCandidate(result.bestCandidate),
+    winnerSurface: decodeExternalTextCandidate(
+      gepaKeepsBaseline(selectionEvidence) ? ctx.seedCandidate : result.bestCandidate,
+    ),
     ...(searchHistory ? { searchHistory } : {}),
     cost: modelProxy
       ? meteredCost!

@@ -254,6 +254,34 @@ officialIt(
   300_000,
 )
 
+officialIt(
+  'returns the baseline when the winner scored lower wherever both ran',
+  async () => {
+    const run = await tune({
+      // The baseline's selection scores and one whole round.
+      recipe: { kind: 'engine', run: gepaRun(54) },
+      selectionCases: 24,
+      score: (candidate, scenarioId) => {
+        const [split, index] = scenarioId.split('-')
+        const version = versionOf(candidate)
+        if (split === 'train') return { correctness: 0.3 + version * 0.01 }
+        return { correctness: version > 0 ? 0.8 : 0.9 + (Number(index) % 5) * 0.02 }
+      },
+      fails: (candidate, scenarioId) =>
+        versionOf(candidate) === 0 && /^selection-[0-3]$/.test(scenarioId),
+    })
+
+    expect(run.provenance!.gepaSelectionEvidence!.comparisons[0]).toMatchObject({
+      against: 'baseline',
+      cases: 20,
+      verdict: 'behind',
+    })
+    expect('best' in run && run.best.winnerSurface).toBe('version 0')
+    expect(run.population!.candidates[run.population!.bestIndex]!.candidate).toBe('version 1')
+  },
+  300_000,
+)
+
 /** Mean 0.0025, and positive on half the cases. */
 const NOISE = [0.1, -0.09, 0.1, -0.09, 0.05, -0.055]
 

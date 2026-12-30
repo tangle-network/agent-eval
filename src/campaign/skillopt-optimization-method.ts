@@ -106,7 +106,7 @@ export interface SkillOptOptimizationMethodConfig<TScenario extends Scenario, TA
    * optimizer calls.
    */
   optimizer: OpenAICompatibleOptimizerModel
-  /** Hard cap on candidate-case callback requests. */
+  /** Hard cap on new measurements. A repeated candidate and case is answered for free. */
   maxEvaluations: number
   /** Scores at or above this value count as hard successes. Default: 1. */
   hardScoreThreshold?: number

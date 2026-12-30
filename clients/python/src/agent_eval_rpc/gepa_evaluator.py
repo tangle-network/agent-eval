@@ -7,6 +7,7 @@ import binascii
 import json
 import math
 import threading
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -45,6 +46,7 @@ class OwnerEvaluator:
         self._source_engine = source_engine
         self._lock = threading.Lock()
         self._answers: dict[tuple[str, str], Answer] = {}
+        self._failures: Counter[tuple[str, str]] = Counter()
         # GEPA indexes the valset (the selection set) by list position.
         self._val_index = {
             example["id"]: index for index, example in enumerate(input_value["selectionSet"])
@@ -62,6 +64,11 @@ class OwnerEvaluator:
 
     def answer(self, candidate: Any, example_id: str) -> Answer | None:
         return self._answers.get(_answer_key(candidate, example_id))
+
+    def failed_once(self, candidate: Any, example_id: str) -> bool:
+        """Whether the only measurement of this case so far failed to run."""
+        key = _answer_key(candidate, example_id)
+        return key not in self._answers and self._failures[key] == 1
 
     def __call__(
         self,
@@ -146,10 +153,14 @@ class OwnerEvaluator:
             raise ValueError("agent-eval callback returned an invalid score")
         info = payload.get("info")
         info = info if isinstance(info, dict) else {}
+        key = _answer_key(candidate, example["id"])
         # The owner measures a failed case again, so its answer is not kept.
-        if info.get("status") != "failed":
+        if info.get("status") == "failed":
+            with self._lock:
+                self._failures[key] += 1
+        else:
             scores = info.get("scores")
-            self._answers[_answer_key(candidate, example["id"])] = Answer(
+            self._answers[key] = Answer(
                 score=float(score),
                 objective_scores=dict(scores) if isinstance(scores, dict) and scores else None,
             )

@@ -39,7 +39,7 @@ from agent_eval_rpc.gepa_compat_0_1_4 import (
     GepaRunLog,
     load_restore_observer,
 )
-from agent_eval_rpc.gepa_evaluator import OwnerEvaluator
+from agent_eval_rpc.gepa_evaluator import Charge, OwnerEvaluator
 from agent_eval_rpc.gepa_evaluator import (
     _raise_for_callback_status as _raise_for_callback_status,
 )
@@ -50,7 +50,12 @@ from agent_eval_rpc.gepa_model_proxy import (
     _official_reflection_model as _official_reflection_model,
 )
 from agent_eval_rpc.gepa_model_proxy import _ProxyUsage as _ProxyUsage
-from agent_eval_rpc.gepa_population import candidate_pool, merge_pools, seed_stage_with_pool
+from agent_eval_rpc.gepa_population import (
+    candidate_pool,
+    merge_pools,
+    retry_failed_cases,
+    seed_stage_with_pool,
+)
 from agent_eval_rpc.gepa_stage import (
     MIN_IDLE_ROUNDS,
     GepaStage,
@@ -187,10 +192,12 @@ def _main() -> None:
             raise RuntimeError("GEPA produced an invalid best score")
         population = run_recipe.population(run_recipe.stage_results, candidate)
         if population is not None and population.rescored:
-            # GEPA chose with a failure penalty that a later stage's real score replaced.
+            # GEPA chose with a failure penalty that a later real score replaced.
             candidate = population.best_candidate
             best_score = population.val_aggregate_scores[population.best_idx]
         upstream_evaluations = sum(_result_evaluations(item) for item in run_recipe.cost_results)
+        # The bridge ran these itself, after the engines had counted theirs.
+        upstream_evaluations += run_recipe.retried
         if restore_tracker is not None and api.config_shape == "launcher":
             # The published package's total continues the restored state's.
             upstream_evaluations -= restore_tracker.state_evaluations
@@ -254,6 +261,12 @@ def _main() -> None:
         "resumed": resumed,
     }
     warnings = [*run_recipe.warnings, *stage_warnings(run_recipe.stages)]
+    if run_recipe.undecided:
+        warnings.append(
+            f"{run_recipe.undecided} other version(s) may be better than the selected one: "
+            "a selection case failed to run for each, counts as zero, and no evaluation was "
+            "left to run it again"
+        )
     if warnings:
         output["warnings"] = warnings
     if candidate_population is not None:
@@ -293,6 +306,10 @@ class _RecipeRun:
     cost_results: list[Any] = field(default_factory=list)
     # Every engine run's result, in stage order.
     stage_results: list[Any] = field(default_factory=list)
+    # Evaluations spent on running failed selection cases again.
+    retried: int = 0
+    # Versions that a failed case may have kept from being the best one.
+    undecided: int = 0
 
     def __post_init__(self) -> None:
         self.seed_candidate = self.input_value["seedCandidate"]
@@ -327,12 +344,38 @@ class _RecipeRun:
             run["engineConfig"].get("refiner") is not None
             for run in _recipe_engine_runs(self.input_value["recipe"])
         )
+        if not refined:
+            self.undecided = retry_failed_cases(
+                results,
+                cases=self.selection_set or self.train_set,
+                evaluator=self.evaluator,
+                ask=self._ask_again,
+            )
         return merge_pools(
             results,
             selected,
             selection_ids=self.selection_ids,
             evaluator=None if refined else self.evaluator,
         )
+
+    def _ask_again(self, candidate: Any, case: dict[str, Any]) -> bool:
+        """Measure a case on what a finished stage left over. False when nothing is left."""
+        # Slices draw on one shared budget, so only the last one's remainder is real.
+        slices = [stage for stage in self.stages if stage.window is not None]
+        accounts = [stage for stage in self.stages if stage.window is None] + slices[-1:]
+        for stage in accounts:
+            if stage.limit is not None and stage.charged >= stage.limit:
+                continue
+            charge = Charge()
+            try:
+                self.evaluator.evaluate(candidate, case, stage=stage, charge=charge)
+            except type(self.evaluator.budget_exhausted()):
+                return False
+            finally:
+                self.retried += charge.count
+                stage.unspent = max(0, stage.unspent - charge.count)
+            return True
+        return False
 
     def _engine_recipe(self, recipe: dict[str, Any]) -> Any:
         run = recipe["run"]

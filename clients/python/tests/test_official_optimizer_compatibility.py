@@ -978,6 +978,69 @@ def test_omni_returns_the_best_version_by_real_scores_after_a_failed_stage(
     assert (output["bestCandidate"], output["bestScore"]) == ("BASELINE", 0.9)
 
 
+@pytest.mark.parametrize(
+    ("limit", "best", "score"),
+    [(11, "BASELINE", 0.9), (10, "WORSE", 0.7)],
+    ids=["one-left", "none-left"],
+)
+def test_a_lost_run_does_not_make_the_better_version_lose(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, limit: int, best: str, score: float
+) -> None:
+    lost = False
+
+    def measure(candidate: str, case: str) -> float | None:
+        nonlocal lost
+        if case == "train":
+            return 0.5 if candidate == "WORSE" else 0.3
+        if candidate == "WORSE":
+            return 0.7
+        if case == "selection-0" and not lost:
+            lost = True
+            return None
+        return 0.9
+
+    with _local_chat_server("```\nWORSE\n```") as (base_url, _requests):
+        # Four baseline cases and one whole round of six; the rest is what may be left over.
+        output = _run_source_bridge(
+            monkeypatch,
+            tmp_path,
+            {
+                "kind": "engine",
+                "run": {
+                    "engine": "gepa",
+                    "engineConfig": {
+                        "engine": {"capture_stdio": False, "max_workers": 1, "parallel": False},
+                        "reflection": {
+                            "reflection_minibatch_size": 1,
+                            "skip_perfect_score": False,
+                        },
+                    },
+                    "maxEvaluations": limit,
+                },
+            },
+            measure,
+            selectionSet=[{"id": f"selection-{index}", "data": {}} for index in range(4)],
+            modelProxy={
+                "apiKey": "local-model-token",
+                "baseUrl": base_url,
+                "model": "local-model",
+                "budget": {
+                    "maxRequests": 100,
+                    "maxRequestBytes": 100_000,
+                    "maxResponseBytes": 100_000,
+                    "maxOutputTokensPerRequest": 256,
+                    "requestTimeoutMs": 5_000,
+                },
+            },
+        )
+
+    assert output["bestCandidate"] == best
+    assert output["bestScore"] == pytest.approx(score)
+    assert output["totalEvaluations"] == output["upstreamReportedEvaluations"] == limit
+    undecided = [text for text in output.get("warnings", []) if "may be better" in text]
+    assert len(undecided) == (0 if best == "BASELINE" else 1)
+
+
 @pytest.mark.parametrize("reply", ["```\nSAME\n```", ""], ids=["repeated", "no-candidate"])
 def test_best_of_n_ends_when_its_samples_cost_no_evaluation(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reply: str

@@ -10,10 +10,16 @@ import type {
 
 /**
  * What the paired test says about a lead. `separated`: more than chance.
- * `within-noise`: chance explains it. `too-few-cases` and `no-spread` (every
- * case moved by the same amount): the test cannot tell, whatever the lead.
+ * `behind`: the selected candidate scored lower by more than chance.
+ * `within-noise`: chance explains the difference. `too-few-cases` and
+ * `no-spread` (every case moved by the same amount): the test cannot tell.
  */
-export type GepaSelectionVerdict = 'separated' | 'within-noise' | 'too-few-cases' | 'no-spread'
+export type GepaSelectionVerdict =
+  | 'separated'
+  | 'behind'
+  | 'within-noise'
+  | 'too-few-cases'
+  | 'no-spread'
 
 /** The selected candidate against one other candidate, case by case. */
 export interface GepaSelectionComparison {
@@ -48,8 +54,9 @@ const CONFIDENCE = 0.95
  * GEPA picks the highest mean over the selection cases, so the winner of many
  * close candidates is partly the luckiest one. Each comparison pairs the two
  * candidates by case, and the confidence is divided among every candidate the
- * winner was chosen from. The selection itself is unchanged: the caller's
- * final comparison on unseen cases decides promotion.
+ * winner was chosen from. The caller's final comparison on unseen cases decides
+ * promotion. A winner `behind` the baseline is not returned: see
+ * {@link gepaKeepsBaseline}.
  *
  * GEPA keeps a zero for a case that failed to run, so scores come from the
  * observations. A case one candidate has no score for is excluded, and a
@@ -119,11 +126,13 @@ export function gepaSelectionEvidence(
       minimumCases: decision.minimumPairs,
       verdict: !decision.sufficient
         ? 'too-few-cases'
-        : decision.indeterminate
-          ? 'no-spread'
-          : decision.promote
-            ? 'separated'
-            : 'within-noise',
+        : decision.high < 0
+          ? 'behind'
+          : decision.indeterminate
+            ? 'no-spread'
+            : decision.promote
+              ? 'separated'
+              : 'within-noise',
     })
   }
   if (baseline) compare('baseline', baseline)
@@ -146,6 +155,16 @@ function measuredScores(
     scores.set(caseKey(candidateHash, exampleId), response.score)
   }
   return scores
+}
+
+/**
+ * True when GEPA's choice scored measurably lower than the baseline on the cases both ran. GEPA
+ * then preferred it only for cases the baseline has no score for, so the baseline is returned.
+ */
+export function gepaKeepsBaseline(evidence: GepaSelectionEvidence | undefined): boolean {
+  return (evidence?.comparisons ?? []).some(
+    ({ against, verdict }) => against === 'baseline' && verdict === 'behind',
+  )
 }
 
 /** Plain sentences: what the selection cases cannot settle, and how many of them were left out. */
@@ -171,12 +190,25 @@ export function gepaSelectionWarnings(evidence: GepaSelectionEvidence | undefine
 function unsettledLead(comparison: GepaSelectionComparison, delta: number): string[] {
   const { against, cases, minimumCases, verdict } = comparison
   if (verdict === 'separated') return []
-  const lead = `the selected candidate's lead of ${delta.toFixed(4)} over the ${against} on ${cases} selection case${cases === 1 ? '' : 's'}`
+  const on = `the ${against} on ${cases} selection case${cases === 1 ? '' : 's'}`
+  if (verdict === 'behind') {
+    const then =
+      against === 'baseline'
+        ? 'the baseline is returned instead'
+        : 'it was chosen for cases the runner-up has no score for'
+    return [
+      `GEPA's choice scored ${(-delta).toFixed(4)} below ${on}, more than chance explains; ${then}`,
+    ]
+  }
+  const difference =
+    delta < 0
+      ? `the selected candidate's score of ${(-delta).toFixed(4)} below ${on}`
+      : `the selected candidate's lead of ${delta.toFixed(4)} over ${on}`
   if (verdict === 'too-few-cases') {
-    return [`${lead} is untested: telling it from luck needs ${minimumCases} cases`]
+    return [`${difference} is untested: telling it from luck needs ${minimumCases} cases`]
   }
   if (verdict === 'no-spread') {
-    return [`${lead} is the same on every case, so a paired test cannot judge it`]
+    return [`${difference} is the same on every case, so a paired test cannot judge it`]
   }
-  return [`${lead} is within noise; add cases or repetitions before calling it better`]
+  return [`${difference} is within noise; add cases or repetitions before calling it better`]
 }

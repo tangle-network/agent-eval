@@ -111,7 +111,10 @@ export interface OptimizationMethodProvenance {
   observations?: ExternalOptimizerObservationSummary
   /** Exact accepted GEPA candidates, parent indices, and selection scores. */
   gepaCandidatePopulation?: GepaCandidatePopulationSummary
-  /** Whether GEPA's selected candidate beats the baseline and runner-up by more than chance. */
+  /**
+   * Whether GEPA's selected candidate beats the baseline and runner-up by more than chance. When
+   * it is `behind` the baseline, `winnerSurface` is the baseline.
+   */
   gepaSelectionEvidence?: GepaSelectionEvidence
   /** Opaque Runtime execution evidence for every invoked optimizer-model call. */
   modelExecutions?: ExternalOptimizerExecutionSummary

@@ -10,6 +10,9 @@ selection keeps a cheaper or faster version that scores a little lower.
 from __future__ import annotations
 
 import json
+import math
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -41,8 +44,9 @@ def merge_pools(
     A pool keeps a penalty of zero for a case that failed to run, also when a
     later stage measured that case. `evaluator` holds the real scores, and they
     replace the penalties. If that changes any score, `rescored` is true and the
-    best version is chosen again. A case that never ran keeps its penalty. Pass
-    no evaluator when a pool's scores are not its versions' own.
+    best version is chosen again. A case that never ran keeps its penalty; call
+    `retry_failed_cases` first to give it another chance. Pass no evaluator when
+    a pool's scores are not its versions' own.
     Returns None when no stage kept a pool or `selected` is in none of them.
     """
     merged = SimpleNamespace(
@@ -94,6 +98,72 @@ def merge_pools(
     merged.best_idx = best
     merged.best_candidate = _external(merged.candidates[best], merged._str_candidate_key)
     return merged
+
+
+@dataclass
+class _Version:
+    """One version's selection scores, and its failed cases that may run once more."""
+
+    candidate: Any
+    scores: list[float] = field(default_factory=list)
+    failed: list[dict[str, Any]] = field(default_factory=list)
+
+    def mean(self) -> float:
+        return sum(self.scores) / (len(self.scores) + len(self.failed))
+
+    def hope(self) -> float:
+        """The mean if the failed cases score like the others."""
+        return sum(self.scores) / len(self.scores) if self.scores else math.inf
+
+
+def retry_failed_cases(
+    results: list[Any],
+    *,
+    cases: list[dict[str, Any]],
+    evaluator: OwnerEvaluator,
+    ask: Callable[[Any, dict[str, Any]], bool],
+) -> int:
+    """Run a failed selection case once more where it can change which version is best.
+
+    GEPA scores a failed run zero and never asks again, so one lost run can make
+    a better version lose. `ask` measures a case, or returns False when no
+    evaluation is left. A case that fails twice keeps its zero.
+    Returns how many versions might still be better than the best one.
+    """
+    versions: dict[str, _Version] = {}
+    for pool in filter(None, map(candidate_pool, results)):
+        string_key = getattr(pool, "_str_candidate_key", None)
+        for candidate, kept in zip(pool.candidates, pool.val_subscores, strict=True):
+            key = _candidate_key(candidate, string_key)
+            if key in versions or not kept:
+                continue
+            version = versions[key] = _Version(_external(candidate, string_key))
+            for val_id, score in kept.items():
+                case = (
+                    cases[val_id]
+                    if isinstance(val_id, int)
+                    else next(item for item in cases if item["id"] == val_id)
+                )
+                answer = evaluator.answer(version.candidate, case["id"])
+                if answer is None and evaluator.failed_once(version.candidate, case["id"]):
+                    version.failed.append(case)
+                else:
+                    version.scores.append(score if answer is None else answer.score)
+    while versions:
+        best = max(versions.values(), key=_Version.mean)
+        rivals = [
+            version
+            for version in versions.values()
+            if version is not best and version.failed and version.hope() > best.mean()
+        ]
+        if not rivals:
+            return 0
+        rival = max(rivals, key=_Version.hope)
+        if not ask(rival.candidate, rival.failed[0]):
+            return len(rivals)
+        answer = evaluator.answer(rival.candidate, rival.failed.pop(0)["id"])
+        rival.scores.append(0.0 if answer is None else answer.score)
+    return 0
 
 
 def seed_stage_with_pool(
