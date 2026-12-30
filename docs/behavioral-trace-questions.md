@@ -24,7 +24,7 @@ Ordered sourceMap digest in persisted decision definition; replay reconstructs s
 
 Exact tool repetition from names/canonical args on distinct attempt IDs with eventIds; computed support/absence rules; duplicate capture deduped; conflicting payloads refused; no fabricated model identity/probabilities/receipt.
 
-Findings journal replay with analysisId; conflicts on changed inputs; observation times from source window; concurrent unresolved cannot finalize; shared budget; replay reports zero new physical calls.
+Findings journal replay with analysisId; conflicts on changed inputs; observation times from source window; concurrent unresolved cannot finalize; shared budget; replay reports zero new physical calls. Questions the budget does not cover come back with a null answer and `error: 'budget-exhausted'`; they are not retained, so a later run with budget answers them.
 
 `calibrateBehavioralTraceQuestions` joins independent `{questionId, windowId, label, source}`
 gold rows to the emitted findings. It returns all nine per-question rows with exact n,

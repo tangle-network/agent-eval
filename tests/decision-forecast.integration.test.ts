@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createChatClient } from '../src/analyst/chat-client'
 import { openFindingsLedger } from '../src/analyst/index'
 import { chatSystemOneTransport } from '../src/app-grade'
+import { CostLedger } from '../src/cost-ledger'
 import { decisionMeasuredChange } from '../src/meta-eval'
 import {
   answers,
@@ -137,6 +138,7 @@ describe('a reserved decision without a result', () => {
     const costs = persistedCosts(path)
     const point = forecast(path, evaluate, {}, costs)
     const input = invocation('killed')
+    const fresh = invocation('fresh')
     expect(ok(await point.decide(input))).toMatchObject({ record: null, action: 'escalate' })
     expect(await point.decide(input, { resume: ' ' })).toMatchObject({
       error: { kind: 'invalid' },
@@ -148,10 +150,12 @@ describe('a reserved decision without a result', () => {
     // The killed call is still pending in the cost ledger, which refuses new paid work.
     const [killed] = costs.listPending()
     expect(killed).toMatchObject({ state: 'interrupted' })
-    expect(await point.decide(input, { resume: 'after-restart' })).toMatchObject({
+    const unsettled = {
       succeeded: false,
       error: { kind: 'unavailable', message: expect.stringContaining(`'${killed!.callId}'`) },
-    })
+    }
+    expect(await point.decide(input, { resume: 'after-restart' })).toMatchObject(unsettled)
+    expect(await point.decide(fresh)).toMatchObject(unsettled)
     expect(calls).toBe(0)
     expect(ok(await point.reliability())).toMatchObject({ decisions: 0, unresolved: 1 })
     expect(ok(await point.decide(input))).toMatchObject({ record: null, action: 'escalate' })
@@ -164,8 +168,8 @@ describe('a reserved decision without a result', () => {
 
     const resumed = (
       await Promise.all([
-        point.decide(input, { resume: 'reconciled' }),
-        point.decide(input, { resume: 'reconciled' }),
+        point.decide(input, { resume: 'after-restart' }),
+        point.decide(input, { resume: 'after-restart' }),
       ])
     ).map(ok)
     expect(calls).toBe(1)
@@ -174,12 +178,53 @@ describe('a reserved decision without a result', () => {
     expect(ok(await point.decide(input)).record).toEqual(decided.record)
     expect(ok(await point.decide(input, { resume: 'again' })).record).toEqual(decided.record)
     expect(calls).toBe(1)
+    expect(ok(await point.decide(fresh))).toMatchObject({ action: 'act', replayed: false })
+    expect(calls).toBe(2)
     expect(ok(await point.reliability())).toMatchObject({
-      attempts: 3, // The killed call may have been paid for. The refused resume was not.
-      decisions: 1,
+      attempts: 3, // The killed call may have been paid for. The refused ones were not.
+      decisions: 2,
       unresolved: 0,
     })
+    // The caller that lost the race for the resume name was admitted, and cost nothing.
+    expect(costs.summary()).toMatchObject({ unresolvedCalls: 0, accountingComplete: true })
   }, 60_000)
+
+  it('is not made while its budget is used up, and is made once there is budget', async () => {
+    let calls = 0
+    const point = forecast(path, async () => {
+      calls += 1
+      return answers(0.75, [1, 0, 0])
+    })
+    const input = invocation('unfunded')
+    const maximumCharge = { externallyEnforcedMaximumUsd: 1 }
+    const spent = new CostLedger({ costCeilingUsd: 1 })
+    await spent.runPaidCall({
+      actor: 'earlier',
+      channel: 'evaluation',
+      phase: 'earlier',
+      maximumCharge,
+      execute: async () => null,
+      receipt: () => ({
+        model: 'forecaster',
+        inputTokens: 1,
+        outputTokens: 1,
+        actualCostUsd: 0.5,
+      }),
+    })
+    for (const _ of ['first', 'again'])
+      expect(await point.decide(input, { maximumCharge, costLedger: spent })).toMatchObject({
+        succeeded: false,
+        error: { kind: 'budget-exhausted' },
+      })
+    expect(calls).toBe(0)
+    expect(ok(await point.reliability())).toMatchObject({ attempts: 0, decisions: 0 })
+    const costLedger = new CostLedger({ costCeilingUsd: 2 })
+    expect(ok(await point.decide(input, { maximumCharge, costLedger }))).toMatchObject({
+      action: 'act',
+      replayed: false,
+    })
+    expect(calls).toBe(1)
+  })
 
   it('decides by the first recorded result and keeps the receipt of a later one', async () => {
     const original = Promise.withResolvers<unknown>()

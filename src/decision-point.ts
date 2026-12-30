@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { FindingCalibration, FindingLayer, FindingScope } from './analyst/finding-scope'
 import type { FindingsLedger, FindingsLedgerOutcome } from './analyst/findings-ledger'
 import { type AnalystFinding, type EvidenceRef, makeFinding } from './analyst/types'
-import { CostLedger, type CostLedgerHandle } from './cost-ledger'
+import { CostCeilingReachedError, CostLedger, type CostLedgerHandle } from './cost-ledger'
 import {
   type DecisionRecord,
   type DecisionRoute,
@@ -23,6 +23,7 @@ import { type SystemOneEvaluatorOptions, systemOneEvaluator } from './systemone'
 import { systemOneChoiceMargin } from './systemone-domain-match'
 import {
   parseSystemOneQuestions,
+  parseSystemOneRequest,
   type SystemOneAnswer,
   type SystemOneQuestions,
   SystemOneResponseError,
@@ -80,8 +81,7 @@ export interface DecisionContext extends EvaluationContext {
    *
    * The value names the attempt, and each name evaluates at most once. Pass a new name when a
    * resumed attempt dies too. The first result written is the decision; a recorded result, even a
-   * failed one, always replays. A resume that ends before the model is called records no result:
-   * it returns an `unavailable` error, and a new name can evaluate once its cause is settled.
+   * failed one, always replays. A resume the cost ledger refuses keeps its name for later.
    */
   resume?: string
 }
@@ -92,6 +92,15 @@ export interface DecisionPointResult {
   /** A reserved call without a durable result escalates until a `resume` attempt records one. */
   action: DecisionRoute['action']
 }
+
+/**
+ * A call the cost ledger refuses reserves and records nothing, so the same decision can be asked
+ * for again: with `budget-exhausted`, once a ledger has budget; with `unavailable`, once the calls
+ * its message names are settled.
+ */
+export type DecisionOutcome =
+  | FindingsLedgerOutcome<DecisionPointResult>
+  | { succeeded: false; error: { kind: 'budget-exhausted'; message: string } }
 
 /** Model identity and authored option order are part of what a calibration measured. */
 export function decisionQuestionDigest(input: {
@@ -118,23 +127,22 @@ const cancelled = (): FindingsLedgerOutcome<never> => ({
   },
 })
 
-/** Why a resume never reached the model, and which calls to settle before the next one. */
-function notCalled(
-  cause: unknown,
-  attempt: string,
-  costs: CostLedgerHandle,
-): FindingsLedgerOutcome<never> {
+/** Why the cost ledger refused a call, and what lets the same decision be made. */
+function refused(cause: unknown, costs: CostLedgerHandle): DecisionOutcome {
+  const reason = `The model was not called and nothing was decided: ${errorMessage(cause)}.`
+  if (cause instanceof CostCeilingReachedError)
+    return {
+      succeeded: false,
+      error: {
+        kind: 'budget-exhausted',
+        message: `${reason} Ask again with a cost ledger that has budget.`,
+      },
+    }
   const unsettled = (costs.listPending?.() ?? []).filter(({ state }) => state !== 'active')
-  const message = [
-    `Resume '${attempt}' ended before the model was called, so no decision was recorded: ${errorMessage(cause)}.`,
-    ...(unsettled.length
-      ? [
-          `Settle ${unsettled.map(({ callId }) => `'${callId}'`).join(', ')} with the cost ledger's reconcile().`,
-        ]
-      : []),
-    'Then resume under a new name.',
-  ].join(' ')
-  return { succeeded: false, error: { kind: 'unavailable', message } }
+  const settle = unsettled.length
+    ? ` Settle ${unsettled.map(({ callId }) => `'${callId}'`).join(', ')} with the cost ledger's reconcile(), then ask again.`
+    : ''
+  return { succeeded: false, error: { kind: 'unavailable', message: `${reason}${settle}` } }
 }
 
 function decisionErrorKind(
@@ -381,7 +389,7 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
     async decide(
       invocation: DecisionInvocation,
       { resume, ...context }: DecisionContext = {},
-    ): Promise<FindingsLedgerOutcome<DecisionPointResult>> {
+    ): Promise<DecisionOutcome> {
       if (context.signal?.aborted) return cancelled()
       if (resume !== undefined && !validDecisionIdentity(resume))
         return invalid('A resume names its attempt without surrounding space')
@@ -401,6 +409,11 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
             'Run, invocation, consumer and evidence are required without surrounding space',
           )
         inputDigest = hashCanonical(input)
+        parseSystemOneRequest({
+          model: config.model,
+          state: input.state,
+          questions: config.questions,
+        })
       } catch {
         return invalid('Invocation must contain canonical JSON state and valid identity fields')
       }
@@ -410,6 +423,7 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
       const attempt = replay?.succeeded && !replay.value.record ? resume : undefined
       if (replay && attempt === undefined) return replay
       // Competing owners append different tokens at the same ledger event id. Exactly one can infer.
+      // Each appends once the cost ledger admits its call, so a refused call reserves nothing.
       const kind = attempt === undefined ? 'decision-intent' : 'decision-resume'
       const reservation: AnalystFinding = {
         ...baseFinding(
@@ -430,33 +444,34 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
           },
         },
       }
-      const reserved = await ledger.append(input.runId, [reservation])
-      if (!reserved.succeeded) {
-        if (reserved.error.kind === 'conflict') {
-          const replay = await readReplay(input, inputDigest, id)
-          if (context.signal?.aborted) return cancelled()
-          return replay ?? reserved
-        }
-        return reserved
-      }
       let servedModel: string | null = null
       let receipt: unknown
       let error: DecisionRecord['error'] = null
+      let reserving: ReturnType<FindingsLedger['append']> | undefined
       let called = false
       const answers: DecisionRecord['answers'] = Object.create(null)
       try {
         const evaluate = systemOneEvaluator({
           ...transport,
-          evaluate: (request, call) => {
+          evaluate: async (request, call) => {
+            reserving = ledger.append(input.runId, [reservation])
+            if (!(await reserving).succeeded) throw new Error('The decision was not reserved')
+            call.signal.throwIfAborted()
             called = true
             return transport.evaluate(request, call)
           },
+          // An admitted call that never reached the model cost nothing.
+          receiptFromError: (error) =>
+            called
+              ? transport.receiptFromError?.(error)
+              : { model: config.model, inputTokens: 0, outputTokens: 0, actualCostUsd: 0 },
         })
         const result = await evaluate(
           { model: config.model, state: input.state, questions: config.questions },
           {
             ...context,
             onReceipt: async (value) => {
+              if (!called) return
               receipt = value
               await context.onReceipt?.(value)
             },
@@ -472,10 +487,17 @@ export function decisionPoint<const Q extends DecisionQuestions>(options: Decisi
         }
         context.signal?.throwIfAborted()
       } catch (cause) {
-        // The cost ledger refuses new work while a killed call is unsettled. Nothing was evaluated,
-        // so recording a failure here would end the decision for good.
-        if (attempt !== undefined && !called && !context.signal?.aborted)
-          return notCalled(cause, attempt, context.costLedger ?? transport.costLedger!)
+        const reserved = await reserving
+        if (!reserved?.succeeded) {
+          if (reserved && reserved.error.kind !== 'conflict') return reserved
+          // Another owner may have reserved or decided this in the meantime.
+          const current = await readReplay(input, inputDigest, id)
+          if (context.signal?.aborted) return cancelled()
+          if (reserved) return current ?? reserved
+          const unresolved = current?.succeeded && !current.value.record
+          if (current && !(unresolved && attempt !== undefined)) return current
+          return refused(cause, context.costLedger ?? transport.costLedger!)
+        }
         error = decisionErrorKind(cause, context.signal)
       }
       const routes = Object.values(answers).map((answer) => answer.recommendation.action)

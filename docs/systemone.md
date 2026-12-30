@@ -195,8 +195,8 @@ certificate, so the decision escalates. The record holds
 no state text, only its digest, and the evaluator receives the state unredacted: call
 `redact` first if the model must not see part of it.
 
-The findings ledger is the sole persistence owner. Every invocation first
-appends a 1.1.0 intent with a unique owner token. Competing callers cannot both
+The findings ledger is the sole persistence owner. Every invocation appends a
+1.1.0 intent with a unique owner token before the model is called. Competing callers cannot both
 infer. Completed calls record state/input/definition digests, the policy and
 calibration identity, requested/served model, probabilities, recommendation and
 receipt. Failed or cancelled evaluations record escalation with accounting when
@@ -214,11 +214,13 @@ The first result recorded is the decision. A later one is kept with its receipt 
 reserved, since each may have been paid for. A recorded result, even a failed one,
 replays and is never evaluated again; retry a failure under a new invocation id.
 
-With a persisted `costLedger`, the killed call is still pending there, and the ledger
-refuses new paid work until it is settled. A resume then returns an `unavailable` error
-that names the pending call ids, and records no decision, though `attempts` counts it.
-Look the call up with the provider, settle it with `costLedger.reconcile(callId, usage)`,
-and resume under a new name.
+The cost ledger admits a call before its intent is reserved. A call it refuses reserves
+and records nothing, so the same invocation or resume name can be used again:
+
+- `budget-exhausted`: the call does not fit the budget. Ask again with a ledger that has budget.
+- `unavailable`: with a persisted `costLedger`, a killed call is still pending there, and
+  blocks all new paid work. The message names its call id. Look the call up with the
+  provider, settle it with `costLedger.reconcile(callId, usage)`, and ask again.
 
 For batches, reuse one open ledger. It looks up a result and its reservation in
 the same verified journal prefix. Only a full ledger read computes the Merkle

@@ -118,6 +118,7 @@ export function prepareBehavioralTraceRuntime(options: BehavioralTraceQuestionsO
       if (!context.runId.trim() || !context.correlationId.trim())
         throw new TypeError('Question execution requires run and correlation identities')
       const findings: AnalystFinding[] = []
+      const undecided = new Set<AnalystFinding>()
       let receipts = 0
       const onReceipt = evaluation.onReceipt
       evaluation.onReceipt = async (receipt) => {
@@ -140,23 +141,21 @@ export function prepareBehavioralTraceRuntime(options: BehavioralTraceQuestionsO
           evaluation,
         )
         analystContext.signal.throwIfAborted()
-        if (!result.succeeded)
+        // Without budget the answers stay empty, and nothing is retained that would stop a later run.
+        if (!result.succeeded && result.error.kind !== 'budget-exhausted')
           throw new Error(`Trace question decision ${result.error.kind}: ${result.error.message}`)
-        if (!result.value.record)
+        const record = result.succeeded ? result.value.record : null
+        if (result.succeeded && !record)
           throw new Error(
             'Trace question analysis unresolved: an existing intent has no terminal result',
           )
-        const retainedMap = behavioralJudgedSupport(
-          result.value.record,
-          'unverified-completion',
-          window,
-        ).map
-        const repeat = behavioralComputedRepeat(window, retainedMap)
+        const retainedMap =
+          record && behavioralJudgedSupport(record, 'unverified-completion', window).map
+        const repeat = behavioralComputedRepeat(window, retainedMap ?? undefined)
         for (const questionId of Object.keys(
           BEHAVIORAL_TRACE_QUESTIONS,
         ) as BehavioralTraceQuestionId[]) {
           const computed = questionId === 'identical-tool-repeat'
-          const record = result.value.record
           const answer = record?.answers[questionId]
           const value: BehavioralTraceAnswer | null = computed
             ? repeat.answer
@@ -184,39 +183,51 @@ export function prepareBehavioralTraceRuntime(options: BehavioralTraceQuestionsO
           )
           const alarm =
             value === 'yes' && calibrated && (computed || answer?.reason === 'threshold')
-          findings.push(
-            observation(
-              window,
-              context,
-              questionId,
-              {
-                answer: value,
-                method: computed ? 'computed' : 'judged',
-                support: computed
-                  ? repeat.support
-                  : behavioralJudgedSupport(record, questionId, window),
-                questionDigest: digest,
-                requestedModel: computed ? null : data.model,
-                servedModel,
-                probabilities: computed ? null : (answer?.probabilities ?? null),
-                calibration: calibrated ? 'calibrated' : 'uncalibrated',
-                gold_n: calibration?.gold_n ?? 0,
-                kappa: calibration?.kappa ?? null,
-                calibrationEvidence: calibration ?? null,
-                eligibleAlarm: alarm,
-                route: alarm ? 'coordinator-alarm' : null,
-                decisionFindingId: computed ? null : result.value.finding.finding_id,
-                error: computed ? null : (record?.error ?? (record ? null : 'unresolved-intent')),
-              },
-              calibrated && calibration ? calibration : undefined,
-              hashCanonical(config),
-              data.analysisId,
-            ),
+          const finding = observation(
+            window,
+            context,
+            questionId,
+            {
+              answer: value,
+              method: computed ? 'computed' : 'judged',
+              support: computed
+                ? repeat.support
+                : record
+                  ? behavioralJudgedSupport(record, questionId, window)
+                  : {
+                      ...repeat.support,
+                      method: 'judged',
+                      selectedEventIds: [],
+                      unresolved: false,
+                      unavailable: true,
+                    },
+              questionDigest: digest,
+              requestedModel: computed ? null : data.model,
+              servedModel,
+              probabilities: computed ? null : (answer?.probabilities ?? null),
+              calibration: calibrated ? 'calibrated' : 'uncalibrated',
+              gold_n: calibration?.gold_n ?? 0,
+              kappa: calibration?.kappa ?? null,
+              calibrationEvidence: calibration ?? null,
+              eligibleAlarm: alarm,
+              route: alarm ? 'coordinator-alarm' : null,
+              decisionFindingId:
+                computed || !result.succeeded ? null : result.value.finding.finding_id,
+              error: computed ? null : record ? record.error : 'budget-exhausted',
+            },
+            calibrated && calibration ? calibration : undefined,
+            hashCanonical(config),
+            data.analysisId,
           )
+          findings.push(finding)
+          if (!computed && !record) undecided.add(finding)
         }
       }
       analystContext.signal.throwIfAborted()
-      const saved = await ledger.append(context.runId, findings)
+      const saved = await ledger.append(
+        context.runId,
+        findings.filter((finding) => !undecided.has(finding)),
+      )
       if (!saved.succeeded)
         throw new Error(`Trace observations ${saved.error.kind}: ${saved.error.message}`)
       analystContext.signal.throwIfAborted()
