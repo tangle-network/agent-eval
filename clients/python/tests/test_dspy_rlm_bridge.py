@@ -274,22 +274,25 @@ _VALID_FINDING = {
 
 def test_salvage_recovers_json_after_a_malformed_marker() -> None:
     text = "Every other step was correct.\n\n[[ ## findings_json ## ]\n" + json.dumps(
-        [_VALID_FINDING]
+        [_VALID_FINDING, {**_VALID_FINDING, "subject": "Step 5"}]
     )
     salvaged = dspy_rlm_bridge._salvage_findings_json(text)
     assert salvaged is not None
-    rows, method = salvaged
+    rows, method, rejected = salvaged
     assert rows == [_VALID_FINDING]
     assert method == "malformed-marker"
+    # The row that was lost is reported, never dropped in silence.
+    assert [(row.index, row.path) for row in rejected] == [(1, "subject")]
 
 
 def test_salvage_finds_the_last_findings_shaped_array() -> None:
     text = "counts were [1, 2, 3] and the verdict is " + json.dumps([_VALID_FINDING]) + " done"
     salvaged = dspy_rlm_bridge._salvage_findings_json(text)
     assert salvaged is not None
-    rows, method = salvaged
+    rows, method, rejected = salvaged
     assert rows == [_VALID_FINDING]
     assert method == "trailing-json-array"
+    assert rejected == []
 
     assert dspy_rlm_bridge._salvage_findings_json("no citable array here [1, 2]") is None
     assert dspy_rlm_bridge._salvage_findings_json("") is None
@@ -403,3 +406,10 @@ def test_a_repair_failure_keeps_the_defects_and_the_answer() -> None:
     assert accepted == []
     assert rejected == []
     assert error is not None and "provider refused" in error
+
+    # Prose is no answer to a repair, and an empty array is one.
+    def replying(text: str) -> Any:
+        return dspy_rlm_bridge._repair_findings_turn(lambda _prompt: [text], "the answer", "")
+
+    assert replying("I could not fix it.")[2] is not None
+    assert replying("[]") == ([], [], None)

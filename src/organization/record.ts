@@ -50,13 +50,9 @@ import { recordedInstant } from '../trace-analyst/entries'
 import { projectOtlpFlatLine } from '../trace-analyst/otlp-span'
 import type { TraceEntries } from '../trace-analyst/store-contract'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
-import {
-  contractSpanKind,
-  contractSpanToolName,
-  isSpanError,
-  spanArguments,
-} from '../trace-contracts/spans'
+import { contractSpanKind, spanArguments } from '../trace-contracts/spans'
 import { aboutLostParent, lacksTeammate, missingFrom, RecordCoverage } from './coverage'
+import { type RecordedToolCalls, toolCallCounter, toolNameOf } from './tool-calls'
 
 export type OrganizationSourceKind = 'runtime-run' | 'journal' | 'rollouts' | 'spans'
 
@@ -67,7 +63,8 @@ export interface OrganizationTokens {
 
 export interface OrganizationToolCalls {
   total: number
-  failed: number
+  /** Unavailable when a call holds several attempts and nothing shows how the last one ended. */
+  failed: Measured<number>
   /**
    * Calls that name a tool and arguments this member had already called.
    * Unavailable when a call's arguments were not recorded.
@@ -101,7 +98,10 @@ export interface OrganizationMember {
    * the source records no deliveries or the member has not ended.
    */
   output: Measured<string | null>
-  /** The tool calls the member made itself. */
+  /**
+   * The tool calls the member made itself. Unavailable while a model asked for a tool and no entry
+   * shows what became of it.
+   */
   toolCalls: Measured<OrganizationToolCalls>
   /**
    * The trace entries that hold the member's own work, with any the record names
@@ -502,8 +502,12 @@ function spanTag(span: TraceAnalystSpan): string | null {
   return span.agent_name === null ? null : JSON.stringify(['agent', span.agent_name])
 }
 
-function toolCallsOf(spans: readonly TraceAnalystSpan[]): OrganizationToolCalls {
-  const calls = spans.filter((span) => contractSpanKind(span) === 'TOOL')
+function toolCallsOf(
+  { calls, more: moreOf }: RecordedToolCalls,
+  withoutEntry: ReadonlySet<string | null>,
+): Measured<OrganizationToolCalls> {
+  const more = moreOf((tool) => !withoutEntry.has(tool))
+  if (more !== null) return unavailable(`at least ${calls.length}: ${more}`)
   const seen = new Set<string>()
   let repeated = 0
   let unrecorded = 0
@@ -513,13 +517,19 @@ function toolCallsOf(spans: readonly TraceAnalystSpan[]): OrganizationToolCalls 
       unrecorded += 1
       continue
     }
-    const key = canonicalString([contractSpanToolName(call) ?? call.name, args.value])
+    const key = canonicalString([toolNameOf(call), args.value])
     if (seen.has(key)) repeated += 1
     seen.add(key)
   }
+  const unsettled = calls.filter(({ failed }) => failed === null).length
   return {
     total: calls.length,
-    failed: calls.filter(isSpanError).length,
+    failed:
+      unsettled === 0
+        ? calls.filter(({ failed }) => failed).length
+        : unavailable(
+            `nothing shows how the last attempt ended in ${unsettled} of ${calls.length} calls`,
+          ),
     repeated:
       unrecorded === 0
         ? repeated
@@ -544,6 +554,11 @@ export interface OrganizationSpansOptions {
    * spans is taken for a lost entry of the run.
    */
   outside?: readonly string[]
+  /**
+   * Tools whose calls the recorder gives no entry, by the name the model used, such as one that only
+   * returns the final answer. They are not among the tool calls.
+   */
+  withoutEntry?: readonly string[]
 }
 
 /** The spans of one member, in start order, and the topmost span of each of its instances. */
@@ -599,16 +614,15 @@ export function organizationRecordFromSpans(
     if (rows === undefined) byTrace.set(span.trace_id, [span])
     else rows.push(span)
   }
-  const running = new Set(options.running)
   if (options.startedBy !== undefined) {
-    return recordFromTraces(runRecordId, byTrace, options.startedBy, running)
+    return recordFromTraces(runRecordId, byTrace, options.startedBy, options)
   }
   if (byTrace.size > 1) {
     return fail(
       `spans of ${runRecordId} come from ${byTrace.size} traces; a record reads one, unless startedBy says which trace started which`,
     )
   }
-  return recordFromTrace(runRecordId, recorded, running)
+  return recordFromTrace(runRecordId, recorded, options)
 }
 
 /** A team recorded as one trace per agent. */
@@ -616,7 +630,7 @@ function recordFromTraces(
   runRecordId: string,
   byTrace: ReadonlyMap<string, readonly TraceAnalystSpan[]>,
   startedBy: Readonly<Record<string, string | null>>,
-  running: ReadonlySet<string>,
+  options: OrganizationSpansOptions,
 ): OrganizationRecordOutcome {
   if (byTrace.size === 0) return fail(`no spans for ${runRecordId}`)
   const unrecorded = Object.keys(startedBy).filter((traceId) => !byTrace.has(traceId))
@@ -649,13 +663,13 @@ function recordFromTraces(
     )
   }
   const spans = [...byTrace.values()].flat()
-  return recordFromMembers(runRecordId, spans, drafts, parents, running, NO_CAVEATS)
+  return recordFromMembers(runRecordId, spans, drafts, parents, options, NO_CAVEATS)
 }
 
 function recordFromTrace(
   runRecordId: string,
   spans: readonly TraceAnalystSpan[],
-  running: ReadonlySet<string>,
+  options: OrganizationSpansOptions,
 ): OrganizationRecordOutcome {
   const byId = new Map(spans.map((span) => [span.span_id, span]))
   if (byId.size !== spans.length) return fail(`duplicate span ids in ${runRecordId}`)
@@ -770,7 +784,7 @@ function recordFromTrace(
         ? null
         : `${unownedTokenSpans} spans report tokens that the capture places under no agent`,
   }
-  return recordFromMembers(runRecordId, spans, drafts, parents, running, caveats, {
+  return recordFromMembers(runRecordId, spans, drafts, parents, options, caveats, {
     nobodys,
     ownerless,
     lost,
@@ -782,7 +796,7 @@ function recordFromMembers(
   spans: readonly TraceAnalystSpan[],
   drafts: ReadonlyMap<string, MemberSpans>,
   parents: ReadonlyMap<string, Measured<string | null>>,
-  running: ReadonlySet<string>,
+  options: OrganizationSpansOptions,
   caveats: OrganizationRecord['caveats'],
   /** Ids of entries in the one trace that no member owns; `lost` are the `ownerless` not held. */
   unowned: Record<'nobodys' | 'ownerless' | 'lost', readonly string[]> = {
@@ -791,6 +805,9 @@ function recordFromMembers(
     lost: [],
   },
 ): OrganizationRecordOutcome {
+  const running = new Set(options.running)
+  const withoutEntry = new Set<string | null>(options.withoutEntry)
+  const callsOf = toolCallCounter(spans)
   const strangers = [...running].filter((id) => !drafts.has(id))
   if (strangers.length > 0) {
     return fail(`running of ${runRecordId} names no member: ${strangers.join(', ')}`)
@@ -890,7 +907,10 @@ function recordFromMembers(
           ? unavailable('no span of this member carries a conversation id')
           : [...conversations],
       output: unavailable('the span projection carries no reference to what a member delivered'),
-      toolCalls: uncounted === null ? toolCallsOf(draft.spans) : unavailable(uncounted),
+      toolCalls:
+        uncounted === null
+          ? toolCallsOf(callsOf(draft.spans), withoutEntry)
+          : unavailable(uncounted),
       entries: [
         {
           trace_id: root.trace_id,

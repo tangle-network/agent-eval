@@ -156,6 +156,12 @@ export interface TraceAnalysisActivity {
 export interface TraceAnalysisEngineResult extends TraceAnalysisActivity {
   answer: string
   findings: RawAnalystFinding[]
+  /**
+   * Why the engine dropped each finding it was given and could not use, in the order it met them.
+   * Something was reported and lost, so what `findings` leaves out is not known to be absent.
+   * Absent or empty: the engine dropped none.
+   */
+  rejectedFindings?: readonly string[]
   /** Engine-native steps retained for audit and debugging. */
   trajectory: readonly unknown[]
   runtime: Record<string, unknown>

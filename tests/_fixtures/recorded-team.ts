@@ -97,7 +97,8 @@ export function team(spans: readonly TraceAnalystSpan[] = SPANS) {
 interface Finding {
   claim: string
   subject?: string
-  quotes: Array<[entry: string, text: string]>
+  /** Without a text the reader cites the entry and quotes nothing. */
+  quotes: Array<[entry: string, text?: string]>
   /** Whom the claim names where a reader has to name somebody. Default: the agents it quotes. */
   by?: string
 }

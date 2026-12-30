@@ -10,7 +10,7 @@ import type { EntryOwner } from '../organization/coverage'
 import { EntrySet, recordedInstant } from '../trace-analyst/entries'
 import type { TraceAnalysisStore } from '../trace-analyst/store'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
-import { contractSpanKind, spanArguments } from '../trace-contracts/spans'
+import { contractSpanKind, OUTPUT_FIELD, spanArguments, toolPart } from '../trace-contracts/spans'
 import { cutToolResult } from './engine'
 import { parseTraceSpanEvidenceUri } from './finding-signature'
 import { type LocatedQuote, viewWholeSpan } from './kind-factory'
@@ -48,7 +48,11 @@ export interface TraceCitation {
   readonly member: string | null
   /** For a team, why `member` is null: the entry is nobody's, or the record does not say whose. */
   readonly owner?: 'nobody' | 'unknown'
-  /** When the words were recorded; null for a fact, or when the entry carries no time to rely on. */
+  /**
+   * When the words were recorded. Null for a fact, when the entry carries no time to rely on, and for a
+   * message that others follow in an entry around a whole conversation: it came before the entry ended,
+   * and nothing says when.
+   */
   readonly at: string | null
   /** The agent wrote the words before this entry, which was given them with the conversation so far. */
   readonly earlier?: true
@@ -62,6 +66,7 @@ type Speaker = (typeof PRECEDENCE)[number]
 
 const ROLE_SPEAKER: Readonly<Record<string, Speaker>> = {
   assistant: 'said',
+  ai: 'said',
   model: 'said',
   user: 'given',
   human: 'given',
@@ -72,34 +77,75 @@ const ROLE_SPEAKER: Readonly<Record<string, Speaker>> = {
 }
 const INPUT_FIELD =
   /(?:^|[._])(?:input|arguments|args|prompt|prompts|command|instructions|system_instructions)(?:[._]|$)/iu
-const OUTPUT_FIELD = /(?:^|[._])(?:output|result|completion|response)(?:[._]|$)/iu
 const CALL_CHARACTERS = 400
 
 const roleSpeaker = (role: string): Speaker => ROLE_SPEAKER[role.toLowerCase()] ?? 'unclear'
 
-/** What the name or type of a message part says: `tool_use`, `functionCall`, `tool-result` and their like. */
+const PART_SPEAKER = { call: 'did', result: 'returned' } as const
 function partSpeaker(name: string): Speaker | null {
-  const word = name.toLowerCase().replace(/[^a-z]/gu, '')
-  if (/(?:tool|function)(?:call)?(?:result|response|output)$/u.test(word)) return 'returned'
-  return /(?:tool|function)(?:calls?|use)(?:name|arguments(?:json)?)?$/u.test(word) ? 'did' : null
+  const part = toolPart(name)
+  return part === null ? null : PART_SPEAKER[part]
+}
+
+/** The fields of a recorded structure that say what it is. */
+type Recorded = { role?: unknown; name?: unknown; type?: unknown; kwargs?: unknown }
+
+/** The role a message states. LangChain writes it as the type: `ai`, `human`, `AIMessageChunk`. */
+function roleOf({ role, type }: Recorded): string | null {
+  if (typeof role === 'string') return role
+  if (typeof type !== 'string') return null
+  return /^(ai|human|system|tool)(?:MessageChunk)?$/iu.exec(type)?.[1] ?? null
+}
+
+/** Whose message one is by its role, or as an event by a name such as `gen_ai.assistant.message`. */
+function messageSpeaker(recorded: Recorded): Speaker | null {
+  const role = roleOf(recorded)
+  if (role !== null) return roleSpeaker(role)
+  const { name } = recorded
+  const named = typeof name === 'string' ? /(?:^|\.)([a-z]+)\.message$/u.exec(name) : null
+  const called = named?.[1] ?? ''
+  return Object.hasOwn(ROLE_SPEAKER, called) ? roleSpeaker(called) : null
+}
+
+function isMessage(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false
+  const recorded = value as Recorded
+  const { name } = recorded
+  // LangChain wraps a message it serialized: `{ type: 'constructor', kwargs: { type: 'ai', ... } }`.
+  if (roleOf(recorded) !== null || roleOf((recorded.kwargs ?? {}) as Recorded) !== null) return true
+  return typeof name === 'string' && /(?:^|\.)(?:message|choice)$/u.test(name)
 }
 
 /** One text in a recorded structure, with who wrote it; null where nothing around it says. */
 interface Passage {
   words: string
   speaker: Speaker | null
+  /** Whether a later message follows it in the same list, so it was not the last thing written there. */
+  followed: boolean
 }
 
-function passagesIn(value: unknown, around: Speaker | null): Passage[] {
-  if (typeof value === 'string') return [{ words: value, speaker: around }]
-  if (typeof value !== 'object' || value === null) return []
-  const { role, type } = value as { role?: unknown; type?: unknown }
-  const inner =
-    (typeof type === 'string' ? partSpeaker(type) : null) ??
-    (typeof role === 'string' ? roleSpeaker(role) : around)
-  return Object.entries(value).flatMap(([key, child]) =>
-    passagesIn(child, partSpeaker(key) ?? inner),
-  )
+/** Every text of a structure in order, at any depth. */
+function passagesIn(stored: unknown, around: Speaker | null, last: boolean): Passage[] {
+  const passages: Passage[] = []
+  const left: Array<{ value: unknown } & Omit<Passage, 'words'>> = [
+    { value: stored, speaker: around, followed: !last },
+  ]
+  for (let next = left.pop(); next !== undefined; next = left.pop()) {
+    const { value, speaker, followed } = next
+    if (typeof value === 'string') passages.push({ words: value, speaker, followed })
+    if (typeof value !== 'object' || value === null) continue
+    const recorded = value as Recorded
+    const part = typeof recorded.type === 'string' ? partSpeaker(recorded.type) : null
+    const inner = part ?? messageSpeaker(recorded) ?? speaker
+    const end = Array.isArray(value) ? value.map(isMessage).lastIndexOf(true) : -1
+    const children = Object.entries(value).map(([key, child], index) => ({
+      value: child as unknown,
+      speaker: partSpeaker(key) ?? inner,
+      followed: followed || index < end,
+    }))
+    for (const child of children.reverse()) left.push(child)
+  }
+  return passages
 }
 
 const first = (speakers: readonly (Speaker | null)[]): Speaker | null =>
@@ -115,6 +161,17 @@ function flattenedSpeaker(attributes: Record<string, unknown>, attribute: string
   return typeof role === 'string' ? (partSpeaker(field) ?? roleSpeaker(role)) : null
 }
 
+/** Whether no later message of a list flattened into fields follows the one in this field. */
+function isLastFlattened(attributes: Record<string, unknown>, attribute: string): boolean {
+  const [, list, own] = /^(.+?)\.(\d+)\./u.exec(attribute) ?? []
+  if (list === undefined) return true
+  return !Object.keys(attributes).some((name) => {
+    if (!name.startsWith(`${list}.`)) return false
+    const [index = '', ...rest] = name.slice(list.length + 1).split('.')
+    return rest.at(-1) === 'role' && /^\d+$/u.test(index) && Number(index) > Number(own)
+  })
+}
+
 /** Where an attribute holds a quote. */
 interface Place {
   attribute: string
@@ -127,7 +184,10 @@ interface Place {
 function placeOf(span: TraceAnalystSpan, attribute: string, excerpt: string): Place {
   const stored = attribute === 'status_message' ? span.status_message : span.attributes[attribute]
   const around = flattenedSpeaker(span.attributes, attribute)
-  const all = passagesIn(parsed(stored), around)
+  // A list that was cut no longer shows what followed.
+  const cut = typeof stored === 'string' && /^\s*[[{]/u.test(stored) && CUT_ATTRIBUTE.test(stored)
+  const last = !cut && isLastFlattened(span.attributes, attribute)
+  const all = passagesIn(parsed(stored), around, last)
   // A quote copied from the stored text can carry its JSON escapes.
   for (const words of [excerpt, unescaped(excerpt)]) {
     const passages = all.filter((passage) => passage.words.includes(words))
@@ -135,7 +195,8 @@ function placeOf(span: TraceAnalystSpan, attribute: string, excerpt: string): Pl
   }
   // One that reaches across fields stands only in the text as it was stored.
   const across = typeof stored === 'string' && stored.includes(excerpt)
-  const passages = across ? [{ words: stored, speaker: around }] : []
+  const followed = !last || all.some((passage) => passage.followed)
+  const passages = across ? [{ words: stored, speaker: around, followed }] : []
   return { attribute, words: excerpt, passages }
 }
 
@@ -216,11 +277,17 @@ function sentencesWith(text: string, words: string): string[] {
   return sentences
 }
 
+/** Ends a field that a store shortened, because the entry is too large for one read. */
+const CUT_ATTRIBUTE = /\n?\[trace-analyst truncated: original \d+ bytes\]$/u
+
 /** A quote with its label, and the entry it stands in. */
 export interface ReadQuote {
   citation: TraceCitation
   span: TraceAnalystSpan
-  /** How many different sentences of the entry hold the words. More than one: which is meant is not known. */
+  /**
+   * How many different sentences of the entry hold the words. More than one: which is meant is not
+   * known. None: the entry is too large to be read whole, and what is left does not hold all of it.
+   */
   sentences: number
 }
 
@@ -241,14 +308,18 @@ export function readQuote(
   })
   const source = first(places.map(({ speaker }) => speaker)) ?? 'unclear'
   const theirs = places.filter(({ speaker }) => speaker === source)
-  const sentences = new Set(
-    theirs.flatMap(({ words, passages }) => {
-      const own = passages.filter(({ speaker }) => speaker === source)
-      return (own.length > 0 ? own : passages).flatMap((one) => sentencesWith(one.words, words))
-    }),
-  )
+  const sentences = new Set<string>()
+  let cut = false
+  for (const { words, passages } of theirs) {
+    for (const { words: text } of passagesOf(source, passages)) {
+      const kept = CUT_ATTRIBUTE.test(text) ? text.replace(CUT_ATTRIBUTE, '').trimEnd() : null
+      for (const one of sentencesWith(text, words)) {
+        sentences.add(one)
+        cut ||= kept?.endsWith(one) === true
+      }
+    }
+  }
   const [sentence] = sentences
-  const attributesOfIt = theirs.map(({ attribute }) => attribute)
   const call = source === 'returned' ? callOf(span) : null
   const citation: TraceCitation = {
     uri,
@@ -257,25 +328,41 @@ export function readQuote(
     ...(typeof owner === 'object'
       ? owner
       : { member: null, ...(owner === undefined ? {} : { owner }) }),
-    ...timeOf(span, source, attributesOfIt),
+    ...timeOf(span, source, theirs),
     ...(call === null ? {} : { action: call }),
   }
-  return { citation, span, sentences: Math.max(1, sentences.size) }
+  return { citation, span, sentences: cut ? 0 : sentences.size }
 }
 
-/** When words were recorded that stand in some attributes of an entry. */
+/** The texts of a place that one speaker wrote; all of them when none says who did. */
+function passagesOf(source: Speaker, passages: readonly Passage[]): readonly Passage[] {
+  const own = passages.filter(({ speaker }) => speaker === source)
+  return own.length > 0 ? own : passages
+}
+
+/** When words were recorded that stand in some places of an entry. */
 function timeOf(
   span: TraceAnalystSpan,
   source: Speaker,
-  attributes: readonly string[],
+  places: readonly Place[],
 ): Pick<TraceCitation, 'at' | 'earlier'> {
-  const wentIn = attributes.filter(
-    (attribute) => INPUT_FIELD.test(attribute) && !OUTPUT_FIELD.test(attribute),
-  ).length
   const [from, to] = [recordedInstant(span.start_time), recordedInstant(span.end_time)]
   const own = !isCall(span) && (source === 'said' || source === 'did')
+  const modelCall = ['LLM', 'EVALUATOR'].includes(contractSpanKind(span))
+  const stood = places.map(({ attribute, passages }) => {
+    const output = OUTPUT_FIELD.test(attribute)
+    const input = INPUT_FIELD.test(attribute) && !output
+    const followed = passagesOf(source, passages).map((passage) => passage.followed)
+    const midway = followed.includes(true)
+    // A list that is named for neither holds both, and what the model call wrote itself comes last in it.
+    const given = own ? midway && !followed.includes(false) : midway || source !== 'unclear'
+    return { input: input || (modelCall && !output && given), midway: midway && !input }
+  })
+  const wentIn = stood.filter(({ input }) => input).length
   // A model call is given the conversation so far, with what the agent itself said and did in it.
-  if (own && wentIn === attributes.length) return { at: null, earlier: true }
+  if (own && wentIn === stood.length) return { at: null, earlier: true }
+  // An entry around a whole conversation says when it began and ended, not when each message was written.
+  if (!modelCall && !isCall(span) && stood.some(({ midway }) => midway)) return { at: null }
   // On a clock that runs backwards neither instant can be trusted.
   if (from !== null && to !== null && to < from) return { at: null }
   // What went into an entry is there when it starts; what came out, when it ends.
@@ -317,7 +404,6 @@ export function withFacts(
   }
 }
 
-const CUT_ATTRIBUTE = /\[trace-analyst truncated: original \d+ bytes\]$/u
 /** Characters a result holds besides its one entry, with room to spare. */
 const RESULT_OVERHEAD = 200
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   type AskTraceQuestionsOptions,
   askTraceQuestions,
+  behavioralAnalyst,
   gradeTraceAnswers,
   type TraceQuestionOutcome,
 } from '../src/analyst'
@@ -175,7 +176,6 @@ describe('questions about a recorded team', () => {
           findings: [
             { claim: 'Stop 7 has no return time.', quotes: [['check/reply', 'Stop 7 has no return time']] },
             { claim: 'Stop 9 is there twice.', quotes: [['check/reply', 'stop 9 is listed twice']] },
-            { claim: 'Stop 4 has no name.', quotes: [['check/reply', 'Stop 4 has no name']] },
           ],
         }),
         verify: () => ({
@@ -213,7 +213,6 @@ describe('questions about a recorded team', () => {
       findings: [
         { verified: true },
         { verified: false, why: 'both rows are wanted' },
-        { verified: false, why: 'excerpt is not present in the cited span content' },
       ],
       modelCalls: 6,
       toolCalls: 6,
@@ -316,11 +315,16 @@ describe('questions about a recorded team', () => {
       [{ questions: [{ ...base, members: { deepth: 1 } as never }] }, /deepth/],
       [{ questions: [base], facts: { members: 7 } }, /two values for members/],
       [{ questions: [base], memberFacts: { nobody: { age: 1 } } }, /nobody/],
+      // Options of an earlier version: a plain JavaScript caller has no compiler to tell it.
+      [{ questions: [base], context: { passed: true } } as never, /no option context\..*changelog/],
+      [{ questions: [base], minimumEvidenceCitations: 2 } as never, /minimumEvidenceCitations/],
+      [{ questions: [base], partial: ' ' }, /partial/],
     ]
     for (const [over, message] of malformed) {
       await expect(ask([], reader.engine, over)).rejects.toThrow(message)
     }
     expect(reader.requests()).toBe(0)
+    expect(() => behavioralAnalyst({ traceQuestions: {} } as never)).toThrow(/no option traceQuestions/)
   })
 
   it('tests whether an answer predicts how runs turned out, and grades answers by hand marks', async () => {
@@ -416,5 +420,9 @@ describe('questions about a recorded team', () => {
     expect(() => gradeTraceAnswers(rows, [{ runId: 'run-1', id: 'covered', value: 'Yes' }])).toThrow(
       /only yes, no/,
     )
+    // One grade cannot stand for two readers.
+    const marks = [0, 1].map((run) => ({ runId: `run-${run}`, id: 'covered', value: 'no' }))
+    const reread = rows.map((row, index) => (index === 1 ? { ...row, reader: 'reader-2' } : row))
+    expect(() => gradeTraceAnswers(reread, marks)).toThrow(/covered differ in wording/)
   })
 })

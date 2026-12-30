@@ -54,11 +54,11 @@ import {
   type TraceAnalysisEngineRequest,
   type TraceAnalysisEngineResult,
 } from './engine'
-import { decodeRawFindingArray } from './finding-codec'
+import { decodeRawFindingArray, describeRejectedRow } from './finding-codec'
 import { RawAnalystFindingSchema } from './finding-signature'
 
 /** Bumped whenever this engine's execution behavior changes. */
-const CHAT_TRACE_ENGINE_VERSION = '1.0.1'
+const CHAT_TRACE_ENGINE_VERSION = '1.0.2'
 const ENGINE_ID = 'chat-trace'
 
 export interface ChatTraceEngineOptions {
@@ -319,6 +319,7 @@ async function analyze(
   const result: TraceAnalysisEngineResult = {
     answer: parsed.answer,
     findings: parsed.findings,
+    rejectedFindings: parsed.rejectedFindings,
     trajectory,
     ...activity,
     runtime: {
@@ -330,7 +331,6 @@ async function analyze(
       investigation_stopped_on_answer: stoppedOnAnswer,
       tool_budget_exhausted: toolBudgetExhausted,
       truncated_tool_results: truncatedToolResults,
-      rejected_findings: parsed.rejectedFindings,
       // A gateway can answer `model: X` from another model on HTTP 200, so the
       // ids the provider echoed travel with the result as evidence.
       served_models: [...servedModels].sort(),
@@ -525,7 +525,7 @@ function renderTaskInputs(taskInputs: Readonly<Record<string, unknown>>): string
 interface ParsedReport {
   answer: string
   findings: TraceAnalysisEngineResult['findings']
-  rejectedFindings: number
+  rejectedFindings: string[]
 }
 
 function parseReport(
@@ -545,16 +545,11 @@ function parseReport(
       `chat trace engine report for '${analystId}' had a malformed findings array: ${decoded.topLevelError}`,
     )
   }
-  for (const rejection of decoded.rejected) {
-    onRejectedFinding(
-      rejection.index,
-      `${rejection.code}${rejection.path ? ` at ${rejection.path}` : ''}: ${rejection.message}`,
-    )
-  }
+  for (const row of decoded.rejected) onRejectedFinding(row.index, describeRejectedRow(row))
   return {
     answer: envelope.answer,
     findings: decoded.accepted,
-    rejectedFindings: decoded.rejected.length,
+    rejectedFindings: decoded.rejected.map(describeRejectedRow),
   }
 }
 

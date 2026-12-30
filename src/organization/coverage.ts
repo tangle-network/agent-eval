@@ -17,7 +17,7 @@ import type { OrganizationMember, OrganizationRecord } from './record'
 
 /** A part of the record that is not there to read, or that may be anybody's work. */
 export interface RecordGap {
-  /** Whose work is affected; null when it is no member's, or a teammate's whom the record lacks. */
+  /** Whose work is affected; null when it is no member's, a teammate's whom the record lacks, or anybody's. */
   readonly member: string | null
   readonly reason: string
 }
@@ -81,6 +81,8 @@ export class RecordCoverage {
         /** Why some of them are not even there; null when they all are. */
         readonly missing: string | null
       }
+      /** Why entries that no other one names may be missing, when whoever kept them says so. */
+      readonly partial?: string
     },
   ) {}
 
@@ -89,14 +91,16 @@ export class RecordCoverage {
    * has to be there. When it is about some members and not the run, every entry
    * of the record needs an owner too, no matter whose entries are read: one
    * without could be theirs. When it is about the run, or rests on all its
-   * entries, no teammate may be missing.
+   * entries, no teammate may be missing. What a partial record left out could be
+   * anybody's work.
    */
   gaps({ about, read }: AnswerScope): readonly RecordGap[] {
-    const { members, missing, elsewhere, teammate, ownerless } = this.known
+    const { members, missing, elsewhere, teammate, ownerless, partial } = this.known
     const asked = new Set(about)
     const needed = new Set(read ?? members)
     const lost = ownerless.missing === null ? '' : `: ${ownerless.missing}`
     const gaps: RecordGap[] = []
+    if (partial !== undefined && read?.length !== 0) gaps.push({ member: null, reason: partial })
     for (const member of new Set([...asked, ...needed])) {
       const reason =
         (needed.has(member) ? missing.get(member) : undefined) ??
@@ -142,7 +146,10 @@ export interface HeldRecord {
   totals: EntryTotals
   coverage: RecordCoverage
   /** Whose each of some entries is. One that two members state as theirs has no known owner. */
-  ownersOf(entries: EntrySet): Promise<(traceId: string, spanId: string) => EntryOwner>
+  ownersOf(
+    entries: EntrySet,
+    signal?: AbortSignal,
+  ): Promise<(traceId: string, spanId: string) => EntryOwner>
 }
 
 export const statedEntries = ({ entries }: OrganizationMember): readonly TraceEntries[] =>
@@ -152,13 +159,15 @@ export const statedEntries = ({ entries }: OrganizationMember): readonly TraceEn
  * Compare the entries that the record of a team names with those a store holds.
  * Without a record the store is the work of one agent: nothing is known to be
  * missing, and no entry has a named owner. The store must have `within`.
+ * `partial` is why the store may lack entries that nothing in it names.
  */
 export async function holdRecord(
   store: TraceAnalysisStore,
   organization: OrganizationRecord | undefined,
-  signal?: AbortSignal,
+  partial?: string,
 ): Promise<HeldRecord> {
-  const totals = await entryTotals(store, signal)
+  const totals = await entryTotals(store)
+  const left = partial === undefined ? {} : { partial }
   if (organization === undefined) {
     const coverage = new RecordCoverage({
       members: [],
@@ -166,6 +175,7 @@ export async function holdRecord(
       elsewhere: null,
       teammate: null,
       ownerless: { entries: 0, missing: null },
+      ...left,
     })
     return { totals, coverage, ownersOf: async () => () => 'unknown' }
   }
@@ -174,7 +184,7 @@ export async function holdRecord(
   const parents = entrySet(lostParents)
   const gone = async (entries: readonly TraceEntries[]): Promise<MissingEntry[]> => {
     const named = entrySet(entries)
-    const lost = named.without(await named.heldBy(store, signal))
+    const lost = named.without(await named.heldBy(store))
     const whole = entries.filter((one) => one.span_ids === undefined && !traces.has(one.trace_id))
     const names = new Set(whole.map(({ trace_id }) => `trace ${trace_id}`))
     return [...[...names].map((name) => ({ name })), ...missingEntries(lost, parents)]
@@ -182,7 +192,7 @@ export async function holdRecord(
   const lacking = async (entries: readonly TraceEntries[]) =>
     missingFrom('the store', await gone(entries))
   const countOf = async (limited: TraceAnalysisStore): Promise<number> =>
-    (await entryTotals(limited, signal)).entries
+    (await entryTotals(limited)).entries
 
   const own = new Map(members.map((member) => [member.id, store.within!(statedEntries(member))]))
   const others = store.within!(otherEntries)
@@ -214,8 +224,9 @@ export async function holdRecord(
         entries: totals.entries - union + (stated - union) + lost.length,
         missing: missingFrom('the store', lost),
       },
+      ...left,
     }),
-    ownersOf: async (entries) => {
+    ownersOf: async (entries, signal) => {
       const nobodys = await entries.heldBy(others, signal)
       const byMember = new Map<string, EntrySet>()
       for (const [id, limited] of own) byMember.set(id, await entries.heldBy(limited, signal))

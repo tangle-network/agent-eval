@@ -63,10 +63,12 @@ export interface RecordedRun extends Pick<HeldRecord, 'coverage' | 'ownersOf'> {
 export async function openRun(
   store: TraceAnalysisStore,
   organization: OrganizationRecord | undefined,
+  partial: string | undefined,
   signal: AbortSignal | undefined,
 ): Promise<RecordedRun> {
   const tree = organization === undefined ? null : organizationTree(organization)
-  const { totals, coverage, ownersOf } = await holdRecord(store, organization, signal)
+  // Opened without the signal: a cancelled call still gives each question a row that says so.
+  const { totals, coverage, ownersOf } = await holdRecord(store, organization, partial)
   const whole: Subject = {
     entries: totals.traces.map((trace_id) => ({ trace_id })),
     store,
@@ -105,7 +107,12 @@ export async function openRun(
     return open || (await ranBackwards(entries, at + 1)) ? [later, entries] : [later]
   }
   const window = organization?.window
-  const startUnknown = organization?.startUnknown
+  const startUnknown =
+    organization?.startUnknown ??
+    // A journal and rollouts state when the run began; entries show it only when none is left out.
+    (partial === undefined || (organization !== undefined && organization.source !== 'spans')
+      ? undefined
+      : `the record does not say when the run began: ${partial}`)
   const first = window === undefined || isUnavailable(window) ? whole.totals.first : window.from
   return {
     whole,

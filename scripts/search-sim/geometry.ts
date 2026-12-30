@@ -203,6 +203,15 @@ export async function lensNull(options: SimOptions, seeds: number) {
   }
 }
 
+interface AdaptiveArm {
+  cells: number
+  kept: string
+  quality: number
+  best: number
+  planted: boolean
+  ledgerOk: boolean
+}
+
 /**
  * Calibrate, then test adaptively. One `uniform` search over a pool
  * (`calibrationSeed`, the same task bank) measures every node on every unit;
@@ -235,17 +244,9 @@ export async function adaptive(options: SimOptions, seeds: number, calibrationSe
   if (calibration === null) {
     return { ok: false, calibration: calibrationReport, reason: lens.data.insufficient }
   }
-  interface ArmRow {
-    cells: number
-    kept: string
-    quality: number
-    best: number
-    planted: boolean
-    ledgerOk: boolean
-  }
-  const rows: Array<{ seed: number; asha: ArmRow; adaptive: ArmRow }> = []
+  const rows: Array<{ seed: number; asha: AdaptiveArm; adaptive: AdaptiveArm }> = []
   for (let seed = options.seed; seed < options.seed + seeds; seed++) {
-    const arms = {} as Record<'asha' | 'adaptive', ArmRow>
+    const arms = {} as Record<'asha' | 'adaptive', AdaptiveArm>
     for (const arm of ['asha', 'adaptive'] as const) {
       const { result, summary } = await runSimulation(
         `mem://search-sim/${seed}/${arm}`,

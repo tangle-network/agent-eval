@@ -44,9 +44,10 @@ const key = (row: { runId: string; id: string; member?: string | null }): string
   JSON.stringify([row.runId, row.id, row.member ?? null])
 
 /**
- * Grade rows by hand marks, one grade for each marked question. Grade rows of
- * one question only while its wording, answer form and readers stay the same:
- * the grade belongs to those.
+ * Grade rows by hand marks, one grade for each marked question. A grade belongs
+ * to one wording, one answer form and one pair of readers, so rows of a question
+ * that differ in those are refused: grade each kind alone. A row does not hold
+ * the question's `instructions`, so keep rows from before a change of those apart.
  */
 export function gradeTraceAnswers(
   outcomes: readonly TraceQuestionOutcome[],
@@ -77,6 +78,18 @@ export function gradeTraceAnswers(
     const joined = marks
       .filter((mark) => mark.id === id)
       .map((mark) => ({ mark, row: rows.get(key(mark)) }))
+    const kinds = new Set(
+      joined.flatMap(({ row }) =>
+        row === undefined
+          ? []
+          : [JSON.stringify([row.question, row.form, row.reader, row.verifier])],
+      ),
+    )
+    if (kinds.size > 1) {
+      throw new TypeError(
+        `gradeTraceAnswers: the rows of ${id} differ in wording, answer form, reader or verifier, and one grade cannot stand for all of them`,
+      )
+    }
     const judged = joined.flatMap(({ mark, row }) =>
       row === undefined || row.status === 'failed' ? [] : [{ mark, row }],
     )

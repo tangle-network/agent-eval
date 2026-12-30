@@ -183,6 +183,16 @@ function deriveEfficiencyFindings(
 export function behavioralAnalyst(
   options: BehavioralAnalystOptions = {},
 ): ExactCapableAnalyst<TraceAnalysisStore> {
+  const extra = Object.entries(options).flatMap(([name, value]) =>
+    value === undefined || name === 'maxTraces' || name === 'maxEvidenceRefsPerFinding'
+      ? []
+      : [name],
+  )
+  if (extra.length > 0) {
+    throw new TypeError(
+      `behavioralAnalyst: there is no option ${extra.join(', ')}. The upgrade steps in the changelog say what replaces the options of version 4`,
+    )
+  }
   const maxTraces = positiveInteger(options.maxTraces ?? DEFAULT_MAX_TRACES, 'maxTraces')
   const maxEvidenceRefsPerFinding = positiveInteger(
     options.maxEvidenceRefsPerFinding ?? DEFAULT_MAX_EVIDENCE_REFS,

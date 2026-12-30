@@ -86,6 +86,12 @@ export interface AskTraceQuestionsOptions {
   readonly questions: readonly TraceQuestionSpec[]
   /** The recorded run. The store must be able to limit itself to some entries (`within`). */
   readonly store: TraceAnalysisStore
+  /**
+   * Why the store may lack entries that nothing in it names, as "the capture keeps the last hour" does.
+   * "There is no such thing", a count, a first time and a number counted from the entries are then
+   * unknown, and an answer that rests on quotes alone still stands. Absent: nothing is left out.
+   */
+  readonly partial?: string
   readonly engine: TraceAnalysisEngine
   /** Every reader charges this ledger; its ceiling bounds the whole call. */
   readonly costLedger: CostLedgerHandle
@@ -165,7 +171,47 @@ export interface TraceQuestionOutcome {
   readonly durationMs: number
 }
 
-const DEFINITION_VERSION = '2.0.0'
+const DEFINITION_VERSION = '2.1.0'
+
+/** Every option there is. One that nobody reads could be what an answer was meant to depend on. */
+const OPTIONS: Readonly<Record<keyof AskTraceQuestionsOptions, true>> = {
+  questions: true,
+  store: true,
+  partial: true,
+  engine: true,
+  costLedger: true,
+  runId: true,
+  organization: true,
+  ledger: true,
+  facts: true,
+  memberFacts: true,
+  verifier: true,
+  concurrency: true,
+  limits: true,
+  signal: true,
+  log: true,
+}
+
+function checkOptions(opts: AskTraceQuestionsOptions): void {
+  const extra = Object.entries(opts).flatMap(([name, value]) =>
+    value === undefined || Object.hasOwn(OPTIONS, name) ? [] : [name],
+  )
+  if (extra.length > 0) {
+    throw new TypeError(
+      `askTraceQuestions: there is no option ${extra.join(', ')}. The upgrade steps in the changelog say what replaces the options of version 4`,
+    )
+  }
+  for (const { executionConfig } of [opts.engine, opts.verifier ?? opts.engine]) {
+    if (executionConfig?.structured_report === true) {
+      throw new TypeError(
+        'askTraceQuestions: an engine with structuredReport asks its model once more without the rules of a check, and findings it had are lost. Turn structuredReport off',
+      )
+    }
+  }
+  if (opts.partial !== undefined && (typeof opts.partial !== 'string' || !opts.partial.trim())) {
+    throw new TypeError('askTraceQuestions: partial must say why the capture is not whole')
+  }
+}
 
 const READER_RULES = [
   'Answer QUESTION only from trace tool results retrieved in this run and from the facts below.',
@@ -186,6 +232,7 @@ const VERIFIER_RULES = [
   'If a later entry ended what a claim says, return a finding for it: subject "claim-1", and a quote from that later entry. Only a state can end; something that happened stays true.',
   'An entry with no time, or with a time in 1970, could be from any moment of the run. Count it as earlier and as later than the quotes.',
   'If an entry proves the answer wrong, return a finding for it: subject "counterexample", and a quote from that entry.',
+  'Return no other finding. One with another subject, with no quote that stands in its entry word for word, or for a claim with a quote from before it, leaves the answer unchecked.',
   'HOLDS means that the claims you found shown, and that no later entry ended, give this answer on their own at the end of the record.',
 ].join('\n')
 
@@ -215,6 +262,7 @@ interface Call {
 export async function askTraceQuestions(
   opts: AskTraceQuestionsOptions,
 ): Promise<TraceQuestionOutcome[]> {
+  checkOptions(opts)
   const concurrency = opts.concurrency ?? 4
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
     throw new RangeError('askTraceQuestions: concurrency must be an integer >= 1')
@@ -231,7 +279,7 @@ export async function askTraceQuestions(
       `askTraceQuestions: the store has a trace named "${FACTS_TRACE}", the name of the fact sheet`,
     )
   }
-  const run = await openRun(store, organization, opts.signal)
+  const run = await openRun(store, organization, opts.partial, opts.signal)
   const call: Call = {
     opts,
     verifier: opts.verifier ?? opts.engine,
@@ -391,23 +439,24 @@ async function whyNotToCheck(
   { absent }: ReadAnswer,
   claims: readonly VerifiedTraceFinding[],
   findings: readonly VerifiedTraceFinding[],
-  /** Why a claim was dropped that may still be about something real. */
+  /** Why a claim was lost that may be about one more thing. */
   unconfirmed: string | null,
 ): Promise<string | null> {
-  if (absent) return call.run.whyNotWhole(row, reading)
-  if (claims.length === 0) {
-    return findings.length === 0
+  if (!absent && claims.length === 0) {
+    const why = findings[0]?.why ?? unconfirmed
+    return why === null
       ? 'the reader gives an answer and quotes nothing that shows it'
-      : `no claim could be used: ${findings[0]!.why}`
+      : `no claim could be used: ${why}`
   }
   const { answer: form } = row.spec
   if (form === 'count' && unconfirmed !== null) {
     return `the count may be too low, since a claim could not be used: ${unconfirmed}`
   }
-  if (form !== 'time') return null
-  if (unconfirmed !== null) {
-    return `it may have happened earlier, since a claim could not be used: ${unconfirmed}`
+  if (form === 'time' && unconfirmed !== null) {
+    return `it may have happened${absent ? '' : ' earlier'}, since a claim could not be used: ${unconfirmed}`
   }
+  if (absent) return call.run.whyNotWhole(row, reading)
+  if (form !== 'time') return null
   if (call.run.start === null) return call.run.startUnknown
   return firstMinute(claims, call.run.start) === null ? UNTIMED : null
 }
@@ -428,12 +477,15 @@ function groundOf(call: Call, { spec, read }: QuestionRow): ClaimGround {
     team: members.length > 1 || (members.length === 1 && beside) ? members : null,
     member: members.length === 1 ? members[0]!.id : null,
     sheet: call.sheet,
-    asked: `${spec.question}\n${spec.instructions ?? ''}`,
     start: call.run.start,
   }
 }
 
-/** Every finding of the first reader, with what code holds against it. */
+/**
+ * Every finding of the first reader, with what code holds against it. `unconfirmed` is why the first
+ * one was lost that may be about something no claim left names: a count is then too low, and a first
+ * time too late. Only a claim that repeats one that stays is lost without harm.
+ */
 async function checkedByCode(
   asking: Asking,
   ground: ClaimGround,
@@ -449,30 +501,42 @@ async function checkedByCode(
       quotes[index]!.map(({ citation }) => citation),
     ),
   )
-  const refused = run.refused.map(({ finding, reason }) => ({
-    finding,
-    citations: [],
-    verified: false,
-    why: reason,
-  }))
-  if (said === null) return { findings: [...rows, ...refused], unconfirmed: null }
-  const open = [...rows.keys()].filter((index) => rows[index]!.verified === null)
+  const refused = run.refused.map(
+    ({ finding, reason }): VerifiedTraceFinding => ({
+      finding,
+      citations: [],
+      verified: false,
+      why: reason,
+    }),
+  )
+  const lost = (findings: VerifiedTraceFinding[], repeats?: ReadonlySet<RawAnalystFinding>) => ({
+    findings,
+    unconfirmed:
+      findings.find(({ finding, verified }) => verified === false && !repeats?.has(finding))?.why ??
+      run.rejectedFindings[0] ??
+      null,
+  })
+  if (said === null) return lost([...rows, ...refused])
   if (said.absent) {
     const why = 'the answer says there is no such thing, so it rests on no claim'
-    for (const index of open) rows[index] = { ...rows[index]!, why }
-    return { findings: [...rows, ...refused], unconfirmed: null }
+    return lost([...rows.map((row) => (row.verified === null ? { ...row, why } : row)), ...refused])
   }
-  const claims = open.map((index) => ({
-    claim: rows[index]!.finding.claim,
-    quotes: quotes[index]!.filter(({ citation }) => rows[index]!.citations.includes(citation)),
-  }))
-  const { reasons, unconfirmed } = checkClaims(claims, ground)
-  for (const [at, why] of reasons.entries()) {
-    const index = open[at]!
-    if (why !== null) rows[index] = { ...rows[index]!, verified: false, why }
-  }
-  const findings = await withoutGuessedAbsence(asking, ground, [...rows, ...refused])
-  return { findings, unconfirmed }
+  const { reasons, repeats } = checkClaims(
+    rows.map(({ finding, citations, why }, index) => ({
+      claim: finding.claim,
+      quotes: quotes[index]!.filter(({ citation }) => citations.includes(citation)),
+      ...(why === undefined ? {} : { refused: why }),
+    })),
+    ground,
+  )
+  const checked = rows.map((row, index): VerifiedTraceFinding => {
+    const why = reasons[index] ?? null
+    return why === null ? row : { ...row, verified: false, why }
+  })
+  return lost(
+    await withoutGuessedAbsence(asking, ground, [...checked, ...refused]),
+    new Set([...repeats].map((index) => rows[index]!.finding)),
+  )
 }
 
 /** Refuse each claim that something never happened, unless a quote of it says so or the reader may. */
@@ -500,7 +564,8 @@ async function labelQuotes(
   for (const { span } of quotes.flat()) {
     if (span.trace_id !== FACTS_TRACE) entries.add(span.trace_id, span.span_id)
   }
-  const ownerOf = opts.organization === undefined ? undefined : await run.ownersOf(entries)
+  const ownerOf =
+    opts.organization === undefined ? undefined : await run.ownersOf(entries, opts.signal)
   return quotes.map((each) =>
     each.map((quote) => readQuote(quote, ownerOf?.(quote.span.trace_id, quote.span.span_id))),
   )
@@ -575,18 +640,29 @@ async function verify(
   }
   const verdict = readVerdict(run.answer)
   const cited = await labelQuotes(call, run)
+  const objections = claims.map((_, index) =>
+    cited
+      .filter((_, at) => run.findings[at]!.subject === `claim-${index + 1}`)
+      .flatMap((quotes) => quotes.map(({ citation }) => citation)),
+  )
+  const ends = claims.map(({ citations }, index) => endedBy(objections[index]!, citations))
+  // One that ended nothing, about a claim the verdict accepts, says two things at once.
+  const early = ends.findIndex(
+    (until, index) =>
+      until === null && objections[index]!.length > 0 && verdict.claims.get(index + 1)?.shown,
+  )
+  const lost =
+    lostObjection(run, claims.length) ??
+    (early < 0 ? null : `${UNUSABLE}it quotes nothing recorded after claim-${early + 1}`)
   const checked = claims.map((claim, index): VerifiedTraceFinding => {
-    const named = cited.filter((_, at) => run.findings[at]!.subject === `claim-${index + 1}`)
-    const until = endedBy(
-      named.flat().map(({ citation }) => citation),
-      claim.citations,
-    )
+    const until = ends[index]!
     if (until !== null) return { ...claim, verified: false, why: 'a later entry ended it', until }
     const judged = verdict.claims.get(index + 1)
     if (judged === undefined) return { ...claim, why: 'the verifier did not judge it' }
-    return judged.shown
-      ? { ...claim, verified: true }
-      : { ...claim, verified: false, why: judged.why || 'its quotes do not show it' }
+    if (!judged.shown) {
+      return { ...claim, verified: false, why: judged.why || 'its quotes do not show it' }
+    }
+    return lost === null ? { ...claim, verified: true } : { ...claim, why: lost }
   })
   const kept = [...checked, ...findings.filter((finding) => !claims.includes(finding))]
   const unsettled = (reason: string): Settled => ({ status: 'unknown', reason, findings: kept })
@@ -599,6 +675,8 @@ async function verify(
     )
   }
   if (!verdict.holds) return unsettled(`the verifier refused it: ${verdict.why}`)
+  // An objection nobody can read may be the one that proves the answer wrong.
+  if (lost !== null) throw new Error(lost)
   const unjudged = checked.findIndex((claim) => claim.verified === null)
   if (unjudged >= 0) throw new Error(`the verifier did not judge claim-${unjudged + 1}`)
   const settled = await finalAnswer(asking, said, checked)
@@ -606,6 +684,31 @@ async function verify(
     ? unsettled(settled.reason)
     : { status: 'answered', reason: null, ...settled, findings: kept }
 }
+
+/**
+ * Why something the verifier returned cannot be weighed; null when all of it can. Every finding of a
+ * verifier is an objection, so one that was dropped, that quotes nothing, or that names none of the
+ * claims leaves the check unfinished, whatever its verdict says.
+ */
+function lostObjection(
+  { findings, quotes, refused, rejectedFindings }: TraceAnalystRun,
+  claims: number,
+): string | null {
+  const subjects = new Set<string | undefined>([
+    'counterexample',
+    ...Array.from({ length: claims }, (_, index) => `claim-${index + 1}`),
+  ])
+  const stray = findings.find(({ subject }) => !subjects.has(subject))
+  const why =
+    refused[0]?.reason ??
+    rejectedFindings[0] ??
+    (quotes.some((each) => each.length === 0) ? 'it quotes no entry' : null) ??
+    (stray === undefined
+      ? null
+      : `its subject is ${stray.subject ?? 'missing'}, which is no claim and no counterexample`)
+  return why === null ? null : `${UNUSABLE}${why}`
+}
+const UNUSABLE = 'an objection of the verifier could not be used: '
 
 /** The entries that claims quote. */
 function quotedEntries(claims: readonly VerifiedTraceFinding[]): EntrySet {
@@ -633,7 +736,8 @@ async function searchable(
   if (row.spec.answer === 'time') return run.before(subject, instants(quotes)[0]!)
   // A claim speaks for the moment of its last quote; what could end it comes after that.
   const spokenFor = claims.flatMap(({ citations }) => instants(citations).at(-1) ?? [])
-  return run.after(subject, Math.min(...spokenFor))
+  // One that ended at that same instant may have come after it, so it is among the places to look.
+  return run.after(subject, Math.min(...spokenFor) - 1)
 }
 
 /** The verifier's lines. A claim judged both ways counts as not shown. */
@@ -660,8 +764,8 @@ function readVerdict(words: string): {
 
 /**
  * The first of the entries that `named` cites that ended a claim. One recorded before the claim's last
- * quote did not end it. When either has no time to rely on, code cannot tell, so any entry the claim
- * does not quote counts.
+ * quote did not end it. When either has no time to rely on, or both have the same, code cannot tell, so
+ * any words the claim does not quote count.
  */
 function endedBy(
   named: readonly TraceCitation[],
@@ -671,8 +775,8 @@ function endedBy(
   for (const citation of named) {
     const at = instants([citation])[0]
     const ended =
-      at === undefined || spokenFor === undefined
-        ? quoted.every(({ uri }) => uri !== citation.uri)
+      at === undefined || spokenFor === undefined || at === spokenFor
+        ? quoted.every(({ uri, excerpt }) => uri !== citation.uri || excerpt !== citation.excerpt)
         : at > spokenFor
     if (ended) return citation
   }

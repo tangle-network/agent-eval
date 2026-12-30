@@ -12,22 +12,31 @@ No real team has been measured with this feature yet. Long records will often re
 
 `teamLedger` counts what each agent of a recorded team did, for each of its turns: tool calls, files, hand-ins, messages and idle time. No model takes part, and a count the record cannot show is `unavailable` with the reason: [Count what each member did](docs/organization-features.md#count-what-each-member-did).
 
+When a reader or its engine loses a finding, because its quote does not stand or a field is malformed, the answer says so. A count or a first time with a lost claim is `unknown`, and an objection of the second reader that cannot be used leaves the answer `failed`, never `answered`. Engines report such findings in one new field, `rejectedFindings`.
+
+Say `partial: 'why'` when the capture is not whole. A "no", a count and a first time are then `unknown`.
+
 Before a second reader sees a claim, code completes its quote to the whole sentence, and checks that the claim names the agent it quotes and that its numbers stand in the quote or are what code counted. A claim that fails is dropped with the reason: [What code checks in a claim](docs/team-questions.md#what-code-checks-in-a-claim).
 
 **What to change when you upgrade**
 
-1. In `askTraceQuestions`, replace `context`: state exact values as `facts`, and put wording in the question's `instructions`.
-2. Drop `verify` and `minimumEvidenceCitations`. Every judged answer is checked, and one quote is enough.
-3. Read `reason` instead of `failure`, and handle the third status `unknown`.
+1. In `askTraceQuestions`, replace `context` by `facts`. Give each value a name, such as `'check.passed': true`, and write `{ unavailable: 'why' }` for one you do not have or that is not finite. Put wording, such as how entries are named or what the task was, in the question's `instructions`. A number that stands only in the question or its instructions no longer supports a claim, so state it as a fact. An engine with `structuredReport: true` is refused.
+2. Drop `verify` and `minimumEvidenceCitations`. Every judged answer is checked, and one quote is now enough. When an answer needs more, ask for it in the question's `instructions`, as in "Quote at least two different entries for each claim.", and count the different `uri`s in `citations` yourself. An option that is gone is now an error, also for a JavaScript caller, instead of being ignored.
+3. Read `reason` instead of `failure`. It is `null` on an answered row, so leave it out where you store only failures. Handle the third status `unknown`: only `answered` is an answer.
 4. `finding.verifierAnswer` is gone, on supported findings too. `why` says why a claim was refused; there is no text for one that holds.
-5. `citations` are objects with a `uri`, not strings. `answer` is the claims that hold, one on each line, not the reader's prose. About a team, each begins with the id of the member it quotes, as in `check: ...`.
+5. `citations` are objects with a `uri`, not strings: pass `citation.uri` to code that opens one. A citation with `source: 'fact'` quotes the fact sheet, which no store of yours holds, so do not look it up. `answer` is the claims that hold, one on each line, not the reader's prose. About a team, each begins with the id of the member it quotes, as in `check: ...`.
 6. A store of your own needs `within`, which limits it to some entries. The built-in stores have it; for another, read its spans into `spanRecordsToTraceAnalysisStore`.
 7. An `OrganizationMember` you build yourself needs two more fields, `toolCalls` and `entries`.
-8. The nine fixed behavior questions are data now, `BEHAVIOR_QUESTIONS`, asked through `askTraceQuestions`. The `traceQuestions` option of `behavioralAnalyst` and `calibrateBehavioralTraceQuestions` are gone.
-9. `monitorSignal` fires on an answer of `yes` with a verified finding, because its questions are now yes or no.
+8. The nine fixed behavior questions are data now, `BEHAVIOR_QUESTIONS`, asked through `askTraceQuestions`. The `traceQuestions` option of `behavioralAnalyst` is gone and now an error, and `calibrateBehavioralTraceQuestions` is gone.
+9. `monitorSignal` fires on an answer of `yes` with a verified finding, because its questions are now yes or no. The `detector` digest of `claimIntegrity` verdicts is new for that reason, so do not pool them with older ones.
 10. If a request outside the run started it, pass that request's span id to `organizationRecordFromSpans` in the new option `outside`. Any other parent that is not among the spans counts as a lost entry, and each "no", count and first time it could change is `unknown`.
 11. Expect more `unknown` for a record that is still running or incomplete. Many exporters write a span only when it ends, so the parents of its latest entries are not there yet. Ask again when they are. An entry with no known time, which many exporters date 1970, no longer counts as the start of the run or as older than a claim: where the order cannot be known, the answer is `unknown`.
 12. Expect fewer numbers from `organizationRecordFromSpans` and `organizationFeatures` when entries carry no known time. A member has a `startedAt` or `endedAt` of `null` while an entry of its own does not say when it started or ended; before, the other entries stood in for it. If such an entry may have come first, the record has `startUnknown` with the reason, and minutes, `fan-out.mean-live` and `fan-out.peak-at-share` are unavailable. Before, they were counted from a start that was too late, or from 1970.
+13. Expect fewer numbers for tool calls. When a model asked for more calls than tool entries show, or what it put out is cut off, `toolCalls` is unavailable; before, it was 0 or too low. Name tools that never get an entry, such as a final answer, in `withoutEntry`. Two tool entries of one call count once when the call id or their nesting proves it: [how calls are counted](docs/organization-features.md#count-what-each-member-did).
+14. Read `rejectedFindings` on the result of a trace engine instead of `runtime.rejected_findings` (chat engine) or `runtime.rejectedFindings` (DSPy engine), which are gone. It lists the reasons, not a count. An engine of your own that drops findings should fill it. Upgrade the Python package `agent-eval-rpc` with this one, since its older versions do not report every finding they drop.
+15. `gradeTraceAnswers` refuses rows of one question that differ in wording, answer form, reader or verifier. Grade each kind alone.
+16. A timestamp too large to be a date, such as nanoseconds in a field of milliseconds, counts as not known. Durations made from one are 0; before, they were a million times too long.
+17. An `ai.toolCall` entry of the Vercel AI SDK now counts as a tool call in trace contracts, in the record of a team and its ledger, and in trace questions. Before, its kind was unknown. Diagnosis, run records read from OTLP and the intake of OpenTelemetry spans do not know it yet.
 
 An opened trace entry now also shows the events recorded inside its span, as `span.events`. Analysts that read OTLP lines see more of the record, so compare their results only with ones measured on this version.
 

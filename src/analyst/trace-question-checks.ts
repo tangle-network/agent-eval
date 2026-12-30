@@ -26,8 +26,6 @@ export interface ClaimGround {
   /** Whom every claim is about when none has to name anybody; null when no record says who took part. */
   readonly member: string | null
   readonly sheet: FactSheet
-  /** The question with its instructions: a number in it is no invention of the reader. */
-  readonly asked: string
   /** Epoch milliseconds that minutes are counted from. */
   readonly start: number | null
 }
@@ -38,7 +36,7 @@ const UNKNOWN = 'unknown'
 /** What the first reader is told to do, so that its claims can be checked. */
 export function claimRules({ team }: ClaimGround): string {
   const rules = [
-    'Quote whole sentences. A number in a claim must stand in its quote, or in a fact you quote. Never compute one: code counts.',
+    'Quote whole sentences. A number in a claim must stand in its quote, or in a fact you quote. Never compute one: code counts. A number that only the question gives does not stand: leave it out, or quote the fact that counts it.',
   ]
   if (team !== null) {
     rules.push(
@@ -112,6 +110,10 @@ function whyNotAsClaimed(
   ground: ClaimGround,
 ): string | null {
   const { team, member } = ground
+  const unread = quotes.find(({ sentences }) => sentences === 0)
+  if (unread !== undefined) {
+    return `the sentence that holds its quote cannot be read whole: ${unread.citation.uri} is too large for one read`
+  }
   const unclear = quotes.find(({ sentences }) => sentences > 1)
   if (unclear !== undefined) {
     return `its quote stands in ${unclear.sentences} different sentences of ${unclear.citation.uri}, so it has to quote a whole one`
@@ -149,39 +151,73 @@ const NUMBER_WORDS: Readonly<Record<string, number>> = {
   ten: 10,
   eleven: 11,
   twelve: 12,
+  thirteen: 13,
+  fourteen: 14,
+  fifteen: 15,
+  sixteen: 16,
+  seventeen: 17,
+  eighteen: 18,
+  nineteen: 19,
+  twenty: 20,
+  thirty: 30,
+  forty: 40,
+  fifty: 50,
+  sixty: 60,
+  seventy: 70,
+  eighty: 80,
+  ninety: 90,
 }
-/** "No" and "one" are numbers only beside something that code counts. */
-const PLAIN_WORDS = Object.keys(NUMBER_WORDS).filter((word) => !['no', 'one'].includes(word))
-/** Digits that are not part of a name such as `worker-2`, with the parts of a time or a date kept together. */
+/** "Twenty-one" is one number. "No" and "one" are numbers only beside something that code counts. */
+const TENS = '(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)'
+const COMPOUND = `${TENS}[- ](?:one|two|three|four|five|six|seven|eight|nine)`
+const wordsBut = (...left: readonly string[]): string =>
+  [COMPOUND, ...Object.keys(NUMBER_WORDS).filter((word) => !left.includes(word))].join('|')
+/** Words that make a number larger. Code does not multiply, so each has to stand in the quote too. */
+const SCALE = 'dozens?|hundreds?|thousands?|millions?|billions?'
+/**
+ * Digits that are not part of a name such as `worker-2`, whatever unit is written behind them, with the
+ * parts of a time or a date kept together.
+ */
 const NUMBERS = new RegExp(
-  `(?<![\\p{L}\\p{N}_-])\\d+(?:[.,:/-]\\d+)*(?=(?:st|nd|rd|th|k|m|s|ms|h|min)?(?![\\p{L}\\p{N}_]))|\\b(?:${PLAIN_WORDS.join('|')})\\b`,
+  `(?<![\\p{L}\\p{N}_-])\\d+(?:[.,:/-]\\d+)*(?=\\p{L}*(?![\\p{L}\\p{N}_]))|\\b(?:${wordsBut('no', 'one')}|${SCALE})\\b`,
+  'giu',
+)
+const NUMBER_IN_TEXT = new RegExp(
+  `\\d+(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?|\\b(?:${wordsBut()})\\b`,
   'giu',
 )
 
-const valueOf = (text: string): number =>
-  NUMBER_WORDS[text.toLowerCase()] ?? Number(text.replace(/,(?=\d{3}(?!\d))/gu, ''))
-
-/** Every number a text holds, however it is written there. */
-function numbersIn(text: string): number[] {
-  const words = Object.keys(NUMBER_WORDS).join('|')
-  const found = text.matchAll(
-    new RegExp(`\\d+(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?|\\b(?:${words})\\b`, 'giu'),
-  )
-  return [...found].map(([one]) => valueOf(one))
+function valueOf(text: string): number {
+  const words = text.toLowerCase().split(/[- ]/u)
+  return words.every((word) => Object.hasOwn(NUMBER_WORDS, word))
+    ? words.reduce((sum, word) => sum + NUMBER_WORDS[word]!, 0)
+    : Number(text.replace(/,(?=\d{3}(?!\d))/gu, ''))
 }
 
-const COUNT = `(?<n>\\d[\\d,]*|${Object.keys(NUMBER_WORDS).join('|')})`
+/** Every number a text holds, however it is written there. */
+const numbersIn = (text: string): number[] =>
+  [...text.matchAll(NUMBER_IN_TEXT)].map(([one]) => valueOf(one))
+
+const COUNT = `(?<n>\\d[\\d,]*|${wordsBut()})`
 const ALL = '(?:only |just |exactly |all |the |its |a total of )?'
 /** What makes a number one of some and not of all: "sent two messages to check", "the last two". */
 const SOME_BEFORE = '(?<!\\b(?:of|of the|of its|first|last|next|other|another|these|those) )\\b'
-const SOME_AFTER = '\\b(?! (?:to|from|about|for|on|at|that|which)\\b)'
+const WHOLE =
+  '(?:in|over|during|within|across|by|until|before|at) (?:total|all|the end|(?:the|this|its) (?:whole |entire |full )?(?:run|record|session|work|job))\\b'
+const SOME_AFTER = `\\b(?! (?!${WHOLE})(?:to|from|about|for|on|at|that|which|in|over|during|within|across|by|until|before|after|since|while|when|per|each|every)\\b)`
+/** A part of the work named before the number: "in its first turn it made 3 tool calls". */
+const IN_A_PART =
+  /\b(?:(?:in|at|on|over|during|within|before|after|until|since|by) (?:its|the|that|this|their|each|every|another|one|an?) (?:[\w-]+ ){0,3}?(?:turns?|minutes?|hours?|steps?|phases?|attempts?|rounds?|half|part)|minute \d+)\b[^.;]*$/iu
 const HAD = `\\b(?:made|makes|did|ran|runs|had|has|took|takes|used|uses|with|of|were|are) ${ALL}`
 const stating = (pattern: string): RegExp => new RegExp(pattern, 'iu')
 /** How a claim states a number that code counts, by the fact that holds the count. */
 const COUNTED: ReadonlyArray<readonly [fact: string, pattern: RegExp]> = [
   ['tool-calls.total', stating(`${HAD}${COUNT} tool calls?${SOME_AFTER}`)],
   ['tool-calls.failed', stating(`${SOME_BEFORE}${COUNT} failed tool calls?${SOME_AFTER}`)],
-  ['tool-calls.failed', stating(`${SOME_BEFORE}${COUNT} (?:of [\\w, ]+)?tool calls? failed\\b`)],
+  [
+    'tool-calls.failed',
+    stating(`${SOME_BEFORE}${COUNT} (?:of [\\w, ]+)?tool calls? failed${SOME_AFTER}`),
+  ],
   ['turns', stating(`${HAD}${COUNT} turns?${SOME_AFTER}`)],
   ['files-written', stating(`\\b(?:wrote|writes|created) ${ALL}${COUNT} files?${SOME_AFTER}`)],
   ['hand-ins', stating(`${HAD}${COUNT} hand-ins?${SOME_AFTER}`)],
@@ -192,17 +228,31 @@ const COUNTED: ReadonlyArray<readonly [fact: string, pattern: RegExp]> = [
 const REPORTS_WORDS =
   /\b(?:says?|said|reports?|reported|claims?|claimed|states?|stated|tells?|told|announced|wrote that|according to)\b/iu
 
+/** Whether a number is said to be a minute of the run, as in "at minute 12" or "12 minutes in". */
+const isMinute = (before: string, after: string): boolean =>
+  /\bminutes? (?:[\d.]+(?:,| and| to) )*$/iu.test(before) ||
+  /^ ?min(?:ute)?s? (?:into\b|in\b(?! \w))/iu.test(after)
+
+const literally = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&')
+const isNamedIn = (text: string, name: string): boolean =>
+  new RegExp(`(?<![\\p{L}\\p{N}_-])${literally(name)}(?![\\p{L}\\p{N}_-])`, 'iu').test(text)
+
 /** Why the numbers of a claim do not stand: each has to be in a quote, or be what code counted. */
 function whyNotTheseNumbers(
   statement: string,
   citations: readonly TraceCitation[],
   member: string | null,
-  { sheet, asked, start }: ClaimGround,
+  { team, sheet, start }: ClaimGround,
 ): string | null {
   const counted: number[] = []
+  const others = (team ?? []).flatMap(({ id, label }) => (id === member ? [] : [id, label ?? id]))
   for (const [fact, pattern] of member === null ? [] : COUNTED) {
     const stated = pattern.exec(statement)
-    if (stated === null || REPORTS_WORDS.test(statement.slice(0, stated.index))) continue
+    if (stated === null) continue
+    const before = statement.slice(0, stated.index)
+    if (REPORTS_WORDS.test(before) || IN_A_PART.test(before)) continue
+    // The number may be another member's, as in "check made 2 tool calls" about the words of the lead.
+    if (others.some((name) => isNamedIn(before, name))) continue
     const known = sheet.counted(fact, member!)
     if (known === undefined) continue
     const count = valueOf(stated.groups!.n!)
@@ -218,19 +268,24 @@ function whyNotTheseNumbers(
   const texts = citations.flatMap(({ excerpt, action = '' }) => [excerpt, action])
   const held = new Set([
     ...counted,
-    ...[...texts, asked].flatMap(numbersIn),
+    ...texts.flatMap(numbersIn),
     // How many entries it quotes, and of how many members.
     new Set(citations.map(({ uri }) => uri)).size,
     new Set(citations.map(ownerOf)).size,
-    ...(start === null ? [] : times).flatMap((at) => {
+  ])
+  const minutes = new Set(
+    (start === null ? [] : times).flatMap((at) => {
       const minute = recordMinute(Date.parse(at), start!)
       return [minute, Math.floor(minute), Math.round(minute)]
     }),
-  ])
-  for (const [number] of statement.matchAll(NUMBERS)) {
-    const stands = Number.isNaN(valueOf(number))
-      ? [...texts, asked, ...times].some((text) => text.includes(number))
-      : held.has(valueOf(number))
+  )
+  for (const { 0: number, index } of statement.matchAll(NUMBERS)) {
+    const value = valueOf(number)
+    const stands = Number.isNaN(value)
+      ? [...texts, ...times].some((text) => text.toLowerCase().includes(number.toLowerCase()))
+      : held.has(value) ||
+        (minutes.has(value) &&
+          isMinute(statement.slice(0, index), statement.slice(index + number.length)))
     if (!stands) return `it states ${number}, which stands in none of its quotes`
   }
   return null
@@ -240,43 +295,44 @@ function whyNotTheseNumbers(
 export interface QuotedClaim {
   claim: string
   quotes: readonly ReadQuote[]
+  /** Why it was turned away already. */
+  refused?: string
 }
 
 /**
  * Check the claims of one answer. `reasons` has, for each, why it cannot go to the second reader, or
- * null. `unconfirmed` is the first reason that leaves open whether the thing is there at all: a count
- * may then be too low, and a first time too late.
+ * null. For a count and a first time, `repeats` has the index of each that says what another one says
+ * that can: leaving it out changes neither.
  */
 export function checkClaims(
   claims: readonly QuotedClaim[],
   ground: ClaimGround,
-): { reasons: Array<string | null>; unconfirmed: string | null } {
-  const reasons = claims.map(({ claim, quotes }) => whyNotAsClaimed(claim, quotes, ground))
-  const unconfirmed = () => reasons.find((why) => why !== null) ?? null
-  if (ground.form !== 'count' && ground.form !== 'time') {
-    return { reasons, unconfirmed: unconfirmed() }
-  }
+): { reasons: Array<string | null>; repeats: ReadonlySet<number> } {
+  const reasons = claims.map(
+    ({ claim, quotes, refused }) => refused ?? whyNotAsClaimed(claim, quotes, ground),
+  )
+  const repeats = new Set<number>()
+  if (ground.form !== 'count' && ground.form !== 'time') return { reasons, repeats }
   const quotesEarlier = ({ quotes }: QuotedClaim): boolean =>
     quotes.some(({ citation }) => citation.earlier === true)
-  const again = claims.map((claim, index) => {
-    // Of two that say the same, the one that quotes the entry where it was written stays.
-    const before = claims.filter(
-      (other, at) =>
-        reasons[at] === null &&
-        (quotesEarlier(claim) === quotesEarlier(other) ? at < index : quotesEarlier(claim)),
-    )
-    return reasons[index] === null && before.some((other) => isSameThing(claim, other, ground))
-  })
   for (const [index, claim] of claims.entries()) {
-    if (again[index] || reasons[index] !== null || !quotesEarlier(claim)) continue
-    reasons[index] =
-      'it quotes words from earlier in the conversation, so it has to quote the entry they were written in'
+    const staying = claims.filter((other, at) => {
+      if (at === index || reasons[at] !== null) return false
+      if (reasons[index] !== null) return true
+      // Of two that say the same, the one that quotes the entry where it was written stays.
+      return quotesEarlier(claim) === quotesEarlier(other) ? at < index : quotesEarlier(claim)
+    })
+    if (staying.some((other) => isSameThing(claim, other, ground))) repeats.add(index)
   }
-  const open = unconfirmed()
-  for (const [index, twice] of again.entries()) {
-    if (twice) reasons[index] = 'another claim says the same of the same moment'
+  for (const [index, claim] of claims.entries()) {
+    if (reasons[index] !== null) continue
+    if (repeats.has(index)) reasons[index] = 'another claim says the same of the same moment'
+    else if (quotesEarlier(claim)) {
+      reasons[index] =
+        'it quotes words from earlier in the conversation, so it has to quote the entry they were written in'
+    }
   }
-  return { reasons, unconfirmed: open }
+  return { reasons, repeats }
 }
 
 const words = (text: string): string => text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? ''
@@ -334,11 +390,7 @@ export function guessesAbsence(statement: string, quotes: readonly TraceCitation
 }
 
 function isSentenceOf(sentence: string, text: string): boolean {
-  const pattern = sentence
-    .trim()
-    .replace(/[.!]+$/u, '')
-    .replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&')
-    .replace(/\s+/gu, '\\s+')
+  const pattern = literally(sentence.trim().replace(/[.!]+$/u, '')).replace(/\s+/gu, '\\s+')
   const starts = '(?:(?:^|\\n|[.!?]\\s)[^\\p{L}\\p{N}]*|["“])'
   const ends = '(?:["”]|[\\s*_)]*(?:$|\\n|[.!](?![\\p{L}\\p{N}])))'
   return new RegExp(`${starts}${pattern}${ends}`, 'iu').test(text)

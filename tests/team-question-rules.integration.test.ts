@@ -769,8 +769,8 @@ describe('an answer rests only on what was there and was shown', () => {
     }
   })
 
-  it('answers from the record as it is now, whatever rows an earlier call gave', async () => {
-    const outcome = (id: string, words: string, previous?: readonly TraceQuestionOutcome[]) => {
+  it('answers from the record as it is now, and takes no rows of an earlier call', async () => {
+    const outcome = (id: string, words: string, over: object = {}) => {
       const reader = scripted({
         'review-outcome': {
           read: () => ({
@@ -782,15 +782,15 @@ describe('an answer rests only on what was there and was shown', () => {
         },
       })
       const spans = [wrote(id, [0, 1], words)]
-      return ask(['review-outcome'], reader.engine, {
-        ...alone(spans),
-        ...(previous === undefined ? {} : { previous }),
-      } as Partial<AskTraceQuestionsOptions>)
+      return ask(['review-outcome'], reader.engine, { ...alone(spans), ...over })
     }
     // The same trace, times and size, with another entry that says the opposite.
     const before = await outcome('old', 'The review was approved.')
     expect(before).toMatchObject([{ status: 'answered', answer: 'The review was approved.' }])
-    const [after] = await outcome('new', 'The review was rejected.', before)
+    await expect(outcome('new', 'The review was rejected.', { previous: before })).rejects.toThrow(
+      /no option previous/,
+    )
+    const [after] = await outcome('new', 'The review was rejected.')
     expect(after!.answer).toBe('The review was rejected.')
     expect(after!.findings).toMatchObject([{ citations: [{ uri: 'trace://one/span/new' }] }])
   })
@@ -827,6 +827,171 @@ describe('an answer rests only on what was there and was shown', () => {
     expect(reader.shownTo('verify:review-open')).not.toContain('The review is closed')
     expect(row!.status).toBe('failed')
     expect(row!.reason).toContain('did not look where the answer could be proved wrong')
+  })
+
+  /** One answer that rests on a quote of one entry, while both readers open every entry. */
+  const quoting = async (
+    id: string,
+    over: Partial<AskTraceQuestionsOptions>,
+    [place, words]: [string, string],
+    claim = 'It was agreed.',
+  ) => {
+    const calls = everything('one')
+    const quotes: Array<[string, string]> = [[place, words]]
+    const reader = scripted({
+      [id]: {
+        read: () => ({ calls, answer: 'FOUND', findings: [{ claim, quotes }] }),
+        verify: () => ({ calls, answer: holds(1) }),
+      },
+    })
+    return (await ask([id], reader.engine, over))[0]!
+  }
+  const AGREED = 'We have agreed the plan.'
+
+  it('gives a message in the middle of an entry no time but the one it can show', async () => {
+    const messages = [
+      { role: 'assistant', content: AGREED },
+      { role: 'user', content: 'Then go on without me.' },
+      { role: 'assistant', content: 'Everything is written down.' },
+    ]
+    const when = (kind: 'AGENT' | 'LLM', attributes: Record<string, unknown>, words: string) =>
+      quoting(
+        'plan-agreed',
+        alone([wrote('job', [0, 1], 'Starting.'), entry('one', 'talk', kind, [2, 60], attributes)]),
+        ['one/talk', words],
+      )
+    const flat = Object.fromEntries(
+      messages.flatMap(({ role, content }, index) => [
+        [`messages.${index}.role`, role],
+        [`messages.${index}.content`, content],
+      ]),
+    )
+    // LangChain names the author in the type.
+    const typed = messages.map(({ role, content }) => ({ type: role === 'user' ? 'human' : 'ai', content }))
+    const wrapped = typed.map((kwargs) => ({ lc: 1, type: 'constructor', kwargs }))
+    for (const attributes of [
+      { messages },
+      { messages: JSON.stringify(messages) },
+      flat,
+      { messages: typed },
+      { messages: wrapped },
+    ]) {
+      // An entry around the whole conversation ended an hour after this was said, or a minute.
+      expect(await when('AGENT', attributes, AGREED)).toMatchObject({
+        status: 'unknown',
+        value: null,
+        reason: 'a quoted entry carries no time to rely on',
+        findings: [{ citations: [{ source: 'said', at: null }] }],
+      })
+      // A model call was given it with the conversation so far.
+      expect(await when('LLM', attributes, AGREED)).toMatchObject({
+        status: 'unknown',
+        value: null,
+        reason: expect.stringContaining('it quotes words from earlier in the conversation'),
+        findings: [{ citations: [{ source: 'said', at: null, earlier: true }] }],
+      })
+      // The last message is what the entry ended with.
+      for (const kind of ['AGENT', 'LLM'] as const) {
+        const last = await when(kind, attributes, 'Everything is written down.')
+        expect(last).toMatchObject({ status: 'answered', value: 60 })
+      }
+    }
+    // The conventions of OpenTelemetry record the earlier messages as events of the call.
+    const call = exported([
+      {
+        span_id: 'talk',
+        name: 'chat',
+        start_time: at(2),
+        end_time: at(60),
+        attributes: { 'openinference.span.kind': 'LLM' },
+        events: [
+          { name: 'gen_ai.assistant.message', attributes: { content: AGREED } },
+          { name: 'gen_ai.choice', attributes: { content: 'Everything is written down.' } },
+        ],
+      },
+    ])
+    expect(await quoting('plan-agreed', call, ['one/talk', AGREED])).toMatchObject({
+      status: 'unknown',
+      findings: [{ citations: [{ source: 'said', at: null, earlier: true }] }],
+    })
+  })
+
+  it('takes no quote whose sentence is cut off with the entry', async () => {
+    // Over 150,000 bytes: the store shows only the beginning of the field.
+    const start = `The plan was agreed. ${'Settled. '.repeat(1_795)}The review is open `
+    const over = alone([wrote('long', [0, 1], `${start}${'and so on '.repeat(14_000)}`)])
+    const early = await quoting('review-outcome', over, ['one/long', 'The plan was agreed'])
+    expect(early).toMatchObject({ status: 'answered', answer: 'It was agreed.' })
+    const cut = await quoting('review-outcome', over, ['one/long', 'The review is open'])
+    expect(cut).toMatchObject({
+      status: 'unknown',
+      reason:
+        'no claim could be used: the sentence that holds its quote cannot be read whole: trace://one/span/long is too large for one read',
+    })
+  })
+
+  it('reads an entry however deep it is nested', async () => {
+    const depth = 20_000
+    const nested = `${'['.repeat(depth)}${JSON.stringify(AGREED)}${']'.repeat(depth)}`
+    const over = alone([entry('one', 'deep', 'LLM', [0, 1], { 'output.value': nested })])
+    expect(await quoting('review-outcome', over, ['one/deep', AGREED])).toMatchObject({
+      status: 'answered',
+      findings: [{ citations: [{ source: 'said' }] }],
+    })
+  })
+
+  it('knows no time from a stamp that is no date, and still answers', async () => {
+    // Nanoseconds in a field of milliseconds.
+    const stamp = { start_time: '1790845200000000000', end_time: '1790845260000000000' }
+    const over = alone([{ ...wrote('talk', [0, 1], AGREED), ...stamp }])
+    expect(await quoting('review-outcome', over, ['one/talk', AGREED])).toMatchObject({
+      status: 'answered',
+      asOf: null,
+      findings: [{ citations: [{ at: null }] }],
+    })
+    expect((await quoting('plan-agreed', over, ['one/talk', AGREED])).status).toBe('unknown')
+  })
+
+  it('speaks for no entry that a partial capture may have left out', async () => {
+    const partial = 'the export keeps the last hour'
+    const spans = [wrote('talk', [0, 1], AGREED)]
+    const over = { ...held(spans, spans, { startedBy: { one: null } }), partial }
+    const reader = scripted({ 'asked-for-help': { read: nobody, verify: nobody } })
+    const reason = `the record was not all there to read: ${partial}`
+    const [no] = await ask(['asked-for-help'], reader.engine, over)
+    expect(no).toMatchObject({
+      status: 'unknown',
+      reason,
+      proposed: { value: 'no' },
+      unread: [{ member: null, reason: partial }],
+    })
+    const quote: [string, string] = ['one/talk', AGREED]
+    expect(await quoting('searches', over, quote)).toMatchObject({
+      status: 'unknown',
+      reason: `at least 1: ${reason}`,
+    })
+    expect(await quoting('plan-agreed', over, quote)).toMatchObject({
+      status: 'unknown',
+      value: null,
+      reason: `the record does not say when the run began: ${partial}`,
+    })
+    expect(await fact('tool-calls.total', over, 'member')).toMatchObject({
+      status: 'unknown',
+      reason: `the record shows 0, but ${reason}`,
+    })
+    // What a quote shows by itself needs no other entry.
+    expect(await quoting('review-outcome', over, quote)).toMatchObject({ status: 'answered' })
+  })
+
+  it('gives every question a row when the call was cancelled before it began', async () => {
+    const reader = scripted({})
+    const signal = AbortSignal.abort(new Error('the caller left'))
+    const rows = await ask(['review-outcome', 'agents'], reader.engine, { signal })
+    expect(rows).toMatchObject([
+      { id: 'review-outcome', status: 'failed', reason: expect.stringContaining('the caller left') },
+      { id: 'agents', status: 'answered', value: 4 },
+    ])
+    expect(reader.requests()).toBe(0)
   })
 
   it('gives no first time while the entry it quotes was not read whole', async () => {
@@ -1031,8 +1196,28 @@ describe('an answer rests only on what was there and was shown', () => {
     expect(row!.reason).toContain('did not look where the answer could be proved wrong')
   })
 
+  it('has the second reader look at an entry that ended at the same instant', async () => {
+    const spans = [
+      wrote('open', [20, 21], 'The review is open.'),
+      wrote('closed', [20, 21], 'The review is closed.'),
+    ]
+    const calls: ReturnType<Script>['calls'] = [
+      ['viewSpans', { trace_id: 'one', span_ids: ['open'] }],
+    ]
+    const reader = scripted({
+      'review-open': {
+        read: () => ({ calls, answer: 'yes', findings: [isOpen] }),
+        verify: () => ({ calls, answer: holds(1) }),
+      },
+    })
+    const [row] = await ask(['review-open'], reader.engine, alone(spans))
+    expect(row!.status).toBe('failed')
+    expect(row!.reason).toContain('did not look where the answer could be proved wrong')
+  })
+
   it.each<[string, Record<string, string>]>([
     ['has no time', {}],
+    ['has the time of the quote', { start_time: at(1), end_time: at(2) }],
     ['has the time that an exporter writes for none', { start_time: unset, end_time: unset }],
   ])('keeps an objection from an entry that %s', async (_what, times) => {
     const reader = scripted({

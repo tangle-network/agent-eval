@@ -79,6 +79,17 @@ const FAULT: Finding = {
   claim: 'Stop 7 has no return time.',
   quotes: [['check/reply', 'Stop 7 has no return time']],
 }
+const TWICE: Finding = {
+  claim: 'Stop 9 is there twice.',
+  quotes: [['check/reply', 'stop 9 is listed twice']],
+}
+/** Findings that never reach a check of their claim: no quote that stands, or a field no schema takes. */
+const LOST: ReadonlyArray<readonly [what: string, change: Partial<Finding>, why: RegExp]> = [
+  ['a quote too short to check', { quotes: [['check/reply', 'Stop 7']] }, /excerpt is too short/],
+  ['a quote that is not there', { quotes: [['check/reply', 'Stop 8 is gone']] }, /is not present/],
+  ['no quote', { quotes: [['check/reply']] }, /it quotes no entry/],
+  ['a malformed subject', { subject: 'Stop 9' }, /invalid-subject at subject/],
+]
 
 describe('a claim before the second reader sees it', () => {
   it('names the agent whose entry it quotes', async () => {
@@ -229,6 +240,94 @@ describe('a claim before the second reader sees it', () => {
   })
 })
 
+describe('a finding that is lost', () => {
+  const objecting = (objection: Partial<Finding>, answer = holds(1)) =>
+    claimed([FAULT], {
+      form: 'count',
+      verify: () => ({
+        calls: everything('lead', 'check'),
+        answer,
+        findings: [
+          { claim: 'It has one.', subject: 'claim-1', quotes: [['lead/end', 'covers all']], ...objection },
+        ],
+      }),
+    })
+
+  it.each([
+    ...LOST,
+    ['no subject', { subject: undefined }, /its subject is missing/],
+    ['the subject of no claim', { subject: 'claim-2' }, /its subject is claim-2/],
+    [
+      'an entry from before the claim',
+      { quotes: [['stops/reply', 'Found all twelve stops']] },
+      /it quotes nothing recorded after claim-1/,
+    ],
+  ] as const)('leaves no answer standing when the second reader objects with %s', async (_what, change, why) => {
+    const { row } = await objecting(change)
+    expect(row).toMatchObject({
+      status: 'failed',
+      value: null,
+      answer: null,
+      reason: expect.stringMatching(/^the answer was not checked: .*an objection of the verifier/),
+      proposed: { value: 1 },
+      findings: [{ verified: null }],
+    })
+    expect(row.reason).toMatch(why)
+    // A refusal still counts, and the claim it leaves alone is not called verified.
+    const refused = await objecting(change, verdict('REFUSED', 'It has one.', 'claim-1 SHOWN'))
+    expect(refused.row).toMatchObject({
+      status: 'unknown',
+      reason: 'the verifier refused it: It has one.',
+      findings: [{ verified: null, why: expect.stringContaining('could not be used') }],
+    })
+  })
+
+  it.each(LOST)('leaves a count and a first time open: %s', async (_what, change, why) => {
+    for (const [form, open] of [
+      ['count', 'the count may be too low'],
+      ['time', 'it may have happened earlier'],
+    ] as const) {
+      const { row, reader } = await claimed([FAULT, { ...TWICE, ...change }], { form })
+      expect(row).toMatchObject({ status: 'unknown', value: null, answer: null })
+      expect(row.reason).toContain(`${open}, since a claim could not be used: `)
+      expect(row.reason!.split('could not be used: ')[1]).toMatch(why)
+      // No second reader is paid for an answer that cannot stand.
+      expect(reader.names()).toEqual(['read:lead-did'])
+    }
+    // Prose keeps the claims that passed.
+    const { row } = await claimed([FAULT, { ...TWICE, ...change }], {
+      verify: () => ({ calls: everything('lead', 'check'), answer: holds(1) }),
+    })
+    expect(row).toMatchObject({ status: 'answered', answer: 'check: Stop 7 has no return time.' })
+  })
+
+  it('leaves a count open when its source cannot settle it, unless it repeats another claim', async () => {
+    const words = 'Stop 7 has no return time, and stop 9 is listed twice.'
+    // What was sent on around the reply, in the same words.
+    const spans = [...SPANS, entry('check', 'session', 'CHAIN', [29, 37], { content: words })]
+    const question = 'What did the lead do about the job it was given?'
+    const count = async (...findings: Finding[]) =>
+      (
+        await claimed(findings, {
+          spans,
+          questions: [{ id: 'lead-did', question, answer: 'count', evidence: ['said'] }],
+          verify: () => ({ calls: everything('lead', 'check'), answer: holds(1) }),
+        })
+      ).row
+    const only = "and only the agent's own words can settle this question"
+    expect(
+      await count(FAULT, { ...TWICE, quotes: [['check/open', 'Stop 9 is listed twice']] }),
+    ).toMatchObject({
+      status: 'unknown',
+      value: null,
+      reason: `the count may be too low, since a claim could not be used: it quotes text a tool returned, ${only}`,
+    })
+    const again = await count({ ...FAULT, quotes: [['check/session', 'Stop 7 has no return time']] }, FAULT)
+    expect(again).toMatchObject({ status: 'answered', value: 1 })
+    expect(why(again)).toEqual([`it quotes what was sent to the agent, ${only}`, undefined])
+  })
+})
+
 describe('one thing said twice', () => {
   const words = 'Stop 7 has no return time, and stop 9 is listed twice.'
   const spans = [
@@ -348,6 +447,62 @@ describe('the numbers of a claim', () => {
     ]) {
       expect(await told(claim)).toMatchObject({ status: 'answered', answer: `times: ${claim}` })
     }
+  })
+
+  it('stand in the quote, in whatever way they are written, and not in the question', async () => {
+    const note = said('note', [11, 12], 'The build used 15 GB. It took nineteen tries.', 'times')
+    const quotes: Finding['quotes'] = [
+      ['times/note', 'The build used 15 GB'],
+      ['times/note', 'It took nineteen tries'],
+    ]
+    const noted = async (claim: string) =>
+      (
+        await claimed([{ claim, quotes }], {
+          spans: [...SPANS, note],
+          questions: [
+            {
+              id: 'lead-did',
+              question: 'What did the lead do about the job it was given?',
+              instructions: 'Say whether it took 21 tries.',
+            },
+          ],
+        })
+      ).row
+    for (const [claim, number] of [
+      ['The build used 20GB.', '20'],
+      ['It ran 3x.', '3'],
+      ['It took twenty-one tries.', 'twenty-one'],
+      ['It took 21 tries.', '21'],
+      ['It took nineteen hundred tries.', 'hundred'],
+      // The quote was recorded at minute 12, which is no number of tries.
+      ['It took 12 tries.', '12'],
+      ['It took 12 minutes in total.', '12'],
+    ] as const) {
+      expect(why(await noted(claim))).toEqual([`it states ${number}, which stands in none of its quotes`])
+    }
+    for (const claim of ['The build used 15GB.', 'It took 19 tries.', 'At minute 12 it had used 15 GB.']) {
+      expect(await noted(claim)).toMatchObject({ status: 'answered', answer: `times: ${claim}` })
+    }
+  })
+
+  it('are not compared with the count of one member when the claim is about another', async () => {
+    const words = 'The check agent made 7 tool calls.'
+    const spans = [...SPANS, said('praise', [42, 43], words, 'lead')]
+    const quotes: Finding['quotes'] = [['lead/praise', words]]
+    const { row } = await claimed([{ claim: 'check made 7 tool calls.', quotes }], { spans })
+    expect(row).toMatchObject({ status: 'answered', answer: 'lead: check made 7 tool calls.' })
+    expect(why((await claimed([{ claim: 'It made 7 tool calls.', quotes }], { spans })).row)).toEqual([
+      'it states "made 7 tool calls" of lead, and code counted 1',
+    ])
+  })
+
+  it('are not compared with the whole when the claim is about a part', async () => {
+    for (const claim of ['It made 2 tool calls in its first turn.', 'In its first turn it made 2 tool calls.']) {
+      expect(why(await told(claim))).toEqual(['it states 2, which stands in none of its quotes'])
+    }
+    expect(why(await told('It made 2 tool calls in the whole run.'))).toEqual([
+      'it states "made 2 tool calls" of times, and code counted 3',
+    ])
   })
 
   it('do not stand where the record could not be counted', async () => {

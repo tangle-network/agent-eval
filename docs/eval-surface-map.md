@@ -56,6 +56,8 @@ What code can count needs no reader: `teamLedger` gives each agent's tool calls,
 
 `agent-eval page-judge` compares a page or an app screen with today's version and a real company's page through blind readers. [Page judge](./page-judge.md)
 
+For retained PNGs, [blind pairs](./blind-pairs.md) prepares an offline ballot and compares separately recorded human and automated choices.
+
 ## Grade produced state through a judge
 
 Use the host's correctness checker on the state emitted by the actual execution. For a task that promises a saved deliverable, a title, a reported success or evidence of a tool call cannot establish the deliverable’s contents. [Produced state](./produced-state.md) · [Product adapters](./product-eval-adoption.md#product-patterns)

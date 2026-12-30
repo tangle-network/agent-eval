@@ -29,6 +29,7 @@ const ledger = await teamLedger({
     message: { tells: 'to' }, // the argument that names a member, by id or label
     search: {}, // none of these
     bash: { may: ['writes'] }, // can do it without its arguments saying so
+    final_answer: { withoutEntry: true }, // the recorder gives its calls no entry
   },
 })
 ```
@@ -36,7 +37,7 @@ const ledger = await teamLedger({
 | Count | What it is |
 | --- | --- |
 | `startedAt`, `lastEventAt` | Start of the first entry and end of the last, in epoch milliseconds |
-| `toolCalls` | Every tool call, failed ones too |
+| `toolCalls` | Every tool call, failed ones too. The record's own `toolCalls` are counted by the same code |
 | `filesWritten` | Different files, written by calls that did not fail |
 | `handIns`, `messagesSent`, `messagesReceived` | Calls that did not fail. A record with messages of its own, such as a journal, gives those when no tool is described with `tells` |
 | `idleMs`, `longestIdleMs` | Time in which no entry of the member was going on |
@@ -45,7 +46,30 @@ A count the record cannot show is `unavailable` with the reason, never 0. That h
 
 - every count of a member, while an entry is missing or could be its own;
 - its times and turns, while its clock runs backwards or an entry has no time;
+- tool calls, and the files, hand-ins and messages such a call could have made, while a model asked for more calls than tool entries show, as when a recorder keeps only the model calls, or while what it put out is cut off;
 - files, hand-ins and messages, while it called a tool that you did not describe, as in "at least 1: 2 calls of bash could have written a file without the record saying so".
+
+One call can be recorded twice, by the agent and by the server of the tool. It counts once when both entries carry the same call id (`gen_ai.tool.call.id` and its like), name the same tool, have the same arguments where both record them, and ran at the same time. An entry directly inside another one of the same tool with the same arguments is that call too; while either records no arguments, the count is unavailable. Without such proof they count as two.
+
+A call fails when its own entry says so. Otherwise the entries inside it are attempts, and the last one decides: an error and then a success is a call that worked. When they differ and their times do not show which was last and that it ended, the number of failed calls is unavailable, and so are the files, hand-ins and messages it could have made.
+
+Each call a model asked for is matched with one tool entry: by the call id where both have one, else by the tool's name, so three requests and two entries leave the count open. Two kinds of request need no entry:
+
+- One that was refused before it ran, when a later message answers its id and says so, as in "Permission to use bash has been denied" or "The tool use was rejected".
+- One for a tool you name, such as a final answer, a tool the provider runs (`web_search`) or a start of another agent that is recorded only as that agent. Its calls are not counted. Name it in `tools` with `withoutEntry: true`, and for the record in `organizationRecordFromSpans(..., { withoutEntry: ['final_answer'] })`.
+
+Limits to know:
+
+- A request that was never run for another reason, as when the run was stopped, leaves the count unavailable. So does a refusal in other words.
+- Where neither the ids nor the names of the tools are recorded, an entry can answer a request of another turn. Three calls that one turn made at once then hide a later one that has no entry.
+- When one model entry holds another, as a client's and its gateway's do, and both record only that the model stopped for a tool, that is two requests. With one tool entry the count is then unavailable, as in "at least 1".
+- What an agent's own entry repeats around model calls is not read. When those model calls record nothing of what they put out, a call without an entry is not seen.
+- Text that begins like JSON and is none counts as cut off, unless the entry says that the model stopped for another reason than a tool. Inside a longer output, only a list of calls and text that begins like a message do.
+- For tool entries of the Vercel AI SDK, the names of versions 4 and 5 are read (`ai.toolCall.name`).
+- Only what a model put out is read for requests. A call that stands only in the input of a later model call is not seen, because the conversation so far holds the calls of every earlier turn.
+- An entry that is still open counts as a call that worked.
+- One file under an absolute and a relative path counts as two.
+- The ledger and the record do not know that a capture is partial. Say it to `askTraceQuestions` with [`partial`](team-questions.md#a-capture-that-is-not-whole).
 
 `caveat` says when the record cannot tell one agent from another of the same name.
 

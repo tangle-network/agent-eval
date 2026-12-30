@@ -25,7 +25,7 @@ import {
   traceAnalystInvestigationCostCeiling,
   traceAnalystModelRequestBudget,
 } from './engine'
-import { decodeRawFindingArray } from './finding-codec'
+import { decodeRawFindingArray, describeRejectedRow } from './finding-codec'
 import { startTraceToolCallback, type TraceToolCallbackLimits } from './trace-tool-callback'
 
 const DEFAULT_TIMEOUT_MS = 10 * 60_000
@@ -35,7 +35,7 @@ const DEFAULT_TRACE_TOOL_TIMEOUT_MS = 60_000
 const MAX_TIMER_DELAY_MS = 2_147_483_647
 const BRIDGE_MODULE = 'agent_eval_rpc.dspy_rlm_bridge'
 /** Bumped whenever this engine's execution behavior changes. */
-const DSPY_RLM_ENGINE_VERSION = '2.0.4'
+const DSPY_RLM_ENGINE_VERSION = '2.0.5'
 
 export interface DspyRlmTraceEngineOptions {
   /** Caller-owned execution path. Agent Eval never receives provider credentials. */
@@ -187,6 +187,7 @@ export function createDspyRlmTraceEngine(options: DspyRlmTraceEngineOptions): Tr
       process_limits: processLimits,
       runner: runner ? 'caller-supplied' : 'default',
       runner_command: runner?.command ?? null,
+      ...(options.structuredReport === true ? { structured_report: true } : {}),
     },
     async analyze(request) {
       const callback = await startTraceToolCallback({
@@ -356,14 +357,7 @@ function parseBridgeOutput(
   if (decoded.topLevelError !== undefined) {
     throw new Error(`DSPy RLM bridge findings must be an array: ${decoded.topLevelError}`)
   }
-  const findings = decoded.accepted
-  const rejectedFindings = decoded.rejected.length
-  for (const rejection of decoded.rejected) {
-    onRejectedFinding(
-      rejection.index,
-      `${rejection.code}${rejection.path ? ` at ${rejection.path}` : ''}: ${rejection.message}`,
-    )
-  }
+  for (const row of decoded.rejected) onRejectedFinding(row.index, describeRejectedRow(row))
   if (!Array.isArray(value.trajectory)) {
     throw new Error('DSPy RLM bridge trajectory must be an array')
   }
@@ -373,13 +367,29 @@ function parseBridgeOutput(
   if (!isRecord(value.runtime)) {
     throw new Error('DSPy RLM bridge runtime must be an object')
   }
+  // The bridge decodes first, so a row it refused is not in `findings` for the decoder above.
+  const { rejectedFindings: refusedByBridge = [], ...runtime } = value.runtime
+  if (!Array.isArray(refusedByBridge)) {
+    throw new Error('DSPy RLM bridge rejectedFindings must be an array')
+  }
   return {
     answer: value.answer,
-    findings,
+    findings: decoded.accepted,
+    rejectedFindings: [...refusedByBridge.map(bridgeRejection), ...decoded.rejected].map(
+      describeRejectedRow,
+    ),
     trajectory: value.trajectory,
     modelCalls: value.modelCalls as number,
-    runtime: { ...value.runtime, rejectedFindings },
+    runtime,
   }
+}
+
+function bridgeRejection(row: unknown): Parameters<typeof describeRejectedRow>[0] {
+  const { path, code, message }: Record<string, unknown> = isRecord(row) ? row : {}
+  if (typeof path !== 'string' || typeof code !== 'string' || typeof message !== 'string') {
+    throw new Error('DSPy RLM bridge rejectedFindings must hold path, code and message')
+  }
+  return { path, code, message }
 }
 
 function assertOptions(options: DspyRlmTraceEngineOptions): void {

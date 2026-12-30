@@ -5,7 +5,8 @@
  * No model touches it, and the same record gives the same ledger, byte for byte,
  * in whatever order its entries arrive. A value the record cannot show is
  * `unavailable` with the reason, never 0: an entry that is missing or has no
- * owner, a clock that runs backwards, or a tool nobody described.
+ * owner, a clock that runs backwards, a tool nobody described, or a call that
+ * only the model's own words show.
  *
  * What a tool does is the caller's to say (`tools`): a name such as `apply` does
  * not tell this package whether a file was written.
@@ -19,14 +20,15 @@ import { EntrySet, recordedInstant } from '../trace-analyst/entries'
 import type { TraceAnalysisStore } from '../trace-analyst/store'
 import { otlpTextToTraceAnalysisStore } from '../trace-analyst/store-otlp'
 import type { TraceAnalystSpan } from '../trace-analyst/types'
-import {
-  contractSpanKind,
-  contractSpanToolName,
-  isSpanError,
-  spanArguments,
-} from '../trace-contracts/spans'
+import { contractSpanKind, spanArguments } from '../trace-contracts/spans'
 import { holdRecord } from './coverage'
 import type { OrganizationRecord } from './record'
+import {
+  type RecordedCall,
+  type RecordedToolCalls,
+  toolCallCounter,
+  toolNameOf,
+} from './tool-calls'
 
 /** What a call of one tool does, as far as the ledger counts it. `{}`: none of these. */
 export interface ToolEffect {
@@ -38,6 +40,11 @@ export interface ToolEffect {
   tells?: string
   /** What else a call can do without its arguments saying so, as a shell command can write a file. */
   may?: readonly EffectName[]
+  /**
+   * The recorder gives its calls no entry, as for a tool that only returns the final answer. They are
+   * not among the tool calls.
+   */
+  withoutEntry?: true
 }
 export type EffectName = 'writes' | 'handsIn' | 'tells'
 
@@ -137,14 +144,16 @@ export async function teamLedger({
   const parents = new Set(spans.map((span) => keyOf(span.trace_id, span.parent_span_id ?? '')))
 
   const own = new Map<string, TraceAnalystSpan[]>(organization.members.map(({ id }) => [id, []]))
+  const nobodys: TraceAnalystSpan[] = []
   for (const span of spans) {
     const owner = ownerOf(span.trace_id, span.span_id)
-    if (typeof owner === 'object') own.get(owner.member)!.push(span)
+    const its = typeof owner === 'object' ? own.get(owner.member)! : nobodys
+    its.push(span)
   }
-  const book = new ToolBook(tools, organization, spans.filter(isCall), (span) => {
-    const owner = ownerOf(span.trace_id, span.span_id)
-    return typeof owner === 'object' ? owner.member : null
-  })
+  const callsOf = toolCallCounter(spans)
+  const calls = new Map<string | null, RecordedToolCalls>([[null, callsOf(nobodys)]])
+  for (const [id, its] of own) calls.set(id, callsOf(its))
+  const book = new ToolBook(tools, organization, calls)
 
   const members = organization.members.map(({ id, label }): LedgerMember => {
     const entries = entriesOf(own.get(id)!)
@@ -179,7 +188,6 @@ export async function teamLedger({
 
 const compare = (a: string | number, b: string | number): number => (a < b ? -1 : a > b ? 1 : 0)
 const keyOf = (traceId: string, spanId: string): string => JSON.stringify([traceId, spanId])
-const isCall = (span: TraceAnalystSpan): boolean => contractSpanKind(span) === 'TOOL'
 const entryName = ({ span }: Entry): string => `entry ${span.span_id} of trace ${span.trace_id}`
 
 /** A store that says which entries there are and when: whose they are depends on no more. */
@@ -334,8 +342,8 @@ class ToolBook {
   constructor(
     private readonly tools: Readonly<Record<string, ToolEffect>>,
     private readonly organization: OrganizationRecord,
-    calls: readonly TraceAnalystSpan[],
-    senderOf: (span: TraceAnalystSpan) => string | null,
+    /** The calls of each member, and under null those of entries that are no one member's. */
+    private readonly calls: ReadonlyMap<string | null, RecordedToolCalls>,
   ) {
     const { messages } = organization
     const described = Object.values(tools).some(({ tells }) => tells !== undefined)
@@ -351,22 +359,34 @@ class ToolBook {
       this.unheard = unsigned === 0 ? null : `${unsigned} messages name no sender the team has`
       return
     }
-    const sent = calls.filter((call) => this.did(call, 'tells'))
-    this.messages = sent.map((call) => ({
-      from: senderOf(call),
-      to: this.recipientsOf(call),
-      sentAt: recordedInstant(call.start_time),
-      at: recordedInstant(call.end_time),
-    }))
+    this.messages = [...calls].flatMap(([from, { calls: its }]) =>
+      its
+        .filter((call) => this.did(call, 'tells'))
+        .map((call) => ({
+          from,
+          to: this.recipientsOf(call),
+          sentAt: recordedInstant(call.start_time),
+          at: recordedInstant(call.end_time),
+        })),
+    )
     const lost = this.messages.filter(({ to }) => to.includes(null)).length
+    const every = [...calls.values()]
+    const made = every.flatMap((one) => one.calls)
+    const [unseen] = every.flatMap((one) => this.unseen(one, 'tells') ?? []).sort(compare)
     this.unheard =
-      this.doubtOf(calls, 'tells') ??
+      unseen ??
+      this.doubtOf(made, 'tells') ??
       (lost === 0 ? null : `${lost} messages do not name one member they went to`)
   }
 
   /** Counts over some entries of a member. With `during`, its messages are those of that time. */
   countsOf(id: string, entries: readonly Entry[], during?: Period): Counts {
-    const calls = entries.map(({ span }) => span).filter(isCall)
+    const recorded = this.calls.get(id)!
+    const keys = new Set(entries.map(({ key }) => key))
+    const calls = recorded.calls.filter((call) => keys.has(keyOf(call.trace_id, call.span_id)))
+    const within = new Set(entries.map(({ span }) => span))
+    const doubtOf = (effect: EffectName) =>
+      this.unseen(recorded, effect, within) ?? this.doubtOf(calls, effect)
     const writes = calls.filter((call) => this.did(call, 'writes'))
     const files = writes.flatMap((call) => {
       const file = argumentOf(call, this.effectOf(call)!.writes!)
@@ -376,17 +396,20 @@ class ToolBook {
     const sent = this.messages.filter(({ from }) => from === id).map(({ sentAt }) => sentAt)
     const received = this.messages.filter(({ to }) => to.includes(id)).map(({ at }) => at)
     // Whom a message went to does not change how many this member sent.
-    const unsent = this.recorded ? this.unheard : this.doubtOf(calls, 'tells')
+    const unsent = this.recorded ? this.unheard : doubtOf('tells')
     return {
-      toolCalls: calls.length,
+      toolCalls: atLeast(
+        calls.length,
+        recorded.more((tool) => tool === null || !this.effectOfTool(tool)?.withoutEntry, within),
+      ),
       filesWritten: atLeast(
         new Set(files).size,
-        this.doubtOf(calls, 'writes') ??
+        doubtOf('writes') ??
           (unnamed === 0 ? null : `${unnamed} of ${writes.length} calls do not say which file`),
       ),
       handIns: atLeast(
         calls.filter((call) => this.did(call, 'handsIn')).length,
-        this.doubtOf(calls, 'handsIn'),
+        doubtOf('handsIn'),
       ),
       messagesSent: countIn(sent, during, unsent),
       messagesReceived: countIn(received, during, this.unheard),
@@ -394,22 +417,38 @@ class ToolBook {
   }
 
   private effectOf(call: TraceAnalystSpan): ToolEffect | undefined {
-    const name = contractSpanToolName(call) ?? call.name
+    return this.effectOfTool(toolNameOf(call))
+  }
+
+  private effectOfTool(name: string): ToolEffect | undefined {
     return Object.hasOwn(this.tools, name) ? this.tools[name] : undefined
   }
 
+  /** Why a call that no entry shows may have done this; null when none can have. */
+  private unseen(
+    recorded: RecordedToolCalls,
+    effect: EffectName,
+    within?: ReadonlySet<TraceAnalystSpan>,
+  ): string | null {
+    return recorded.more((tool) => {
+      const known = tool === null ? undefined : this.effectOfTool(tool)
+      if (known === undefined || known[effect] !== undefined) return true
+      return known.may?.includes(effect) === true
+    }, within)
+  }
+
   /** Whether a call did this, as its tool is described. One that failed did not. */
-  private did(call: TraceAnalystSpan, effect: EffectName): boolean {
-    return this.effectOf(call)?.[effect] !== undefined && !isSpanError(call)
+  private did(call: RecordedCall, effect: EffectName): boolean {
+    return this.effectOf(call)?.[effect] !== undefined && call.failed === false
   }
 
   /** Why some calls may have done more of this than the record says; null when none can. */
-  private doubtOf(calls: readonly TraceAnalystSpan[], effect: EffectName): string | null {
+  private doubtOf(calls: readonly RecordedCall[], effect: EffectName): string | null {
     const names = calls.flatMap((call) => {
       const known = this.effectOf(call)
-      return known === undefined || known.may?.includes(effect)
-        ? [contractSpanToolName(call) ?? call.name]
-        : []
+      const isUnsettled = call.failed === null && known?.[effect] !== undefined
+      const isOpen = known === undefined || known.may?.includes(effect) || isUnsettled
+      return isOpen ? [toolNameOf(call)] : []
     })
     const [first] = names.sort(compare)
     if (first === undefined) return null

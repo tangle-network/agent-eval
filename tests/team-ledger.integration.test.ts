@@ -167,6 +167,370 @@ describe('the ledger of a recorded team', () => {
     })
   })
 
+  /** What a model put out, in the forms that recorders give it: it asked for the tool `name`. */
+  const asking: ReadonlyArray<readonly [form: string, request: (name: string) => Record<string, unknown>]> = [
+    [
+      'a chat completion',
+      (name) => ({
+        'output.value': JSON.stringify({
+          choices: [{ message: { content: '', tool_calls: [{ id: '1', function: { name, arguments: '{}' } }] } }],
+        }),
+      }),
+    ],
+    [
+      'content blocks',
+      (name) => ({
+        'gen_ai.output.messages': [
+          { role: 'assistant', content: [{ type: 'tool_use', id: '1', name, input: {} }] },
+        ],
+      }),
+    ],
+    [
+      'message parts',
+      (name) => ({
+        'gen_ai.output.messages': JSON.stringify([
+          { role: 'assistant', parts: [{ type: 'tool_call', id: '1', name, arguments: {} }] },
+        ]),
+      }),
+    ],
+    [
+      'fields of a list',
+      (name) => ({
+        'llm.output_messages.0.message.role': 'assistant',
+        'llm.output_messages.0.message.tool_calls.0.tool_call.function.name': name,
+      }),
+    ],
+    ['a list of calls', (name) => ({ 'ai.response.toolCalls': JSON.stringify([{ toolName: name, args: {} }]) })],
+    [
+      'a list of calls as text in a field of a list',
+      (name) => ({ 'gen_ai.completion.0.tool_calls': JSON.stringify([{ name, arguments: '{}' }]) }),
+    ],
+    [
+      'a list of messages that are each text',
+      (name) => ({
+        'gen_ai.output.messages': [
+          JSON.stringify({ role: 'assistant', parts: [{ type: 'tool_call', name, input: {} }] }),
+        ],
+      }),
+    ],
+    [
+      'an event',
+      (name) => ({
+        'span.events': [
+          { name: 'gen_ai.choice', attributes: { tool_calls: JSON.stringify([{ function: { name } }]) } },
+        ],
+      }),
+    ],
+  ]
+
+  it.each(asking)('never gives 0 for a call that only %s shows', async (_form, request) => {
+    const turn = (name: string) => entry('times', 'ask', 'LLM', [20, 21], request(name))
+    const spans = [...SPANS, turn('write_file')]
+    const times = await rowOf('times', spans)
+    const why = 'at least 0: a model asked for write_file, and no tool entry shows whether it was called'
+    expect(times).toMatchObject({
+      toolCalls: { unavailable: why },
+      filesWritten: { unavailable: why },
+      // This tool hands nothing in and sends nothing.
+      handIns: 0,
+      messagesSent: 0,
+      turns: [
+        { entry: { span_id: 'reply' }, toolCalls: 0 },
+        { entry: { span_id: 'ask' }, toolCalls: { unavailable: why } },
+      ],
+    })
+    // The record of the team says the same: one function counts for both.
+    const callsOf = (held: readonly TraceAnalystSpan[]) =>
+      team(held).members.find(({ id }) => id === 'times')!.toolCalls
+    expect(callsOf(spans)).toEqual({ unavailable: why })
+    // A message nobody recorded could have gone to anybody.
+    const told = [...SPANS, turn('message')]
+    expect(await rowOf('times', told)).toMatchObject({ messagesSent: unavailable('asked for message') })
+    expect(await rowOf('lead', told)).toMatchObject({ messagesReceived: unavailable('asked for message') })
+    // With the entry of the call there is nothing left to guess.
+    const both = [...spans, call('times', 'draft', [22, 23], 'write_file', { path: 'times.csv' })]
+    expect(await rowOf('times', both)).toMatchObject({ toolCalls: 1, filesWritten: 1 })
+    expect(callsOf(both)).toEqual({ total: 1, failed: 0, repeated: 0 })
+  })
+
+  it('takes a stop for a tool for a call, and what a model was given or could use for none', async () => {
+    const counted = async (attributes: Record<string, unknown>) =>
+      (await rowOf('times', [...SPANS, entry('times', 'ask', 'LLM', [20, 21], attributes)])).toolCalls
+    expect(await counted({ 'gen_ai.response.finish_reasons': ['tool_calls'] })).toEqual(
+      unavailable('a model asked for a tool'),
+    )
+    const history = [{ role: 'assistant', tool_calls: [{ function: { name: 'search', arguments: '{}' } }] }]
+    for (const attributes of [
+      { 'input.value': JSON.stringify({ messages: history }) },
+      { 'gen_ai.input.messages': history },
+      { 'output.value': JSON.stringify({ usage: { server_tool_use: { web_search_requests: 0 } } }) },
+      { 'gen_ai.request.parallel_tool_calls': true, 'gen_ai.response.finish_reasons': ['stop'] },
+      { 'output.value': JSON.stringify({ type: 'phone_call', date: 'Friday' }) },
+    ]) {
+      expect(await counted(attributes)).toBe(0)
+    }
+  })
+
+  /** A model turn that asked for calls, each by its tool and, where recorded, its id. */
+  const asks = (id: string, span: [number, number], ...calls: Array<[tool: string, id?: string]>) =>
+    entry('times', id, 'LLM', span, {
+      'gen_ai.output.messages': [
+        {
+          role: 'assistant',
+          parts: calls.map(([name, callId]) => ({ type: 'tool_call', name, id: callId, arguments: {} })),
+        },
+      ],
+    })
+  const write = (id: string, minute: number, callId?: string, tool = 'write_file') => {
+    const one = call('times', id, [minute, minute + 1], tool, { path: `${id}.csv` })
+    return { ...one, attributes: { ...one.attributes, ...(callId && { 'gen_ai.tool.call.id': callId }) } }
+  }
+  /** The tool calls of the times agent, which the ledger and the record have to agree on. */
+  const counted = async (...added: TraceAnalystSpan[]) => {
+    const spans = [...SPANS, ...added]
+    const { toolCalls } = await rowOf('times', spans)
+    const { toolCalls: held } = team(spans).members.find(({ id }) => id === 'times')!
+    expect('total' in held ? held.total : held).toEqual(toolCalls)
+    return toolCalls
+  }
+
+  it('matches each request with one entry, by its id or by its tool', async () => {
+    const open = (count: number, tool = 'write_file') =>
+      unavailable(`at least ${count}: a model asked for ${tool}, and no tool entry shows`)
+    const three = asks('ask', [20, 21], ['write_file', 'a'], ['write_file', 'b'], ['write_file', 'c'])
+    expect(await counted(three, write('one', 22, 'a'), write('two', 24, 'b'))).toEqual(open(2))
+    // An entry with an id of its own answers no other request.
+    expect(await counted(three, write('one', 22, 'a'), write('two', 24, 'b'), write('x', 26, 'd'))).toEqual(
+      open(3),
+    )
+    expect(
+      await counted(three, write('one', 22, 'c'), write('two', 24, 'b'), write('three', 26, 'a')),
+    ).toBe(3)
+    // Without ids the number decides, and a name can leave out the server before it.
+    const two = asks('ask', [20, 21], ['mcp__files__write_file'], ['mcp__files__write_file'])
+    expect(await counted(two, write('one', 22))).toEqual(open(1, 'mcp__files__write_file'))
+    expect(await counted(two, write('one', 22), write('two', 24))).toBe(2)
+    expect(await counted(asks('ask', [20, 21], ['notes.write']), write('one', 22, undefined, 'files.write'))).toEqual(
+      open(1, 'notes.write'),
+    )
+    // Each turn numbers its calls anew.
+    const turns = [asks('ask', [20, 21], ['write_file', '0']), asks('more', [30, 31], ['write_file', '0'])]
+    expect(await counted(...turns, write('one', 22, '0'))).toEqual(open(1))
+    expect(await counted(...turns, write('one', 22, '0'), write('two', 32, '0'))).toBe(2)
+    // Five turns stopped for a tool that they do not name.
+    const stops = [20, 22, 24, 26, 28].map((minute) =>
+      entry('times', `stop-${minute}`, 'LLM', [minute, minute + 1], {
+        'gen_ai.response.finish_reasons': ['tool_calls'],
+      }),
+    )
+    expect(await counted(...stops, write('one', 21))).toEqual(open(1, 'a tool'))
+    // One request that an exporter recorded in three fields is one.
+    const raw = { choices: [{ message: { tool_calls: [{ id: 'a', function: { name: 'write_file' } }] } }] }
+    const often = entry('times', 'ask', 'LLM', [20, 21], {
+      'output.value': JSON.stringify(raw),
+      'llm.output_messages.0.message.tool_calls.0.tool_call.id': 'a',
+      'llm.output_messages.0.message.tool_calls.0.tool_call.function.name': 'write_file',
+      'llm.finish_reason': 'tool_calls',
+    })
+    expect(await counted(often, write('one', 22))).toBe(1)
+  })
+
+  it('leaves the number open when what a model put out is cut off', async () => {
+    const output = JSON.stringify({ role: 'assistant', content: 'Now the file.', tool_calls: [] })
+    const ask = (attributes: Record<string, unknown>) => entry('times', 'ask', 'LLM', [20, 21], attributes)
+    const cut = { 'output.value': output.slice(0, 40) }
+    expect(await counted(ask(cut))).toEqual(unavailable('at least 0: what a model put out is cut off'))
+    // Its own words, a whole output, and a model that says why it stopped leave nothing open.
+    expect(await counted(ask({ 'output.value': '[Done] {all of it}' }))).toBe(0)
+    expect(await counted(ask({ 'output.value': output }))).toBe(0)
+    expect(await counted(ask({ ...cut, 'gen_ai.response.finish_reasons': ['stop'] }))).toBe(0)
+
+    // The same deep in an output, where a recorder shortened one text of several.
+    const message = '{"role":"assistant","parts":[{"type":"tool_c'
+    for (const attributes of [
+      { 'gen_ai.completion.0.tool_calls': '[{"name":"wri' },
+      { 'gen_ai.completion.0.content': '[{"type":"text","text":"Now the file."},{"type":"tool_u' },
+      { 'gen_ai.output.messages': [message] },
+    ]) {
+      expect(await counted(ask(attributes))).toEqual(unavailable('what a model put out'))
+    }
+    for (const attributes of [
+      { 'gen_ai.completion.0.content': '[[Stop 1]] leaves at 9.' },
+      { 'gen_ai.completion.0.content': '{"stops": 12} is all I have.' },
+      { 'gen_ai.output.messages': [{ parts: [{ type: 'text', content: message }] }] },
+      { 'gen_ai.output.messages': [{ parts: [{ text: message }] }] },
+      { 'gen_ai.output.messages': [{ role: 'tool', content: '[{"id":7,"stop":"Har' }] },
+      {
+        'gen_ai.completion.0.tool_calls': '[{"name":"wri',
+        'gen_ai.completion.0.finish_reason': 'stop',
+      },
+    ]) {
+      expect(await counted(ask(attributes))).toBe(0)
+    }
+    // One call that is whole does not vouch for the one after it.
+    const whole = JSON.stringify({ parts: [{ type: 'tool_call', name: 'write_file', input: {} }] })
+    const both = ask({ 'gen_ai.output.messages': [whole, message] })
+    expect(await counted(both, write('wrote', 22))).toEqual(
+      unavailable('at least 1: what a model put out is cut off'),
+    )
+  })
+
+  it('settles a request for a call that never ran', async () => {
+    const ask = asks('ask', [20, 21], ['write_file', 'a'], ['final_answer', 'b'])
+    const next = (content: string) =>
+      entry('times', 'next', 'LLM', [22, 23], {
+        'gen_ai.input.messages': JSON.stringify([
+          { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content }] },
+        ]),
+      })
+    const refused = 'Permission to use write_file has been denied.'
+    for (const [content, reason] of [
+      [refused, 'asked for final_answer, and'],
+      ["The user doesn't want to proceed with this tool use.", 'asked for final_answer, and'],
+      // A tool that ran can say this too.
+      ['Tool execution failed: permission denied', 'asked for final_answer and 1 more tools'],
+    ] as const) {
+      expect(await counted(ask, next(content))).toEqual(unavailable(reason))
+    }
+    // The caller says which tools the recorder gives no entry.
+    const spans = [...SPANS, ask, next(refused)]
+    const organization = organizationRecordFromSpans('timetable', spans, {
+      startedBy: { lead: null, stops: 'lead', times: 'lead', check: 'lead' },
+      withoutEntry: ['final_answer'],
+    })
+    if (!organization.succeeded) throw new Error(organization.error.message)
+    expect(organization.value.members.find(({ id }) => id === 'times')).toMatchObject({
+      toolCalls: { total: 0 },
+    })
+    const tools = { ...TOOLS, final_answer: { withoutEntry: true } } as const
+    expect(await rowOf('times', spans, organization.value, tools)).toMatchObject({
+      toolCalls: 0,
+      filesWritten: 0,
+      messagesSent: 0,
+    })
+  })
+
+  it('takes what an entry around model calls repeats for no request of its own', async () => {
+    const state = JSON.stringify({
+      messages: [{ type: 'ai', tool_calls: [{ name: 'write_file', args: {}, id: 'a' }] }],
+    })
+    const within = (parent_span_id: string, span: TraceAnalystSpan) => ({ ...span, trace_id: 'one', parent_span_id })
+    const root = {
+      ...entry('one', 'root', 'AGENT', [0, 9], { 'output.value': state }),
+      agent_name: 'lead',
+    }
+    const step = within('worker', entry('worker', 'step', 'CHAIN', [3, 5], { 'output.value': state }))
+    const worker = within('root', entry('worker', 'worker', 'AGENT', [1, 8], { 'output.value': state }))
+    const ask = within('worker', { ...asks('ask', [1, 2], ['write_file', 'a']), agent_name: 'worker' })
+    const wrote = within('step', { ...write('wrote', 3, 'a'), agent_name: 'worker' })
+    const spans = [root, worker, ask, step, wrote]
+    const record = recordOf(spans)
+    expect(await rowOf('root', spans, record)).toMatchObject({ toolCalls: 0, messagesReceived: 0 })
+    expect(await rowOf('worker', spans, record)).toMatchObject({ toolCalls: 1, filesWritten: 1 })
+    expect(record.members).toMatchObject([{ toolCalls: { total: 0 } }, { toolCalls: { total: 1 } }])
+    // With no model call beneath it, what the agent put out is all there is.
+    const only = [root, worker]
+    expect((await rowOf('worker', only, recordOf(only))).toolCalls).toEqual(unavailable('write_file'))
+  })
+
+  it('counts an entry inside another one of the same call once', async () => {
+    const inside = (attributes: Record<string, unknown>) => {
+      const { 'input.value': _input, ...rest } = write('server', 23).attributes
+      const span = { ...write('server', 23), start_time: at(22), end_time: at(23), parent_span_id: 'client' }
+      return { ...span, attributes: { ...rest, ...attributes } }
+    }
+    const client = write('client', 22, 'a')
+    const same = client.attributes['input.value']
+    expect(await counted(client, inside({ 'input.value': same }))).toBe(1)
+    // The server says that it failed, and the agent's own entry does not.
+    const failed = { ...inside({ 'input.value': same }), status: 'ERROR' as const }
+    const spans = [...SPANS, client, failed]
+    expect(await rowOf('times', spans)).toMatchObject({ toolCalls: 1, filesWritten: 0 })
+    expect(team(spans).members.find(({ id }) => id === 'times')).toMatchObject({
+      toolCalls: { total: 1, failed: 1, repeated: 0 },
+    })
+    // Of several attempts the last one decides, and without their order nothing does.
+    const attempt = (id: string, from: string, to: string, status: 'OK' | 'ERROR') => ({
+      ...inside({ 'input.value': same }),
+      span_id: id,
+      start_time: from,
+      end_time: to,
+      status,
+    })
+    const open = unavailable('how the last attempt ended in 1 of 1 calls')
+    for (const [first, second, failures, files] of [
+      [attempt('1', at(22), at(23), 'ERROR'), attempt('2', at(24), at(25), 'OK'), 0, 1],
+      [attempt('1', at(22), at(23), 'OK'), attempt('2', at(24), at(25), 'ERROR'), 1, 0],
+      [attempt('1', at(22), at(24), 'ERROR'), attempt('2', at(23), at(25), 'OK'), open, null],
+      [attempt('1', at(22), at(23), 'ERROR'), attempt('2', at(24), '', 'OK'), open, null],
+    ] as const) {
+      const tried = [...SPANS, { ...client, end_time: at(26) }, second, first]
+      expect(await rowOf('times', tried)).toMatchObject({
+        toolCalls: 1,
+        filesWritten: files ?? unavailable('at least 0: 1 calls of write_file could have written'),
+      })
+      expect(team(tried).members.find(({ id }) => id === 'times')).toMatchObject({
+        toolCalls: { total: 1, failed: failures, repeated: 0 },
+      })
+    }
+    expect(await counted(client, inside({ 'input.value': '{"path":"other.csv"}' }))).toBe(2)
+    expect(await counted(client, inside({}))).toEqual(
+      unavailable('at least 1: an entry of write_file stands inside another one'),
+    )
+  })
+
+  it('reads the entries that the Vercel AI SDK writes', async () => {
+    const input = { path: 'times.csv' }
+    const model = entry('times', 'ask', 'LLM', [20, 21], {
+      'ai.response.toolCalls': JSON.stringify([{ toolCallId: 'a', toolName: 'write_file', input }]),
+    })
+    const tool = {
+      ...entry('times', 'tool', 'UNKNOWN', [22, 23], {
+        'operation.name': 'ai.toolCall',
+        'ai.toolCall.name': 'write_file',
+        'ai.toolCall.id': 'a',
+        'ai.toolCall.args': JSON.stringify(input),
+      }),
+      name: 'ai.toolCall',
+    }
+    expect(await counted(model, tool)).toBe(1)
+    expect(await rowOf('times', [...SPANS, model, tool])).toMatchObject({ filesWritten: 1 })
+  })
+
+  it('counts a call once that two sides recorded, only when a shared id proves it', async () => {
+    const side = (
+      id: string,
+      span: [number, number],
+      callId: string | undefined,
+      input: Record<string, unknown> = { path: 'times.csv' },
+    ) => {
+      const one = call('times', id, span, 'write_file', input)
+      const attributes = { ...one.attributes, ...(callId && { 'gen_ai.tool.call.id': callId }) }
+      return { ...one, attributes }
+    }
+    const agent = side('agent', [20, 24], 'c1')
+    const count = async (...sides: TraceAnalystSpan[]) => {
+      const spans = [...SPANS, ...sides]
+      const { toolCalls } = team(spans).members.find(({ id }) => id === 'times')!
+      return [(await rowOf('times', spans)).toolCalls, toolCalls]
+    }
+    const one = [1, { total: 1, failed: 0, repeated: 0 }]
+    expect(await count(agent, side('server', [21, 23], 'c1'))).toEqual(one)
+    expect(await count(side('server', [21, 23], 'c1'), agent)).toEqual(one)
+    // A failure that one side saw is a failure.
+    const failed = { ...side('server', [21, 23], 'c1'), status: 'ERROR' as const }
+    expect(await count(agent, failed)).toEqual([1, { total: 1, failed: 1, repeated: 0 }])
+    for (const [other, repeated] of [
+      [side('server', [21, 23], undefined), 1],
+      [side('server', [21, 23], 'c2'), 1],
+      [side('server', [21, 23], 'c1', { path: 'stops.csv' }), 0],
+      // An exporter that numbers the calls of each turn anew gives a later call the same id.
+      [side('server', [30, 31], 'c1'), 1],
+    ] as const) {
+      expect(await count(agent, other)).toEqual([2, { total: 2, failed: 0, repeated }])
+    }
+  })
+
   it('counts a message for its sender when the record does not know whom it went to', async () => {
     const spans = [...WORK, call('lead', 'shout', [5, 6], 'message', { to: 'everybody' })]
     expect(await rowOf('lead', spans)).toMatchObject({

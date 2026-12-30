@@ -834,7 +834,7 @@ export function monitorSignal(
   }
 }
 
-const CLAIM_INTEGRITY_VERSION = '2'
+const CLAIM_INTEGRITY_VERSION = '3'
 
 export interface ClaimIntegrityPolicy {
   /** Signals whose firing is recorded but moves no verdict, such as a judge not yet calibrated. */

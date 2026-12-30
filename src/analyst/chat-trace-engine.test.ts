@@ -352,7 +352,7 @@ describe('createChatTraceEngine', () => {
     const result = await engine.analyze(engineRequest())
 
     expect(result.findings).toHaveLength(1)
-    expect(result.runtime.rejected_findings).toBe(1)
+    expect(result.rejectedFindings).toEqual([expect.stringContaining('schema at ')])
   })
 
   it('refuses a report with no answer rather than returning an empty investigation', async () => {

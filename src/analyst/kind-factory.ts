@@ -73,6 +73,8 @@ export interface LocatedQuote {
 export interface TraceAnalystRun extends TraceAnalysisEngineResult {
   /** For each finding, where each of its trace quotes stands. A citation with no excerpt has none. */
   quotes: readonly (readonly LocatedQuote[])[]
+  /** Why each finding that matched no schema was dropped, by the engine or here. */
+  rejectedFindings: readonly string[]
   /** Well-formed findings refused by an evidence rule, with the reason. */
   refused: readonly { finding: RawAnalystFinding; reason: string }[]
 }
@@ -163,7 +165,7 @@ export async function runTraceAnalyst(args: {
     })
     activity = { modelCalls: completed.modelCalls, toolCalls: completed.toolCalls }
     const observedSourceReads = sourceReads.slice()
-    const { findings, quotes, refused } = await acceptFindings(
+    const { findings, quotes, refused, rejectedFindings } = await acceptFindings(
       definition,
       completed.findings,
       args.store,
@@ -186,6 +188,7 @@ export async function runTraceAnalyst(args: {
     return {
       ...completed,
       findings,
+      rejectedFindings: [...(completed.rejectedFindings ?? []), ...rejectedFindings],
       quotes,
       refused,
       runtime: {
@@ -307,6 +310,9 @@ export function createTraceAnalyst(
   }
 }
 
+/** Why a row an engine returned without checking it was dropped; the fields go to the log. */
+const MALFORMED_FINDING = 'a finding does not match the finding schema'
+
 async function acceptFindings(
   definition: TraceAnalystDefinition,
   submitted: readonly unknown[],
@@ -318,18 +324,26 @@ async function acceptFindings(
   findings: RawAnalystFinding[]
   quotes: LocatedQuote[][]
   refused: Array<{ finding: RawAnalystFinding; reason: string }>
+  rejectedFindings: string[]
 }> {
   const expectedSubjects = KIND_EXPECTED_SUBJECTS[definition.id]
   const accepted: RawAnalystFinding[] = []
   const quotes: LocatedQuote[][] = []
   const refused: Array<{ finding: RawAnalystFinding; reason: string }> = []
+  const rejectedFindings: string[] = []
   for (const row of submitted) {
     const parsed = parseRawFinding(row, context.log)
-    if (!parsed) continue
+    if (!parsed) {
+      rejectedFindings.push(MALFORMED_FINDING)
+      continue
+    }
     const processed = definition.postProcess ? definition.postProcess(parsed, context) : parsed
     if (!processed) continue
     const validated = parseRawFinding(processed, context.log)
-    if (!validated) continue
+    if (!validated) {
+      rejectedFindings.push(MALFORMED_FINDING)
+      continue
+    }
     if (expectedSubjects && validated.subject !== undefined) {
       const subject = parseFindingSubject(validated.subject)
       if (subject === null || !expectedSubjects.includes(subject.kind)) {
@@ -367,7 +381,7 @@ async function acceptFindings(
     accepted.push(validated)
     quotes.push(located.quotes)
   }
-  return { findings: accepted, quotes, refused }
+  return { findings: accepted, quotes, refused, rejectedFindings }
 }
 
 /** One entry with its fields whole, or as its store shortens it when it is too large for one read. */
