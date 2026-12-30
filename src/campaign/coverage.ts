@@ -3,6 +3,7 @@ import type {
   CampaignCellResult,
   CampaignResult,
   CampaignScenarioIdentity,
+  JudgeScore,
   Scenario,
 } from './types'
 
@@ -92,6 +93,32 @@ export function assertCampaignSplitIdentity(
   }
 }
 
+/** Why judge scores, keyed by judge name, are not admissible evidence; empty when they are. */
+export function judgeScoreProblems(scores: Readonly<Record<string, JudgeScore>>): string[] {
+  const scoreEntries = Object.entries(scores)
+  const problems: string[] = []
+  if (scoreEntries.some(([, score]) => score.failed === true)) {
+    problems.push('judge score marked failed')
+  }
+  const failedPanelJudges = [
+    ...new Set(scoreEntries.flatMap(([, score]) => score.failedJudges ?? [])),
+  ].sort()
+  if (failedPanelJudges.length > 0) {
+    problems.push(`judge panel incomplete: ${failedPanelJudges.join(', ')}`)
+  }
+  const nonFinite = scoreEntries
+    .filter(
+      ([, score]) =>
+        score.failed !== true &&
+        ![score.composite, ...Object.values(score.dimensions)].every(Number.isFinite),
+    )
+    .map(([name]) => name)
+  if (nonFinite.length > 0) {
+    problems.push(`non-finite judge score: ${nonFinite.sort().join(', ')}`)
+  }
+  return problems
+}
+
 /** Exact designed-denominator receipt for one campaign. */
 export function campaignCoverage<TArtifact, TScenario extends Scenario>(
   cells: readonly CampaignCellResult<TArtifact>[],
@@ -126,35 +153,13 @@ export function campaignCoverage<TArtifact, TScenario extends Scenario>(
     const successfulScores = scoreEntries
       .map(([, score]) => score)
       .filter((score) => score.failed !== true && Number.isFinite(score.composite))
-    const nonFiniteScores = scoreEntries.filter(
-      ([, score]) =>
-        score.failed !== true &&
-        (!Number.isFinite(score.composite) ||
-          Object.values(score.dimensions).some((value) => !Number.isFinite(value))),
-    )
     const reasons: string[] = []
     if (cell.error) reasons.push(cell.error)
     if (cell.artifact === null || cell.artifact === undefined) reasons.push('missing artifact')
     if (!cell.error && requireJudgeScore && successfulScores.length === 0) {
       reasons.push('no successful finite judge score')
     }
-    if (scoreEntries.some(([, score]) => score.failed === true)) {
-      reasons.push('judge score marked failed')
-    }
-    const failedPanelJudges = [
-      ...new Set(scoreEntries.flatMap(([, score]) => score.failedJudges ?? [])),
-    ].sort()
-    if (failedPanelJudges.length > 0) {
-      reasons.push(`judge panel incomplete: ${failedPanelJudges.join(', ')}`)
-    }
-    if (nonFiniteScores.length > 0) {
-      reasons.push(
-        `non-finite judge score: ${nonFiniteScores
-          .map(([name]) => name)
-          .sort()
-          .join(', ')}`,
-      )
-    }
+    reasons.push(...judgeScoreProblems(cell.judgeScores))
 
     if (reasons.length > 0) {
       unscorableCells.push({ cellId, reason: reasons.join('; ') })

@@ -4,6 +4,7 @@ import { crc32 } from 'node:zlib'
 import { z } from 'zod'
 import { calibrateJudge } from './judge-calibration'
 import { compareCodeUnits, hashCanonical } from './ledger-core/canonical'
+import { CONTRAST_PICKS } from './meta-eval/contrasts'
 import { retainedPicture } from './retained-picture'
 
 const text = z.string().trim().min(1)
@@ -31,7 +32,7 @@ const responses = z.strictObject({
   votes: z.array(
     z.strictObject({
       ballot: text,
-      pick: z.enum(['A', 'B', 'tie', 'neither', 'both', 'unsure']),
+      pick: z.enum(CONTRAST_PICKS),
       reason: text.optional(),
     }),
   ),
