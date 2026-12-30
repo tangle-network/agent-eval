@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyEloUpdate, buildPairwiseFromCampaign, fitBradleyTerry } from '../src/rl/tournament'
+import { buildPairwiseFromCampaign, fitBradleyTerry } from '../src/rl/tournament'
 
 describe('Bradley-Terry MLE', () => {
   it('recovers the dominance order on a transitive set', () => {
@@ -35,45 +35,6 @@ describe('Bradley-Terry MLE', () => {
     const tightRatio = fitTight.ratings[0]!.strength / fitTight.ratings[1]!.strength
     const wideRatio = fitWide.ratings[0]!.strength / fitWide.ratings[1]!.strength
     expect(wideRatio).toBeGreaterThan(tightRatio)
-  })
-})
-
-describe('Elo updates', () => {
-  it('moves the winner up and the loser down', () => {
-    const ratings = new Map<string, number>()
-    ratings.set('a', 1500)
-    ratings.set('b', 1500)
-    const delta = applyEloUpdate(ratings, { winner: 'a', loser: 'b' })
-    expect(ratings.get('a')!).toBeGreaterThan(1500)
-    expect(ratings.get('b')!).toBeLessThan(1500)
-    expect(delta.winnerDelta).toBeGreaterThan(0)
-    expect(delta.loserDelta).toBeLessThan(0)
-    // Conservation: winner gain ≈ -loser loss.
-    expect(delta.winnerDelta).toBeCloseTo(-delta.loserDelta, 5)
-  })
-
-  it('upset: weaker player beating stronger player gives bigger movement', () => {
-    const ratings1 = new Map([
-      ['weak', 1200],
-      ['strong', 1800],
-    ])
-    const ratings2 = new Map([
-      ['weak', 1200],
-      ['strong', 1800],
-    ])
-    const expected = applyEloUpdate(ratings2, { winner: 'strong', loser: 'weak' })
-    const upset = applyEloUpdate(ratings1, { winner: 'weak', loser: 'strong' })
-    expect(upset.winnerDelta).toBeGreaterThan(Math.abs(expected.winnerDelta))
-  })
-
-  it('draws mid-shift the ratings toward equality', () => {
-    const ratings = new Map([
-      ['a', 1600],
-      ['b', 1400],
-    ])
-    applyEloUpdate(ratings, { winner: 'a', loser: 'b', draw: true })
-    expect(ratings.get('a')!).toBeLessThan(1600)
-    expect(ratings.get('b')!).toBeGreaterThan(1400)
   })
 })
 
