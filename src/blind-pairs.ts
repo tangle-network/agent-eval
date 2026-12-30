@@ -453,13 +453,15 @@ export function contrastsFromBallot(evidencePath: string, reader: string): Contr
 /** Votes as outcome rows. Only a pick of a side is a preference; the other picks keep their label. */
 export function votesToOutcomes(votes: BallotVotes, capturedAt: number): DeploymentOutcome[] {
   const { kind, reader } = votes
-  return votes.votes.map(({ ballot, pick }): DeploymentOutcome => ({
-    runId: ballot,
-    capturedAt,
-    metrics: isSide(pick) ? { prefersA: Number(pick === 'A') } : {},
-    labels: { reader, kind, pick },
-    source: kind,
-  }))
+  return votes.votes.map(
+    ({ ballot, pick }): DeploymentOutcome => ({
+      runId: ballot,
+      capturedAt,
+      metrics: isSide(pick) ? { prefersA: Number(pick === 'A') } : {},
+      labels: { reader, kind, pick },
+      source: kind,
+    }),
+  )
 }
 
 /**
