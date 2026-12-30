@@ -102,7 +102,15 @@ export function settles(totals: SpendTotals | undefined, channel: SpendChannel):
 
 /** The settled figure on each channel Runtime completed; the journal's on the others. */
 export function settledOver(settled: SpendTotals | undefined, journal: SpendTotals): SpendTotals {
-  const tokens = settled !== undefined && settles(settled, 'tokens') ? settled : journal
+  // Runtime can settle a complete token count without its cache split. Receipts that count the same
+  // use and carry the split say more.
+  const sameUse =
+    journal.tokensUnknownCount === 0 &&
+    journal.cacheReadKnown &&
+    journal.cacheWriteKnown &&
+    journal.tokensIn === settled?.tokensIn &&
+    journal.tokensOut === settled.tokensOut
+  const tokens = settled !== undefined && settles(settled, 'tokens') && !sameUse ? settled : journal
   const usd = settled !== undefined && settles(settled, 'usd') ? settled : journal
   return {
     ...tokens,

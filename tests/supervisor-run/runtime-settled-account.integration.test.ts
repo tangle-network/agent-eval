@@ -131,6 +131,28 @@ it('keeps the journal account open when a repeated row makes it short', async ()
   })
 })
 
+it('keeps cache counts the journal measured when the settled total has none', async () => {
+  const dir = await withRootTurn()
+  const journal = join(dir, 'spawn-journal.jsonl')
+  const rows = (await readFile(journal, 'utf8')).trimEnd().split('\n')
+  const meter = JSON.parse(rows.find((row) => row.includes('"kind":"metered"')) ?? '')
+  const spend = {
+    iterations: 1,
+    tokens: { input: 200, output: 20, cacheRead: 150, cacheWrite: 10 },
+    usd: 0.002,
+    ms: 1,
+  }
+  const root = {
+    ...meter,
+    root: 'nested-settled',
+    event: { ...meter.event, id: 'nested-settled', spend },
+  }
+  await writeFile(journal, `${[...rows, JSON.stringify(root)].join('\n')}\n`)
+  const { economics } = await read(dir)
+  expect(economics.brain).toMatchObject({ tokensIn: 200, cacheRead: 150, cacheWrite: 10 })
+  expect(economics.totalUsd).toBe(0.012)
+})
+
 it('says where each worker ran', async () => {
   const { economics } = await read(join(FIXTURES, 'runtime-run-r1-no-winner'))
   expect(workers(economics)[0]?.placement).toEqual({
