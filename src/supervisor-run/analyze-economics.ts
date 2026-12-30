@@ -2,6 +2,7 @@ import { roundDecimal as round } from '../math/round-decimal'
 import { summarizeNumberSeries } from '../statistics'
 import type { Analysis } from './analyze-context'
 import type { SpendFacts, TotalUsd, WorkerTokens } from './analyze-spend'
+import { settles } from './settled-account'
 import { parseJsonl, workerSourceKey } from './source-facts'
 import {
   type DecisionMetrics,
@@ -92,6 +93,7 @@ export function buildPerWorker(a: Analysis): PerWorkerRow[] {
       runtime: matchingRuntimes.size === 1 ? (matchingSpawns[0]?.runtime ?? null) : null,
       profileDigest:
         matchingProfiles.size === 1 ? (matchingSpawns[0]?.profileDigest ?? null) : null,
+      placement: spawn === null ? null : (tree.placements.get(spawn.id) ?? null),
       status: close?.status ?? null,
       failure: close?.reason ?? null,
       infra: close?.infra ?? null,
@@ -113,48 +115,41 @@ export function buildPerWorker(a: Analysis): PerWorkerRow[] {
 
 /** The supervisor brain's tokens, cache and USD. */
 function buildBrainSpend(a: Analysis, f: SpendFacts, t: TotalUsd): EconomicsMetrics['brain'] {
-  const { src, gap, journalMissing, haveJournal, tree } = a
-  const { brainTokensUnreported, brainUsdUnreported } = f
-  const { usdLimit } = t
-  const managerTokenLimit = src.limits.managerTokens
-  const cacheLimit = managerTokenLimit ?? (!haveJournal ? journalMissing : brainTokensUnreported)
+  const { src, gap, journalMissing, haveJournal } = a
+  const { account, brain } = f
+  const settledTokens = settles(account?.root, 'tokens')
+  const settledUsd = settles(account?.root, 'usd')
+  const noTokens = settledTokens
+    ? null
+    : (f.limit(src.limits.managerTokens, 'tokens') ??
+      (haveJournal ? f.brainTokensUnreported : journalMissing))
+  const noUsd = settledUsd
+    ? null
+    : (f.limit(t.usdLimit, 'usd') ?? (haveJournal ? f.brainUsdUnreported : journalMissing))
+  const journal =
+    src.limits.managerTokens ??
+    (haveJournal
+      ? `journal metered events (n=${brain.meteredCount})${
+          brain.usdKnownCount > 0 && brain.usdUnknownCount > 0
+            ? ` — ${brain.usdUnknownCount} unpriced`
+            : ''
+        }`
+      : journalMissing)
   return {
-    tokensIn:
-      managerTokenLimit !== null
-        ? gap('brain.tokensIn', managerTokenLimit)
-        : !haveJournal
-          ? gap('brain.tokensIn', journalMissing)
-          : brainTokensUnreported !== null
-            ? gap('brain.tokensIn', brainTokensUnreported)
-            : tree.brain.tokensIn,
-    tokensOut:
-      managerTokenLimit !== null
-        ? unavailable(managerTokenLimit)
-        : !haveJournal
-          ? unavailable(journalMissing)
-          : brainTokensUnreported !== null
-            ? unavailable(brainTokensUnreported)
-            : tree.brain.tokensOut,
-    usd:
-      usdLimit !== null
-        ? unavailable(usdLimit)
-        : !haveJournal
-          ? unavailable(journalMissing)
-          : brainUsdUnreported !== null
-            ? unavailable(brainUsdUnreported)
-            : round(tree.brain.usd, 6),
-    cacheRead: cacheTokens(tree.brain, 'cacheRead', cacheLimit),
-    cacheWrite: cacheTokens(tree.brain, 'cacheWrite', cacheLimit),
-    source:
-      managerTokenLimit ??
-      (haveJournal
-        ? `journal metered events (n=${tree.brain.meteredCount})${
-            tree.brain.usdKnownCount > 0 && tree.brain.usdUnknownCount > 0
-              ? ` — ${tree.brain.usdUnknownCount} unpriced`
-              : ''
-          }`
-        : journalMissing),
+    tokensIn: noTokens === null ? brain.tokensIn : gap('brain.tokensIn', noTokens),
+    tokensOut: noTokens === null ? brain.tokensOut : unavailable(noTokens),
+    usd: noUsd === null ? round(brain.usd, 6) : unavailable(noUsd),
+    cacheRead: cacheTokens(brain, 'cacheRead', noTokens),
+    cacheWrite: cacheTokens(brain, 'cacheWrite', noTokens),
+    source: spendSource('root', settledTokens, settledUsd, journal),
   }
+}
+
+/** Name the record behind each channel of one role's spend. */
+function spendSource(role: 'root' | 'children', tokens: boolean, usd: boolean, journal: string) {
+  if (!tokens && !usd) return journal
+  const settled = `result.json spentSplit.${role}`
+  return tokens && usd ? settled : `${settled} (${tokens ? 'tokens' : 'usd'} only); ${journal}`
 }
 
 /** The workers' tokens, cache and USD. */
@@ -165,34 +160,31 @@ function buildWorkerSpend(
   w: WorkerTokens,
 ): EconomicsMetrics['workers'] {
   const { src, journalMissing, haveJournal } = a
-  const { rootChildSpends, workerUsdUnknownNodes, journalWorkerUsd, workerUsdUnreported } = f
-  const { usdLimit } = t
+  const { account, workers, rootChildSpends, workerUsdUnknownNodes } = f
   const { sq, workerTokenLimit, workerIn, workerOut } = w
+  const settledUsd = settles(account?.children, 'usd')
+  const noUsd = settledUsd
+    ? null
+    : (f.limit(t.usdLimit, 'usd') ?? (haveJournal ? f.workerUsdUnreported : journalMissing))
   const source = a.spend.childMeters.length ? 'journal spend with meters' : 'journal settled spend'
+  const journal = `${
+    workerTokenLimit !== null
+      ? workerTokenLimit
+      : sq !== null
+        ? `${source} + ${sq.store} sessions (n=${sq.sessions})`
+        : `${source} only — ${src.harnessMissingReason ?? 'harness session store unavailable'}`
+  }${
+    workerUsdUnknownNodes.length > 0 && workerUsdUnknownNodes.length < rootChildSpends.length
+      ? ` — ${workerUsdUnknownNodes.length} unpriced`
+      : ''
+  }`
   return {
     tokensIn: workerIn,
     tokensOut: workerOut,
-    cacheRead: cacheTokens(f.workerSpend, 'cacheRead', workerTokenLimit, sq),
-    cacheWrite: cacheTokens(f.workerSpend, 'cacheWrite', workerTokenLimit, sq),
-    usd:
-      usdLimit !== null
-        ? unavailable(usdLimit)
-        : !haveJournal
-          ? unavailable(journalMissing)
-          : workerUsdUnreported !== null
-            ? unavailable(workerUsdUnreported)
-            : round(journalWorkerUsd, 6),
-    source: `${
-      workerTokenLimit !== null
-        ? workerTokenLimit
-        : sq !== null
-          ? `${source} + ${sq.store} sessions (n=${sq.sessions})`
-          : `${source} only — ${src.harnessMissingReason ?? 'harness session store unavailable'}`
-    }${
-      workerUsdUnknownNodes.length > 0 && workerUsdUnknownNodes.length < rootChildSpends.length
-        ? ` — ${workerUsdUnknownNodes.length} unpriced`
-        : ''
-    }`,
+    cacheRead: cacheTokens(workers, 'cacheRead', workerTokenLimit, sq),
+    cacheWrite: cacheTokens(workers, 'cacheWrite', workerTokenLimit, sq),
+    usd: noUsd === null ? round(workers.usd, 6) : unavailable(noUsd),
+    source: spendSource('children', w.settled, settledUsd, journal),
   }
 }
 
@@ -203,9 +195,8 @@ export function buildEconomics(
   w: WorkerTokens,
   e: EconomicsParts,
 ): EconomicsMetrics {
-  const { src, gap, journalMissing, haveJournal, tree, workersGapReason } = a
-  const { rootChildCloses, journalWorkerUsd, usdUnknownRecords } = f
-  const { stateUsd, usdLimit, totalUsd, usdUnreportedReason } = t
+  const { src, gap, journalMissing, tree, workersGapReason } = a
+  const { totalUsd, totalUsdSource } = t
   const { decision, spend, perWorker } = e
   const wallDistribution = summarizeNumberSeries(
     perWorker.map((w) => w.wallMs).filter((w): w is number => w !== null),
@@ -231,16 +222,7 @@ export function buildEconomics(
     workers: buildWorkerSpend(a, f, t, w),
     spend,
     totalUsd,
-    totalUsdSource:
-      usdLimit !== null
-        ? usdLimit
-        : stateUsd !== null
-          ? `state.json result.spentUsd${rootChildCloses.length > 0 && journalWorkerUsd === 0 ? ' — brain-priced only; worker CLI inference is unpriced (see worker token counts)' : ''}`
-          : !haveJournal
-            ? journalMissing
-            : usdUnknownRecords > 0
-              ? usdUnreportedReason
-              : 'journal metered + settled usd',
+    totalUsdSource,
     costPerAcceptedPatchUsd: isUnavailable(totalUsd)
       ? unavailable(totalUsd.unavailable)
       : isUnavailable(decision.accepted)

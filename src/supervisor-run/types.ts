@@ -372,6 +372,19 @@ export interface RoleSpend {
   readonly source: string
 }
 
+/** Where Runtime ran a worker, from the last known receipts its journal holds for that worker. */
+export interface WorkerPlacement {
+  /** The backend the profile was materialized onto, such as `bridge` or `tangle-sandbox`. */
+  readonly backend: string | null
+  /** The model the materialization receipt names. */
+  readonly model: string | null
+  /** The backend's own identity for the execution: a session, environment, request or process. */
+  readonly execution: { readonly kind: string; readonly id: string } | null
+  /** The last attempt bound to a transport, and how the backend described it. */
+  readonly attemptId: string | null
+  readonly binding: Readonly<Record<string, string | number | boolean | null>> | null
+}
+
 export interface PerWorkerRow {
   /** Stable journal node id when the reader retained one. */
   readonly workerId: string | null
@@ -382,6 +395,8 @@ export interface PerWorkerRow {
   readonly runtime: string | null
   /** Exact canonical AgentProfile digest from the spawn event. */
   readonly profileDigest: string | null
+  /** Null when no receipt named where this worker ran. */
+  readonly placement: WorkerPlacement | null
   /** Terminal lifecycle status exactly as recorded. */
   readonly status: string | null
   /** Terminal failure detail exactly as recorded. */
@@ -389,7 +404,10 @@ export interface PerWorkerRow {
   /** Runtime infrastructure classification, when recorded. */
   readonly infra: boolean | null
   readonly wallMs: number | null
-  /** `null` = this store does not attribute tokens per worker (NOT "zero tokens"). */
+  /**
+   * This worker's own use, without the workers it hired: Runtime's settled `ownSpent`, else its
+   * journal receipts. `null` = this store does not attribute tokens per worker, never zero.
+   */
   readonly tokensIn: number | null
   readonly tokensOut: number | null
   readonly usd: number | null
@@ -430,7 +448,8 @@ export interface SpendMeasurement {
  * The run's total inference spend, measured two ways.
  *
  * `closeRecord` is the spend the store recorded as settled when the run
- * closed (`result.json` `spentTotal.usd`) — the billing-shaped answer. `journalDerived` is the
+ * closed (`result.json` `spentTotal.usd`) — the billing-shaped answer, reported whenever that
+ * record is complete, whatever the journal is missing. `journalDerived` is the
  * spend execution observably consumed (journal `metered` + `settled` rows) —
  * the execution-accounting answer. Neither is canonical for the other's
  * question. The two cover different records at different moments, so
@@ -461,7 +480,7 @@ export interface ResourceSpendRecord {
 export interface EconomicsMetrics {
   /** Per-journal-record resource receipts, without cross-node aggregation. */
   readonly resourceRecords?: Measured<readonly ResourceSpendRecord[]>
-  /** Driver/brain inference — journal `metered` events. */
+  /** Driver/brain inference: Runtime's settled `spentSplit.root`, else journal `metered` events. */
   readonly brain: RoleSpend
   /**
    * Brain completions that came back `finish_reason: "length"` — output TRUNCATED. Any value
@@ -471,23 +490,20 @@ export interface EconomicsMetrics {
    * predates that tap reports `unavailable`, never 0.
    */
   readonly brainTruncations: Measured<number>
-  /** Worker inference — journal `settled` spend plus the harness session join. */
+  /**
+   * Worker inference: Runtime's settled `spentSplit.children`, else journal `settled` spend plus
+   * the harness session join.
+   */
   readonly workers: RoleSpend
   /** Both total-spend measurements, each with its own record count. */
   readonly spend: SpendMeasurements
   /**
-   * One collapsed number kept for existing consumers: the close record when
-   * the store wrote one, else the journal-derived sum. `totalUsdSource` names
-   * the pick, and says so when the number is a partial floor because some
-   * records carried `usdKnown: false`. Prefer `spend` — the collapse hides
-   * which accounting question the number answers and how much of it is priced.
+   * What the whole run cost: Runtime's settled total when the run wrote its own account
+   * (`result.json` with `spentSplit`), else the journal-derived sum. Stated only when complete:
+   * never when a node was left unpriced or the root metered no turn, and then it says which.
    */
   readonly totalUsd: Measured<number>
-  /**
-   * Where `totalUsd` came from. CLI-backend workers never price their own inference into
-   * the journal, so on those arms the total is BRAIN-ONLY and the worker row's token
-   * counts (recovered from the harness store) are the honest worker-side figure.
-   */
+  /** The record `totalUsd` was read from, or why there is none. */
   readonly totalUsdSource: string
   readonly costPerAcceptedPatchUsd: Measured<number>
   readonly workerWallMsDistribution: Measured<WallDistribution>
