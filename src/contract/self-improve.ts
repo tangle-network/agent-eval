@@ -775,7 +775,12 @@ async function runSelfImprove<TScenario extends Scenario, TArtifact>(
   // A gate that would refuse the held-out split refuses it before the search spends.
   opts.gate?.admitHeldOut?.(holdout)
   if (opts.claim?.generalization === 'new-units') {
-    assertIndependentEvaluationSplit(opts.claim, holdout, train)
+    assertIndependentEvaluationSplit(
+      opts.claim,
+      holdout,
+      train,
+      opts.method?.requiresNewUnits === true,
+    )
   }
   if (opts.finalEvidence) {
     if (holdoutDeferred) throw new Error('final evidence requires measured holdout')

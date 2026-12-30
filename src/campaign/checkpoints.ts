@@ -34,6 +34,8 @@ export interface RetainedAttempt {
   scenarioId: string
   /** The exact scenario dispatched. Absent on attempts written before it was recorded. */
   scenarioDigest?: string
+  /** The design it ran under. A changed judge or task starts another one in the same directory. */
+  manifestHash?: string
   rep: number
   seed: number
   runAttemptId: string
@@ -86,11 +88,13 @@ function readAttempt(storage: CampaignStorage, dir: string): RetainedAttempt | u
   // The identity is written before the dispatch starts, so an attempt without one did no work.
   const stamp = readJson(storage, join(dir, 'identity.json')) as AttemptIdentity | undefined
   if (!stamp) return undefined
-  const { cellId, scenarioId, scenarioDigest, rep, seed, runAttemptId, number, startedAt } = stamp
+  const { cellId, scenarioId, scenarioDigest, manifestHash } = stamp
+  const { rep, seed, runAttemptId, number, startedAt } = stamp
   const attempt: RetainedAttempt = {
     cellId,
     scenarioId,
     ...(scenarioDigest === undefined ? {} : { scenarioDigest }),
+    ...(manifestHash === undefined ? {} : { manifestHash }),
     rep,
     seed,
     runAttemptId,

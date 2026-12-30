@@ -191,7 +191,8 @@ export interface OptimizationMethod<TScenario extends Scenario = Scenario, TArti
    * True when the method learns from outcomes grouped by independent unit, so a
    * final case from a unit it learned on would not test it. The entry points
    * refuse such a method, before any spend, without a claim on new units, and
-   * that claim refuses the shared unit. A composition declares it when a
+   * that claim refuses the shared unit. They also refuse a final case that is a
+   * development case under another unit name. A composition declares it when a
    * method it composes does.
    */
   requiresNewUnits?: boolean

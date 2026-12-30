@@ -23,6 +23,7 @@ import {
 } from '../../examples/learned-rubric/world'
 import {
   type AgentRevision,
+  type CampaignCellRetryPolicy,
   type CompareOptimizationMethodsOptions,
   type ComparisonCost,
   type ComponentSurface,
@@ -30,6 +31,7 @@ import {
   compareOptimizationMethods,
   contrastsFromAttempts,
   type JudgeConfig,
+  type JudgeScore,
   type LearnedRubricMethodOptions,
   learnedRubricMethod,
   type MutableSurface,
@@ -102,6 +104,27 @@ function learned(
     ...over,
   })
 }
+
+/** One round with a frozen rubric and an agent method that has a single idea. */
+const proposing = (winnerSurface: string) =>
+  learned({
+    rubricMethod: null,
+    rounds: 1,
+    agentMethod: {
+      name: 'one proposal',
+      optimize: async () => ({ winnerSurface, cost: free }),
+    },
+  })
+
+/** A reader that never gets through the pairs of one selection question under the first rubric. */
+const unreadable =
+  (read: typeof readWith): typeof readWith =>
+  async (rubric, shown, ctx) => {
+    if (rubric === LONGER && shown.question === ask(questions('selection', 1)[0]!)) {
+      throw new Error('synthetic reader failure')
+    }
+    return read(rubric, shown, ctx)
+  }
 
 const comparing = (
   runDir: string,
@@ -506,12 +529,8 @@ describe('learnedRubricMethod', () => {
     const next = 'the next agent'
     const compared = async (fails: (surface: MutableSurface, only: boolean) => boolean) => {
       const runDir = directory()
-      const agentMethod: OptimizationMethod<Question, Answer> = {
-        name: 'one proposal',
-        optimize: async () => ({ winnerSurface: next, cost: free }),
-      }
       const { scores } = await compareOptimizationMethods({
-        ...comparing(runDir, [learned({ rubricMethod: null, rounds: 1, agentMethod })], graded),
+        ...comparing(runDir, [proposing(next)], graded),
         async dispatchWithSurface(surface, question, ctx) {
           const only = question.id === 'selection-0' && ctx.rep === 0
           const { synthetic } = await answer(PLAIN, question, ctx)
@@ -521,19 +540,91 @@ describe('learnedRubricMethod', () => {
           return { synthetic, text: surface === PLAIN ? '0.5' : only ? '0.6' : '0' }
         },
       })
-      expect(scores[0]!.winnerSurface).toBe(PLAIN)
-      return decisions(runDir).agents[0]!
+      return { winner: scores[0]!.winnerSurface, ...decisions(runDir).agents[0]! }
     }
     // The next agent is better on the one attempt the agent in force finished, and 0 on the rest.
-    expect(await compared((surface, only) => surface === PLAIN && !only)).toMatchObject({
-      accepted: false,
-      reason: expect.stringMatching(/of 12 planned attempts, 11 .* and 0 under the new one/),
-      outcome: { before: null, coverage: { planned: 12, unscored: { before: 11, after: 0 } } },
-    })
+    await expect(compared((surface, only) => surface === PLAIN && !only)).rejects.toThrow(
+      /agent in force on selection cases is incomplete \(1\/12 .*synthetic outage/,
+    )
     expect(await compared((surface, only) => surface === next && only)).toMatchObject({
+      winner: PLAIN,
       accepted: false,
+      reason: 'not compared: 1 of 12 planned attempts have no score under the new one',
       outcome: { after: null, coverage: { planned: 12, unscored: { before: 0, after: 1 } } },
     })
+  })
+
+  it('stops while the agent in force has a gap, and shows what a repeat replaced', async () => {
+    const runDir = directory()
+    const failed = new Set<string>()
+    const run = () =>
+      compareOptimizationMethods({
+        ...comparing(runDir, [proposing(CAREFUL)]),
+        optimizationRunOptions: {
+          expectUsage: 'off',
+          cellRetry: { attempts: 2, retryable: ({ error }) => error.message.includes('brief') },
+        },
+        async dispatchWithSurface(surface, question, ctx) {
+          const attempt = `${question.id}:${ctx.rep}`
+          const outage =
+            surface === PLAIN && attempt === 'selection-0:0'
+              ? 'long outage'
+              : surface === CAREFUL && ['selection-1:0', 'selection-2:1'].includes(attempt)
+                ? 'brief outage'
+                : undefined
+          if (outage && !failed.has(attempt)) {
+            failed.add(attempt)
+            throw new Error(outage)
+          }
+          return answer(surface, question, ctx)
+        },
+      })
+    await expect(run()).rejects.toThrow(/is incomplete \(11\/12 .*long outage/)
+    expect(decisions(runDir).agents).toEqual([])
+
+    expect((await run()).scores[0]!.winnerSurface).toBe(CAREFUL)
+    expect(decisions(runDir).agents).toMatchObject([
+      {
+        accepted: true,
+        reason: expect.stringMatching(/; of 12 attempts each, 1 ran more than once .* and 2 under/),
+        outcome: {
+          coverage: { unscored: { before: 0, after: 0 }, retried: { before: 1, after: 2 } },
+        },
+      },
+    ])
+  })
+
+  it('repeats an attempt whose judge reports a failure instead of throwing', async () => {
+    const failures = new Map<string, Partial<JudgeScore>>([
+      ['selection-0', { failed: true, notes: 'the judge sent no answer' }],
+      ['selection-1', { failedJudges: ['second judge'] }],
+    ])
+    const waiting = new Set(failures.keys())
+    const flaky: JudgeConfig<Answer, Question> = {
+      ...checker,
+      name: 'flaky',
+      judgeVersion: 'flaky/1',
+      async score(input) {
+        const score = await checker.score(input)
+        const fails = waiting.delete(input.scenario.id)
+        return fails ? { ...score, ...failures.get(input.scenario.id) } : score
+      },
+    }
+    const winner = async (runDir: string, cellRetry?: CampaignCellRetryPolicy<Answer>) => {
+      const { scores } = await compareOptimizationMethods({
+        ...comparing(runDir, [proposing(CAREFUL)], flaky),
+        optimizationRunOptions: { expectUsage: 'off', ...(cellRetry ? { cellRetry } : {}) },
+      })
+      return scores[0]!.winnerSurface
+    }
+    const retryable: CampaignCellRetryPolicy['retryable'] = ({ stage }) => stage === 'judge'
+    expect(await winner(directory(), { attempts: 2, retryable })).toBe(CAREFUL)
+
+    // Without a retry the run stops, and a later one repeats those two attempts.
+    for (const id of failures.keys()) waiting.add(id)
+    const runDir = directory()
+    await expect(winner(runDir)).rejects.toThrow(/\(10\/12 .*the judge sent no answer/)
+    expect(await winner(runDir)).toBe(CAREFUL)
   })
 
   it('searches or stops on the same evidence whether the rubric is frozen or learned', async () => {
@@ -553,9 +644,9 @@ describe('learnedRubricMethod', () => {
           : score
       },
     })
-    const arms = async (judge: JudgeConfig<Answer, Question>) => {
+    const arms = async (judge: JudgeConfig<Answer, Question>, reader = certain) => {
       const runDir = directory()
-      const arm = { readWith: certain, rounds: 1 }
+      const arm = { readWith: reader, rounds: 1 }
       await compareOptimizationMethods(
         comparing(
           runDir,
@@ -577,6 +668,32 @@ describe('learnedRubricMethod', () => {
     const wrong = await arms(turned(/./))
     expect(wrong.read).toMatchObject({ correct: 0 })
     expect(wrong.agent).toMatchObject({ accepted: false, outcome: { coverage: null } })
+
+    // Wrong about every pair it read. The one it could not read is no reason to search with it.
+    const unread = await arms(turned(/./), unreadable(certain))
+    expect(unread.read).toMatchObject({ correct: 0, answered: 1 })
+    expect(unread.agent).toMatchObject({ accepted: false, outcome: { coverage: null } })
+  })
+
+  it('replaces a rubric that can never read one of the pairs', async () => {
+    const runDir = directory()
+    const rubricMethod: LearnedRubricMethodOptions<Question, Answer>['rubricMethod'] = {
+      name: 'one rubric',
+      optimize: async () => ({ winnerSurface: RIGHT, cost: free }),
+    }
+    const { scores } = await compareOptimizationMethods(
+      comparing(runDir, [learned({ readWith: unreadable(readWith), rubricMethod })]),
+    )
+    const { rubrics } = decisions(runDir)
+    // While it leads on the pairs it read, the unread ones count for it.
+    expect(rubrics[1]).toMatchObject({
+      kept: false,
+      reason: 'it orders selection pairs no better',
+      selection: { before: { correct: 1 }, coverage: { unscored: { after: 0 } } },
+    })
+    expect(rubrics[1]!.selection.coverage!.unscored.before).toBeGreaterThan(0)
+    expect(rubrics[2]).toMatchObject({ rubric: RIGHT, kept: true })
+    expect(scores[0]!.winnerSurface).toBe(CAREFUL)
   })
 
   it('does not report a search cancelled in its last outcome stage as finished', async () => {
@@ -637,6 +754,30 @@ describe('learnedRubricMethod', () => {
         compareOptimizationMethods({ ...comparing(directory(), [composed]), claim }),
       ).rejects.toThrow(/pass a claim with generalization 'new-units'/)
     }
+    expect(calls.made).toBe(0)
+  })
+
+  it('refuses a final question that was also asked in training under another family name', async () => {
+    const [first, ...rest] = questions('final', 6)
+    const { a, b } = questions('train', 1)[0]!
+    await expect(
+      compareOptimizationMethods({
+        ...comparing(directory(), [learned()]),
+        testScenarios: [{ ...first!, a, b, seedGroup: 'its own' }, ...rest],
+      }),
+    ).rejects.toThrow(/'final-0' and development case 'train-0' are the same apart from their id/)
+
+    // Cases that only name their task cannot be told to share one. The next check refuses these.
+    const named = (split: string, families: number) =>
+      questions(split, families).map(({ id, kind, family }) => ({ id, kind, family }) as Question)
+    await expect(
+      compareOptimizationMethods({
+        ...comparing(directory(), [learned({ familyOf: () => 'one family' })]),
+        trainScenarios: named('train', 8),
+        selectionScenarios: named('selection', 4),
+        testScenarios: named('final', 6),
+      }),
+    ).rejects.toThrow(/both train and selection cases/)
     expect(calls.made).toBe(0)
   })
 

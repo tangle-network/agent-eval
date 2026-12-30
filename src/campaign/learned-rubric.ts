@@ -25,7 +25,8 @@ import {
 import { meanOrZero } from '../statistics/mean'
 import { judgeVersionFor } from './campaign-manifest'
 import { withUncapturedAgentSpend } from './cell-aggregates'
-import { campaignCoverage } from './coverage'
+import { readAttempts } from './checkpoints'
+import { assertCompleteCampaign, campaignCoverage, judgeScoreProblems } from './coverage'
 import { aggregatePairedHoldout, pairHoldout } from './gates/statistical-heldout'
 import { captureJudge } from './judge-snapshot'
 import {
@@ -45,7 +46,7 @@ import type { CompareOptimizationMethodsOptions } from './presets/compare-optimi
 import { runCampaign } from './run-campaign'
 import { resolveRunDir } from './run-dir'
 import { projectCampaignCellQuality } from './run-record'
-import { fsCampaignStorage } from './storage'
+import { type CampaignStorage, fsCampaignStorage } from './storage'
 import { surfaceContentHash, surfaceDispatchRef, surfaceHash } from './surface-identity'
 import type {
   CampaignResult,
@@ -273,11 +274,15 @@ export interface ContrastFit {
   answered: number
 }
 
-/** How much of a planned comparison was scored. A missing reading on either side refuses it. */
+/** How much of a planned comparison was scored. `after` is null when there was nothing to compare
+ *  with. */
 export interface ComparisonCoverage {
   planned: number
-  /** `after` is null when there was nothing to compare with. */
+  /** A gap under the new one refuses it. The agent in force has none, or the run stops. */
   unscored: { before: number; after: number | null }
+  /** Planned attempts that ran more than once, in this run or an earlier one. A repeat replaces a
+   *  failure, so an agent that often fails scores as if it did not. Null: storage cannot list. */
+  retried: { before: number; after: number | null } | null
 }
 
 export interface ContrastEvidence {
@@ -296,7 +301,7 @@ export interface RubricRevision {
   previous: string | null
   kept: boolean
   reason: string
-  /** Null: not read on every pair. `before` is the rubric in force, on the same pairs. */
+  /** Over the pairs that were read, null when none was. `before` is the rubric in force. */
   selection: {
     before: ContrastFit | null
     after: ContrastFit | null
@@ -367,12 +372,13 @@ const DECISIONS = 'learned-rubric.jsonl'
  *    and passes every control;
  * 3. `agentMethod` improves the agent with the kept rubric as its only judge;
  * 4. the independent judges accept the new agent only when it scores better on selection cases.
- *    A tie is no evidence, and accepting one would leave the choice to the rubric. Every planned
- *    attempt of both agents must have a score, or the new agent is refused.
+ *    A tie is no evidence, and accepting one would leave the choice to the rubric. A new agent
+ *    with an unscored attempt is refused. No agent can win against one in force that has a gap
+ *    after its retries, so that stops the run with an error; resuming repeats what failed.
  *
  * A refused agent is the strongest lesson available: work the rubric preferred and the outcome did
- * not. Its attempts join the evidence of the next round. A rubric that is right about no more
- * selection pairs than it is wrong about does not steer a search, frozen or not.
+ * not. Its attempts join the evidence of the next round. A rubric that is right about no more of
+ * the selection pairs it read than it is wrong about does not steer a search, frozen or not.
  *
  * Every decision is written to `<runDir>/learned-rubric.jsonl`. The rules inside the loop are
  * selection, not a claim: compare this method on unseen families with `compareOptimizationMethods`.
@@ -435,11 +441,12 @@ function coImprovementStages<S extends Scenario, A>(
       )
     }
   }
+  const judges = input.judges.map(throwsWhenFailed)
   const readRef = JSON.stringify([input.runOptions.dispatchRef ?? null, options.name, executionRef])
   const readOptions = readerRunOptions<S, A>(input.runOptions, readRef)
   const authority = {
     kind: 'checker',
-    id: input.judges.map((judge) => `${judge.name}@${judgeVersionFor(judge)}`).join('+'),
+    id: judges.map((judge) => `${judge.name}@${judgeVersionFor(judge)}`).join('+'),
   } as const
 
   // State of the run. Decisions are rewritten whole, so a resumed run leaves the same file.
@@ -478,7 +485,7 @@ function coImprovementStages<S extends Scenario, A>(
     const ran = await runCampaign<S, A>({
       ...input.runOptions,
       scenarios: cases[split].map((scenario) => structuredClone(scenario)),
-      judges: [...input.judges],
+      judges,
       dispatch: (scenario, ctx) =>
         input.dispatchWithSurface(structuredClone(surface), scenario, ctx),
       dispatchRef: surfaceDispatchRef(surface, input.runOptions.dispatchRef),
@@ -623,6 +630,13 @@ function coImprovementStages<S extends Scenario, A>(
     async optimize(stage) {
       const started = Date.now()
       const spend = stageSpend(stage, `round ${round}: rubric`)
+      assertCompleteCampaign(
+        await measure(stage.baselineSurface, 'selection', spend),
+        cases.selection,
+        options.attempts,
+        true,
+        'learnedRubricMethod: the agent in force on selection cases',
+      )
       const train = rubricMethod ? await contrastsOf('train', spend) : undefined
       const selection = await contrastsOf('selection', spend)
       const place = join(stage.runDir, 'readings')
@@ -635,7 +649,7 @@ function coImprovementStages<S extends Scenario, A>(
       let provenance: Awaited<ReturnType<typeof fit>>['selected']['provenance']
       let controls: RubricRevision['controls'] = null
       let refusal: string | undefined
-      let coverage = current ? coverageOf(current) : null
+      let coverage = current ? coverageOf(storage, current) : null
       const before = current ? fitOf(current, pairFamilies) : null
       let after: ContrastFit | null = null
 
@@ -653,9 +667,11 @@ function coImprovementStages<S extends Scenario, A>(
           refusal = 'the rubric method returned the rubric in force'
         } else {
           const read = await readPairs(candidate, selection.contrasts, place, spend)
-          coverage = coverageOf(current, read)
+          coverage = coverageOf(storage, current, read)
           after = fitOf(read, pairFamilies)
-          refusal = whyIncomplete(coverage, 'pairs') ?? whyNotBetter(before!, after!)
+          // One that steers gets every pair it left unread. One that does not has nothing to lose.
+          const standing = leads(before) ? lead(fitOf(current, pairFamilies, READ_RIGHT)!) : 0
+          refusal = whyIncomplete(coverage, 'pairs') ?? whyNotBetter(after!, standing)
           if (refusal === undefined) {
             controls = await checkControls(candidate, join(stage.runDir, 'controls'), spend)
             if (controls?.failed.length) refusal = `it fails ${controls.failed.length} controls`
@@ -677,8 +693,8 @@ function coImprovementStages<S extends Scenario, A>(
         evidence: { train: train?.evidence ?? null, selection: selection.evidence },
       })
       if (kept) rubric = candidate
-      const reading = kept ? after : before
-      steers = !reading || lead(reading) > ROUNDING
+      // Untested means there was no pair to read. Failing to read one is not that.
+      steers = !current || leads(kept ? after : before)
       return {
         winnerSurface: stage.baselineSurface,
         cost: spend.total(),
@@ -697,7 +713,7 @@ function coImprovementStages<S extends Scenario, A>(
       if (!steers) {
         return { winnerSurface: stage.baselineSurface, cost: combineComparisonCosts([]) }
       }
-      const judge = captureJudge(options.judgeWith(structuredClone(rubric)))
+      const judge = throwsWhenFailed(captureJudge(options.judgeWith(structuredClone(rubric))))
       // The rubric and the model behind a judge usually live in what it closes over, which its own
       // version cannot see.
       const judgeVersion = [
@@ -733,19 +749,20 @@ function coImprovementStages<S extends Scenario, A>(
       let refusal: string | undefined
       if (!steers)
         refusal =
-          'not searched: the rubric is right about no more selection pairs than it is wrong about'
+          'not searched: the rubric is right about no more of the selection pairs it read than it is wrong about'
       else if (!changed) refusal = 'the agent method returned the agent in force'
       else {
         agents.set(surfaceHash(candidate), candidate)
         const old = await measure(incumbent, 'selection', spend)
         const fresh = await measure(candidate, 'selection', spend)
         const score = ({ composite }: JudgeScore) => composite
-        outcome.coverage = coverageOf(old, fresh)
+        outcome.coverage = coverageOf(storage, old, fresh)
+        const gap = whyIncomplete(outcome.coverage, 'attempts')
         outcome.families = new Set(families.selection.values()).size
-        outcome.before = familyMean(old, families.selection, score)
-        outcome.after = familyMean(fresh, families.selection, score)
+        outcome.before = familyMean(scoresOf(old), families.selection, score)
+        outcome.after = gap ? null : familyMean(scoresOf(fresh), families.selection, score)
         refusal =
-          whyIncomplete(outcome.coverage, 'attempts') ??
+          gap ??
           (outcome.after! <= outcome.before! + ROUNDING
             ? 'the independent judges scored it no better'
             : undefined)
@@ -758,7 +775,7 @@ function coImprovementStages<S extends Scenario, A>(
         previous: surfaceContentHash(incumbent),
         rubric: surfaceContentHash(rubric),
         accepted,
-        reason: refusal ?? 'the independent judges scored it better',
+        reason: `${refusal ?? 'the independent judges scored it better'}${repeats(outcome.coverage)}`,
         outcome,
       })
       return { winnerSurface: accepted ? candidate : incumbent, cost: spend.total() }
@@ -802,62 +819,123 @@ function lead({ correct, answered }: ContrastFit): number {
   return 2 * correct - answered
 }
 
-function whyNotBetter(before: ContrastFit, after: ContrastFit): string | undefined {
-  if (lead(after) <= lead(before) + ROUNDING) return 'it orders selection pairs no better'
-  if (lead(after) <= ROUNDING) return 'it is right about no more pairs than it is wrong about'
-  return undefined
+/** Whether what a rubric read speaks for it. One that could read no pair has nothing that does. */
+function leads(fit: ContrastFit | null): boolean {
+  return fit !== null && lead(fit) > ROUNDING
+}
+
+/** `standing` is the lead the rubric in force may claim. */
+function whyNotBetter(after: ContrastFit, standing: number): string | undefined {
+  if (!leads(after)) return 'it is right about no more pairs than it is wrong about'
+  return lead(after) <= standing + ROUNDING ? 'it orders selection pairs no better' : undefined
 }
 
 function whyIncomplete(
   { planned, unscored }: ComparisonCoverage,
   what: string,
 ): string | undefined {
-  if (!unscored.before && !unscored.after) return undefined
-  return `not compared: of ${planned} planned ${what}, ${unscored.before} have no score under the one in force and ${unscored.after} under the new one`
+  if (!unscored.after) return undefined
+  return `not compared: ${unscored.after} of ${planned} planned ${what} have no score under the new one`
 }
 
-/** Every cell the design names, whether it failed, went unscored or never ran. */
-function campaignGaps<A, S extends Scenario>({ cells, scenarios, reps }: CampaignResult<A, S>) {
-  const { expectedCellIds, scorableCellIds } = campaignCoverage(cells, scenarios, reps, true)
-  const planned = expectedCellIds.length
-  return { planned, unscored: planned - scorableCellIds.length }
+/** Said beside a decision, because its scores leave out the failures that a repeat replaced. */
+function repeats(coverage: ComparisonCoverage | null): string {
+  const { before, after } = coverage?.retried ?? { before: 0, after: 0 }
+  if (!before && !after) return ''
+  return `; of ${coverage!.planned} attempts each, ${before} ran more than once under the one in force and ${after} under the new one`
 }
 
-function coverageOf<A, S extends Scenario>(
-  before: CampaignResult<A, S>,
-  after?: CampaignResult<A, S>,
-): ComparisonCoverage {
-  const { planned, unscored } = campaignGaps(before)
+/** A judge may report that it failed instead of throwing. Such a cell would be stored as done, and
+ *  no retry or resume would score it. The judge measures the same, so it keeps its version. */
+function throwsWhenFailed<A, S extends Scenario>(judge: JudgeConfig<A, S>): JudgeConfig<A, S> {
   return {
-    planned,
-    unscored: { before: unscored, after: after ? campaignGaps(after).unscored : null },
+    ...judge,
+    judgeVersion: judgeVersionFor(judge),
+    async score(input) {
+      const score = await judge.score(input)
+      const problems = judgeScoreProblems({ [judge.name]: score })
+      if (problems.length === 0) return score
+      const failure = new Error([...problems, score.notes].filter(Boolean).join(': '))
+      // A paid call still has to be on the ledger.
+      throw score.llmCall ? Object.assign(failure, { llmCall: score.llmCall }) : failure
+    },
   }
 }
 
-/** Mean over families of a campaign that scored every planned cell; null when one is missing. */
-function familyMean<A, S extends Scenario>(
+/** Every cell the design names, whether it failed, went unscored or never ran. */
+function coverageFor<A, S extends Scenario>({ cells, scenarios, reps }: CampaignResult<A, S>) {
+  return campaignCoverage(cells, scenarios, reps, true)
+}
+
+function coverageOf<A, S extends Scenario>(
+  storage: CampaignStorage,
+  before: CampaignResult<A, S>,
+  after?: CampaignResult<A, S>,
+): ComparisonCoverage {
+  const unscored = (campaign: CampaignResult<A, S>) => {
+    const { expectedCellIds, scorableCellIds } = coverageFor(campaign)
+    return expectedCellIds.length - scorableCellIds.length
+  }
+  const retried = ({ runDir, manifestHash }: CampaignResult<A, S>) => {
+    const runs = new Map<string, number>()
+    for (const attempt of readAttempts({ runDir, storage })) {
+      if (attempt.manifestHash !== manifestHash) continue
+      runs.set(attempt.cellId, (runs.get(attempt.cellId) ?? 0) + 1)
+    }
+    return [...runs.values()].filter((count) => count > 1).length
+  }
+  return {
+    planned: coverageFor(before).expectedCellIds.length,
+    unscored: { before: unscored(before), after: after ? unscored(after) : null },
+    retried: storage.list
+      ? { before: retried(before), after: after ? retried(after) : null }
+      : null,
+  }
+}
+
+/** The judge scores of every planned cell: none for one that was not scored, or `missing`. */
+function scoresOf<A, S extends Scenario>(
   campaign: CampaignResult<A, S>,
+  missing?: JudgeScore,
+): Map<string, Record<string, JudgeScore>> {
+  const { expectedCellIds, scorableCellIds } = coverageFor(campaign)
+  const scores = new Map<string, Record<string, JudgeScore>>(
+    expectedCellIds.map((cellId) => [cellId, missing ? { missing } : {}]),
+  )
+  const scorable = new Set(scorableCellIds)
+  for (const cell of campaign.cells) {
+    if (!scorable.has(cell.cellId)) continue
+    scores.set(cell.cellId, projectCampaignCellQuality(cell).successfulJudgeScores)
+  }
+  return scores
+}
+
+/** Mean over families of the cells that hold scores; null when none does. */
+function familyMean(
+  scores: Map<string, Record<string, JudgeScore>>,
   families: ReadonlyMap<string, string>,
   value: (score: JudgeScore) => number | undefined,
 ): number | null {
-  if (campaignGaps(campaign).unscored > 0) return null
-  const scores = new Map(
-    campaign.cells.map((cell) => [
-      cell.cellId,
-      projectCampaignCellQuality(cell).successfulJudgeScores,
-    ]),
-  )
   const pairs = pairHoldout(scores, scores, new Set(families.keys()), value)
-  return meanOrZero(aggregatePairedHoldout(pairs, families).after)
+  return pairs.after.length > 0 ? meanOrZero(aggregatePairedHoldout(pairs, families).after) : null
+}
+
+/** Stands in for a pair nobody could read, where the rubric gets the benefit of the doubt. */
+const READ_RIGHT: JudgeScore = {
+  composite: 1,
+  dimensions: { correct: 1, answered: 1 },
+  notes: '',
 }
 
 function fitOf<A>(
   campaign: CampaignResult<ContrastReading, ContrastScenario<A>>,
   families: ReadonlyMap<string, string>,
+  unread?: JudgeScore,
 ): ContrastFit | null {
-  const composite = familyMean(campaign, families, (score) => score.composite)
-  const correct = familyMean(campaign, families, (score) => score.dimensions.correct)
-  const answered = familyMean(campaign, families, (score) => score.dimensions.answered)
+  const scores = scoresOf(campaign, unread)
+  const composite = familyMean(scores, families, (score) => score.composite)
+  const correct = familyMean(scores, families, (score) => score.dimensions.correct)
+  const answered = familyMean(scores, families, (score) => score.dimensions.answered)
   if (composite === null || correct === null || answered === null) return null
   return { composite, correct, answered }
 }

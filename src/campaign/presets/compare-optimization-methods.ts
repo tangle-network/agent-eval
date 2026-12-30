@@ -440,10 +440,12 @@ async function optimizeAllMethods<TScenario extends Scenario, TArtifact>(
   // Finish every method before the first final-test call. Each method gets
   // independent scenario values so one method cannot mutate another's input.
   if (opts.claim?.generalization === 'new-units') {
-    assertIndependentEvaluationSplit(opts.claim, opts.testScenarios, [
-      ...opts.trainScenarios,
-      ...opts.selectionScenarios,
-    ])
+    assertIndependentEvaluationSplit(
+      opts.claim,
+      opts.testScenarios,
+      [...opts.trainScenarios, ...opts.selectionScenarios],
+      opts.methods.some(({ requiresNewUnits }) => requiresNewUnits === true),
+    )
   }
   if (opts.finalEvidence) {
     await reserveFinalEvidence(opts.finalEvidence, opts.claim, opts.testScenarios, [

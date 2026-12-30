@@ -59,15 +59,26 @@ A refused agent is the best lesson there is: work the rubric preferred and the o
 
 The first three are selection. Only the last is a claim, and a continuous score needs at least 20 independent families for one.
 
-An agent is compared on every planned selection attempt or not at all. If one attempt of either agent has no score, because it failed or its judge did, the new agent is refused. The decision row says how many were planned and how many each side lacks. A missing score is never counted as zero and never left out. To fill gaps from outages, set `cellRetry` in `optimizationRunOptions`, or resume the run, which repeats failed attempts. An agent that breaks on hard tasks should return what it has, so that the judge can score it; one that throws can never be compared. Pairs work the same way: a rubric is kept only when both rubrics read every selection pair.
+Agents are compared on every planned selection attempt or not at all. A missing score is never counted as zero and never left out.
+
+- A new agent with a missing score is refused, and its decision row counts what is missing.
+- If the agent in force still has one after its retries, the run stops with an error that names the attempts. No candidate could be compared with it, so going on would report a lift of zero for a search that decided nothing. `runOptimization` does the same with its baseline.
+
+Gaps are ordinary. If 1% of attempts end without a score and nothing is repeated, 3 attempts per case leave both agents complete in 48% of comparisons with 12 cases, 16% with 30 and 0.2% with 100. So set `cellRetry` in `optimizationRunOptions`, or resume the run, which repeats the attempts that failed. `transientDispatchFailure()` repeats only failed dispatches; to repeat after a judge failure, let `retryable` accept `stage: 'judge'` too. That runs the agent again. A judge that returns `failed` or names `failedJudges` counts as a failed judge here, as if it had thrown.
+
+Repeats favor an agent that fails often. They replace only what failed, so one that crashes on 30% of attempts scores as if it never did. Each decision row therefore counts, per side, the attempts that ran more than once (`coverage.retried`), and its reason says so. Read a score beside that count. Where crashing is part of what you measure, let the agent return what it has, and let one with nothing return an explicit empty answer the judge can score. An attempt that returns `null` has no score, even if a judge gave it 0.
 
 A tie refuses the new agent. Where the outcome cannot tell two agents apart, accepting one would let the rubric decide alone. A coarse outcome, such as pass or fail on cases every agent passes, therefore accepts nothing.
 
 The arm to beat is `agentMethod` alone. A learned rubric measures every agent several times to teach itself, so it costs more; it earns that only where the rubric tells the search something the bare outcome does not.
 
-A rubric is judged by how it orders pairs: the share it gets right less the share it gets wrong. A new rubric is kept when that lead is larger than the lead of the rubric in force, and positive. A rubric in force without a positive lead does not steer a search in that round. With no pair to read, or one left unread, there is no evidence against it and it steers; the outcome still decides.
+A rubric is judged by how it orders pairs: the share it gets right less the share it gets wrong. A new rubric is kept when it read every selection pair and its lead is positive and larger than the lead of the rubric in force. A rubric in force without a positive lead does not steer a search in that round.
+
+A pair the rubric in force could not read is missing evidence, and the pairs it did read still count. Its lead over those decides whether it steers, and one that could read none does not. Against a new rubric, one that steers is given every pair it left unread. Only when there is no pair at all does a rubric steer untested; the outcome still decides.
 
 The frozen arm follows the same rules. It reads the same kind of pairs and stops steering on the same evidence, so the two arms differ only in whether the rubric is revised.
+
+That difference includes recovery. A frozen rubric that stops steering normally stays stopped, and its arm ends with the agent it had. The learned arm can replace the rubric and search again. So "learned beats frozen" measures better guidance and the value of recovering together, not better guidance alone. The decision rows show in which rounds each arm searched.
 
 `composite`, the score of stated confidence, is reported beside this and decides nothing here. A reader can order pairs well and score below one that abstains because it overstates how sure it is. `rubricMethod` does optimize that score.
 
@@ -127,5 +138,6 @@ The unit is the family and the cost is the reader's tokens for it.
 
 - Keep `runDir` away from the agents and from both methods: outcomes are stored there, and after a first run the final ones too.
 - Pass the `claim` shown above. `compareOptimizationMethods` and `selfImprove` refuse this method without a claim on `new-units`, and a `fixed-roster` claim does not do: only `new-units` refuses a final case from a unit the rubric learned from. Neither can see `familyOf`, so `independentUnit` must name the field it returns.
+- Put the task itself in each case. The same two calls refuse a final case that equals a train or selection case apart from `id`, `seedGroup` and that field. A case that only names its task by `id` cannot be checked, and a reworded question is not recognized.
 - Judge the outcome with an instrument the rubric's author does not control. If the independent judge is a model with the same taste as the reader, this loop only makes them agree.
 - `readWith` should answer a pair as `judgeWith` would score it. The first is what gets tested and the second is what steers.
