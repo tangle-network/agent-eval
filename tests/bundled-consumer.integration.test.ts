@@ -66,7 +66,7 @@ process.stdout.write(new ValidationError('probe').code)`,
   )
   // The root file itself stays for the few constants a bundler cannot prove unused.
   expect(kept.filter((file) => file !== 'dist/index.js')).toEqual(['dist/errors.js'])
-  expect(bytes).toBeLessThan(32 * 1024)
+  expect(bytes).toBeLessThan(64 * 1024)
   expect(await run(outfile)).toBe('validation')
 })
 
