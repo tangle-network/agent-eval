@@ -321,6 +321,21 @@ export type {
   UngroundedLiteralReport,
 } from './grounded-reflection'
 export type { FsLabeledScenarioStoreOptions } from './labeled-store/fs-adapter'
+export {
+  type AgentRevision,
+  type ContrastEvidence,
+  type ContrastFit,
+  type ContrastPair,
+  contrastsFromAttempts,
+  type LearnedRubricMethodOptions,
+  learnedRubricMethod,
+  type OutcomeAttempt,
+  type RubricReader,
+  type RubricRevision,
+  rubricComparison,
+  type SelectContrastPairs,
+  type UnusableAttempt,
+} from './learned-rubric'
 export { neutralizeText } from './neutralize'
 export {
   type ComparisonCost,
