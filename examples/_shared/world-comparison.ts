@@ -67,7 +67,10 @@ export async function compareWorldArms<State>(options: {
               seed: worldSeed,
               signal: ctx.signal,
               onTurn: async ({ replay }) => {
-                if (replay.turns.length % keepEvery === 0) await ctx.checkpoint?.(replay)
+                if (replay.turns.length % keepEvery === 0) {
+                  // Kept, but not offered as an answer: the world has not ended.
+                  await ctx.checkpoint?.(replay, { label: 'so far', submitted: false })
+                }
               },
             }),
         },
@@ -99,7 +102,8 @@ export async function compareWorldArms<State>(options: {
   const cells = new Map(readArmRoster({ runDir })!.cells.map((cell) => [cell.cellId, cell]))
   const scores = new Map(readCheckpointScores({ runDir }).map((row) => [`${row.taskId} ${row.sha256}`, row.score]))
   // The finished run of each arm on each seed; versions kept on the way stay on disk.
-  const results = readAttempts({ runDir }).flatMap((attempt) => {
+  const latest = new Map(readAttempts({ runDir }).map((attempt) => [attempt.cellId, attempt]))
+  const results = [...latest.values()].flatMap((attempt) => {
     const cell = cells.get(attempt.cellId)!
     const returned = attempt.checkpoints.find(({ label }) => label === 'returned')
     const score = returned && scores.get(`${cell.taskId} ${returned.sha256}`)

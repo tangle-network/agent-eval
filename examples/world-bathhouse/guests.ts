@@ -17,7 +17,7 @@ export const rememberingGuest: GuestActor = ({ actor, view, past, act }) => {
   if (view.place === 'home') {
     const last = view.memories.at(-1)
     if (last && view.day - last.day === 1 && last.felt !== 'poor') inviteSomeone(view, past, act)
-    const rest = !last ? 0 : { lovely: 2, fine: 3, poor: 7 }[last.felt]
+    const rest = !last ? 0 : { lovely: 1, fine: 2, poor: 6 }[last.felt]
     if (!last || view.day - last.day >= rest) act({ do: 'visit' })
     return
   }
