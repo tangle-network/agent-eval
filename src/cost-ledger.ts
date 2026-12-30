@@ -414,7 +414,8 @@ export class CostLedger {
   private unresolvedReason(callId?: string): string {
     for (const [id, reason] of this.unresolvedReasons) {
       if (callId !== undefined && id !== callId) continue
-      if (this.records.get(id)?.status === 'pending') return `; call '${id}' failed first: ${reason}`
+      if (this.records.get(id)?.status === 'pending')
+        return `; call '${id}' failed first: ${reason}`
     }
     return ''
   }

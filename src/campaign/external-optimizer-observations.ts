@@ -331,22 +331,12 @@ function assertObservationShape(
     return
   }
   if (observation.kind === 'evaluation') {
-    const required = [
-      'candidate',
-      'candidateHash',
-      'exampleId',
-      'kind',
-      'response',
-      'sequence',
-    ]
+    const required = ['candidate', 'candidateHash', 'exampleId', 'kind', 'response', 'sequence']
     // A reused answer was charged no evaluation number, and a log written
     // before the callback recorded measurements has none.
     assertExactKeys(
       observation,
-      [
-        ...required,
-        ...['evaluationNumber', 'measurement'].filter((field) => field in observation),
-      ],
+      [...required, ...['evaluationNumber', 'measurement'].filter((field) => field in observation)],
       line,
     )
     if ('measurement' in observation) assertMeasurement(observation.measurement, line)

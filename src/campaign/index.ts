@@ -295,11 +295,6 @@ export {
   type GepaRunnerCommand,
   gepaOptimizationMethod,
 } from './gepa-optimization-method'
-export type {
-  GepaSelectionComparison,
-  GepaSelectionEvidence,
-  GepaSelectionVerdict,
-} from './gepa-selection-evidence'
 export {
   type ExternalSearchOptimizer,
   externalSurface,
@@ -308,6 +303,11 @@ export {
   importExternalEvaluations,
   importGepaPopulation,
 } from './gepa-search-import'
+export type {
+  GepaSelectionComparison,
+  GepaSelectionEvidence,
+  GepaSelectionVerdict,
+} from './gepa-selection-evidence'
 // ── Grounded reflection + run hygiene (lifted from agent-lab R357/R358) ──
 export type {
   RolloutArgumentDiff,
