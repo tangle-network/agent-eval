@@ -17,6 +17,13 @@ export {
   selfPreference,
   verbosityBias,
 } from '../judge-calibration'
+export {
+  type BallotVotes,
+  type BallotWork,
+  ballotFromRun,
+  contrastsFromBallot,
+  votesToOutcomes,
+} from '../blind-pairs'
 export * from './calibration'
 export * from './cluster-bootstrap'
 export {
@@ -32,6 +39,7 @@ export {
   regradeRetainedOutputs,
   sealErrata,
 } from './consensus-failure-audit'
+export { type ContrastAgreement, contrastAgreement } from './contrast-agreement'
 export {
   CONTRAST_PICKS,
   type Contrast,

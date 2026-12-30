@@ -228,16 +228,16 @@ function pairDigest({ id, question, A, B }: ContrastScenario<unknown>): string {
   return hashCanonical([id, question, A, B])
 }
 
-function isSide(pick: ContrastPick): pick is 'A' | 'B' {
+export function isSide(pick: ContrastPick): pick is 'A' | 'B' {
   return pick === 'A' || pick === 'B'
 }
 
-function otherSide(pick: ContrastPick): ContrastPick {
+export function otherSide(pick: ContrastPick): ContrastPick {
   return pick === 'A' ? 'B' : pick === 'B' ? 'A' : pick
 }
 
 /** P(A is better) as the reader stated it. An answer that contradicts itself is no reading. */
-function statedProbability({ pick, pA }: ContrastVote): number {
+export function statedProbability({ pick, pA }: ContrastVote): number {
   if (!CONTRAST_PICKS.includes(pick)) {
     throw new ValidationError(`'${String(pick)}' is not a contrast pick`)
   }
