@@ -353,7 +353,9 @@ export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
     byContext: true,
     // A key with no END line (a truncated key in tool output) stops before the quote that closes its value, and before
     // any backslashes escaping that quote, so serialized JSON or SQL text keeps its `\"` and still parses.
-    pattern: /-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[^"'`]*?(?:-----END \1-----|(?=\\*["'`]|$))/,
+    // The backslashes are counted from the first of them only, so a long run of them is read once.
+    pattern:
+      /-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[^"'`]*?(?:-----END \1-----|(?=(?<!\\)\\*["'`]|$))/,
   },
   {
     id: 'jwt',

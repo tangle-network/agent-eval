@@ -86,6 +86,22 @@ it('a truncated private key span in serialized text leaves the text parseable wh
   expect(redactText(line)).toBe('[REDACTED:private-key]')
 })
 
+it('reads a cut-off key in a time that grows with its length, not with the square of it', () => {
+  const detector = CREDENTIAL_DETECTORS.find((rule) => rule.id === 'private-key')!
+  const time = (length: number) => {
+    const text = `-----BEGIN RSA PRIVATE KEY-----${'\\'.repeat(length)}x`
+    const times = [0, 1, 2].map(() => {
+      const start = performance.now()
+      expect([...matchValueDetector(text, detector)]).toEqual([{ start: 0, end: text.length }])
+      return performance.now() - start
+    })
+    return Math.min(...times)
+  }
+  time(10_000)
+  // Eight times the text: about 8 times as long, and 64 times with the square.
+  expect(time(80_000) / time(10_000)).toBeLessThan(25)
+}, 240_000)
+
 it('hides a whole object or list under a personal field, and the scan finds one left there', () => {
   const personal = {
     shipping_address: { street: '12 Elm Road', city: 'Leeds', floor: 3, lines: ['Flat 2'] },
