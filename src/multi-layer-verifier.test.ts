@@ -191,9 +191,7 @@ describe('StageVerifier — execution', () => {
   })
 
   it('publishes a complete score for an actual scored failure', async () => {
-    const v = new StageVerifier([
-      { ...failLayer('semantic', 0.3), failContributesToScore: true },
-    ])
+    const v = new StageVerifier([{ ...failLayer('semantic', 0.3), failContributesToScore: true }])
     const r = await v.run({ env: null })
     expect(r.failCount).toBe(1)
     expect(r.taskScore).toBe(0.3)

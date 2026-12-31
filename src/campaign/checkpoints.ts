@@ -216,7 +216,10 @@ function heldAgainstMeters(attempt: RetainedAttempt): RetainedAttempt {
     const now = reading?.outside
       ? { voids: reading.outside, reason: reasonOf(spend, reading) }
       : spend.unknown?.includes(OUTSIDE_LEDGER)
-        ? { voids: spend.tokens === null ? ('all' as const) : ('usd' as const), reason: spend.unknown }
+        ? {
+            voids: spend.tokens === null ? ('all' as const) : ('usd' as const),
+            reason: spend.unknown,
+          }
         : undefined
     return [now, reading && total && meterExcess(reading, total)].flatMap((excess) => excess ?? [])
   })

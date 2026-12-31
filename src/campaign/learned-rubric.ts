@@ -855,7 +855,8 @@ function leads(fit: ContrastFit | null): boolean {
 }
 
 function whyNotBetter(before: ContrastFit | null, after: ContrastFit | null): string | undefined {
-  if (after === null || !leads(after)) return 'it is right about no more pairs than it is wrong about'
+  if (after === null || !leads(after))
+    return 'it is right about no more pairs than it is wrong about'
   return before && lead(after) <= lead(before) + ROUNDING
     ? 'it orders selection pairs no better'
     : undefined
@@ -990,8 +991,11 @@ function scoresOf<A, S extends Scenario>(
   missing?: JudgeScore,
 ): Map<string, Record<string, JudgeScore>> {
   const { expectedCellIds, scorableCellIds } = coverageFor(campaign)
-  const scores = new Map<string, Record<string, JudgeScore>>(
-    expectedCellIds.map((cellId) => [cellId, missing ? { missing } : {}]),
+  const scores = new Map(
+    expectedCellIds.map((cellId): [string, Record<string, JudgeScore>] => [
+      cellId,
+      missing ? { missing } : {},
+    ]),
   )
   const scorable = new Set(scorableCellIds)
   for (const cell of campaign.cells) {
