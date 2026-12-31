@@ -3,14 +3,13 @@
  *
  * One engine searches a space of inputs against a target, scores each run with a
  * multi-objective verdict, keeps a quality-diversity archive, and admits only
- * findings that pass the validity gates. Adversarial fuzzing is the headline
- * preset (`fuzzAgent`); swapping the `FuzzObjective` re-points the same engine at
- * novelty search, curriculum growth, or user-simulation.
+ * findings that pass the validity gates. `fuzzAgent` looks for low scores;
+ * another `FuzzObjective` points the same engine at what else is interesting.
  *
  * Two kinds of coordinates, deliberately distinct:
  *  - INPUT axes (`space.axes`) are the stratification plan — enumerable up front,
- *    so allocation and the coverage denominator (planned vs covered) are honest.
- *  - MEASURED descriptors (`descriptor(scenario, ev)`) are read off the rollout —
+ *    so the budget split and the coverage denominator (planned vs covered) are honest.
+ *  - MEASURED descriptors (`Evaluation.descriptor`) are read off the rollout —
  *    they bin the archive by what the agent DID, and never inflate the coverage
  *    denominator (a behavior you haven't seen yet is not a planned cell).
  *
@@ -96,8 +95,9 @@ export type MutationProposer<S> = (ctx: FuzzProposeContext<S>) => Promise<S[]> |
 
 /**
  * What "interesting" means. `interest` in [0,1]; a candidate is notable (gate-
- * checked, reported) when `interest >= threshold`. `adversarialObjective` (low
- * score is interesting) and `noveltyObjective` (far from the archive) ship.
+ * checked, reported) when `interest >= threshold`. Without one, a low score is
+ * interesting. The gates `severityFloorGate` and `perturbationStabilityGate` look
+ * for low scores too, so bring your own gates with another objective.
  */
 export interface FuzzObjective {
   kind: string
@@ -205,8 +205,7 @@ export interface CapsuleData<S> {
     candidateFindings: number
     verifiedFindings: number
     /** Distribution of per-cell mean scores across covered cells (cells weigh
-     *  equally — variance steering sends more runs to weak cells, so a
-     *  run-weighted average would bias low). `null` when nothing ran. */
+     *  equally, however many runs each had). `null` when nothing ran. */
     robustness: Distribution | null
     /** Evaluation wall-clock across all runs. `null` when nothing ran. */
     latencyMs: Distribution | null
@@ -220,10 +219,11 @@ export interface CapsuleData<S> {
      *  run budget and scored nothing — an infra axis, never folded into
      *  robustness or reported as findings. */
     evalErrors: number
-    /** Present when the run stopped before its budget because consecutive
-     *  eval errors tripped the circuit breaker (a dead backend must not burn
-     *  the remaining budget). The capsule-so-far is complete and honest. */
-    stoppedEarly?: { reason: 'eval-errors'; detail: string }
+    /** Present when the run stopped before its budget because evaluations
+     *  failed: too many in a row, or all of a round (a dead backend must not
+     *  burn the remaining budget). `budget-exhausted` when the cost ceiling
+     *  refused every one of them. The capsule-so-far is complete and honest. */
+    stoppedEarly?: { reason: 'eval-errors' | 'budget-exhausted'; detail: string }
   }
 }
 
@@ -263,17 +263,13 @@ export interface ExploreOptions<S> {
   scenarioId: (scenario: S) => string
   /** Human-legible text — drives capsule exemplars. */
   scenarioText?: (scenario: S) => string
-  /** Measured behavior coords appended to the archive bin. Default: input cell only. */
-  descriptor?: (scenario: S, ev: Evaluation) => Record<string, string>
-  /** What "interesting" means. Default: `adversarialObjective(0.5)`. */
+  /** What "interesting" means. Default: a low score. */
   objective?: FuzzObjective
   /** Validity gates. Default pass-through. */
   gates?: ValidityGates<S>
-  /** Budget steering across input cells. `variance` chases uncertainty; `uniform` is the unsteered ablation baseline. Default `variance`. */
-  allocation?: 'variance' | 'uniform'
-  /** Total target evaluations. */
+  /** Total target evaluations, spread evenly over the input cells. */
   budget: number
-  /** Minimum evaluations per input cell before steering. Default 2. */
+  /** A round offers every input cell at least this many evaluations. Default 2. */
   floorPerCell?: number
   /** Shrink a notable scenario to its minimal trigger. Default: identity. */
   minimize?: (scenario: S, evaluate: Evaluator<S>, cell: Cell) => Promise<S> | S

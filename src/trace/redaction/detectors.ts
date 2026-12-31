@@ -258,6 +258,11 @@ export interface ValueDetectorOptions {
 export interface ValueDetector {
   readonly id: string
   readonly pattern: RegExp
+  /**
+   * Finds a secret by the text around it. One without this finds a key by its own shape, in exact
+   * case and without capture groups, and then the release screen for rollouts uses it too.
+   */
+  readonly byContext?: true
   readonly requires?: string
   readonly substringPattern?: RegExp
   readonly conservativePattern?: RegExp
@@ -345,14 +350,23 @@ const BEFORE_SK = String.raw`(?:(?<![a-z])|(?=sk-[A-Za-z_-]{0,200}[0-9]))`
 export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
   {
     id: 'private-key',
+    byContext: true,
     // A key with no END line (a truncated key in tool output) stops before the quote that closes its value, and before
     // any backslashes escaping that quote, so serialized JSON or SQL text keeps its `\"` and still parses.
-    pattern: /-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[^"'`]*?(?:-----END \1-----|(?=\\*["'`]|$))/,
+    // The backslashes are counted from the first of them only, so a long run of them is read once.
+    pattern:
+      /-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[^"'`]*?(?:-----END \1-----|(?=(?<!\\)\\*["'`]|$))/,
   },
-  { id: 'jwt', pattern: /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/ },
-  { id: 'bearer', pattern: /\bbearer\s+[A-Za-z0-9._~+/=-]{12,}/i },
+  {
+    id: 'jwt',
+    // The first part ends at the next `eyJ`, where another match can start. Read on from every one of
+    // them, a long run without a dot took time that grew with the square of its length.
+    pattern: /eyJ(?:(?!eyJ)[A-Za-z0-9_-]){8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/,
+  },
+  { id: 'bearer', byContext: true, pattern: /\bbearer\s+[A-Za-z0-9._~+/=-]{12,}/i },
   {
     id: 'authorization-header',
+    byContext: true,
     pattern: /^\s*(?:basic|digest|apikey)\s+[A-Za-z0-9._~+/=:-]{8,}\s*$/i,
   },
   { id: 'anthropic-key', pattern: new RegExp(`${BEFORE_SK}sk-ant-[A-Za-z0-9_-]{8,}`) },
@@ -378,10 +392,12 @@ export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
     // measured before this fix (scratchpad/rv/before.ts). A real URL's scheme
     // and userinfo are always far under these bounds.
     id: 'url-credentials',
+    byContext: true,
     pattern: /\b[a-z][a-z0-9+.-]{0,31}:\/\/(?<secret>[^\s/:@]{1,512}:[^\s/@]{1,512})@/i,
   },
   {
     id: 'url-secret-param',
+    byContext: true,
     pattern:
       /[?&](?:access_token|api_key|apikey|auth|token|secret|password|sig|signature|x-amz-signature|x-goog-signature)=(?<secret>[^&\s"'#)]{8,})/i,
   },
@@ -397,6 +413,7 @@ export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
     // scratchpad/rv/before.ts). Substring replacement consumes the complete
     // detected token so a long value cannot leave an unrecognized tail.
     id: 'secret-assignment',
+    byContext: true,
     pattern: SECRET_ASSIGNMENT,
     // Only the consumed range is unbounded; detection lookaheads remain bounded.
     substringPattern: new RegExp(
@@ -412,6 +429,7 @@ export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
     // Placeholders (`[REDACTED…]`, `$VAR`, `{env:VAR}`, `***`, `<value>`) and
     // prose with two or more spaces (a field description) do not match.
     id: 'json-secret',
+    byContext: true,
     pattern: new RegExp(
       String.raw`${QUOTED_CREDENTIAL_FIELD.source}["'](?!\[REDACTED|[$*{<])(?![^"'\r\n]* [^"'\r\n]* )(?<secret>[^"'\r\n]{3,})["']`,
       'i',
@@ -430,6 +448,7 @@ export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
     // the name to be immediately followed by `=`, so `MAX_TOKENS=16` and
     // `TOKEN_EXPIRY=…` (the word isn't the end of the name) do not match.
     id: 'env-secret-assignment',
+    byContext: true,
     pattern:
       /\b[A-Z][A-Z0-9_]*?(?:PASSWORD|PASSWD|SECRET|PASSPHRASE|APIKEY|API_KEY|TOKEN|CREDENTIALS?)[ \t]*=[ \t]*(?!\$|<|\*|\{|%|encrypted:)(?<secret>[^\s"'`,;&|]{4,})/,
   },
@@ -449,6 +468,7 @@ export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
   {
     // `Cookie: sessionid=…; csrftoken=…` in free text or a captured header.
     id: 'cookie-header',
+    byContext: true,
     pattern: /\bcookie\s*:\s*[A-Za-z0-9_-]+=[^;\r\n]{3,}(?:;\s*[A-Za-z0-9_-]+=[^;\r\n]{3,})*/i,
     substringPattern:
       /\bcookie\s*:\s*(?<secret>[A-Za-z0-9_-]+=(?:(?<quote>\\?")[^\r\n]*?\k<quote>|[^;\s"'\r\n]{3,})(?:;\s*[A-Za-z0-9_-]+=(?:(?<quote2>\\?")[^\r\n]*?\k<quote2>|[^;\s"'\r\n]{3,}))*)/i,

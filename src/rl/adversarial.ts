@@ -11,8 +11,8 @@
 export interface AdversarialMutation<S> {
   id: string
   /**
-   * Mutate one scenario. Return null to skip; return one or more new
-   * scenarios. The harness deduplicates by `mutateScenarioId(scenario)`.
+   * New scenarios made from one, or an empty list to skip it.
+   * `mutationProposer` drops repeats by its `scenarioId`.
    */
   mutate(parent: S, rng: () => number): Promise<S[]> | S[]
 }

@@ -13,6 +13,17 @@ import {
 } from '../src/trace/redact'
 import { launchQuarterScenario } from '../src/world/launch-quarter'
 
+/** The least processor time of three runs in ms. Unlike the clock, it leaves out other work. */
+const cpuMs = (run: () => void): number => {
+  const times = [0, 1, 2].map(() => {
+    const start = process.cpuUsage()
+    run()
+    const { user, system } = process.cpuUsage(start)
+    return (user + system) / 1_000
+  })
+  return Math.min(...times)
+}
+
 it('holds every corpus case: credentials, personal data, numbers read aloud, known secrets and known numbers', () => {
   // The corpus command itself, as `pnpm redaction:corpus` runs it: it exits 1 on any miss and prints each one.
   const script = fileURLToPath(new URL('../scripts/redaction-corpus.ts', import.meta.url))
@@ -85,6 +96,19 @@ it('a truncated private key span in serialized text leaves the text parseable wh
   // Whole-value redaction is unchanged: a string holding a credential is replaced whole.
   expect(redactText(line)).toBe('[REDACTED:private-key]')
 })
+
+it('reads a cut-off key in a time that grows with its length, not with the square of it', () => {
+  const detector = CREDENTIAL_DETECTORS.find((rule) => rule.id === 'private-key')!
+  const time = (length: number) => {
+    const text = `-----BEGIN RSA PRIVATE KEY-----${'\\'.repeat(length)}x`
+    return cpuMs(() =>
+      expect([...matchValueDetector(text, detector)]).toEqual([{ start: 0, end: text.length }]),
+    )
+  }
+  time(4_000)
+  // Eight times the text: about 8 times as long, and 64 times with the square.
+  expect(time(32_000) / time(4_000)).toBeLessThan(25)
+}, 240_000)
 
 it('hides a whole object or list under a personal field, and the scan finds one left there', () => {
   const personal = {
@@ -329,9 +353,10 @@ it('numbers many hidden keys in a time that grows with how many there are', () =
     const people = Object.fromEntries(
       Array.from({ length: count }, (_, index) => [`a${index}@example.com`, index]),
     )
-    const start = performance.now()
-    const keys = Object.keys(redactForPage(people).value)
-    const spent = performance.now() - start
+    let keys: string[] = []
+    const spent = cpuMs(() => {
+      keys = Object.keys(redactForPage(people).value)
+    })
     expect(keys).toHaveLength(count)
     expect(keys.slice(0, 2)).toEqual(['[REDACTED:email]', '[REDACTED:email] (2)'])
     return spent

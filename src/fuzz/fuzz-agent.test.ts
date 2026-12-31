@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildCoverage, enumerateCells } from './cube'
 
 import { fuzzAgent } from './fuzz-agent'
-import { composeGates } from './gates'
+import { composeGates, perturbationStabilityGate } from './gates'
 import { mutationProposer } from './policies'
 
 import type {
@@ -144,25 +144,65 @@ describe('fuzzAgent (adversarial preset)', () => {
     }
   })
 
-  it('uniform allocation is available as the unsteered ablation baseline', async () => {
-    // A proposer that never exhausts: uniform consumption then matches uniform
-    // allocation (base's mutation operator runs dry on easy cells, which is
-    // legitimate engine behavior, not an allocation skew).
-    let n = 0
+  it('spends the whole budget evenly, however uncertain one cell looks', async () => {
+    // A proposer that never runs dry, so only the engine decides who gets a run.
+    let made = 0
     const fresh: MutationProposer<Scn> = (ctx) =>
       Array.from({ length: ctx.count }, () => {
-        n++
-        return {
-          id: `${ctx.cell.id}#p${n}`,
-          topic: ctx.cell.coords.topic ?? '',
-          difficulty: ctx.cell.coords.difficulty ?? '',
-          hardness: 1,
-        }
+        made++
+        return { id: `${ctx.cell.id}#p${made}`, topic: '', difficulty: '', hardness: 1 }
       })
-    const { capsule } = await fuzzAgent({ ...base, proposer: fresh, allocation: 'uniform' })
-    expect(capsule.stats.cellsCovered).toBe(4)
+    let turns = 0
+    const { capsule } = await fuzzAgent({
+      ...base,
+      space: { axes: [{ name: 'topic', values: [...'abcdefghij'] }] },
+      proposer: fresh,
+      // One cell passes every second time, and the others always.
+      evaluate: async (_scenario, cell) => ({
+        valid: true,
+        score: cell.coords.topic === 'e' ? turns++ % 2 : 0.9,
+      }),
+      budget: 203,
+    })
+    expect(capsule.stats.totalRuns).toBe(203)
     const runs = capsule.coverage.map((c) => c.runs)
-    expect(Math.max(...runs) - Math.min(...runs)).toBeLessThanOrEqual(2)
+    expect(Math.max(...runs) - Math.min(...runs)).toBeLessThanOrEqual(1)
+  })
+
+  it('reports the scores at or below the failure threshold, and no others', async () => {
+    const found = async (score: number, failureThreshold: number) => {
+      const evaluate: Evaluator<Scn> = async () => ({ valid: true, score })
+      const { capsule } = await fuzzAgent({ ...base, budget: 4, evaluate, failureThreshold })
+      return capsule.findings.length > 0
+    }
+    expect.soft(await found(0.5, 0.6)).toBe(true)
+    expect.soft(await found(0.6, 0.6)).toBe(true)
+    expect.soft(await found(0.7, 0.6)).toBe(false)
+    expect.soft(await found(0.3, 0.3)).toBe(true)
+    expect(await found(0.4, 0.3)).toBe(false)
+  })
+
+  it('keeps a finding whose rephrase scores exactly at the threshold', async () => {
+    const evaluate: Evaluator<Scn> = async () => ({ valid: true, score: 0.5 })
+    const gates = perturbationStabilityGate({ evaluate, perturb: (scenario: Scn) => scenario })
+    const { capsule } = await fuzzAgent({ ...base, budget: 4, evaluate, gates })
+    expect(capsule.findings.length).toBeGreaterThan(0)
+  })
+
+  it('searches for what the caller calls interesting', async () => {
+    // Hard tasks are passed half of the time and easy ones never, so low scores would lead away.
+    const { capsule } = await fuzzAgent({
+      ...base,
+      evaluate: async ({ difficulty }) => ({
+        valid: true,
+        score: difficulty === 'hard' ? 0.5 : 0,
+      }),
+      objective: { kind: 'mixed', interest: ({ score: p }) => 4 * p * (1 - p) },
+    })
+    expect(capsule.objective).toBe('mixed')
+    expect(new Set(capsule.findings.map(({ cell }) => cell.coords.difficulty))).toEqual(
+      new Set(['hard']),
+    )
   })
 })
 
@@ -208,6 +248,23 @@ describe('eval-error isolation (0.89.1)', () => {
     expect(capsule.stats.stoppedEarly?.detail).toContain('ECONNREFUSED')
     expect(capsule.stats.totalRuns).toBe(0)
     expect(capsule.stats.evalErrors).toBe(3)
+  })
+
+  it('says why it ended when a whole round failed, but too few for the breaker', async () => {
+    const { capsule } = await fuzzAgent({
+      ...base,
+      evaluate: async () => {
+        throw new Error('ECONNREFUSED')
+      },
+      // One run for each of the four cells, and the breaker waits for five.
+      budget: 4,
+      floorPerCell: 1,
+    })
+    expect(capsule.stats).toMatchObject({ totalRuns: 0, evalErrors: 4 })
+    expect(capsule.stats.stoppedEarly).toEqual({
+      reason: 'eval-errors',
+      detail: 'every evaluation of a round failed: 4 (last: ECONNREFUSED)',
+    })
   })
 
   it('successes reset the error streak — intermittent failures never trip the breaker', async () => {

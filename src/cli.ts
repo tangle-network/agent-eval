@@ -145,7 +145,7 @@ Commands:
         pair ({system, user} JSON on stdin, the reply on stdout), and a failed,
         capped or unparseable reading, or an open window, is unknown (null).
   blind-pairs <manifest.json> <new-folder> [votes.json ...]
-        Prepare masked PNG pairs offline or replay separate human and judge ballots.
+        Make an offline page on which people choose between two pictures or texts, or read their votes and each judge's.
   anytime <runDir> [--axis elapsedMs|tokens|usd] [--judge <name>[@<version>]] [--target <score>] [--limit <text>]... [--out <page.html>] [--data <page.json>] [--private]
         What each arm of a runArms run had to show for every amount it spent: every run, failed and killed ones
         included, each retained version one click away, and the verdict at the budget declared before the run.
