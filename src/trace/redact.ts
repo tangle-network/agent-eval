@@ -67,7 +67,7 @@ export type SafetyCategory = 'credential' | 'personal-data' | 'identifier' | 'ra
  * redaction behavior (saved optimizer inputs, per-span redaction stamps) keys
  * on it, so bump it whenever a detector, key list, cap or marker changes.
  */
-export const REDACTION_VERSION = '2.6.0'
+export const REDACTION_VERSION = '2.7.0'
 
 export interface RedactionFinding {
   /** JSON Pointer (RFC 6901) to the value or key that was changed. */
@@ -274,6 +274,8 @@ interface WalkState {
   report: RedactionReport
   /** Created on first use: most calls pseudonymize nothing. */
   pseudonymKey?: Buffer
+  /** Inside the object or list of an email or personal field, where every value is personal. */
+  personal: boolean
   seen: WeakSet<object>
 }
 
@@ -378,6 +380,22 @@ function pseudonym(value: string | number, state: WalkState): string {
   return `[ID:${digest.slice(0, 12)}]`
 }
 
+/** A value a rule by field name can hide whole. A date is written out as a text. */
+function isScalar(value: unknown): value is string | number | Date {
+  return typeof value === 'string' || typeof value === 'number' || value instanceof Date
+}
+
+/** Runs `of` with every value it meets counted as personal. */
+function allPersonal<R>(state: { personal: boolean }, of: () => R): R {
+  const outer = state.personal
+  state.personal = true
+  try {
+    return of()
+  } finally {
+    state.personal = outer
+  }
+}
+
 function redactKeyed(
   key: string,
   value: unknown,
@@ -396,18 +414,24 @@ function redactKeyed(
     return marker('credential-key')
   }
   if (
+    state.personal ||
     kind === 'email' ||
     (kind === 'share-personal' && state.rules.redactKeys.has('share-personal'))
   ) {
-    if (typeof value === 'string' || typeof value === 'number') {
-      record(state, path, 'personal-data', 'personal-data-key', 'redacted')
-      return marker('personal-data-key')
-    }
+    return allPersonal(state, () => walk(value, path, depth + 1, state))
   }
   if (kind === 'identifier' && state.rules.redactKeys.has('identifier')) {
-    if (typeof value === 'string' || typeof value === 'number') {
-      record(state, path, 'identifier', 'identifier-key', 'pseudonymized')
-      return pseudonym(value, state)
+    const alias = (id: unknown, at: string): string | undefined => {
+      if (typeof id !== 'string' && typeof id !== 'number') return undefined
+      if (typeof id === 'string' && isPlaceholder(id)) return id
+      record(state, at, 'identifier', 'identifier-key', 'pseudonymized')
+      return pseudonym(id, state)
+    }
+    const own = alias(value, path)
+    if (own !== undefined) return own
+    if (Array.isArray(value)) {
+      const aliases = value.map((id, index) => alias(id, pointer(path, index)) ?? id)
+      return walk(aliases, path, depth + 1, state)
     }
   }
   if (
@@ -422,6 +446,11 @@ function redactKeyed(
 }
 
 function walk(value: unknown, path: string, depth: number, state: WalkState): unknown {
+  if (state.personal && isScalar(value)) {
+    if (typeof value === 'string' && isPlaceholder(value)) return value
+    record(state, path, 'personal-data', 'personal-data-key', 'redacted')
+    return marker('personal-data-key')
+  }
   if (typeof value === 'string') return redactStringAt(value, path, state)
   if (value === null || typeof value !== 'object') return value
   if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
@@ -495,6 +524,7 @@ function newState(options: RedactOptions, report?: RedactionReport): WalkState {
     maxStringBytes,
     known: knownValues(options.knownSecrets),
     report: report ?? emptyRedactionReport(profile),
+    personal: false,
     seen: new WeakSet(),
   }
 }
@@ -530,6 +560,8 @@ interface ScanState {
   known: KnownValues
   findings: Map<string, ShareSafetyFinding>
   unreadable: string[]
+  /** As in `WalkState`. */
+  personal: boolean
   seen: WeakSet<object>
 }
 
@@ -613,22 +645,34 @@ function scanKeyed(
     flag(state, path, 'credential', 'credential-key')
     return
   }
-  const scalar = typeof value === 'string' || typeof value === 'number'
-  if (category === 'personal-data' && scalar) {
-    const kind = classifyKeyName(key)
-    // Phone, IP and address fields are flagged from the share profile up; email always.
-    if (kind === 'email' || state.profile !== 'default') {
-      flag(state, path, 'personal-data', 'personal-data-key')
-      return
-    }
+  // Phone, IP and address fields are flagged from the share profile up; email always.
+  if (
+    state.personal ||
+    (category === 'personal-data' &&
+      (classifyKeyName(key) === 'email' || state.profile !== 'default'))
+  ) {
+    allPersonal(state, () => scan(value, path, depth + 1, state))
+    return
   }
-  if (category === 'identifier' && scalar) flag(state, path, 'identifier', 'identifier-key')
+  if (category === 'identifier') {
+    const flagId = (id: unknown, at: string) => {
+      if (typeof id !== 'number' && (typeof id !== 'string' || isPlaceholder(id))) return
+      flag(state, at, 'identifier', 'identifier-key')
+    }
+    if (Array.isArray(value)) value.forEach((id, index) => flagId(id, pointer(path, index)))
+    else flagId(value, path)
+  }
   if (category === 'raw-content' && typeof value !== 'number')
     flag(state, path, 'raw-content', 'raw-content-key')
   scan(value, path, depth + 1, state)
 }
 
 function scan(value: unknown, path: string, depth: number, state: ScanState): void {
+  if (state.personal && isScalar(value)) {
+    if (typeof value === 'string' && isPlaceholder(value)) return
+    flag(state, path, 'personal-data', 'personal-data-key')
+    return
+  }
   if (typeof value === 'string') {
     scanString(value, path, state)
     return
@@ -687,6 +731,7 @@ export function assessShareSafety(value: unknown, options: AssessOptions = {}): 
     known: knownValues(options.knownSecrets),
     findings: new Map(),
     unreadable: [],
+    personal: false,
     seen: new WeakSet(),
   }
   scan(value, '', 0, state)

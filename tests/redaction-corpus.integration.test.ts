@@ -2,8 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import {
+  assessShareSafety,
   CREDENTIAL_DETECTORS,
   matchValueDetector,
+  redact,
   redactForPage,
   redactForShare,
   redactText,
@@ -80,6 +82,36 @@ it('a truncated private key span in serialized text leaves the text parseable wh
   ).toBe('before [REDACTED:private-key] after')
   // Whole-value redaction is unchanged: a string holding a credential is replaced whole.
   expect(redactText(line)).toBe('[REDACTED:private-key]')
+})
+
+it('hides a whole object or list under a personal field, and the scan finds one left there', () => {
+  const personal = {
+    shipping_address: { street: '12 Elm Road', city: 'Leeds', floor: 3, lines: ['Flat 2'] },
+    date_of_birth: new Date(0),
+  }
+  const ids = { user_id: ['u-77', 78, { plan: 'pro' }], account_id: { plan: 'pro' } }
+  const hidden = '[REDACTED:personal-data-key]'
+  const alias = expect.stringMatching(/^\[ID:[0-9a-f]{12}\]$/)
+  for (const cleared of [
+    redact({ ...personal, ...ids }, { profile: 'share' }),
+    redactForPage({ ...personal, ...ids }),
+  ]) {
+    expect.soft(cleared.value).toEqual({
+      shipping_address: { street: hidden, city: hidden, floor: hidden, lines: [hidden] },
+      date_of_birth: hidden,
+      user_id: [alias, alias, { plan: 'pro' }],
+      account_id: { plan: 'pro' },
+    })
+    expect.soft(assessShareSafety(cleared.value, { profile: 'share' }).status).toBe('SAFE')
+  }
+  expect.soft(assessShareSafety(personal, { profile: 'share' }).status).toBe('UNSAFE')
+  expect.soft(assessShareSafety(ids, { profile: 'share' })).toMatchObject({
+    status: 'SAFE_WITH_WARNINGS',
+    findings: [{ category: 'identifier', paths: ['/user_id/0', '/user_id/1'] }],
+  })
+  // `default` hides email fields and leaves the others, as it does for a single text.
+  expect.soft(redact(personal).value).toEqual(personal)
+  expect(redact({ email: { work: 'at the office' } }).value).toEqual({ email: { work: hidden } })
 })
 
 it('clears a text or a whole document for a page with one call, and leaves other callers alone', () => {

@@ -22,8 +22,11 @@ The report lists the JSON Pointer, category and detector of each change, never t
 | Profile | Removes | String cap |
 |---|---|---|
 | `default` | Credentials by field name and value shape; email, card, SSN and phone values, and numbers read aloud (seven or more digits written as number words, as speech-to-text writes them) | 1 MiB |
-| `share` | Also phone, IP and postal-address fields; pseudonymizes user, account, tenant, session and request ids | 64 KiB |
+| `share` | Also phone, IP and postal-address fields; pseudonymizes user, account, tenant, session and request ids, alone or in a list | 64 KiB |
 | `strict` | Also prompt, completion, message, tool payload and other raw-content fields, and `data:` media | 4 KiB |
+
+An email field, and under `share` a phone, IP or postal-address field, may hold an object or a list. Its structure stays, and every text, number and date in it is removed. An object under an identifier field is read like any other object.
+The rule goes by name, so a tool called `send_email` whose entry is an object loses its texts and numbers too.
 
 A string that holds a credential shape is replaced whole with `[REDACTED:<detector>]`.
 Personal data inside prose is replaced in place.
