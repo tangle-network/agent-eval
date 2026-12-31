@@ -77,6 +77,7 @@ export async function handleModelProxyRequest(args: {
   recordExecutionReceipt: (observation: UnsequencedExecutionObservation) => void
   recordModelCallInvocation: () => void
   recordFailure: (error: Error) => void
+  recordUnusableReply: (reason: string) => void
 }): Promise<void> {
   const { controller, request, response } = args
   let wire: ModelProxyWire = 'openai'
@@ -249,6 +250,7 @@ export async function handleModelProxyRequest(args: {
         return
       }
       if (paid.value.modelCallFailed) {
+        args.recordUnusableReply(paid.value.modelCallFailed)
         respondError(502, paid.value.modelCallFailed)
         return
       }
@@ -264,6 +266,7 @@ export async function handleModelProxyRequest(args: {
       // maximum, so the analysis keeps its usable completion and the ledger
       // holds an honest upper-bound charge.
       if (paid.value.usageRejected) {
+        args.recordUnusableReply(paid.value.usageRejected)
         respondError(502, paid.value.usageRejected)
         return
       }

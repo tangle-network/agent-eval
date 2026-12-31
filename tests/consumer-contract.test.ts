@@ -38,8 +38,8 @@ const ROOT_RUNTIME_SYMBOLS = [
   'withJudgeRetry',
   'createChatClient',
   // Verifier / review / campaign
-  'MultiLayerVerifier',
-  'runEvalCampaign',
+  'StageVerifier',
+  'runCampaign',
   'HeldOutGate',
   'runCanaries',
   // Propose/review loop (discovery-lab tools/propose-v9.mjs imports these from the root)
@@ -56,7 +56,7 @@ const ROOT_RUNTIME_SYMBOLS = [
   'BudgetGuard',
   // Paired statistics (gtm-agent eval/matrix/report.ts, agent-container intelligence)
   'pairedDeltaTest',
-  'pairRunRecords',
+  'pairCandidateRunRecords',
   // Runtime trajectory + knowledge readiness (agent-container platform/intelligence)
   'projectRuntimeTrajectoryEvidence',
   'knowledgeReadinessTracePayload',
@@ -102,7 +102,6 @@ describe('public-surface contract for consumers', () => {
     const missing = RL_SYMBOLS.filter((name) => (rl as Record<string, unknown>)[name] === undefined)
     expect(missing, `missing rl subpath exports: ${missing.join(', ')}`).toEqual([])
     expect(typeof (rl as Record<string, unknown>).toSftRowsWithLookups).toBe('function')
-    expect(typeof (rl as Record<string, unknown>).runRLCampaign).toBe('function')
   })
 
   it('exposes testing-only helpers only through the testing subpath', () => {

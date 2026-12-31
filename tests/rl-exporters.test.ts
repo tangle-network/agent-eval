@@ -121,7 +121,9 @@ describe('toDpoRows', () => {
       triples: PreferenceTriple[],
       lookups: typeof dpoLookups,
     ) => Promise<unknown>
-    await expect(untyped([baseTriple], dpoLookups)).rejects.toThrow(/a DpoLineContext is required/)
+    await expect(untyped([baseTriple], dpoLookups)).rejects.toThrow(
+      /a RolloutLineContext is required/,
+    )
   })
 })
 

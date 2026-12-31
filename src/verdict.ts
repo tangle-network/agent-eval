@@ -3,7 +3,7 @@
  * and how well?"
  *
  * Used by:
- *   - `@tangle-network/agent-eval/matrix` — verdict per cell in the cartesian.
+ *   - `@tangle-network/agent-eval/multishot` — verdict per cell of the matrix.
  *   - `@tangle-network/agent-runtime` — Validator<Output, Verdict = DefaultVerdict>.
  *     Runtime keeps `Validator` because it's coupled to runtime-shaped
  *     `ValidationCtx` (iteration, signal, traceEmitter); the verdict TYPE

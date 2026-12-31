@@ -1,4 +1,4 @@
-import type { CostReceiptInput } from '../cost-ledger'
+import { CostReceiptCaptureError, type CostReceiptInput } from '../cost-ledger'
 import type { ExternalOptimizerModelExecutionObservation } from './external-optimizer-contracts'
 
 export type ModelProxyPath = '/v1/chat/completions' | '/v1/responses' | '/v1/messages'
@@ -40,3 +40,17 @@ export class MissingModelExecutionError extends Error {}
 export class ModelExecutionPersistenceError extends Error {}
 
 export class OwnerModelContractError extends Error {}
+
+/**
+ * True when the caller's model function itself is broken: its reply, its
+ * execution record or its cost receipt cannot be read. The next call would fail
+ * the same way, unlike a provider failure the function reports as one.
+ */
+export function isModelContractFault(error: Error): boolean {
+  return (
+    error instanceof OwnerModelContractError ||
+    error instanceof MissingModelExecutionError ||
+    error instanceof ModelExecutionPersistenceError ||
+    error instanceof CostReceiptCaptureError
+  )
+}

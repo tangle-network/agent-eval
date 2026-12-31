@@ -26,6 +26,7 @@ function indexValueFixture() {
         type DefaultVerdict,
         type SeriesDistributionOptions,
         summarizeNumberSeries,
+        type VerificationStrategySource,
       } from '@tangle-network/agent-eval'
       import {
         CONTROL_INTEGRITY_ANALYST,
@@ -119,7 +120,6 @@ function indexValueFixture() {
         extractPreferences,
         toGrpoRows,
         toSftRowsWithLookups,
-        type VerifiableRewardSource,
       } from '@tangle-network/agent-eval/rl'
       import {
         analyzeSupervisorRunIntegrity,
@@ -300,7 +300,7 @@ function indexRemovedApiFixture(removedSdkType) {
           evidenceDigest: 'sha256:package-check',
         },
       }
-      const packedOpenRewardSources: VerifiableRewardSource[] = [
+      const packedOpenRewardSources: VerificationStrategySource[] = [
         'test',
         'proof-kernel',
         'invariant',

@@ -25,10 +25,10 @@ import { ValidationError } from '../errors'
 import { isOwnTemporaryPath } from '../ledger-core/journal-file'
 import { type RunRecord, runTaskScore } from '../run-record'
 import type {
+  AgentProfileRuntimeReceipt,
   ProductBenchmarkManifest,
   ProductBenchmarkRecord,
   ProductBenchmarkSplit,
-  RuntimeResolution,
 } from './index'
 import { validateProductBenchmarkManifest, validateProductBenchmarkRecord } from './index'
 
@@ -342,7 +342,7 @@ function modelProvider(record: RunRecord): string {
 }
 
 /** The runtime the profile declared. A harness nobody named is `unknown`, never a label. */
-function runtimeResolution(record: RunRecord): RuntimeResolution {
+function runtimeResolution(record: RunRecord): AgentProfileRuntimeReceipt {
   const reasoningEffort = record.agentProfile?.dimensions?.reasoningLevel
   return {
     model: record.agentProfile?.model ?? record.model,
@@ -368,7 +368,7 @@ function sourceProfileHash(record: RunRecord): string {
   )
 }
 
-function materializedProfileHash(record: RunRecord, runtime: RuntimeResolution): string {
+function materializedProfileHash(record: RunRecord, runtime: AgentProfileRuntimeReceipt): string {
   return sha256(
     JSON.stringify({ sourceProfileHash: sourceProfileHash(record), model: runtime.model }),
   )
@@ -377,7 +377,7 @@ function materializedProfileHash(record: RunRecord, runtime: RuntimeResolution):
 function profileIdOf(
   record: RunRecord,
   armId: string,
-  runtime: RuntimeResolution,
+  runtime: AgentProfileRuntimeReceipt,
   opts: ResolvedExportOptions,
 ): string {
   const base = record.agentProfile?.profileId ?? opts.fallbackProfileId ?? armId

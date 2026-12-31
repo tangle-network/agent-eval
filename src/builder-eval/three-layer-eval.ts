@@ -119,6 +119,3 @@ async function extractMetaScore(store: TraceStore, builderRunId: string): Promis
   if (meta.score >= 0 && meta.score <= 10) return meta.score / 10
   return null
 }
-
-/** @deprecated Use ProjectStageReport. */
-export type ThreeLayerProjectReport = ProjectStageReport

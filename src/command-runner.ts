@@ -1,7 +1,7 @@
 /**
  * CommandRunner — abstract subprocess execution surface.
  *
- * Layers in a {@link MultiLayerVerifier} that need to invoke external
+ * Layers in a {@link StageVerifier} that need to invoke external
  * tools (compilers, test runners, package managers) call out via this
  * interface rather than directly using `child_process`. Two reasons:
  *

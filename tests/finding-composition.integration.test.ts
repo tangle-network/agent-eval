@@ -239,7 +239,7 @@ describe('finding composition and arm populations through public SDK and file bo
     expect(on.formation).toEqual({ formed: 1, notFormed: 0, unknown: 2 })
     expect(on.asAssigned.missingOutcomes).toBe(2)
     expect(
-      comparePairedArms(rows, { baselineArm: 'off', treatmentArm: 'on' }).armPopulations,
+      comparePairedArms(rows, { baselineArm: 'off', candidateArm: 'on' }).armPopulations,
     ).toBeUndefined()
   }, 30_000)
 
@@ -253,7 +253,7 @@ describe('finding composition and arm populations through public SDK and file bo
     ])
     const report = comparePairedArms(rows, {
       baselineArm: 'off',
-      treatmentArm: 'on',
+      candidateArm: 'on',
       assignments: roster,
       metricNames: ['score'],
     })
@@ -273,12 +273,12 @@ describe('finding composition and arm populations through public SDK and file bo
       { arm: 'off', pairKey: 'unassigned', pass: true },
     ])
     expect(() =>
-      comparePairedArms(invalid, { baselineArm: 'off', treatmentArm: 'on', assignments: roster }),
+      comparePairedArms(invalid, { baselineArm: 'off', candidateArm: 'on', assignments: roster }),
     ).toThrow(/outside/)
     expect(() =>
       comparePairedArms(rows, {
         baselineArm: 'off',
-        treatmentArm: 'on',
+        candidateArm: 'on',
         assignments: [...roster, roster[0]!],
       }),
     ).toThrow(/Duplicate/)

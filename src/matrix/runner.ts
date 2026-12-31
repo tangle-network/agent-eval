@@ -121,7 +121,6 @@ function billableResult<Output>(
   return { ...result, durationMs: 0 }
 }
 
-/** @deprecated Use runCampaign or a measurement suite for new experiments. */
 export async function runAgentMatrix<Output>(
   opts: RunAgentMatrixOptions<Output>,
 ): Promise<MatrixResult<Output>> {

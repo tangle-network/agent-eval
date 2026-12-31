@@ -1,6 +1,15 @@
 // Multishot substrate — re-exports for `@tangle-network/agent-eval/multishot`.
 
 export { DEFAULT_JUDGE_MODEL } from '../analyst/chat-client'
+/** What `runMultishotMatrix` returns, and how a custom shot that throws reports its spend. */
+export {
+  type AxisSummary,
+  type CellResult,
+  type CellSpend,
+  type MatrixCell,
+  type MatrixResult,
+  withCellSpend,
+} from '../matrix'
 export {
   AdversarialSplitError,
   type AdversarialUserOptions,

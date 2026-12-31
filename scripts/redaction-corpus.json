@@ -407,6 +407,41 @@
         ]
       },
       {
+        "detector": "anthropic-key",
+        "parts": [
+          "first line\\n",
+          "sk-ant-abcdefghijklmnop0123"
+        ]
+      },
+      {
+        "detector": "provider-key",
+        "parts": [
+          "KEY",
+          "sk-proj-abcdEFGH1234ijklMNOP5678qrst"
+        ]
+      },
+      {
+        "detector": "anthropic-key",
+        "parts": [
+          "\u001b[?25h",
+          "sk-ant-api03-AbCd1234EfGh5678"
+        ]
+      },
+      {
+        "detector": "anthropic-key",
+        "parts": [
+          "\u001b[?2004l",
+          "sk-ant-api03-AbCd1234EfGh5678"
+        ]
+      },
+      {
+        "detector": "anthropic-key",
+        "parts": [
+          "API key",
+          "sk-ant-api03-AbCd1234EfGh5678"
+        ]
+      },
+      {
         "detector": "slack-token",
         "parts": [
           "webhook_",
@@ -694,6 +729,9 @@
       "OPENAI_API_KEY=encrypted:BHd8wXcNq2pLk1ZrYy0uTg==",
       "password: <from vault>",
       "pip install scikit-learn",
+      "risk-assessment-summary",
+      "task-management-dashboard",
+      "{\"tasks\": [\"task-management-dashboard\", \"desk-ant-colony-optimization\"]}",
       "git clone git@github.com:tangle-network/agent-eval.git",
       "2026-09-24T17:56:25.592Z",
       "550e8400-e29b-41d4-a716-446655440000",

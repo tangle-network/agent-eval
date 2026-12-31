@@ -4,7 +4,7 @@
  * `rubricPredictiveValidity` consume. Two sources:
  *   - `campaignToRunRecords` — the campaign substrate's per-cell results
  *     (the modern path: `runCampaign` / `runImprovementLoop` → records).
- *   - `verificationReportToRunRecord` — a `MultiLayerVerifier` report.
+ *   - `verificationReportToRunRecord` — a `StageVerifier` report.
  *
  * Adapters are thin and explicit — every mandatory `RunRecord` field comes
  * from a caller-supplied context (`commitSha`, `model`, `promptHash`,
@@ -65,7 +65,7 @@ export function campaignToRunRecords(
 }
 
 /**
- * Convert a `MultiLayerVerifier` `VerificationReport` into a `RunRecord`.
+ * Convert a `StageVerifier` `VerificationReport` into a `RunRecord`.
  * A split score is emitted only when `report.taskScore` proves the configured
  * scoring panel completed. Partial scores remain in `outcome.raw` for
  * diagnosis. Layer errors and timeouts become judge or execution telemetry;

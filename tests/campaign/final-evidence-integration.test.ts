@@ -432,6 +432,39 @@ describe('final evidence through campaign entrypoints', () => {
     )
   })
 
+  it('keeps the final cases unused when an outage stopped a method', async () => {
+    const provenance = {
+      source: { kind: 'package', evidence: 'declared', package: 'fixture', version: '1' } as const,
+      runId: 'stopped',
+      resumed: false,
+      evaluationCount: 0,
+      artifactDir: dir,
+      unfinished: { failedModelCalls: 24 },
+    }
+    await expect(
+      compareOptimizationMethods<Case, Artifact>({
+        methods: [
+          {
+            name: 'stopped',
+            optimize: async () => ({ winnerSurface: 'BASE', cost: freeCost, provenance }),
+          },
+        ],
+        baselineSurface: 'BASE',
+        trainScenarios: train.slice(0, 2),
+        selectionScenarios: train.slice(2),
+        testScenarios: final,
+        dispatchWithSurface: async () => ({ quality: 0 }),
+        judges: [judge],
+        claim: claim(),
+        finalEvidence: policy(),
+        storage: inMemoryCampaignStorage(),
+        runDir: dir,
+        expectUsage: 'off',
+      }),
+    ).rejects.toThrow(/'stopped' \(24 failed model calls\), so the final cases were not used/)
+    expect((await record()).exposure).toBeNull()
+  })
+
   it('averages final variants within registered units before comparing optimizers', async () => {
     const test = [
       source('a1', 'a'),

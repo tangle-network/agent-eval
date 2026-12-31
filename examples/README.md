@@ -13,9 +13,11 @@ pnpm exec tsx examples/evaluate-a-change/index.ts
 | Goal | Example | Requirements |
 |---|---|---|
 | Score one change on the same cases | [`evaluate-a-change`](./evaluate-a-change/) | Offline |
+| Compare variants: report, interim verdict and training preferences | [`compare-variants`](./compare-variants/) | Offline |
 | See the case grid before you pay for it | [`plan-before-you-spend`](./plan-before-you-spend/) | Offline |
 | Wrap an existing agent | [`foreign-agent-quickstart`](./foreign-agent-quickstart/) | Offline |
 | Evaluate several attempts per case | [`trajectory-optimization`](./trajectory-optimization/) | Offline |
+| See what every way of organizing the work had to show at each point of its budget | [`compare-organizations`](./compare-organizations/) | Offline; a search program stands in for the agent |
 | Apply a release rule without any search | [`held-out-gate`](./held-out-gate/) | Offline |
 | Decide whether a skill or instruction block earns its place | [`skill-eval`](./skill-eval/) | Offline |
 | Load cases from folders on disk | [`eval-fixtures-quickstart`](./eval-fixtures-quickstart/) | Offline |
@@ -23,6 +25,8 @@ pnpm exec tsx examples/evaluate-a-change/index.ts
 | Run the same cases across several profiles | [`profile-matrix`](./profile-matrix/) | Offline |
 | Race profiles and render the decision page | [`profile-matrix-report`](./profile-matrix-report/) | Offline; your own cell rows |
 | Ask people whether direction or reuse made better work | [`creative-direction`](./creative-direction/) | Offline; a maker command to run a model |
+| Let guests share a bathhouse, watch it, and fork an evening | [`world-bathhouse`](./world-bathhouse/) | Offline; an LLM endpoint to play guests |
+| Compare one lead, a manager and peers on the same queues | [`world-queue`](./world-queue/) | Offline |
 | Run an agent across a simulated quarter where results land late | [`world-launch-quarter`](./world-launch-quarter/) | Offline; an LLM endpoint to run a model |
 
 ## Improve A Surface

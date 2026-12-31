@@ -6,11 +6,28 @@
 
 import { join } from 'node:path'
 import { mapConcurrent } from '../concurrency'
-import { CostAccountingIncompleteError } from '../cost-ledger'
+import {
+  CostAccountingIncompleteError,
+  type CostLedger,
+  type CostLedgerHandle,
+  type CostLedgerSummary,
+} from '../cost-ledger'
 import { ValidationError } from '../errors'
 import { canonicalString, compareCodeUnits, hashCanonical } from '../ledger-core/canonical'
 import { judgeVersionFor } from './campaign-manifest'
-import { CHECKPOINT_ROWS, meterExcess, RETURNED_LABEL, unknownSpend } from './checkpoint-writer'
+import {
+  attemptSpend,
+  CHECKPOINT_ROWS,
+  isAbove,
+  meterExcess,
+  meterShortfall,
+  NO_RECEIPT,
+  OUTSIDE_LEDGER,
+  PAID_BY_DISPATCH,
+  RETURNED_LABEL,
+  unknownSpend,
+  voidSpend,
+} from './checkpoint-writer'
 import { campaignScenarioIdentity, judgeScoreProblems } from './coverage'
 import { runJudgeCell } from './judge-cell'
 import { readArmRoster } from './run-arms'
@@ -23,6 +40,7 @@ import type {
   CheckpointSpend,
   JudgeConfig,
   JudgeScore,
+  MeterReading,
   Scenario,
 } from './types'
 
@@ -102,11 +120,11 @@ function readAttempt(storage: CampaignStorage, dir: string): RetainedAttempt | u
     startedAt,
     dir,
     ended: 'unsettled',
-    checkpoints: readRows(storage, join(dir, CHECKPOINT_ROWS)),
+    checkpoints: wholeMeters(readRows(storage, join(dir, CHECKPOINT_ROWS))),
     end: { elapsedMs: null, spend: unknownSpend('the attempt wrote no result') },
   }
   const result = readJson(storage, join(dir, RESULT)) as CampaignCellResult<unknown> | undefined
-  if (!result) return attempt
+  if (!result) return heldAgainstMeters(attempt)
 
   const sealed = result.attemptEnd
   const spend = sealed?.spend ?? unknownSpend('the result records no spend of its own attempt')
@@ -119,7 +137,6 @@ function readAttempt(storage: CampaignStorage, dir: string): RetainedAttempt | u
   if (result.error !== undefined) attempt.error = result.error
   if (result.traceRef) attempt.traceRef = result.traceRef
   attempt.end = { elapsedMs: result.dispatchMs ?? null, spend }
-  attempt.checkpoints = attempt.checkpoints.map((row) => withinTotal(row, spend))
   if (sealed?.returned) {
     attempt.checkpoints.push({
       seq: attempt.checkpoints.length + 1,
@@ -133,15 +150,186 @@ function readAttempt(storage: CampaignStorage, dir: string): RetainedAttempt | u
   } else if (result.artifact !== null && result.artifact !== undefined) {
     attempt.unretained = sealed?.unretained ?? 'the result records no digest of its artifact'
   }
-  return attempt
+  return heldAgainstMeters(attempt)
 }
 
-/** A meter read during the attempt is checked again against what the attempt was charged. */
-function withinTotal(row: CampaignCheckpoint, total: CheckpointSpend): CampaignCheckpoint {
-  const { source, meter, tokens, usd } = row.spend
-  if (source !== 'executor' || total.source !== 'receipts') return row
-  const excess = meterExcess({ source: meter ?? 'unnamed', tokens, usd }, total)
-  return excess ? { ...row, spend: unknownSpend(excess) } : row
+/**
+ * Only a meter that says it covers the attempt gives its spend, also in rows an earlier build
+ * stored. A cumulative reading never falls, so one below what had been spent contradicts every
+ * other. Its meter may have started again or corrected itself, and nothing here tells which.
+ */
+function wholeMeters(rows: CampaignCheckpoint[]): CampaignCheckpoint[] {
+  let fallen: string | undefined
+  for (const axis of ['tokens', 'usd'] as const) {
+    let before = 0
+    for (const { spend } of rows) {
+      const read = spend[axis]
+      if (read === null) continue
+      if (spend.source === 'executor' && isAbove(axis, before, read)) {
+        fallen ??= `the meter '${spend.meter}' read ${read} ${axis} after ${before} had been spent, so it did not read the whole attempt`
+      }
+      before = Math.max(before, read)
+    }
+  }
+  return rows.map((row) => {
+    const { source, meter = 'unnamed', covers } = row.spend
+    if (source !== 'executor') return row
+    const partial = meterShortfall({ source: meter, covers }) ?? fallen
+    if (partial === undefined) return row
+    const atLeast = readingOf(row.spend)
+    return { ...row, spend: { ...unknownSpend(partial), ...(atLeast ? { atLeast } : {}) } }
+  })
+}
+
+/** What a meter read when this row was written, whether or not it gave the row its spend. */
+export function readingOf(spend: CheckpointSpend): MeterReading | undefined {
+  const { source, meter = 'unnamed', covers, tokens, usd, atLeast } = spend
+  if (atLeast || source !== 'executor') return atLeast
+  return {
+    meter,
+    ...(tokens === null ? {} : { tokens }),
+    ...(usd === null ? {} : { usd }),
+    ...(covers === undefined ? {} : { covers }),
+  }
+}
+
+/**
+ * An attempt whose own meter read more than its receipts spent where the ledger cannot see it, and
+ * nobody knows how much or when. So nothing in it has a known spend: not the versions before that
+ * reading, not the returned work and not the end. A reading counts against the receipts of its own
+ * moment and against the final ones, because later calls would hide what was paid beside them.
+ * When only the dollars were above, only the dollars are unknown. Its times stay, since no meter
+ * gives them.
+ */
+function heldAgainstMeters(attempt: RetainedAttempt): RetainedAttempt {
+  const { checkpoints, end } = attempt
+  const total = end.spend.source === 'receipts' ? end.spend : undefined
+  // An arm that pays nothing through the ledger has only its meter, and nothing contradicts it.
+  const paysHere =
+    total !== undefined ||
+    checkpoints.some(
+      ({ spend }) => spend.source === 'receipts' || spend.unknown?.includes(OUTSIDE_LEDGER),
+    )
+  if (!paysHere) return attempt
+  const found = checkpoints.flatMap(({ spend }) => {
+    const reading = readingOf(spend)
+    const now = reading?.outside
+      ? { voids: reading.outside, reason: reasonOf(spend, reading) }
+      : spend.unknown?.includes(OUTSIDE_LEDGER)
+        ? { voids: spend.tokens === null ? ('all' as const) : ('usd' as const), reason: spend.unknown }
+        : undefined
+    return [now, reading && total && meterExcess(reading, total)].flatMap((excess) => excess ?? [])
+  })
+  const excess = found.find(({ voids }) => voids === 'all') ?? found[0]
+  if (excess === undefined) return attempt
+  const held = (spend: CheckpointSpend): CheckpointSpend => {
+    const atLeast = readingOf(spend)
+    return voidSpend({ ...spend, ...(atLeast ? { atLeast } : {}) }, excess)
+  }
+  return {
+    ...attempt,
+    checkpoints: checkpoints.map((row) => ({ ...row, spend: held(row.spend) })),
+    end: { ...end, spend: total ? held(total) : end.spend },
+  }
+}
+
+function reasonOf({ unknown }: CheckpointSpend, reading: MeterReading): string {
+  if (unknown?.includes(OUTSIDE_LEDGER)) return unknown
+  const { meter, tokens, usd } = reading
+  const read = reading.outside === 'all' && tokens !== undefined ? `${tokens} tokens` : `${usd} usd`
+  return `the executor's meter '${meter}' read ${read} while no paid call was open, above what ${OUTSIDE_LEDGER}`
+}
+
+/**
+ * An attempt that will never write a result, with the spend the run's ledger holds for it. A call
+ * the kill interrupted leaves it unknown until it is reconciled; its elapsed time stays unknown.
+ */
+export function settleInterrupted(
+  attempt: RetainedAttempt,
+  ledger: CostLedgerHandle,
+): RetainedAttempt {
+  const { cellId, runAttemptId, number } = attempt
+  const spend = attemptSpend(ledger, { cellId, runAttemptId, attemptNumber: String(number) })
+  return heldAgainstMeters({ ...attempt, end: { ...attempt.end, spend } })
+}
+
+/**
+ * Of one arm's attempts, those that provably paid nothing, at a spend of zero. The run's ledger
+ * writes a call down before it starts, so an attempt without one made none there. That proves
+ * nothing for an arm that also pays elsewhere: every attempt of the arm that had work to show must
+ * have paid a call in the ledger, and none may have read a meter above its receipts. An attempt that
+ * had work and no call stays unknown, because something made that work.
+ */
+export function settleUnpaid(
+  attempts: readonly RetainedAttempt[],
+  openLedger: () => Pick<CostLedger, 'list' | 'listPending'>,
+): RetainedAttempt[] {
+  const unpaid = ({ checkpoints, end, unretained }: RetainedAttempt) =>
+    checkpoints.length === 0 && unretained === undefined && end.spend.unknown === NO_RECEIPT
+  if (!attempts.some(unpaid)) return [...attempts]
+  const ledger = openLedger()
+  const calls = [...ledger.list(), ...ledger.listPending()].map(({ tags }) => ({
+    attempt: JSON.stringify([tags?.cellId, tags?.runAttemptId, tags?.attemptNumber]),
+    byDispatch: tags?.paidBy === PAID_BY_DISPATCH.paidBy,
+  }))
+  const called = new Set(calls.map(({ attempt }) => attempt))
+  // A judge's call says nothing about where the arm itself pays.
+  const paid = new Set(calls.flatMap(({ attempt, byDispatch }) => (byDispatch ? attempt : [])))
+  const keyOf = ({ cellId, runAttemptId, number }: RetainedAttempt) =>
+    JSON.stringify([cellId, runAttemptId, String(number)])
+  const working = attempts.filter(
+    ({ checkpoints, unretained }) => checkpoints.length > 0 || unretained !== undefined,
+  )
+  const paysHere =
+    working.length > 0 &&
+    working.every(
+      (attempt) =>
+        paid.has(keyOf(attempt)) &&
+        !attempt.checkpoints.some(
+          ({ spend }) => spend.atLeast?.outside || spend.unknown?.includes(OUTSIDE_LEDGER),
+        ),
+    )
+  const spend: CheckpointSpend = { tokens: 0, usd: 0, source: 'receipts' }
+  return attempts.map((attempt) =>
+    paysHere && unpaid(attempt) && !called.has(keyOf(attempt))
+      ? { ...attempt, end: { ...attempt.end, spend } }
+      : attempt,
+  )
+}
+
+/** What every `scoreCheckpoints` pass over a run paid its judges. No arm is charged for it. */
+export function readJudgingSpend(input: { runDir: string; storage?: CampaignStorage }): {
+  calls: number
+  /** Null: a call did not report it, or no call was recorded. */
+  tokens: number | null
+  usd: number | null
+} {
+  const storage = input.storage ?? fsCampaignStorage()
+  const dir = join(resolveRunDir(input.runDir), SCORES, 'spend')
+  const passes = children(storage, dir).map((pass) =>
+    createRunCostLedger({ storage, runDir: join(dir, pass), ensureRunDir: false }).summary(),
+  )
+  const calls = passes.reduce((sum, pass) => sum + pass.totalCalls + pass.pendingCalls, 0)
+  const total = (of: (pass: CostLedgerSummary) => number | null) =>
+    passes.reduce<number | null>((sum, pass) => {
+      const value = of(pass)
+      return sum === null || value === null ? null : sum + value
+    }, 0)
+  return {
+    calls,
+    tokens:
+      calls === 0
+        ? null
+        : total((pass) =>
+            pass.usageComplete
+              ? pass.inputTokens +
+                pass.cachedTokens +
+                (pass.cacheWriteTokens ?? 0) +
+                pass.outputTokens
+              : null,
+          ),
+    usd: calls === 0 ? null : total((pass) => pass.costProvenance.usd),
+  }
 }
 
 /** The exact work a checkpoint retained. Throws when its bytes no longer match its digest. */

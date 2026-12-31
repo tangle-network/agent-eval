@@ -10,11 +10,17 @@ Use `runCampaign` for a judged scenario grid and `runEval` for a single surface.
 
 `runArms` runs any functions (one agent, a relay, a team, an external command) on the same tasks and seeds as one campaign. `ctx.checkpoint` keeps each version of the work, failed and killed attempts included, and `scoreCheckpoints` judges those versions afterwards, so a new judge reruns no agent. [Retained work](./retained-work.md)
 
+To see what each arm had submitted by every amount it had spent, and one verdict at the budget declared before the run, use `analyzeAnytime` or `agent-eval anytime <runDir>`. It reads failed, killed and running attempts too. [What each arm had to show, and when](./anytime.md)
+
 ## Which structure can go
 
 `runHarnessAblation` takes one profile and the components a caller declares removable (a prompt section, a tool, a sub-agent policy, an effort level, a budget), each as a function that returns the profile without it. It runs the full profile, one leave-one-out variant per component and an all-off variant through the profile matrix, on the same scenarios, seed and repetitions. Each component gets `remove`, `keep` or `inconclusive` from `decideStructureRemoval`: the paired score must hold within a declared non-inferiority margin and the paired cost (dollars by default, or tokens or seconds) must drop. Every axis is reported as a removed-minus-full interval, verdicts share a Bonferroni-split error rate by default, and a cost no receipt established is never read as zero. The `factors` it returns feed `analyzeProfileMatrix`. [Preset](../src/campaign/presets/run-harness-ablation.ts) · [Decision](../src/paired-promotion-decision.ts)
 
 A promotion gate can price the candidate too. A `{ kind: 'cost' }` objective in `paretoSignificanceGate` reads each held-out cell's agent cost from its receipt, and `defaultProductionGate({ costPerTask: { maxIncreaseUsd } })` holds a candidate unless the paired interval rules out a larger increase per task. A held-out cell without a recorded cost keeps the candidate from promotion. [Statistical evidence](./statistical-evidence.md#cost-per-task)
+
+## Several agents in one place
+
+For several agents acting in one place, use `playWorld` from `./world`. For one agent working through a budget over weeks, use `runWorldEpisode`. Compare ways of playing with `runArms`, one task per world seed. [Shared worlds](./world.md)
 
 ## Search and release
 
@@ -58,7 +64,7 @@ An agent says that something outside its control blocked a step through agent-in
 
 `agent-eval page-judge` compares a page or an app screen with today's version and a real company's page through blind readers. [Page judge](./page-judge.md)
 
-For retained PNGs, [blind pairs](./blind-pairs.md) prepares an offline ballot and compares separately recorded human and automated choices.
+For retained pictures or texts, [blind pairs](./blind-pairs.md) makes an offline ballot people vote on, and reads each judge against how far those people agree.
 
 ## Grade produced state through a judge
 

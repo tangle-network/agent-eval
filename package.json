@@ -105,11 +105,6 @@
       "import": "./dist/builder-eval/index.js",
       "default": "./dist/builder-eval/index.js"
     },
-    "./matrix": {
-      "types": "./dist/matrix/index.d.ts",
-      "import": "./dist/matrix/index.js",
-      "default": "./dist/matrix/index.js"
-    },
     "./multishot": {
       "types": "./dist/multishot/index.d.ts",
       "import": "./dist/multishot/index.js",

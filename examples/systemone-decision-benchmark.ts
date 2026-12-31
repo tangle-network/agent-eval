@@ -1,8 +1,8 @@
-/** Compare executable decision policies using the existing matrix runner, not another evaluator. */
-import type { CostReceipt } from '../src/cost-ledger'
+/** Compare executable decision policies as arms of one campaign, not with another evaluator. */
+import { inMemoryCampaignStorage, readArmRoster, runArms, type Scenario } from '../src/campaign'
+import { CostLedger, type CostReceipt, type CostReceiptInput } from '../src/cost-ledger'
 import type { EvaluationContext, CostedEvaluator } from '../src/evaluation'
 import type { SystemOneQuestions, SystemOneRequest, SystemOneResult, SystemOneState } from '../src/systemone-protocol'
-import { runAgentMatrix, withCellSpend } from '../src/matrix'
 
 export interface DecisionCase {
   id: string
@@ -23,11 +23,25 @@ export interface DecisionConfiguration {
   decide: (result: SystemOneResult) => string | null
 }
 
+export interface DecisionOutcome {
+  caseId: string
+  sourceUnit: string
+  decision: string | null
+  expected: string | null
+  configurationVersion: string
+  unresolved: boolean
+  passed: boolean
+}
+
 /** Application recipe. It intentionally keeps the final label separate from preparation/inference. */
 export async function compareDecisions(options: {
   cases: DecisionCase[]
   configurations: DecisionConfiguration[]
   evaluate: CostedEvaluator<SystemOneRequest, SystemOneResult>
+  /**
+   * `costLedger` records every call once; a ledger given to the evaluator itself is not used. A
+   * ledger with a ceiling also needs `maximumCharge`.
+   */
   context?: Omit<EvaluationContext, 'callId'>
   maxConcurrency?: number
   repetitions?: number
@@ -48,86 +62,106 @@ export async function compareDecisions(options: {
     throw new Error('configuration id and version pairs must be unique')
   }
 
-  return runAgentMatrix({
-    axes: [
-      {
-        name: 'configuration',
-        values: configurations,
-      },
-      { name: 'case', values: options.cases.map((value) => ({ id: value.id, value })) },
-    ],
-    aggregateBy: ['configuration'],
+  const { costLedger, signal, ...context } = options.context ?? {}
+  const storage = inMemoryCampaignStorage()
+  const runDir = 'mem://decision-benchmark'
+  const run = await runArms<Scenario & { case: DecisionCase }, DecisionOutcome>({
+    arms: Object.fromEntries(
+      configurations.map(({ id, value: config }) => [
+        id,
+        {
+          ref: id,
+          run: async ({ case: test }, ctx): Promise<DecisionOutcome> => {
+            const input = structuredClone(test.input)
+            const request: SystemOneRequest = {
+              model: config.model,
+              state: config.state ? config.state(input) : input,
+              questions:
+                typeof config.questions === 'function' ? config.questions(input) : config.questions,
+            }
+            let receipt: CostReceipt | undefined
+            const paid = await ctx.cost.runPaidCall({
+              actor: context.actor ?? 'decision',
+              model: config.model,
+              maximumCharge: context.maximumCharge,
+              execute: (callSignal) =>
+                options.evaluate(request, {
+                  ...context,
+                  signal: callSignal,
+                  // The cell meters this call. A ledger shared with it would count the call twice.
+                  costLedger: new CostLedger(),
+                  onReceipt: async (value) => {
+                    receipt = value
+                    await context.onReceipt?.(value)
+                  },
+                }),
+              receipt: (result) => chargeOf(result.receipt),
+              receiptFromError: () => receipt && chargeOf(receipt),
+            })
+            if (!paid.succeeded) throw paid.error
+            const decision = config.decide(paid.value.value)
+            await options.onObservation?.({
+              caseId: test.id,
+              sourceUnit: test.sourceUnit,
+              configuration: { id: config.id, version: config.version },
+              request,
+              result: paid.value,
+              decision,
+            })
+            return {
+              caseId: test.id,
+              sourceUnit: test.sourceUnit,
+              decision,
+              expected: test.expected,
+              configurationVersion: config.version,
+              unresolved: decision === null,
+              passed: decision === test.expected,
+            }
+          },
+        },
+      ]),
+    ),
+    baseline: configurations[0]!.id,
+    tasks: options.cases.map((value) => ({ id: value.id, kind: 'decision', case: value })),
+    unitOf: (task) => task.case.sourceUnit,
     reps: options.repetitions ?? 1,
     maxConcurrency: options.maxConcurrency ?? 1,
-    signal: options.context?.signal,
-    runCell: async (cell) => {
-      const config = cell.axes.configuration!.value as DecisionConfiguration
-      const test = cell.axes.case!.value as DecisionCase
-      const input = structuredClone(test.input)
-      const request: SystemOneRequest = {
-        model: config.model,
-        state: config.state ? config.state(input) : input,
-        questions:
-          typeof config.questions === 'function' ? config.questions(input) : config.questions,
-      }
-      const started = performance.now()
-      let receipt: CostReceipt | undefined
-      try {
-        const result = await options.evaluate(request, {
-          ...options.context,
-          onReceipt: async (value) => {
-            receipt = value
-            await options.context?.onReceipt?.(value)
-          },
-        })
-        receipt = result.receipt
-        const costProvenance = receipt.costUnknown
-          ? { kind: 'uncaptured' as const, usd: null }
-          : {
-              kind:
-                receipt.actualCostUsd === undefined
-                  ? ('estimated' as const)
-                  : ('observed' as const),
-              usd: receipt.costUsd,
-            }
-        options.context?.signal?.throwIfAborted()
-        const decision = config.decide(result.value)
-        await options.onObservation?.({
-          caseId: test.id,
-          sourceUnit: test.sourceUnit,
-          configuration: { id: config.id, version: config.version },
-          request,
-          result,
-          decision,
-        })
-        options.context?.signal?.throwIfAborted()
-        const pass = decision === test.expected
-        return {
-          output: {
-            caseId: test.id,
-            sourceUnit: test.sourceUnit,
-            decision,
-            expected: test.expected,
-            configurationVersion: config.version,
-            unresolved: decision === null,
-          },
-          verdict: { valid: pass, score: pass ? 1 : 0 },
-          costUsd: receipt.costUsd,
-          costProvenance,
-          durationMs: result.durationMs,
-        }
-      } catch (error) {
-        throw withCellSpend(error, {
-          costUsd: receipt?.costUsd ?? 0,
-          durationMs: performance.now() - started,
-          kind:
-            !receipt || receipt.costUnknown
-              ? 'uncaptured'
-              : receipt.actualCostUsd === undefined
-                ? 'estimated'
-                : 'observed',
-        })
-      }
-    },
+    costLedger,
+    signal,
+    storage,
+    runDir,
   })
+
+  // A call that failed, or a callback that threw after it, counts against its configuration.
+  const armOf = new Map(
+    readArmRoster({ runDir, storage })!.cells.map(({ cellId, arm }) => [cellId, arm]),
+  )
+  const passRate = Object.fromEntries(
+    configurations.map(({ id }) => {
+      const cells = run.cells.filter((cell) => armOf.get(cell.cellId) === id)
+      const passed = cells.filter((cell) => cell.error === undefined && cell.artifact.passed)
+      return [id, passed.length / cells.length]
+    }),
+  )
+  return { passRate, run }
+}
+
+/** What the evaluator already metered, restated for the cell that made the call. */
+function chargeOf(receipt: CostReceipt): CostReceiptInput {
+  const { model, inputTokens, outputTokens, reasoningTokens, cachedTokens, cacheWriteTokens } =
+    receipt
+  return {
+    model,
+    inputTokens,
+    outputTokens,
+    reasoningTokens,
+    cachedTokens,
+    cacheWriteTokens,
+    usageUnknown: receipt.usageUnknown,
+    ...(receipt.costUnknown
+      ? { costUnknown: true }
+      : receipt.actualCostUsd === undefined
+        ? { estimatedCostUsd: receipt.costUsd }
+        : { actualCostUsd: receipt.actualCostUsd }),
+  }
 }

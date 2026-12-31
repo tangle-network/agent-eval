@@ -19,18 +19,18 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.parametrize(
-    "budget,concurrency,minibatch,selection_count,components,raise_on_exception,winner",
+    "budget,concurrency,minibatch,selection_count,components,raise_on_exception,spent,winner",
     [
-        (5, 1, 1, 1, False, True, "CANDIDATE_1"),
-        (6, 1, 1, 1, False, True, "CANDIDATE_1"),
-        (23, 3, 3, 2, False, True, "CANDIDATE_2"),
-        (24, 3, 3, 2, False, True, "CANDIDATE_2"),
-        (2, 1, 1, 1, False, True, "BASELINE"),
-        (5, 1, 1, 1, True, True, "CANDIDATE_1"),
-        (5, 1, 1, 1, False, False, "CANDIDATE_1"),
+        (6, 1, 1, 1, False, True, 4, "CANDIDATE_1"),
+        (7, 1, 1, 1, False, True, 7, "CANDIDATE_2"),
+        (25, 3, 3, 2, False, True, 18, "CANDIDATE_2"),
+        (26, 3, 3, 2, False, True, 26, "CANDIDATE_3"),
+        (3, 1, 1, 1, False, True, 1, "BASELINE"),
+        (6, 1, 1, 1, True, True, 4, "CANDIDATE_1"),
+        (6, 1, 1, 1, False, False, 4, "CANDIDATE_1"),
     ],
 )
-def test_bridge_returns_completed_population_at_callback_budget(
+def test_bridge_starts_only_the_rounds_its_budget_can_finish(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     budget: int,
@@ -39,6 +39,7 @@ def test_bridge_returns_completed_population_at_callback_budget(
     selection_count: int,
     components: bool,
     raise_on_exception: bool,
+    spent: int,
     winner: str,
 ) -> None:
     output, accepted, refused = _run_budgeted_bridge(
@@ -52,16 +53,15 @@ def test_bridge_returns_completed_population_at_callback_budget(
         raise_on_exception=raise_on_exception,
     )
     assert output["bestCandidate"] == ({"system": winner} if components else winner)
-    assert output["totalEvaluations"] == len(accepted) == budget
-    assert refused
+    assert output["totalEvaluations"] == len(accepted) == spent
+    assert not refused
     population = json.loads(Path(output["candidatePopulation"]["path"]).read_text())
     selected = population["candidates"][population["bestIndex"]]
     assert selected["candidate"] == output["bestCandidate"]
     assert selected["aggregateScore"] == output["bestScore"]
     assert all(len(row["selectionScores"]) == selection_count for row in population["candidates"])
-    assert output["upstreamReportedEvaluations"] <= len(accepted)
-    if budget == 23:
-        assert output["upstreamReportedEvaluations"] < len(accepted)
+    assert output["upstreamReportedEvaluations"] == len(accepted)
+    assert ("warnings" in output) == (winner == "BASELINE")
 
 
 @pytest.mark.parametrize("refusal_status", [401, 500])
@@ -71,7 +71,9 @@ def test_bridge_does_not_recover_other_callback_failures(
     refusal_status: int,
 ) -> None:
     with pytest.raises(httpx.HTTPStatusError) as raised:
-        _run_budgeted_bridge(monkeypatch, tmp_path, 5, 1, 1, 1, refusal_status=refusal_status)
+        _run_budgeted_bridge(
+            monkeypatch, tmp_path, 5, 1, 1, 1, refusal_status=refusal_status, limit=40
+        )
     assert raised.value.response.status_code == refusal_status
     assert not (tmp_path / "output.json").exists()
 
@@ -88,7 +90,7 @@ def test_bridge_preserves_concurrent_callback_failure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     with pytest.raises(httpx.HTTPStatusError) as raised:
-        _run_budgeted_bridge(monkeypatch, tmp_path, 9, 2, 2, 1, concurrent_failure=True)
+        _run_budgeted_bridge(monkeypatch, tmp_path, 9, 2, 2, 1, concurrent_failure=True, limit=40)
     assert raised.value.response.status_code == 500
     assert not (tmp_path / "output.json").exists()
 
@@ -105,6 +107,7 @@ def _run_budgeted_bridge(
     raise_on_exception: bool = True,
     refusal_status: int = 429,
     concurrent_failure: bool = False,
+    limit: int | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     from gepa.core.state import GEPAState
     from test_gepa_bridge import RUNTIME_IDENTITY, _valid_input
@@ -198,7 +201,7 @@ def _run_budgeted_bridge(
             selectionSet=[{"id": f"selection-{i}", "data": {}} for i in range(selection_count)],
             maxPopulationCandidates=10,
             recipe={"kind": "engine", "run": {
-                "engine": "gepa", "maxEvaluations": budget, "maxConcurrency": concurrency,
+                "engine": "gepa", "maxEvaluations": limit or budget, "maxConcurrency": concurrency,
                 "engineConfig": {
                     "engine": {"capture_stdio": False, "parallel": concurrency > 1,
                                "raise_on_exception": raise_on_exception},

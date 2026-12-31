@@ -8,7 +8,7 @@
  * because they don't drift, can't be Goodhart-gamed by the policy in the
  * same way, and don't require a separate calibration loop.
  *
- * The `MultiLayerVerifier` already produces this signal — it just doesn't
+ * The `StageVerifier` already produces this signal — it just doesn't
  * surface it in a shape that's clean enough for RL training. This module
  * wraps the verifier output so consumers can:
  *
@@ -32,42 +32,11 @@ import { isRealnessGated, observedScore, trainingScore } from '../rollout/reward
 import type { RunRecord } from '../run-record'
 import type { VerificationStrategySource } from '../verification-strategy'
 
-/**
- * What produced a reward. This is the verification-strategy family
- * (`src/verification-strategy.ts`) — one open vocabulary shared by rewards
- * and verdict certifications, so an RL consumer and a certification reader
- * mean the same thing by `'proof-kernel'`.
- *
- * Beyond the classic answer-key members (`compile`, `test`, `schema`,
- * `sandbox`, `judge`, `composite`) the family carries four members for
- * tasks with no held-out suite, each with a documented failure mode:
- *
- * - `'proof-kernel'` — kernel-checked formal proof. Failure mode: the
- *   formalization gap — the kernel never certifies that the formal
- *   statement matches the informal claim (`src/verification-strategy.ts`
- *   is the discharge protocol).
- * - `'invariant'` — invariant / metamorphic properties held. Failure
- *   mode: weak invariants pass everything; the set needs seeded-bug
- *   calibration before its pass carries weight.
- * - `'replication'` — independent re-execution from pinned inputs.
- *   Failure mode: re-runs the method, so it never catches an error the
- *   method itself carries.
- * - `'agreement'` — independently-derived results agree. Failure mode:
- *   the shared blind spot — derivers with common training corpora or
- *   priors agree for the same wrong reason. Probabilistic: the check may
- *   be mechanical, but the independence it certifies is not.
- *
- * The deterministic/probabilistic axis stays on `VerifiableReward` —
- * the producer declares it per reward, and `VERIFICATION_STRATEGIES`
- * documents each member's default class.
- */
-export type VerifiableRewardSource = VerificationStrategySource
-
 export interface VerifiableReward {
   /** Scalar in [0, 1]. The RL training signal. */
   value: number
-  /** What produced the reward — different sources have different determinism. */
-  source: VerifiableRewardSource
+  /** What produced the reward; `VerificationStrategySource` states each one's failure mode. */
+  source: VerificationStrategySource
   /**
    * Determinism class. `'deterministic'` rewards are repeatable byte-for-byte
    * given the same inputs (compile, test, schema validation, sandbox exit code).
@@ -134,7 +103,7 @@ export interface VerifiableRewardExtractionOptions {
   /**
    * Map layer name → reward source. Defaults to a sensible string-match.
    */
-  sourceFor?: (layerName: string) => VerifiableRewardSource
+  sourceFor?: (layerName: string) => VerificationStrategySource
   /**
    * Whether to fall back to a probabilistic (judge) reward when no
    * deterministic layer produced a numeric score. Default `true`. Set to
@@ -183,7 +152,7 @@ const DEFAULT_DETERMINISTIC_LAYERS = new Set([
   'replication',
 ])
 
-const DEFAULT_SOURCE_FOR = (name: string): VerifiableRewardSource => {
+const DEFAULT_SOURCE_FOR = (name: string): VerificationStrategySource => {
   const lower = name.toLowerCase()
   if (lower.includes('test')) return 'test'
   if (

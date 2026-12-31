@@ -11,6 +11,7 @@ import {
   assertGepaCandidatePopulationSummary,
   type GepaCandidatePopulationSummary,
 } from './gepa-candidate-population'
+import type { GepaSelectionEvidence } from './gepa-selection-evidence'
 import { captureJudge } from './judge-snapshot'
 import {
   assertComparisonCost,
@@ -81,20 +82,46 @@ export interface OptimizationMethodProvenance {
   resumed: boolean
   /** Whether the run seed reached every external engine configuration. */
   seedApplied?: boolean
-  /** Evaluations the local callback metered — the trusted count. */
-  evaluationCount: number
   /**
-   * Evaluation total the external optimizer reported from its own counters.
-   * A difference from `evaluationCount` means upstream skipped, cached, or
-   * double-counted work; inspect before trusting upstream-derived budgets.
+   * Evaluations charged to the limit, by the local callback — the trusted
+   * count. A repeated candidate and case is answered for free and not counted.
    */
+  evaluationCount: number
+  /** Requests this attempt answered for free from an earlier evaluation. */
+  reusedEvaluationCount?: number
+  /** Evaluation total the external optimizer reported from its own counters for this attempt. */
   upstreamReportedEvaluations?: number
+  /** Present when the optimizer's own total differs from what this attempt was charged. */
+  evaluationCountGap?: {
+    /** `upstreamReportedEvaluations` minus the evaluations charged to this attempt. */
+    evaluations: number
+    /** True only when free repeats account for the whole difference. */
+    explained: boolean
+    reason: string
+  }
+  /**
+   * Plain sentences about what makes this result worth less than it looks: a
+   * stage that could not start a round, evaluations left unspent, model calls
+   * without a usable reply, proposals that were never scored, a lead that may
+   * be luck. Empty lists are omitted.
+   */
+  warnings?: string[]
+  /**
+   * Set when an outage of the optimizer model ended the search. `winnerSurface` is the best so far,
+   * and the same call goes on. With `finalEvidence`, `compareOptimizationMethods` refuses it.
+   */
+  unfinished?: { failedModelCalls: number }
   artifactDir: string
   tokenUsage?: OptimizationTokenUsage
   /** Candidates submitted to the callback, per-case scores, and refusals. */
   observations?: ExternalOptimizerObservationSummary
   /** Exact accepted GEPA candidates, parent indices, and selection scores. */
   gepaCandidatePopulation?: GepaCandidatePopulationSummary
+  /**
+   * Whether GEPA's selected candidate beats the baseline and runner-up by more than chance. When
+   * it is `behind` the baseline, `winnerSurface` is the baseline.
+   */
+  gepaSelectionEvidence?: GepaSelectionEvidence
   /** Opaque Runtime execution evidence for every invoked optimizer-model call. */
   modelExecutions?: ExternalOptimizerExecutionSummary
   /**
@@ -273,6 +300,20 @@ export async function executeOptimizationMethod<S extends Scenario, A>(
   return { selected, cost: costScope.reconcile(selected.cost), history }
 }
 
+/** Runs that an outage ended before they were finished, those of composed stages included. */
+export function unfinishedOptimizationRuns(
+  name: string,
+  result: Pick<OptimizationMethodResult, 'provenance' | 'composition'>,
+): string[] {
+  const calls = result.provenance?.unfinished?.failedModelCalls
+  return [
+    ...(calls === undefined ? [] : [`'${name}' (${calls} failed model calls)`]),
+    ...(result.composition?.stages ?? []).flatMap((stage) =>
+      unfinishedOptimizationRuns(stage.name, stage.result),
+    ),
+  ]
+}
+
 function admitHistory(
   name: string,
   result: OptimizationMethodResult,
@@ -442,6 +483,23 @@ function assertOptimizationProvenance(
   }
   if (!Number.isSafeInteger(value.evaluationCount) || value.evaluationCount < 0) {
     fail('evaluationCount')
+  }
+  if (
+    value.reusedEvaluationCount !== undefined &&
+    (!Number.isSafeInteger(value.reusedEvaluationCount) || value.reusedEvaluationCount < 0)
+  ) {
+    fail('reusedEvaluationCount')
+  }
+  if (
+    value.warnings !== undefined &&
+    (!Array.isArray(value.warnings) ||
+      value.warnings.some((warning) => typeof warning !== 'string' || !warning.trim()))
+  ) {
+    fail('warnings')
+  }
+  const failedModelCalls = value.unfinished?.failedModelCalls
+  if (value.unfinished && !(Number.isSafeInteger(failedModelCalls) && failedModelCalls! > 0)) {
+    fail('unfinished')
   }
   if (typeof value.artifactDir !== 'string' || !value.artifactDir.trim()) fail('artifactDir')
   if (value.tokenUsage !== undefined) {

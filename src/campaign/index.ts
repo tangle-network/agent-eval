@@ -312,6 +312,11 @@ export {
   importExternalEvaluations,
   importGepaPopulation,
 } from './gepa-search-import'
+export type {
+  GepaSelectionComparison,
+  GepaSelectionEvidence,
+  GepaSelectionVerdict,
+} from './gepa-selection-evidence'
 // ── Grounded reflection + run hygiene (lifted from agent-lab R357/R358) ──
 export type {
   RolloutArgumentDiff,
@@ -681,7 +686,6 @@ export type {
   SearchClaimGradingStratum,
   SearchClaimJudgeError,
   SearchClaimOutcome,
-  SearchClaimPlantRate,
 } from './search-ledger-types'
 // ── Search plan: cost and resolution before the first cell, against the ledger at close ──
 export {
@@ -819,7 +823,6 @@ export type {
   CampaignProblemReportCounts,
   CampaignResult,
   CampaignScenarioIdentity,
-  CampaignTokenUsage,
   CampaignTraceWriter,
   CheckpointNote,
   CheckpointSpend,

@@ -1165,7 +1165,7 @@ describe('cells are scored as assigned', () => {
     ]
     const report = comparePairedArms(JSON.parse(JSON.stringify(observations)), {
       baselineArm: 'lone',
-      treatmentArm: 'team',
+      candidateArm: 'team',
       assignments,
       metricNames: ['score'],
       bootstrap: { seed: 7, resamples: 50 },

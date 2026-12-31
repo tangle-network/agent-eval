@@ -4,7 +4,6 @@ import {
   type PairedArmRow,
   pairArms,
   pairCandidateRunRecords,
-  pairRunRecords,
 } from './paired-arms'
 import type { RunRecord } from './run-record'
 import { mcnemar } from './statistics'
@@ -27,7 +26,7 @@ describe('pairArms — matched-pair construction', () => {
 
   it('matches rows across arms by pairKey', () => {
     const rows = [row('t1', 'off', false), row('t1', 'on', true), row('t2', 'off', true)]
-    const r = pairArms(rows, { baselineArm: 'off', treatmentArm: 'on' })
+    const r = pairArms(rows, { baselineArm: 'off', candidateArm: 'on' })
     expect(r.pairs).toHaveLength(1)
     expect(r.pairs[0]!.pairKey).toBe('t1')
     expect(r.pairs[0]!.baseline.arm).toBe('off')
@@ -46,7 +45,7 @@ describe('pairArms — matched-pair construction', () => {
       row('t2', 'off', false),
       row('t2', 'on', true),
     ]
-    const forward = pairArms(rows, { baselineArm: 'off', treatmentArm: 'on' })
+    const forward = pairArms(rows, { baselineArm: 'off', candidateArm: 'on' })
     const reversed = pairArms([...rows].reverse(), { baselineArm: 'off', candidateArm: 'on' })
     expect(reversed).toEqual(forward)
   })
@@ -60,7 +59,7 @@ describe('pairArms — matched-pair construction', () => {
       row('t1', 'on', false, { score: 0.1 }, 'r1'),
       row('t1', 'on', true, { score: 0.8 }, 'r2'),
     ]
-    const r = pairArms(rows, { baselineArm: 'off', treatmentArm: 'on' })
+    const r = pairArms(rows, { baselineArm: 'off', candidateArm: 'on' })
     expect(r.pairs).toHaveLength(2)
     expect(r.pairs.map((p) => p.repIndex)).toEqual([0, 1])
     expect(r.pairs[0]!.baseline.repKey).toBe('r1')
@@ -82,7 +81,7 @@ describe('pairArms — matched-pair construction', () => {
       row('t1', 'on', true, undefined, 'r1'),
       row('t2', 'on', true), // pairKey only in treatment
     ]
-    const r = pairArms(rows, { baselineArm: 'off', treatmentArm: 'on' })
+    const r = pairArms(rows, { baselineArm: 'off', candidateArm: 'on' })
     expect(r.pairs).toHaveLength(1)
     expect(r.pairs[0]!.baseline.repKey).toBe('r1')
     expect(r.unpairedBaseline.map((x) => x.repKey)).toEqual(['r2', 'r3'])
@@ -96,7 +95,7 @@ describe('pairArms — matched-pair construction', () => {
       row('t1', 'off', false, undefined, 'seed-1'),
       row('t1', 'on', true, undefined, 'seed-2'),
     ]
-    const result = pairArms(rows, { baselineArm: 'off', treatmentArm: 'on' })
+    const result = pairArms(rows, { baselineArm: 'off', candidateArm: 'on' })
 
     expect(result.pairs).toHaveLength(0)
     expect(result.unpairedBaseline.map((item) => item.repKey)).toEqual(['seed-1'])
@@ -109,7 +108,7 @@ describe('pairArms — matched-pair construction', () => {
       row('t1', 'off', true),
       row('t1', 'on', true, undefined, 'r1'),
     ]
-    expect(() => pairArms(rows, { baselineArm: 'off', treatmentArm: 'on' })).toThrow(
+    expect(() => pairArms(rows, { baselineArm: 'off', candidateArm: 'on' })).toThrow(
       /pairKey 't1' has multiple reps.*missing repKey/,
     )
   })
@@ -120,21 +119,21 @@ describe('pairArms — matched-pair construction', () => {
       row('t1', 'off', true, undefined, 'r1'),
       row('t1', 'on', true, undefined, 'r1'),
     ]
-    expect(() => pairArms(rows, { baselineArm: 'off', treatmentArm: 'on' })).toThrow(
+    expect(() => pairArms(rows, { baselineArm: 'off', candidateArm: 'on' })).toThrow(
       /duplicate repKey 'r1' for pairKey 't1' in arm 'off'/,
     )
   })
 
   it('throws on an unknown arm (fail-loud, never "everything unpaired")', () => {
     const rows = [row('t1', 'off', false), row('t1', 'on', true)]
-    expect(() => pairArms(rows, { baselineArm: 'off', treatmentArm: 'onn' })).toThrow(
+    expect(() => pairArms(rows, { baselineArm: 'off', candidateArm: 'onn' })).toThrow(
       /no rows for arm 'onn'.*arms present: off, on/,
     )
   })
 
   it('throws when baseline and treatment name the same arm', () => {
     const rows = [row('t1', 'off', false)]
-    expect(() => pairArms(rows, { baselineArm: 'off', treatmentArm: 'off' })).toThrow(
+    expect(() => pairArms(rows, { baselineArm: 'off', candidateArm: 'off' })).toThrow(
       /cannot be compared to itself/,
     )
   })
@@ -165,7 +164,7 @@ describe('comparePairedArms — composed paired estimators', () => {
       row('t6', 'off', false),
       row('t6', 'on', false),
     ]
-    const r = comparePairedArms(rows, { baselineArm: 'off', treatmentArm: 'on' })
+    const r = comparePairedArms(rows, { baselineArm: 'off', candidateArm: 'on' })
     expect(r.nPairs).toBe(6)
     expect(r.correctness).not.toBeNull()
     expect(r.correctness!.b10).toBe(3)
@@ -179,7 +178,7 @@ describe('comparePairedArms — composed paired estimators', () => {
       row('t1', 'off', undefined, { score: 0.2 }),
       row('t1', 'on', undefined, { score: 0.8 }),
     ]
-    const r = comparePairedArms(rows, { baselineArm: 'off', treatmentArm: 'on' })
+    const r = comparePairedArms(rows, { baselineArm: 'off', candidateArm: 'on' })
     expect(r.correctness).toBeNull()
     expect(r.nPairs).toBe(1)
   })
@@ -193,7 +192,7 @@ describe('comparePairedArms — composed paired estimators', () => {
     ]
     const r = comparePairedArms(rows, {
       baselineArm: 'off',
-      treatmentArm: 'on',
+      candidateArm: 'on',
       bootstrap: { seed: 1337 },
     })
     expect(r.metricDeltas.map((m) => m.name)).toEqual(['cost', 'score'])
@@ -214,7 +213,7 @@ describe('comparePairedArms — composed paired estimators', () => {
     const rows = [row('t1', 'off', false, { score: 0.2 }), row('t1', 'on', true, { score: 0.8 })]
     const r = comparePairedArms(rows, {
       baselineArm: 'off',
-      treatmentArm: 'on',
+      candidateArm: 'on',
       metricNames: ['latency'],
       bootstrap: { seed: 1337 },
     })
@@ -238,7 +237,7 @@ describe('comparePairedArms — composed paired estimators', () => {
       row('t3', 'on', true, undefined, 'r1'),
       row('t3', 'on', true, undefined, 'r2'),
     ]
-    const r = comparePairedArms(rows, { baselineArm: 'off', treatmentArm: 'on' })
+    const r = comparePairedArms(rows, { baselineArm: 'off', candidateArm: 'on' })
     expect(r.nPairs).toBe(1)
     expect(r.nUnpairedBaseline).toBe(1)
     expect(r.nUnpairedTreatment).toBe(2)
@@ -258,7 +257,7 @@ describe('comparePairedArms — composed paired estimators', () => {
       rows.push(row(`t${i}`, 'off', !r1Pass, undefined, 'r2'))
       rows.push(row(`t${i}`, 'on', r1Pass, undefined, 'r1'))
     }
-    const r = comparePairedArms(rows, { baselineArm: 'off', treatmentArm: 'on' })
+    const r = comparePairedArms(rows, { baselineArm: 'off', candidateArm: 'on' })
     expect(r.nPairs).toBe(20)
     expect(r.nUnpairedBaseline).toBe(20) // every r2 rep accounted, none truncated
     expect(r.nUnpairedTreatment).toBe(0)
@@ -276,7 +275,7 @@ describe('comparePairedArms — composed paired estimators', () => {
       rows.push(row(`t${i}`, 'off', false))
       rows.push(row(`t${i}`, 'on', i % 2 === 0))
     }
-    expect(() => comparePairedArms(rows, { baselineArm: 'off', treatmentArm: 'on' })).toThrow(
+    expect(() => comparePairedArms(rows, { baselineArm: 'off', candidateArm: 'on' })).toThrow(
       /multiple reps.*missing repKey/,
     )
   })
@@ -286,7 +285,7 @@ describe('comparePairedArms — composed paired estimators', () => {
       row('t1', 'off', false, { score: Number.NaN }),
       row('t1', 'on', true, { score: 0.8 }),
     ]
-    expect(() => comparePairedArms(rows, { baselineArm: 'off', treatmentArm: 'on' })).toThrow(
+    expect(() => comparePairedArms(rows, { baselineArm: 'off', candidateArm: 'on' })).toThrow(
       /non-finite value for metric 'score'/,
     )
   })
@@ -300,12 +299,12 @@ describe('comparePairedArms — composed paired estimators', () => {
       row('t3', 'off', true, { score: 0.9 }),
       row('t3', 'on', true, { score: 0.8 }),
     ]
-    const opts = { baselineArm: 'off', treatmentArm: 'on', bootstrap: { seed: 42 } }
+    const opts = { baselineArm: 'off', candidateArm: 'on', bootstrap: { seed: 42 } }
     expect(comparePairedArms(rows, opts)).toEqual(comparePairedArms(rows, opts))
   })
 })
 
-describe('pairRunRecords', () => {
+describe('pairCandidateRunRecords', () => {
   function record(runId: string, candidateId: string, scenarioId: string, seed: number): RunRecord {
     return {
       runId,
@@ -339,35 +338,31 @@ describe('pairRunRecords', () => {
       record('t-b-1', 'candidate', 'b', 1),
     ]
 
-    const forward = pairRunRecords(baseline, treatment)
-    const reversed = pairRunRecords([...baseline].reverse(), [...treatment].reverse())
+    const forward = pairCandidateRunRecords(baseline, treatment)
+    const reversed = pairCandidateRunRecords([...baseline].reverse(), [...treatment].reverse())
 
-    expect(forward.pairs.map((pair) => [pair.baseline.runId, pair.treatment.runId])).toEqual([
+    expect(forward.pairs.map((pair) => [pair.baseline.runId, pair.candidate.runId])).toEqual([
       ['b-a-1', 't-a-1'],
       ['b-a-2', 't-a-2'],
       ['b-b-1', 't-b-1'],
     ])
     expect(reversed).toEqual(forward)
-    const current = pairCandidateRunRecords(baseline, treatment)
-    expect(current.pairs.map((pair) => pair.candidate)).toEqual(
-      forward.pairs.map((pair) => pair.treatment),
-    )
   })
 
   it('does not pair different scenarios that share a seed', () => {
-    const result = pairRunRecords(
+    const result = pairCandidateRunRecords(
       [record('baseline-a', 'baseline', 'a', 7)],
       [record('candidate-b', 'candidate', 'b', 7)],
     )
 
     expect(result.pairs).toHaveLength(0)
     expect(result.unpairedBaseline).toHaveLength(1)
-    expect(result.unpairedTreatment).toHaveLength(1)
+    expect(result.unpairedCandidate).toHaveLength(1)
   })
 
   it('rejects missing scenario identity', () => {
     expect(() =>
-      pairRunRecords(
+      pairCandidateRunRecords(
         [record('baseline', 'baseline', '', 1)],
         [record('candidate', 'candidate', 'a', 1)],
       ),
@@ -376,7 +371,7 @@ describe('pairRunRecords', () => {
 
   it('rejects duplicate identities within an arm', () => {
     expect(() =>
-      pairRunRecords(
+      pairCandidateRunRecords(
         [
           record('baseline-1', 'baseline', 'a', 1),
           record('baseline-duplicate', 'baseline', 'a', 1),
@@ -388,7 +383,7 @@ describe('pairRunRecords', () => {
 
   it('rejects duplicate identities even when the other arm is empty', () => {
     expect(() =>
-      pairRunRecords(
+      pairCandidateRunRecords(
         [
           record('baseline-1', 'baseline', 'a', 1),
           record('baseline-duplicate', 'baseline', 'a', 1),

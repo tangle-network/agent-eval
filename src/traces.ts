@@ -17,7 +17,6 @@ export type {
   CaptureWrite,
   EventFilter,
   EventKind,
-  ExtractedUsage,
   ExtractUsageFromSseOptions,
   FailureClass,
   FileSystemRawProviderSinkOptions,

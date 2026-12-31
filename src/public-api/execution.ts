@@ -21,17 +21,6 @@ export type {
 } from '../control-runtime/contract'
 export type { DiscoveredPersona, DiscoverPersonasOptions } from '../discover-personas'
 export type {
-  CampaignFactoryParams,
-  CampaignIntegrityPolicy,
-  CampaignRunContext,
-  CampaignRunOutcome,
-  CampaignScenario,
-  CampaignVariant,
-  EvalCampaignOptions,
-  EvalCampaignResult,
-  FailedRun,
-} from '../eval-campaign'
-export type {
   ExperimentRep,
   ExperimentStats,
   ImprovementThresholds,
@@ -70,6 +59,7 @@ export type {
 export type {
   InterimReleaseConfidence,
   InterimReleaseConfidenceInput,
+  PairedDeltaSeries,
   PairedEvalueOptions,
   PairedEvalueSequence,
   PairedEvalueStep,

@@ -123,12 +123,14 @@ export function readExternalOptimizerObservationArtifact(input: {
 
     if (observation.kind === 'evaluation') {
       evaluations += 1
-      if (evaluationNumbers.has(observation.evaluationNumber)) {
-        throw new Error(
-          `external optimizer observation artifact repeats evaluation number ${observation.evaluationNumber}`,
-        )
+      if (observation.evaluationNumber !== undefined) {
+        if (evaluationNumbers.has(observation.evaluationNumber)) {
+          throw new Error(
+            `external optimizer observation artifact repeats evaluation number ${observation.evaluationNumber}`,
+          )
+        }
+        evaluationNumbers.add(observation.evaluationNumber)
       }
-      evaluationNumbers.add(observation.evaluationNumber)
       assertObservedCandidate(observation, proposed)
       assertJsonValue(observation.response, 'external optimizer evaluation response')
       if (
@@ -262,6 +264,15 @@ export function openExternalOptimizerObservationLog(input: {
   }
 }
 
+/** The observations of a log whose writer may have been killed: only whole lines are read. */
+export function parseWholeObservationLines(
+  text: string,
+  path: string,
+): ExternalOptimizerEvaluationObservation[] {
+  const whole = text.slice(0, text.lastIndexOf('\n') + 1)
+  return whole === '' ? [] : parseObservationLines(whole, path)
+}
+
 function assertObservationSummary(summary: ExternalOptimizerObservationSummary): void {
   if (summary.scope !== 'callback-submitted-candidates') {
     throw new Error('external optimizer observation summary has an invalid scope')
@@ -329,19 +340,12 @@ function assertObservationShape(
     return
   }
   if (observation.kind === 'evaluation') {
-    const required = [
-      'candidate',
-      'candidateHash',
-      'evaluationNumber',
-      'exampleId',
-      'kind',
-      'response',
-      'sequence',
-    ]
-    // A log written before the callback recorded measurements has none.
+    const required = ['candidate', 'candidateHash', 'exampleId', 'kind', 'response', 'sequence']
+    // A reused answer was charged no evaluation number, and a log written
+    // before the callback recorded measurements has none.
     assertExactKeys(
       observation,
-      'measurement' in observation ? [...required, 'measurement'] : required,
+      [...required, ...['evaluationNumber', 'measurement'].filter((field) => field in observation)],
       line,
     )
     if ('measurement' in observation) assertMeasurement(observation.measurement, line)
@@ -352,8 +356,9 @@ function assertObservationShape(
       )
     }
     if (
-      !Number.isSafeInteger(observation.evaluationNumber) ||
-      Number(observation.evaluationNumber) <= 0
+      'evaluationNumber' in observation &&
+      (!Number.isSafeInteger(observation.evaluationNumber) ||
+        Number(observation.evaluationNumber) <= 0)
     ) {
       throw new Error(
         `external optimizer observation artifact line ${line} has an invalid evaluationNumber`,

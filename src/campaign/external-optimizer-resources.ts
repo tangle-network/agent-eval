@@ -25,6 +25,15 @@ export async function runWithCleanup<T>(args: {
   return operation.value
 }
 
+/** The optimizer process stops with its caller, or at the first broken model reply. */
+export function optimizerProcessSignal(
+  signal: AbortSignal | undefined,
+  modelProxy: ExternalOptimizerModelProxy | undefined,
+): { signal?: AbortSignal } {
+  const signals = [signal, modelProxy?.contractFault].filter((entry) => entry !== undefined)
+  return signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }
+}
+
 export async function closeExternalOptimizerResources(args: {
   label: string
   callback: ExternalOptimizerCallback

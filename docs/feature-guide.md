@@ -9,7 +9,7 @@ the contracts.
 | Problem | Use | Why |
 | --- | --- | --- |
 | “Did this single answer/draft pass?” | Judge or rubric | Fast quality signal for one artifact. |
-| “Does generated code work?” | `BuilderSession`, `MultiLayerVerifier` | Build, test, and runtime checks catch failures judges miss. |
+| “Does generated code work?” | `BuilderSession`, `StageVerifier` | Build, test, and runtime checks catch failures judges miss. |
 | “Should the agent keep trying?” | `runAgentControlLoop` | Budgeted `observe -> validate -> decide -> act` runtime; see [control runtime](./control-runtime.md). |
 | “The agent should propose, verify, review, and revise.” | `runProposeReview` | Iterative propose/verify/review loop. |
 | “Human feedback should become reusable eval data.” | `FeedbackTrajectory` | Captures approvals, rejections, edits, choices, metrics, and policy blocks; see [feedback trajectories](./feedback-trajectories.md). |

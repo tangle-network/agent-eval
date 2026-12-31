@@ -2,9 +2,7 @@
 // the driver-agent loop per cell, applies up to three configured judges,
 // persists per-cell artifacts, and aggregates by axis.
 //
-// Uses runAgentMatrix from @tangle-network/agent-eval/matrix under the
-// hood so cell scheduling + concurrency + cost ceiling are unified with
-// other matrix consumers.
+// `runAgentMatrix` schedules the cells and holds the cost ceiling.
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

@@ -12,7 +12,6 @@ export {
   type RealnessLabels,
   type RewardRow,
   type RftItem,
-  type SftExportOptions,
   type SftRow,
   toJsonl,
   toRewardRows,

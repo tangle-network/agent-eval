@@ -101,29 +101,6 @@ export interface CollectedArtifacts {
   toolCalls: string[]
 }
 
-// ── Product Client ──
-
-export interface RouteMap {
-  signup?: string
-  login?: string
-  workspaces?: string
-  threads?: string
-  chat?: string
-  tasks?: string
-  events?: string
-  approvals?: string
-  vault?: string
-  generations?: string
-  [key: string]: string | undefined
-}
-
-export interface ProductClientConfig {
-  baseUrl: string
-  routes: RouteMap
-  /** Per-request timeout in ms before the request is aborted. Default 30s. */
-  timeoutMs?: number
-}
-
 // ── ProductScenario Registry ──
 
 export interface ScenarioFile {

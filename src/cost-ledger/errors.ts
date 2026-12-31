@@ -62,7 +62,10 @@ export class CostReceiptCaptureError extends ValidationError {
   readonly receiptError: Error
 
   constructor(callId: string, cause: unknown, receiptError: unknown, receipt?: CostReceipt) {
-    super(`CostLedger: could not capture the provider receipt for call '${callId}'`, { cause })
+    super(
+      `CostLedger: could not capture the provider receipt for call '${callId}': ${toError(receiptError).message}`,
+      { cause },
+    )
     this.callId = callId
     this.receipt = receipt ? cloneReceipt(receipt) : undefined
     this.receiptError = toError(receiptError)
