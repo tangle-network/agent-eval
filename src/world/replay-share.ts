@@ -119,11 +119,15 @@ interface Copy<T> {
   misleads: boolean
 }
 
-/** Whether a number under `key` is private. A `token` may be a piece on a board. */
-const hidesNumbers = (key: string, kind: KeyKind) =>
-  kind === 'credential' ? !/token$/i.test(key) : kind !== undefined && kind !== 'raw-content'
+/** Whether a number under `key`, or below it, is private. A `token` may be a
+ *  piece on a board, and `email` a channel with what it cost and brought. */
+function hidesNumbers(key: string, kind: KeyKind, value: unknown): boolean {
+  if (kind === 'credential') return !/token$/i.test(key)
+  if (kind === 'email') return typeof value === 'number'
+  return kind !== undefined && kind !== 'raw-content'
+}
 
-/** Kinds that cover a whole group: a `street` below an address is private too. */
+/** Kinds whose texts are private below the key too, as a `street` in an address. */
 const GROUPS = new Set<KeyKind>(['credential', 'email', 'share-personal'])
 
 /**
@@ -161,7 +165,7 @@ function copyOf<T>(source: T, read: Reader, people: ReadonlySet<string>): Copy<T
         return [
           // `redact` numbers the keys it renames, so two of them stay two.
           shown === key ? key : shown.replace(/\d+$/, String(renamed)),
-          walk(item, inside ?? own, (inside && isHidden) || hidesNumbers(key, own)),
+          walk(item, inside ?? own, (inside && isHidden) || hidesNumbers(key, own, item)),
         ]
       }),
     )

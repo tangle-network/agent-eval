@@ -13,12 +13,15 @@ import { createChatClient } from '../src/analyst/chat-client'
 import {
   type ChatWorldTurnTranscript,
   chatWorldActor,
+  launchQuarterScenario,
   type PlayWorldOptions,
   playWorld,
   renderWorldReplay,
   verifyWorldReplay,
+  World,
   type WorldActor,
   type WorldDraw,
+  type WorldEndState,
   type WorldModel,
   type WorldReplay,
   type WorldReplayTurn,
@@ -406,6 +409,9 @@ describe('playWorld', () => {
     const cases: Array<[name: string, extra: object, gone: RegExp]> = [
       ['numbers of a login', { credentials: { user: 'ann', pin: 4321, phone } }, /4321|5550109999/],
       ['a phone under a token', { token: { phone } }, /5550109999/],
+      ['a text below an email key', { email: { home: 'ann at home' } }, /at home/],
+      ['a number as an email', { email: 4321 }, /4321/],
+      ['a phone below an email key', { email: { phone: [phone] } }, /5550109999/],
       ['a card in four fields', { a: '4111', b: '1111', c: '1111', d: '1111' }, /1111/],
     ]
     for (const [name, extra, gone] of cases) expect.soft(await told(extra), name).not.toMatch(gone)
@@ -442,6 +448,32 @@ describe('playWorld', () => {
     // A number in it could be counted or placed, so it costs the drawing.
     const numbered = { home: { ...extra.shipping_address.home, floor: 3 } }
     expect.soft(dataOf(await page(numbered)).frames, 'a floor').toEqual([null, null])
+  })
+
+  it('keeps the drawing of the launch quarter, where email is a channel full of numbers', async () => {
+    const quarter = new World(launchQuarterScenario, 1)
+    quarter.requestApproval('email', 60, 'launch')
+    quarter.advance(2)
+    for (const { id, startRate } of launchQuarterScenario.levers) quarter.setRate(id, startRate)
+    quarter.advance(12)
+    const model: WorldModel<WorldEndState, never, null> = {
+      id: 'launch-quarter',
+      version: '1',
+      assumptions: ['Synthetic: made for this test.'],
+      start: () => quarter.end(),
+      next: ({ day }) => (day > 14 ? null : { at: day, actors: [] }),
+      view: () => null,
+      step: (state) => ({ ...state, day: state.day + 1 }),
+      outcome: ({ value }) => ({ value }),
+      draw: ({ levers }) =>
+        Object.entries(levers)
+          .map(([id, { spent, landed }]) => `<rect width="${spent}"/><text>${id}: ${landed}</text>`)
+          .join(''),
+    }
+    const replay = await playWorld({ model, seed: 1, actors: {} })
+    const own = dataOf(await renderWorldReplay(model, replay, { private: true })).frames
+    expect(own[0]).toContain('<rect width="480"/><text>email: ')
+    expect(dataOf(await renderWorldReplay(model, replay)).frames).toEqual(own)
   })
 
   it('draws a redacted state truly or not at all', async () => {
