@@ -644,7 +644,7 @@ officialIt(
     })
     expect(outage!.winnerSurface).toBe('version 0')
     expect(outage!.searchHistory).toBeUndefined()
-    expect('failure' in run.first && run.first.failure).toMatch(/the final cases were not used/)
+    expect('best' in run.first && run.first.best.provenance!.unfinished).toBeDefined()
 
     expect(back!.provenance!.unfinished).toBeUndefined()
     expect(back!.winnerSurface).not.toBe('version 0')

@@ -107,7 +107,7 @@ export interface OptimizationMethodProvenance {
   warnings?: string[]
   /**
    * Set when an outage of the optimizer model ended the search. `winnerSurface` is the best so far,
-   * and the same call goes on. `compareOptimizationMethods` refuses such a result.
+   * and the same call goes on. With `finalEvidence`, `compareOptimizationMethods` refuses it.
    */
   unfinished?: { failedModelCalls: number }
   artifactDir: string

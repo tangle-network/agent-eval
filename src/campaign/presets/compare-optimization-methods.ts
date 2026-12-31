@@ -498,7 +498,8 @@ async function optimizeAllMethods<TScenario extends Scenario, TArtifact>(
     'optimization',
   )
   const unfinished = optimized.flatMap((result) => unfinishedOptimizationRuns(result.name, result))
-  if (unfinished.length > 0) {
+  // The final cases can be used once. Without that limit the other methods' paid results count.
+  if (opts.finalEvidence && unfinished.length > 0) {
     throw new Error(
       `compareOptimizationMethods: an outage of the optimizer model stopped ${unfinished.join(', ')}, so the final cases were not used. Make the same call again when the model answers: the search goes on from there`,
     )
