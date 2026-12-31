@@ -439,9 +439,9 @@ describe('playWorld', () => {
     const { frames, steps } = dataOf(await page(extra.shipping_address))
     const told = steps[1].lines[0].text
     expect.soft(told, 'an address in the log').not.toMatch(/Elm|Leeds/)
-    // One person keeps one pseudonym, in a list as alone.
-    const [first, second, alone] = told.match(/\[ID:\w+\]/g) ?? []
-    expect.soft([first === second, second === alone], 'pseudonyms').toEqual([false, true])
+    // One person keeps one pseudonym, in a list as alone. A record sorts its keys.
+    const [alone, other, same] = told.match(/\[ID:\w+\]/g) ?? []
+    expect.soft([other === alone, same === alone], 'pseudonyms').toEqual([false, true])
     expect.soft(told, 'an identifier in a list').not.toContain('u-77')
     const drawn = '<text>•• ••• ••••, •••••</text><text>•••• •••</text>'
     expect.soft(frames, 'an address drawn').toEqual([drawn, drawn])
