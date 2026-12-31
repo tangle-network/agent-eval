@@ -19,7 +19,7 @@ import {
   type ArmPopulationReading,
   prepareArmPopulations,
 } from './arm-populations'
-import { NO_RECEIPT } from './campaign/checkpoint-writer'
+import { NO_RECEIPT, OUTSIDE_LEDGER } from './campaign/checkpoint-writer'
 import {
   type RetainedAttempt,
   readAttempts,
@@ -1033,7 +1033,7 @@ function notShown(
       )
     }
   }
-  out.push(...restsOnMeters(analysis))
+  out.push(...restsOnMeters(analysis), ...paidElsewhere(analysis))
   const unscored = count(
     ({ attempt, points }) =>
       attempt?.unretained !== undefined || points.some(({ value }) => value === null),
@@ -1146,6 +1146,23 @@ function restsOnMeters({ arms, axis, paths }: Omit<AnytimeAnalysis, 'notShown'>)
     if (resting.length === 0) return []
     return [
       `Whether ${arm} had spent more than it says: ${resting.length} of ${own.length} runs place work by the meter ${[...meters].sort().join(' and ')}, which says that it reads the whole attempt. No receipt confirms a reading, and whatever it missed makes ${arm} look cheaper.`,
+    ]
+  })
+}
+
+/** A run that spent outside the ledger says something about the arm's other runs too. */
+function paidElsewhere({ arms, axis, paths }: Omit<AnytimeAnalysis, 'notShown'>): string[] {
+  if (axis === 'elapsedMs') return []
+  return arms.flatMap(({ arm }) => {
+    const own = paths.filter((path) => path.arm === arm)
+    const outside = own.filter(({ attempt, earlier }) =>
+      [...earlier, ...(attempt ? [attempt] : [])].some(({ checkpoints }) =>
+        checkpoints.some(({ spend }) => spend.unknown?.includes(OUTSIDE_LEDGER)),
+      ),
+    )
+    if (outside.length === 0) return []
+    return [
+      `That the ledger holds all ${arm} spent: on ${outside.length} of ${own.length} runs its own meter read more than its receipts. The spend of those runs is unknown, and any other run of it may have cost more than shown.`,
     ]
   })
 }

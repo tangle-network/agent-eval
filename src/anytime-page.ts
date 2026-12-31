@@ -32,27 +32,57 @@ import { redactForPage, shareAllowed } from './trace/redact'
  * The analysis without credentials, personal data, local paths and this machine's names, or a
  * refusal when something that must not leave survives. What a page or an export shows by default.
  * `redactForPage` decides what goes. It reads fields by name, so work stays structured until it is
- * drawn.
+ * drawn, and a judge or a dimension is a name, whatever it is called.
  */
 export function shareableAnytime(analysis: AnytimeAnalysis): AnytimeAnalysis {
   const inRun = (attempt: RetainedAttempt): RetainedAttempt => ({
     ...attempt,
     dir: attempt.dir.slice(Math.max(0, attempt.dir.lastIndexOf(attempt.cellId))),
   })
+  const { arms, distinctSubmitted, judges, paths, populations } = analysis
+  const scores = paths.flatMap(({ points }) => points.map((point) => point.scores))
   const { value, verdict } = redactForPage(
     {
       ...analysis,
-      paths: analysis.paths.map((path) => ({
+      paths: paths.map((path) => ({
         ...path,
         attempt: path.attempt && inRun(path.attempt),
         earlier: path.earlier.map(inRun),
       })),
     },
-    { directories: analysis.paths.flatMap(({ attempt }) => attempt?.dir ?? []) },
+    {
+      directories: paths.flatMap(({ attempt }) => attempt?.dir ?? []),
+      keep: [
+        ...new Set([
+          ...arms.map(({ arm }) => arm),
+          ...Object.keys(judges),
+          ...paths.flatMap(({ taskId, unit }) => [taskId, unit]),
+        ]),
+      ],
+      named: [
+        judges,
+        distinctSubmitted,
+        ...populations.map(({ formationRate }) => formationRate.byInvariant),
+        ...paths.flatMap(({ formation }) => formation.invariants ?? []),
+        ...scores,
+        ...scores.flatMap((byJudge) =>
+          Object.values(byJudge).flatMap(({ dimensions, distribution }) =>
+            distribution ? [dimensions, distribution] : [dimensions],
+          ),
+        ),
+      ],
+    },
   )
   if (!shareAllowed(verdict)) {
     throw new ValidationError(
       `this run cannot be shared: ${verdict.status}. Ask for a private page to read it yourself`,
+    )
+  }
+  const names = (a: AnytimeAnalysis) =>
+    new Set(a.arms.map(({ arm }) => arm)).size + new Set(a.paths.map(({ taskId }) => taskId)).size
+  if (names(value) !== names(analysis)) {
+    throw new ValidationError(
+      'this run cannot be shared: two arms or two tasks have the same name once private data is removed. Ask for a private page to read it yourself',
     )
   }
   return value

@@ -136,6 +136,9 @@ export interface CheckpointSpend {
   meter?: string
   /** The executor said that its meter reads every member and call of the attempt. */
   covers?: 'attempt'
+  /** What a meter read when it could not give the spend. The attempt used that much or more, so
+   *  receipts that total less do not hold all of it. */
+  atLeast?: { meter: string; tokens?: number; usd?: number }
   /** Why a value is null. */
   unknown?: string
 }

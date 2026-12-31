@@ -74,6 +74,19 @@ export function meterShortfall(
   return undefined
 }
 
+/** An unknown spend that keeps what the meter read, for the receipts to be held against. */
+export function unusedMeter(
+  unknown: string,
+  { source, tokens, usd }: NonNullable<CheckpointNote['meter']>,
+): CheckpointSpend {
+  const read = {
+    meter: source,
+    ...(tokens === undefined ? {} : { tokens }),
+    ...(usd === undefined ? {} : { usd }),
+  }
+  return { ...unknownSpend(unknown), atLeast: read }
+}
+
 /**
  * What the dispatch has paid for under `tags`, on every channel. Settled receipts answer when at
  * least one exists, none is pending, every one reports its usage and no meter read more than they
@@ -96,7 +109,7 @@ export function attemptSpend(
     const usd = summary.costProvenance.usd
     const tokens = usage.totalTokens
     const excess = meter && meterExcess(meter, { tokens, usd })
-    if (excess) return unknownSpend(excess)
+    if (meter && excess) return unusedMeter(excess, meter)
     return {
       tokens,
       usd,
@@ -119,7 +132,7 @@ export function attemptSpend(
       summary.outputTokens,
     usd: summary.totalCostUsd,
   })
-  if (shortfall) return unknownSpend(shortfall)
+  if (shortfall) return unusedMeter(shortfall, meter)
   const absent = (['tokens', 'usd'] as const).filter((axis) => meter[axis] === undefined)
   return {
     tokens: meter.tokens ?? null,

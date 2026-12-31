@@ -384,6 +384,56 @@ it('takes a meter for the whole attempt only when it says so, however few calls 
   }
 })
 
+it('places no work by receipts that hold less than the arm itself read', async () => {
+  const started = new Set<string>()
+  // A subscription does the work and only its critic is paid through the ledger.
+  const subscribed =
+    (name: string, meter: { tokens: number; source: string; covers?: 'attempt' }): Runs =>
+    async (task, ctx) => {
+      if (meter.covers) await pay(ctx, 100)
+      await ctx.checkpoint!(work(0.75, `${name} draft on ${task.id}`), { meter })
+      if (!meter.covers) await pay(ctx, 100)
+      return work(0.75, `${name} on ${task.id}`)
+    }
+  const run = await against(
+    {
+      whole: subscribed('whole', { tokens: 9_000, source: 'session', covers: 'attempt' }),
+      unsaid: subscribed('unsaid', { tokens: 9_000, source: 'session' }),
+      // Read its session only in the attempt that failed.
+      again: async (task, ctx) => {
+        await pay(ctx, 100)
+        if (started.has(task.id)) return work(0.75, `again on ${task.id}`)
+        started.add(task.id)
+        await ctx.checkpoint!(work(0.75, `again draft on ${task.id}`), metered(9_000))
+        throw new Error('synthetic: the session was closed')
+      },
+      // Its first attempt paid nothing here, and neither did most of the work of its second.
+      late: async (task, ctx) => {
+        const first = !started.has(`late ${task.id}`)
+        started.add(`late ${task.id}`)
+        if (first) throw new Error('synthetic: the session did not open')
+        await ctx.checkpoint!(work(0.75, `late draft on ${task.id}`), {
+          meter: { tokens: 9_000, source: 'session' },
+        })
+        await pay(ctx, 100)
+        return work(0.75, `late on ${task.id}`)
+      },
+    },
+    { retryFailures: true },
+  )
+  const analysis = analyzeAnytime(run)
+  for (const arm of ['whole', 'unsaid', 'again', 'late']) {
+    expect.soft(verdictOf(analysis, arm).verdict, arm).toBe('not-shown')
+    expect.soft(verdictOf(analysis, arm).why).toContain(`${arm}: 24 spend unknown`)
+    expect.soft(analysis.notShown.join(' ')).toContain(`That the ledger holds all ${arm} spent`)
+  }
+  const late = analysis.paths.filter(({ arm }) => arm === 'late')
+  expect.soft(late.every(({ before }) => before.tokens === null)).toBe(true)
+  // No meter gives a time, so the same runs keep theirs.
+  const timed = analyzeAnytime({ ...run, axis: 'elapsedMs' })
+  expect(timed.paths.every(({ points }) => points.every(({ at }) => at !== null))).toBe(true)
+})
+
 it('charges nothing for an attempt that provably paid nothing', async () => {
   const started = new Set<string>()
   const stumble = (name: string, task: Scenario) => {
@@ -768,6 +818,40 @@ it('opens the exact versions of a killed run from the command line', async () =>
   expect(exported.paths.map(({ attempt }) => attempt!.ended)).toEqual(['unsettled', 'unsettled'])
 })
 
+it('shows arms, judges and dimensions by the names their owner gave them', async () => {
+  // Every name here is also the name of a field that holds something private.
+  const fields = ['mobile', 'ip', 'secret', 'user_id']
+  const named: JudgeConfig<Work, Scenario> = {
+    ...noisy,
+    name: 'secret',
+    dimensions: fields.map((key) => ({ key, description: 'synthetic' })),
+    score: ({ artifact }) => ({
+      dimensions: Object.fromEntries(fields.map((key) => [key, artifact.quality])),
+      composite: artifact.quality,
+      notes: 'planted quality',
+    }),
+  }
+  const analysis = analyzeAnytime(
+    await against(
+      {
+        email: async (task, ctx) => {
+          await pay(ctx, 900)
+          return work(0.625, `email on ${task.id}`)
+        },
+      },
+      { judges: [named] },
+    ),
+  )
+  const shared = shareableAnytime(analysis)
+  expect.soft(shared.judges).toEqual(analysis.judges)
+  expect.soft(shared.distinctSubmitted).toEqual(analysis.distinctSubmitted)
+  expect
+    .soft(shared.paths.map(({ points }) => points.map(({ scores }) => scores)))
+    .toEqual(analysis.paths.map(({ points }) => points.map(({ scores }) => scores)))
+  const page = renderAnytimePage(analysis)
+  for (const name of [...fields, 'email']) expect.soft(page).toContain(name)
+})
+
 it('removes credentials, personal data and local paths unless the page is private', async () => {
   const runDir = directory()
   const secret = 'sk-ant-api03-synthetic0000000000000000'
@@ -841,7 +925,9 @@ it('removes credentials, personal data and local paths unless the page is privat
           )
           await ctx.checkpoint!('It said:\n```json\n{\n  "ip_address": "203.0.113.13"\n}\n```')
           await ctx.checkpoint!('got {"user": {"ip_address": "203.0.113.14"}} back')
-          await ctx.checkpoint!('built by synthetic-owner on synthetic-box.example (synthetic-box)')
+          await ctx.checkpoint!(
+            'user synthetic-owner on synthetic-box.example (synthetic-box), in synthetic-owner/app',
+          )
           throw new Error(`could not read ${homedir()}/notes.txt or '/mnt/customer y/notes.txt'`)
         },
       },

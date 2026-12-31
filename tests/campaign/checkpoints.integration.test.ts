@@ -135,6 +135,7 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
     runDir,
     scenarios: [
       { id: 'metered', kind: 'synthetic' },
+      { id: 'exceeds', kind: 'synthetic' },
       { id: 'hangs', kind: 'synthetic' },
     ],
     dispatchTimeoutMs: 1_500,
@@ -147,16 +148,21 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
         late = checkpoint('after the deadline').catch((error: Error) => error.message)
         throw ctx.signal.reason
       }
+      if (scenario.id === 'exceeds') {
+        // A subscription does the work; only its critic is paid through the ledger.
+        await paid(ctx, { inputTokens: 100, outputTokens: 0, usd: 0.1 })
+        await checkpoint('before anyone looked')
+        await checkpoint('the subscription read', { meter: { tokens: 9_000, source: 'session' } })
+        return 'done'
+      }
       await checkpoint('nothing paid yet')
       const usage = { inputTokens: 10, outputTokens: 5, cachedTokens: 3, usd: 0.2 }
       await paid(ctx, usage, async () => {
         await checkpoint('call open')
         await checkpoint('call open, one session', { meter: { tokens: 9, source: 'session' } })
         await checkpoint('call open, metered', meter(9))
-        await checkpoint('call open, meter counts something else', meter(5_000))
       })
       await checkpoint('call settled', meter(1))
-      await checkpoint('call settled, more was paid elsewhere', meter(500_000))
       await expect(checkpoint(new Uint8Array([1]))).rejects.toThrow('ctx.artifacts')
       await expect(checkpoint({ nested: [undefined] })).rejects.toThrow('ctx.artifacts')
       await expect(checkpoint(undefined)).rejects.toThrow('ctx.artifacts')
@@ -169,7 +175,13 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
   expect(metered.checkpoints.map(({ spend }) => spend)).toEqual([
     { tokens: null, usd: null, source: null, unknown: expect.stringContaining('no paid call') },
     { tokens: null, usd: null, source: null, unknown: expect.stringContaining('1 paid call') },
-    { tokens: null, usd: null, source: null, unknown: expect.stringContaining("'session'") },
+    {
+      tokens: null,
+      usd: null,
+      source: null,
+      atLeast: { meter: 'session', tokens: 9 },
+      unknown: expect.stringContaining("'session'"),
+    },
     {
       tokens: 9,
       usd: null,
@@ -178,12 +190,20 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
       covers: 'attempt',
       unknown: expect.stringContaining('no usd'),
     },
-    { tokens: null, usd: null, source: null, unknown: expect.stringContaining('5000 tokens') },
     settled,
-    { tokens: null, usd: null, source: null, unknown: expect.stringMatching(/500000 .*18/) },
     settled,
   ])
   expect(metered.end.spend).toEqual(settled)
+
+  // One reading above the receipts, and nothing in the attempt has a known spend.
+  const exceeds = attempts.find(({ scenarioId }) => scenarioId === 'exceeds')!
+  const unknown = expect.stringMatching(/9000 .*100/)
+  expect(exceeds.checkpoints.map(({ spend }) => spend)).toMatchObject([
+    { tokens: null, usd: null, unknown },
+    { tokens: null, usd: null, unknown, atLeast: { meter: 'session', tokens: 9_000 } },
+    { tokens: null, usd: null, unknown },
+  ])
+  expect(exceeds.end.spend).toMatchObject({ tokens: null, usd: null, unknown })
 
   const hung = attempts.find(({ scenarioId }) => scenarioId === 'hangs')!
   expect(hung).toMatchObject({ ended: 'dispatch-failed', checkpoints: [{ seq: 1 }] })

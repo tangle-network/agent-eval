@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import {
   assessShareSafety,
   CREDENTIAL_DETECTORS,
@@ -134,4 +134,74 @@ it('clears a text or a whole document for a page with one call, and leaves other
   const code = String.raw`print("\x1b[31mred", /a\/b/)`
   expect(redactForPage(code).value).toBe(code)
   expect(redactForShare(line, { profile: 'share' }).value).toBe(line)
+})
+
+/** The names a machine has are its own, so a test gives it some. */
+function onMachine(username: string, hostname: string): void {
+  const builtin = process.getBuiltinModule
+  const named = vi.spyOn(process, 'getBuiltinModule').mockImplementation(((id: string) =>
+    id === 'node:os'
+      ? {
+          ...builtin.call(process, 'node:os'),
+          homedir: () => `/home/${username}`,
+          hostname: () => hostname,
+          userInfo: () => ({ username }),
+        }
+      : builtin.call(process, id)) as typeof process.getBuiltinModule)
+  onTestFinished(() => named.mockRestore())
+}
+
+it('takes no ordinary word on a page for a name or a path of the machine', () => {
+  onMachine('claude', 'max')
+  const ordinary = [
+    'claude-opus-5-6 beat the arm claude, and max-width: 3 is the max',
+    'about ~3/4 of tasks at ~100/s',
+    String.raw`$f:\mathbb{R}\to\mathbb{R}$`,
+  ]
+  for (const text of ordinary) expect.soft(redactForPage(text).value).toBe(text)
+  const telling = [
+    ['claude@max:~/notes.txt', '[local name]@[local name]:[local path 1]'],
+    ['user: claude, host=max', 'user: [local name], host=[local name]'],
+    ['github.example/claude/app', 'github.example/[local name]/app'],
+    ['~claude/notes.txt', '[local path 1]'],
+  ]
+  for (const [text, shown] of telling) expect.soft(redactForPage(text).value).toBe(shown)
+})
+
+it('keeps a name its caller declares, though the machine has the same one', () => {
+  onMachine('ada', 'relay-7')
+  const said = 'relay-7 passed the turn to user ada'
+  expect(redactForPage(said).value).toBe('[local name] passed the turn to user [local name]')
+  expect(redactForPage(said, { keep: ['Ada', 'relay-7'] }).value).toBe(said)
+})
+
+it('keeps a place on a board under `token`, and no other object of numbers under a credential', () => {
+  for (const text of ['{"token":{"x":3,"y":4}}', 'moved {"token": {"x": 3, "y": 4}} to the edge']) {
+    expect.soft(redactForPage(text).value).toBe(text)
+  }
+  for (const text of [
+    '{"credentials":{"pin":4321}}',
+    'got {"password": {"pin": 4321}} back',
+    '{"token":{"0":4321,"1":4321}}',
+    '{"token":{"pin":"4321"}}',
+  ]) {
+    expect.soft(redactForPage(text).value).not.toContain('4321')
+  }
+})
+
+it('hides a text that holds JSON under a personal field whole', () => {
+  const page = redactForPage({
+    shipping_address: '{"street":"12 Elm Road","city":"Leeds"}',
+    user_id: '["u-77"]',
+    contact: '{"email":["at the office"],"plan":"pro"}',
+    log: 'sent {"shipping_address": {"street": "12 Elm Road"}, "user_id": ["u-77"]} on',
+    login: 'password: Hunter2 opened it, and password: string is a type',
+  })
+  const shown = JSON.stringify(page.value)
+  for (const value of ['Elm Road', 'Leeds', 'u-77', 'at the office', 'Hunter2']) {
+    expect.soft(shown).not.toContain(value)
+  }
+  expect.soft(shown).toContain('pro')
+  expect.soft(page.value.login).toContain('password: string is a type')
+  expect(page.verdict.status).toBe('SAFE')
 })

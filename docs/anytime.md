@@ -15,7 +15,7 @@ writeFileSync('page.html', renderAnytimePage(analysis))
 
 It works on a run that is still going, was killed or has not been judged yet. The page is one file without scripts or network calls: every run from its start to its end, and a link from every dot to the exact version behind it, with its score, the judge's reason, its spend and its trace id. The page and the data leave out credentials, personal data, local paths and the names of the machine that made them, unless you ask for `--private`. [What that covers and what it misses](./redaction.md#a-page-for-other-people). The names of another machine the run was on are not known to it. The work itself stays, so read both files before you publish.
 
-Size is a limit: 1,200 runs took 18 seconds to analyse and 43 seconds to write as a 21 MB page, on an earlier version. At several thousand runs the page would pass the longest string Node can hold.
+Size is a limit: 1,200 runs made a 21 MB page on an earlier version. Analysing 4,800 runs with five versions each takes about 4 seconds of processor time, but the shared page for them did not finish within a minute, and it would pass the longest string Node can hold. Without `--out` and `--data` the command prints the numbers and makes no page.
 
 [Compare organizations](../examples/compare-organizations/) runs five arms on this machine. Its workers are a small search program, so it shows the page and not how agents compare.
 
@@ -36,6 +36,8 @@ Spend is known when each call goes through `ctx.cost`, or when the arm passes it
 An attempt that ended with no work and no call in the run's ledger counts as zero, if every attempt of that arm that had work to show did pay through the ledger. An arm that pays elsewhere gets no such zero.
 
 Whether a meter reads what it says cannot be checked, so `notShown` names each arm that rests on one.
+
+A meter that cannot give the spend still counts as a lower bound. When it read more than the receipts of its attempt total, work was paid outside the ledger and nobody knows when, so no version of that attempt, the returned one included, has a place on the axis. `notShown` names the arm, since its other runs may have cost more too. Pass a `meter` whenever the agent runs on a subscription and only a critic goes through `ctx.cost`.
 
 Work paid outside `ctx.cost` and outside the meter stays invisible. `runArms` cannot see it, so an arm that does this looks cheaper than it was. An arm that uses only a meter should return its last checkpoint: other returned work has no known spend.
 

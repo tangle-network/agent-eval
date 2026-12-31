@@ -65,16 +65,21 @@ A number under a credential name survives, because it is a limit or a count.
 
 ## A page for other people
 
-`redactForPage(value, { directories, knownSecrets })` is the one call for a page or an export that other people read. `value` is one text or a whole document, and the result has the same form as that of `redactForShare` under `share`. Check `shareAllowed(verdict)` before you use it. It removes everything `share` removes, and
+`redactForPage(value, { directories, keep, named, knownSecrets })` is the one call for a page or an export that other people read. `value` is one text or a whole document, and the result has the same form as that of `redactForShare` under `share`. Check `shareAllowed(verdict)` before you use it. It removes everything `share` removes, and
 
-- local paths, as `[local path N]` with one number per path within a call. A path is local under the usual roots (`/home`, `/Users`, `/workspace`, `/tmp`, `/mnt` and the like), under the roots of the home and working directories and of `directories`, on a Windows drive, after `~/`, and in `file:` and editor links. Any other absolute path stays, because nothing tells it from a route such as `/api/users`, and so does the path of a web address;
-- the host and user names of the machine that makes the page, as `[local name]`. Names many machines share, such as `root` and `runner`, stay;
+- local paths, as `[local path N]` with one number per path within a call. A path is local under the usual roots (`/home`, `/Users`, `/workspace`, `/tmp`, `/mnt` and the like), under the roots of the home and working directories and of `directories`, on a Windows drive, after `~/` or `~name/`, and in `file:` and editor links. Any other absolute path stays, because nothing tells it from a route such as `/api/users`, and so does the path of a web address;
+- the host and user names of the machine that makes the page, as `[local name]`. A user may be called `claude` or `max`, so a user name goes only beside `@`, `/` or `~` and after a word such as `user` or `account`. A host name goes wherever it stands when it has a digit, a dash or a dot, and otherwise only where a machine is named. Names many machines share, such as `root` and `runner`, stay;
 - terminal control codes;
-- values by field name inside text that holds JSON: a whole document, JSON Lines, a fenced block or a log line.
+- values by field name inside text that holds JSON: a whole document, JSON Lines, a fenced block or a log line;
+- `password: Hunter2` without quotes, when the value has six or more characters and mixes letters and digits.
+
+An object that holds only numbers stays under a key that ends in `token`, because `token: { x: 3, y: 4 }` is a place on a board. The plain calls hide it, so read the `verdict` that comes with the result instead of assessing the result again.
+
+Pass in `keep` the names the document gives its own parts, such as its actors: one that is also the name of this machine or its user then stays. Pass in `named` the objects whose keys somebody chose, such as scores by judge. Those keys are cleaned as texts, and a judge called `secret` or a dimension called `mobile` loses nothing.
 
 It also looks behind escapes such as `\u000a`, `\/` and `%2F`. A text that hides something there is shown with its escapes read.
 
-It does not know the names of other machines or people, a network share such as `\\server\share`, or a field written without quotes (`ip_address=…`). `redact`, `redactText` and `redactForShare` are unchanged by it.
+It does not know the names of other machines or people, a network share such as `\\server\share`, a raw key without a known prefix, such as 64 hex digits, or a field written without quotes (`ip_address=…`), a password of letters only included. A user name in plain prose ("built by max") stays. A letter, a colon and a backslash read as a Windows path, except in front of `\mathbb{…}` and the like, so another formula can become `[local path N]`. `redact`, `redactText` and `redactForShare` do not apply these further rules.
 
 ## Corpus
 
