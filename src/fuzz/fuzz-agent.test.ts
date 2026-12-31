@@ -169,6 +169,19 @@ describe('fuzzAgent (adversarial preset)', () => {
     expect(Math.max(...runs) - Math.min(...runs)).toBeLessThanOrEqual(1)
   })
 
+  it('reports the scores at or below the failure threshold, and no others', async () => {
+    const found = async (score: number, failureThreshold: number) => {
+      const evaluate: Evaluator<Scn> = async () => ({ valid: true, score })
+      const { capsule } = await fuzzAgent({ ...base, budget: 4, evaluate, failureThreshold })
+      return capsule.findings.length > 0
+    }
+    expect.soft(await found(0.5, 0.6)).toBe(true)
+    expect.soft(await found(0.6, 0.6)).toBe(true)
+    expect.soft(await found(0.7, 0.6)).toBe(false)
+    expect.soft(await found(0.3, 0.3)).toBe(true)
+    expect(await found(0.4, 0.3)).toBe(false)
+  })
+
   it('searches for what the caller calls interesting', async () => {
     // Hard tasks are passed half of the time and easy ones never, so low scores would lead away.
     const { capsule } = await fuzzAgent({
@@ -228,6 +241,23 @@ describe('eval-error isolation (0.89.1)', () => {
     expect(capsule.stats.stoppedEarly?.detail).toContain('ECONNREFUSED')
     expect(capsule.stats.totalRuns).toBe(0)
     expect(capsule.stats.evalErrors).toBe(3)
+  })
+
+  it('says why it ended when a whole round failed, but too few for the breaker', async () => {
+    const { capsule } = await fuzzAgent({
+      ...base,
+      evaluate: async () => {
+        throw new Error('ECONNREFUSED')
+      },
+      // One run for each of the four cells, and the breaker waits for five.
+      budget: 4,
+      floorPerCell: 1,
+    })
+    expect(capsule.stats).toMatchObject({ totalRuns: 0, evalErrors: 4 })
+    expect(capsule.stats.stoppedEarly).toEqual({
+      reason: 'eval-errors',
+      detail: 'every evaluation of a round failed: 4 (last: ECONNREFUSED)',
+    })
   })
 
   it('successes reset the error streak — intermittent failures never trip the breaker', async () => {

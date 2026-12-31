@@ -35,7 +35,7 @@ export interface BuildCapsuleInput<S> {
   cost?: { costUsd: number; costUnknownRuns: number }
   /** Evaluations that threw — infra outcomes, never folded into robustness. */
   evalErrors: number
-  /** Set when the consecutive-error circuit breaker stopped the run early. */
+  /** Set when failing evaluations stopped the run early. */
   stoppedEarly?: { reason: 'eval-errors'; detail: string }
 }
 

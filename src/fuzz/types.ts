@@ -219,9 +219,9 @@ export interface CapsuleData<S> {
      *  run budget and scored nothing — an infra axis, never folded into
      *  robustness or reported as findings. */
     evalErrors: number
-    /** Present when the run stopped before its budget because consecutive
-     *  eval errors tripped the circuit breaker (a dead backend must not burn
-     *  the remaining budget). The capsule-so-far is complete and honest. */
+    /** Present when the run stopped before its budget because evaluations
+     *  failed: too many in a row, or all of a round (a dead backend must not
+     *  burn the remaining budget). The capsule-so-far is complete and honest. */
     stoppedEarly?: { reason: 'eval-errors'; detail: string }
   }
 }
@@ -262,8 +262,6 @@ export interface ExploreOptions<S> {
   scenarioId: (scenario: S) => string
   /** Human-legible text — drives capsule exemplars. */
   scenarioText?: (scenario: S) => string
-  /** Not read. Return `descriptor` with the `Evaluation` to bin the archive by it. */
-  descriptor?: (scenario: S, ev: Evaluation) => Record<string, string>
   /** What "interesting" means. Default: a low score. */
   objective?: FuzzObjective
   /** Validity gates. Default pass-through. */

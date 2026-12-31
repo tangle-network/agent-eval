@@ -9,14 +9,18 @@ import { adversarialObjective } from './policies'
 import type { CapsuleData, ExploreOptions } from './types'
 
 export type FuzzAgentOptions<S> = ExploreOptions<S> & {
-  /** Score strictly below this is a candidate failure. Default 0.5. Not used with an `objective`. */
+  /** A score at or below this is a candidate failure. Default 0.5. Not used with an `objective`. */
   failureThreshold?: number
 }
 
 export async function fuzzAgent<S>(
   opts: FuzzAgentOptions<S>,
 ): Promise<{ capsule: CapsuleData<S> }> {
-  const { failureThreshold, objective = adversarialObjective(failureThreshold), ...rest } = opts
-  const explorer = new BehaviorExplorer<S>({ ...rest, objective })
+  const { failureThreshold = 0.5, objective, ...rest } = opts
+  const explorer = new BehaviorExplorer<S>({
+    ...rest,
+    // Interest is one minus the score, so the threshold turns around with it.
+    objective: objective ?? adversarialObjective(1 - failureThreshold),
+  })
   return { capsule: await explorer.run() }
 }

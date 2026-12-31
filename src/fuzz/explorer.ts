@@ -66,6 +66,7 @@ export class BehaviorExplorer<S> {
   private candidateFindings = 0
   private evalErrors = 0
   private consecutiveEvalErrors = 0
+  private lastEvalError = ''
   private stoppedEarly: { reason: 'eval-errors'; detail: string } | undefined
   private readonly rng: () => number
   private readonly costLedger?: CostLedgerHandle
@@ -302,6 +303,7 @@ export class BehaviorExplorer<S> {
             this.evalErrors++
             this.consecutiveEvalErrors++
             const message = err instanceof Error ? err.message : String(err)
+            this.lastEvalError = message
             this.opts.onProgress?.({
               type: 'eval-error',
               cell,
@@ -334,8 +336,17 @@ export class BehaviorExplorer<S> {
       this.stoppedEarly === undefined &&
       !this.opts.signal?.aborted
     ) {
+      const errorsBefore = this.evalErrors
       const { runs } = await this.step()
-      if (runs === 0 && this.stoppedEarly === undefined) break
+      if (runs > 0 || this.stoppedEarly !== undefined) continue
+      const failed = this.evalErrors - errorsBefore
+      if (failed > 0 && !this.opts.signal?.aborted) {
+        this.stoppedEarly = {
+          reason: 'eval-errors',
+          detail: `every evaluation of a round failed: ${failed} (last: ${this.lastEvalError})`,
+        }
+      }
+      break
     }
     return this.capsule()
   }

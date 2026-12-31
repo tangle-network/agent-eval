@@ -54,6 +54,8 @@ Two checks are stricter:
   - `ComputeCurve`, `ComputeCurveBudget`, `ComputeCurvePoint`, `RunComputeCurveOptions`, `SelfConsistencyOptions`, `SelfConsistencyResult` and `EloOptions`. Their functions were never exported. `bestOfN`, `paretoCostScoreFrontier` and `fitBradleyTerry` stay.
 - `./rl` drops `CellObservation`, `CurriculumAllocation` and `VarianceCurriculumOptions`, and `./fuzz` drops `ExploreToolDef`. Delete the import: no exported function took or returned them (#1666).
 - `fuzzAgent` drops the `allocation` option. Delete it: every cell now gets the same number of runs, to within one unless its proposer runs dry or its evaluations fail. The old default promised more runs where scores vary most, and at usual budgets split them evenly too (#1666).
+- `fuzzAgent` drops the `descriptor` option. Delete the line: nothing read it. Return `descriptor` with the evaluation, which works as before (#1666).
+- A score at or below `failureThreshold` of `fuzzAgent` is a candidate failure. The option was turned around, so 0.6 reported only scores up to 0.4. Any value but 0.5 now flags other runs than before (#1666).
 - `PerWorkerRow` has a required `placement`, null when no receipt says where the worker ran. Code that builds this row must set it; code that reads it needs no change (#1677).
 - `ExternalOptimizerEvaluationObservation.evaluationNumber` is optional: an answer reused from an earlier evaluation has none. Check for `undefined` where you read it. An older version of this package refuses an observation log that holds such a line (#1679).
 - `ExternalTextOptimizerContext` has a required `answered(request)`. Code that builds this context itself, such as a test double, must add it; return false when nothing is reused (#1679).
@@ -87,6 +89,7 @@ Two checks are stricter:
 **Fuzzing**
 
 - `fuzzAgent` takes an `objective`, so a search can look for something other than low scores, such as tasks an agent passes only sometimes. `failureThreshold` is not used with it (#1666).
+- A capsule says in `stats.stoppedEarly` when a search ended because every evaluation of a round failed. Before, it did so only after five failures in a row (#1666).
 
 **Package**
 
