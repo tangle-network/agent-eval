@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { emptyScrubCounts, scrubText } from './scrub'
+import { emptyScrubCounts, privacyHit, scrubText } from './scrub'
 
 function scrub(text: string): { text: string; counts: Record<string, number> } {
   const counts = emptyScrubCounts()
@@ -79,6 +79,29 @@ describe('secret scrubbing', () => {
     expect(text).toBe('NODE_ENV=production PORT=3000 model=glm-5.2')
     expect(Object.values(counts).every((count) => count === 0)).toBe(true)
   })
+})
+
+describe('row screen', () => {
+  it('finds each address of a text, also one that starts where another ends', () => {
+    expect.soft(privacyHit('a@example.com_b@real.org')).toBe('email')
+    expect.soft(privacyHit(`${'a'.repeat(80)}@real.org`)).toBe('email')
+    expect(privacyHit('git@github.com and a@example.com')).toBeNull()
+  })
+
+  it('reads a long run in a time that grows with its length, not with the square of it', () => {
+    const time = (length: number) => {
+      const run = 'a'.repeat(length)
+      const times = [0, 1, 2].map(() => {
+        const start = performance.now()
+        expect(privacyHit(run)).toBeNull()
+        return performance.now() - start
+      })
+      return Math.min(...times)
+    }
+    time(6_000)
+    // Eight times the text: about 8 times as long, and 64 times with the square.
+    expect(time(48_000) / time(6_000)).toBeLessThan(25)
+  }, 240_000)
 })
 
 describe('hostname scrubbing', () => {

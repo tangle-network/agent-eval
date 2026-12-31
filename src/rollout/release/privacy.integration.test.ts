@@ -39,6 +39,9 @@ const KEYS = [
   j('\u001b[?25h', 'sk-', 'ant-', TAIL),
   // JSON kept as text writes a line break as two characters.
   j('first line', '\\n', 'sk-', 'ant-', TAIL),
+  j('\u001b[38;2;255;100;50m', 'gh', 'p_', TAIL),
+  j('a ', '\\u003e', 'gh', 'p_', TAIL),
+  j('q=1', '%0a', 'gh', 'p_', TAIL),
 ]
 const SECRETS: Record<string, { text: string; rule: string }> = {
   ...Object.fromEntries(KEYS.map((text, at) => [`key-${at}`, { text, rule: 'api-key' }])),

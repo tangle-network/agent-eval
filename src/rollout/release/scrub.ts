@@ -23,13 +23,14 @@ export interface ScrubRule {
 /**
  * The key shapes of trace redaction. A dropped row is lost, so a word that ends like a prefix, such
  * as `task_test_results` or `task_` before 32 hex digits, is no key here: after a lower case letter
- * one starts only when that letter ends an escape, as in `\n`, or a terminal code, as in `[?25h`.
+ * one starts only when that letter ends an escape, as in `\n` or `%0a`, or a terminal code, as in
+ * `[?25h`.
  */
 const KEY_SHAPES = CREDENTIAL_DETECTORS.filter(({ byContext }) => !byContext)
   .map(({ pattern }) => pattern.source)
   .join('|')
 const KEY = new RegExp(
-  String.raw`(?:(?<![a-z])|(?<=\\[bfnrt]|\[(?:m|[?\d;]{1,12}[a-z])))(?:${KEY_SHAPES})`,
+  String.raw`(?:(?<![a-z])|(?<=\\(?:[bfnrt]|x[\da-f]{2}|u[\da-f]{4})|%[\da-f]{2}|\[(?:m|[?\d;]{1,40}[a-z])))(?:${KEY_SHAPES})`,
   'g',
 )
 
@@ -214,7 +215,9 @@ const highEntropy = (text: string): boolean => {
   return false
 }
 
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g
+// A mailbox name has at most 64 characters. Of a longer run the last 64 are read, so a run without
+// `@` is not read to its end from every start.
+const EMAIL = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g
 // RFC 2606 example domains and `git@host` remotes are not personal addresses.
 const NOT_PERSONAL_EMAIL = /^git@|@(?:[\w-]+\.)*example\.(?:com|org|net)$/i
 const email = (text: string): boolean => {
