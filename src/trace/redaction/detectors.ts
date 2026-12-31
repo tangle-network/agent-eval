@@ -362,8 +362,9 @@ export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
     // A first part can hold a second `eyJ`. Read on from every one of them, a long run without a dot took
     // time that grew with the square of its length. So a match starts at the first `eyJ` of a run and takes
     // all of the run, or at a later one with no other after it, for a caller that rules out the first.
+    // The look ahead comes first: Safari would look back from every letter of a text otherwise.
     pattern:
-      /(?<!eyJ[A-Za-z0-9_-]*?)eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|eyJ(?:(?!eyJ)[A-Za-z0-9_-]){8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/,
+      /(?=eyJ)(?<!eyJ[A-Za-z0-9_-]*?)eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|eyJ(?:(?!eyJ)[A-Za-z0-9_-]){8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/,
   },
   { id: 'bearer', byContext: true, pattern: /\bbearer\s+[A-Za-z0-9._~+/=-]{12,}/i },
   {
