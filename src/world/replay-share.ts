@@ -16,9 +16,10 @@ import {
   matchValueDetector,
   PERSONAL_DATA_DETECTORS,
   redact,
+  redactForPage,
   shareAllowed,
 } from '../trace/redact'
-import { classifyKeyName } from '../trace/redaction/detectors'
+import { classifyKeyName, keyInGroup } from '../trace/redaction/detectors'
 
 const SHARE = { profile: 'share' } as const
 const REMOVED = '[REDACTED]'
@@ -43,36 +44,43 @@ export function notShareable(where: readonly string[]): ValidationError {
   )
 }
 
-/** The steps without private data, and a drawing of each state, or null where
- *  one could not be cleared or would be false. `people` names the actors. */
-export function shareRun<S extends Told, State>(
+/** The head and the steps without private data, and a drawing of each state, or
+ *  null where one could not be cleared or would be false. `people` names the actors. */
+export function shareRun<Head, S extends Told, State>(
+  head: Head,
   steps: readonly S[],
   states: readonly State[],
   people: ReadonlySet<string>,
   draw: (state: State) => string,
-): { steps: S[]; frames: Array<string | null> } {
+): { head: Head; steps: S[]; frames: Array<string | null>; hiddenTexts: number } {
   // A run repeats itself at every step, so each distinct text is read once.
-  const read = remembered(readText)
-  let told = steps.map((step) => copyOf(step, read, people).value)
+  const read = remembered((text, kind) => (kind === 'key' ? shareKey(text) : readText(text, kind)))
+  const told = steps.map((step) => copyOf(step, read, people).value)
   let clean = read
   const pieces = toldInPieces(told)
   if (pieces.length > 0) {
     const hide = hiding(pieces)
-    clean = remembered((text, kind) => hide(read(text, kind)))
-    told = steps.map((step) => copyOf(step, clean, people).value)
-    if (toldInPieces(told).length > 0) {
+    clean = remembered((text, kind) => (kind === 'key' ? read(text, kind) : hide(read(text, kind))))
+    if (toldInPieces(steps.map((step) => copyOf(step, clean, people).value)).length > 0) {
       throw notShareable(['a private value told over several turns'])
     }
   }
-  const mask = remembered((text, kind) => masked(text, clean(text, kind)))
+  const forPage = readForPage([head, steps, states], clean, people)
+  const mask = remembered((text, kind) => masked(text, forPage(text, kind)))
   const copies = states.map((state) => copyOf(state, mask, people))
-  return { steps: told, frames: shareDrawings(drawTruly(states, copies, draw), read) }
+  return {
+    head: copyOf(head, forPage, people).value,
+    steps: steps.map((step) => copyOf(step, forPage, people).value),
+    frames: clearLocal(shareDrawings(drawTruly(states, copies, draw), read), people),
+    hiddenTexts: hiddenTextsOf([head, steps], people),
+  }
 }
 
 // ── The record and the states ────────────────────────────────────────────
 
 type KeyKind = ReturnType<typeof classifyKeyName>
-type Reader = (text: string, kind: KeyKind) => string
+/** `key` for a text that is the name of a field. */
+type Reader = (text: string, kind: KeyKind | 'key') => string
 
 const KEY_OF: Partial<Record<NonNullable<KeyKind>, string>> = {
   credential: 'token',
@@ -82,9 +90,10 @@ const KEY_OF: Partial<Record<NonNullable<KeyKind>, string>> = {
 }
 
 /** One text as the share profile leaves it, given what kind of field holds it. */
-const readText: Reader = (text, kind) => {
+const readText = (text: string, kind: KeyKind): string => {
   const key = (kind && KEY_OF[kind]) ?? 'said'
-  return String(redact({ [key]: text }, SHARE).value[key])
+  // Below the cap of a line, or the line around it would be cut again and count wrong.
+  return String(redact({ [key]: text }, { ...SHARE, maxStringBytes: 60_000 }).value[key])
 }
 
 /** Reads each distinct text once, so an identifier also keeps one pseudonym. */
@@ -112,6 +121,40 @@ function shareKey(key: string): string {
   return now
 }
 
+/**
+ * What `redactForPage` leaves of each text that `read` gives for a source: local
+ * paths and the names of this machine go too. `read` comes first, so this can
+ * only hide more: alone, that call shows a `token` that is a text of numbers.
+ * One call for the whole source, so a path has the same number everywhere in it.
+ */
+function readForPage(source: unknown, read: Reader, people: ReadonlySet<string>): Reader {
+  const idOf: Reader = (text, kind) => `${kind}\n${text}`
+  const texts = new Map<string, string>()
+  const collect: Reader = (text, kind) => {
+    texts.set(idOf(text, kind), read(text, kind))
+    return text
+  }
+  copyOf(source, collect, people)
+  const { value, verdict } = redactForPage([...texts.values()], { keep: [...people] })
+  const isAllowed = shareAllowed(verdict)
+  for (const [index, id] of [...texts.keys()].entries()) {
+    const text = value[index]!
+    texts.set(id, isAllowed || isClean(text) ? text : REMOVED)
+  }
+  return (text, kind) => texts.get(idOf(text, kind)) ?? REMOVED
+}
+
+/** How many different texts of the log go whole, because a credential stands in them. */
+function hiddenTextsOf(source: unknown, people: ReadonlySet<string>): number {
+  const texts = new Set<string>()
+  const collect: Reader = (text, kind) => {
+    if (kind === undefined || kind === 'raw-content') texts.add(text)
+    return text
+  }
+  copyOf(source, collect, people)
+  return redactForPage([...texts], { keep: [...people] }).hiddenTexts
+}
+
 interface Copy<T> {
   value: T
   changed: boolean
@@ -128,18 +171,28 @@ function hidesNumbers(key: string, kind: KeyKind, value: unknown): boolean {
 }
 
 /** Kinds whose texts are private below the key too, as a `street` in an address. */
-const GROUPS = new Set<KeyKind>(['credential', 'email', 'share-personal'])
+const GROUPS = new Set<KeyKind>(['email', 'share-personal'])
+
+/** Whether what stands under `key` goes whole, names and all, for the name of the key:
+ *  a group under `auth`, or `tokens` that are no counts. `redactForPage` decides. */
+function hidesGroup(key: string, kind: KeyKind, value: unknown): boolean {
+  const isGroup = value !== null && typeof value === 'object'
+  const isTokens = /tokens\W*$/i.test(key) && (isGroup || typeof value === 'string')
+  if (!isTokens && !(isGroup && kind === 'credential')) return false
+  const [shown] = Object.values(redactForPage({ [key]: value }).value)
+  return shown === '[REDACTED:credential-key]'
+}
 
 /**
- * A redacted copy. Two rules differ from `redact`, or honest worlds could not
- * be drawn: a number under a key such as `token` stays, so `{ x: 3, y: 4 }` is a
- * place on a board, and an object or a number under an actor's name is about
- * that person, also when the name is Pat. Every text inside either is still read.
+ * A redacted copy. One rule differs from `redactForPage`, or honest worlds could
+ * not be drawn: an object or a number under an actor's name is about that person,
+ * also when the name is Pat. Every text inside is still read.
  */
 function copyOf<T>(source: T, read: Reader, people: ReadonlySet<string>): Copy<T> {
   let changed = false
   let misleads = false
-  const walk = (value: unknown, kind: KeyKind, isHidden: boolean): unknown => {
+  /** `around` is the group whose keys can be private too, as in `requests_by_ip`. */
+  const walk = (value: unknown, kind: KeyKind, isHidden: boolean, around?: KeyKind): unknown => {
     if (typeof value === 'number') {
       if (!isHidden) return value
       misleads = true
@@ -151,22 +204,29 @@ function copyOf<T>(source: T, read: Reader, people: ReadonlySet<string>): Copy<T
       return text
     }
     if (value === null || typeof value !== 'object') return value
-    if (Array.isArray(value)) return value.map((item) => walk(item, kind, isHidden))
+    if (Array.isArray(value)) return value.map((item) => walk(item, kind, isHidden, around))
     const inside = GROUPS.has(kind) ? kind : undefined
     let renamed = 0
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => {
-        const shown = shareKey(key)
+        const isPerson = people.has(key)
+        // The key as written: `ann@[local name]` no longer looks like an address.
+        const inGroup = isPerson ? key : keyInGroup(key, around)
+        const shown = inGroup === key ? read(key, 'key') : inGroup
         if (shown !== key) {
           misleads = true
           renamed += 1
         }
-        const own = people.has(key) && typeof item !== 'string' ? undefined : classifyKeyName(key)
-        return [
-          // `redact` numbers the keys it renames, so two of them stay two.
-          shown === key ? key : shown.replace(/\d+$/, String(renamed)),
-          walk(item, inside ?? own, (inside && isHidden) || hidesNumbers(key, own, item)),
-        ]
+        const own = isPerson && typeof item !== 'string' ? undefined : classifyKeyName(key)
+        const isGroup = own === 'share-personal' || (own === 'email' && around === undefined)
+        // Numbered, so two keys that read alike without their private parts stay two.
+        const label = shown === key ? key : `${shown.replace(/#\d+$/, '')}#${renamed}`
+        if (!isPerson && hidesGroup(key, own, item)) {
+          misleads = true
+          return [label, REMOVED]
+        }
+        const isPrivate = (inside && isHidden) || hidesNumbers(key, own, item)
+        return [label, walk(item, inside ?? own, isPrivate, isGroup ? own : around)]
       }),
     )
   }
@@ -230,8 +290,10 @@ function hiding(pieces: readonly string[]): (text: string) => string {
 /** Which pieces form a private value when read in a row. Each piece must
  *  already be clean by itself, so whatever is found here was cut. */
 function cutValues(pieces: readonly string[]): number[][] {
-  // The `sk-` of a key also ends words such as 'task-1' and 'desk-2'.
-  const read = pieces.map((piece) => piece.replace(/(?<=\p{L})sk-/gu, '~~~'))
+  // `sk-` after a letter ends a word such as 'task-1', but not where two pieces meet.
+  const read = pieces.map((piece, index) =>
+    pieces[index + 1]?.startsWith('sk-') ? piece.replace(/[a-z]$/, '~') : piece,
+  )
   const cuts: number[][] = []
   // With a space for a line that was wrapped, without one for a word broken off.
   for (const gap of [' ', '']) {
@@ -260,7 +322,7 @@ const DOT = '•'
  *  No world draws it by itself, as one may do with a dot for an empty square. */
 const MASK = '\ue123'
 const DRAWN_MASK = /\ue123|&#(?:57635|x0*e123);/gi
-const MARKERS = /\[(?:REDACTED|ID)(?::[^\]]*)?\]/
+const MARKERS = /\[(?:(?:REDACTED|ID)(?::[^\]]*)?|local (?:path \d+|name))\]/
 
 /** `text` with a mask for every character that is gone from its redacted form. */
 function masked(text: string, shared: string): string {
@@ -386,6 +448,35 @@ function shareDrawings(
     for (const index of left) for (const frame of shown[index]!.frames) unclear.add(frame)
   }
   return frames.map((frame, index) => (frame && !unclear.has(index) ? frame.parts.join('') : null))
+}
+
+/** The drawings without the local paths and names that `draw` itself put in. One
+ *  in a tag or a style sheet costs the drawing. */
+function clearLocal(
+  drawings: ReadonlyArray<string | null>,
+  people: ReadonlySet<string>,
+): Array<string | null> {
+  const cut = drawings.map((svg) =>
+    partsOf(svg ?? '').map((part, index) => ({
+      part,
+      text: readAsText(index % 2 === 1 ? part.replace(GEOMETRY, '') : part),
+    })),
+  )
+  const texts = cut.map((parts) => parts.map(({ text }) => text))
+  const read = readForPage(texts, (text) => text, people)
+  return drawings.map((svg, frame) => {
+    if (svg === null) return null
+    const code = codeIn(cut[frame]!.map(({ part }) => part))
+    const parts: string[] = []
+    for (const [index, { part, text }] of cut[frame]!.entries()) {
+      const shared = read(text, undefined)
+      if (shared !== text && (index % 2 === 1 || code.has(index))) return null
+      // Numbered apart from the record, where the same number is another path.
+      const shown = shared.replace(/\[local path \d+\]/g, '[local path]')
+      parts.push(shared === text ? part : escapeHtml(shown))
+    }
+    return parts.join('')
+  })
 }
 
 function shareDrawing(

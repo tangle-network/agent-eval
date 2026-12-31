@@ -74,24 +74,23 @@ export async function renderWorldReplay<State, Action, View>(
   if (total > 0 && changedAfter.has(total)) untouched(traced.state, total)
 
   const draw = (state: State) => model.draw!(state)
-  const { steps: told, frames } = isPrivate
-    ? { steps, frames: states.map(draw) }
-    : shareRun(steps, states, people, draw)
+  const about = {
+    title: options.title ?? `${model.id} replay`,
+    world: `${model.id} ${model.version}`,
+    assumptions: [...model.assumptions],
+  }
+  const { head, steps: told, frames, hiddenTexts } = isPrivate
+    ? { head: about, steps, frames: states.map(draw), hiddenTexts: 0 }
+    : shareRun(about, steps, states, people, draw)
   const leftOut = frames.filter((frame) => frame === null).length
-  const page = shareable(
-    {
-      title: options.title ?? `${model.id} replay`,
-      world: `${model.id} ${model.version}`,
-      assumptions: [...model.assumptions],
-      steps: told.map((step) => readable(step, total)),
-    },
-    isPrivate,
-  )
+  // Every field was read by `redactForPage`. Phrased, the steps hold bits of JSON,
+  // in which that would take the entry of a guest called Pat for a credential.
+  const page = shareable({ ...head, steps: told.map((step) => readable(step, total)) }, isPrivate)
   const forks = (replay.forks ?? []).map(
     ({ turn, seed, state }) =>
       `Forked after instant ${turn}, seed ${seed}${state === undefined ? '' : ', with the world changed there'}.`,
   )
-  const about = `${page.world}, seed ${replay.seed}, ${total} instants, ${replay.ended}. ${forks.join(' ')}`
+  const played = `${page.world}, seed ${replay.seed}, ${total} instants, ${replay.ended}. ${forks.join(' ')}`
   const data = JSON.stringify({ frames, steps: page.steps }).replace(/</g, '\\u003c')
   const policy = `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-${createHash('sha256').update(SCRIPT).digest('base64')}'`
   const last = steps.length - 1
@@ -102,7 +101,7 @@ export async function renderWorldReplay<State, Action, View>(
 <title>${esc(page.title)}</title><style>${STYLE}</style></head>
 <body><main>
 <header><h1>${esc(page.title)}</h1>
-<p>${esc(about)}</p>${leftOut > 0 ? `<p>${leftOut} of ${frames.length} drawings are left out, because hiding private data in them could not be done with certainty or would have made them false.</p>` : ''}</header>
+<p>${esc(played)}</p>${leftOut > 0 ? `<p>${leftOut} of ${frames.length} drawings are left out, because hiding private data in them could not be done with certainty or would have made them false.</p>` : ''}${hiddenTexts > 0 ? `<p>Different texts hidden whole, because a credential stood in them: ${hiddenTexts}.</p>` : ''}</header>
 <div class="stage">
 ${frames.length > 0 ? '<div><img id="scene" alt="The state of the world at this instant"><p id="undrawn">The drawing of this instant is left out: without its private data it could be false or still show some.</p></div>' : ''}
 <section class="log" aria-live="polite"><h2 id="when"></h2><ol id="did"></ol></section>

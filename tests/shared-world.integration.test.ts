@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { compareWorldArms } from '../examples/_shared/world-comparison'
 import { type GuestActor, rememberingGuest } from '../examples/world-bathhouse/guests'
 import { type BathhouseState, bathhouse, guestNames } from '../examples/world-bathhouse/model'
@@ -399,12 +399,12 @@ describe('playWorld', () => {
   })
 
   it('hides every number of a credential and a card in the fields of one action', async () => {
-    const told = async (extra: object) => {
+    const pageOf = async (extra: object) => {
       const ann: WorldActor<Move, Seen> = ({ act }) =>
         void act({ do: 'note', text: 'hi', ...extra } as Move)
-      const played = await play({ actors: { ann, ben: quiet }, until: 1 })
-      return dataOf(await renderWorldReplay(desk, played)).steps[1].lines[0].text
+      return renderWorldReplay(desk, await play({ actors: { ann, ben: quiet }, until: 1 }))
     }
+    const told = async (extra: object) => dataOf(await pageOf(extra)).steps[1].lines[0].text
     const phone = 5550109999
     const cases: Array<[name: string, extra: object, gone: RegExp]> = [
       ['numbers of a login', { credentials: { user: 'ann', pin: 4321, phone } }, /4321|5550109999/],
@@ -412,11 +412,26 @@ describe('playWorld', () => {
       ['a text below an email key', { email: { home: 'ann at home' } }, /at home/],
       ['a number as an email', { email: 4321 }, /4321/],
       ['a phone below an email key', { email: { phone: [phone] } }, /5550109999/],
+      ['a token that is a text of numbers', { token: '{"pin":4321}' }, /4321/],
+      ['an address as a key', { requests_by_ip: { '203.0.113.7': 12 } }, /203/],
+      ['a deeper address', { email: { ip: { '203.0.113.7': true } } }, /203/],
+      ['a name under a credential', { auth: { 'some-name': true } }, /some-name/],
+      ['a name under tokens', { tokens: { abc123xyz: true } }, /abc123xyz/],
       ['a card in four fields', { a: '4111', b: '1111', c: '1111', d: '1111' }, /1111/],
     ]
     for (const [name, extra, gone] of cases) expect.soft(await told(extra), name).not.toMatch(gone)
     const board = 'note, text hi, token {"x":3,"y":4}'
     expect.soft(await told({ token: { x: 3, y: 4 } }), 'a piece on a board').toBe(board)
+    const counts = 'note, access_token {"left":88,"used":12}, text hi, tokens {"input":5}'
+    const usage = { access_token: { left: 88, used: 12 }, tokens: { input: 5 } }
+    expect.soft(await told(usage), 'counts').toBe(counts)
+    const address = await told({ shipping_address: { line1: '12 Elm Road' } })
+    expect.soft(address, 'a numbered word').toMatch(/"line1":"\[REDACTED/)
+    // The page says how many texts it lost to a credential.
+    const said = 'hidden whole, because a credential stood in them'
+    const key = `use sk-ant-${'a1'.repeat(8)} now`
+    expect.soft(await pageOf({ text: key }), 'a key in a text').toContain(`${said}: 1.`)
+    expect.soft(await pageOf({}), 'no key').not.toContain(said)
   })
 
   it('hides a whole address and each identifier of a list, in the log and the drawing', async () => {
@@ -474,6 +489,46 @@ describe('playWorld', () => {
     const own = dataOf(await renderWorldReplay(model, replay, { private: true })).frames
     expect(own[0]).toContain('<rect width="480"/><text>email: ')
     expect(dataOf(await renderWorldReplay(model, replay)).frames).toEqual(own)
+  })
+
+  it('hides local paths and this machine, but no actor who is called like its user', async () => {
+    // Names such as `runner` always stay, so this machine gets names of its own.
+    const me = 'synthetic-owner'
+    const os = {
+      homedir: () => `/home/${me}`,
+      hostname: () => 'synthetic-host',
+      userInfo: () => ({ username: me }),
+    }
+    const builtin = process.getBuiltinModule
+    const machine = vi.spyOn(process, 'getBuiltinModule').mockImplementation(((id: string) =>
+      id === 'node:os' ? os : builtin.call(process, id)) as typeof process.getBuiltinModule)
+    onTestFinished(() => machine.mockRestore())
+    const one = '/home/someone/plan.txt'
+    const other = '/home/other/b'
+    const model: typeof desk = {
+      ...desk,
+      start: (luck) => ({ ...desk.start(luck), evaluatorOnly: one }),
+      next: ({ now }) => (now > 2 ? null : { at: now, actors: [me] }),
+      draw: ({ evaluatorOnly }) => `<text>user ${me}</text><text>${evaluatorOnly}</text>`,
+    }
+    const noting: WorldActor<Move, Seen> = ({ at, act }) =>
+      void act({
+        do: 'note',
+        text: at === 1 ? `read ${one}` : `user ${me} on synthetic-host: ${other}, ${one}`,
+        email: { 'ann@synthetic-host': true },
+      } as Move)
+    const played = await play({ model, actors: { [me]: noting } })
+    const page = await renderWorldReplay(model, played, { title: `Plan ${other}` })
+    const { frames, steps } = dataOf(page)
+    const drawn = `<text>user ${me}</text><text>${'•'.repeat(one.length)}</text>`
+    expect(frames).toEqual([drawn, drawn, drawn])
+    const start = 'note, email {"[REDACTED:personal-data-key]#1":true}'
+    // One path has one number, in the title as in the log.
+    expect(page).toContain('<h1>Plan [local path 1]</h1>')
+    expect(steps.slice(1).map(({ lines }) => [lines[0].actor, lines[0].text])).toEqual([
+      [me, `${start}: "read [local path 2]"`],
+      [me, `${start}: "user ${me} on [local name]: [local path 1], [local path 2]"`],
+    ])
   })
 
   it('draws a redacted state truly or not at all', async () => {
@@ -565,6 +620,7 @@ describe('playWorld', () => {
       [() => drawn('ann&#64;example.com'), four(drawn('[REDACTED:email]'))],
       [() => '<g aria-label="ann@example.com"/>', four(null)],
       [() => '<style>.r{stroke-dasharray:120 340 1200}</style><path class="r"/>', four(null)],
+      [() => '<style>text{src:url(/home/someone/a.ttf)}</style>', four(null)],
       [() => labels, four(labels)],
       [() => axis, four(axis)],
     ]
