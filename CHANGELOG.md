@@ -6,6 +6,8 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ## Unreleased
 
+- Resuming a campaign can now cost judge calls. A judge that reported a failure on a stored cell (`failed: true`, or a panel with `failedJudges`) is asked again about the stored output; the worker is not run. At most 3 resumes pay for that on one cell: `maxJudgeRepeats` changes the number and 0 turns it off, as `reuseFailedCells: true` does. The number is per cell, and a failed call that reached the provider counts, so three quick resumes during one outage use it up. `runProfileMatrix`, `runProfileMatrixSegment`, `runBenchmark` and `selfImprove` take `maxJudgeRepeats` too. `planCampaignRun` counts these cells in `cellsToJudge`. Cells stored by 4.0.0 or older have no digest of their output, so they load as before and the run says how many; `resumable: false` or a new `runDir` scores them.
+
 **Breaking**
 
 - `DecisionQuestions` is now any `SystemOneQuestions`. Code that reads a question's `criteria` as a record of options must first check `type === 'choice'`: a `noul` has no criteria and a `score` has a list. Calls to `decisionPoint` need no change.

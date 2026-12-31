@@ -180,6 +180,8 @@ export interface RunProfileMatrixOptions<TScenario extends Scenario, TArtifact> 
   matrixId?: string
   /** Reuse cached failed cells. Normal matrix runs retry them by default. */
   reuseFailedCells?: boolean
+  /** See RunCampaignOptions.maxJudgeRepeats. */
+  maxJudgeRepeats?: number
 }
 
 export interface ProfileSummary {
@@ -522,6 +524,7 @@ export async function runProfileMatrix<TScenario extends Scenario, TArtifact>(
           ? ({ scenario, rep }) => opts.rowFilter?.({ profile, scenario, rep }) ?? false
           : undefined,
         reuseFailedCells: opts.reuseFailedCells,
+        maxJudgeRepeats: opts.maxJudgeRepeats,
         labeledStore: opts.labeledStore,
         captureSource: opts.captureSource,
         storage: opts.storage,

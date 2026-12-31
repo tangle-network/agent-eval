@@ -119,6 +119,15 @@ export function judgeScoreProblems(scores: Readonly<Record<string, JudgeScore>>)
   return problems
 }
 
+/** Whether a judge returned a score that says it, or one of its panel, had failed. */
+export function judgeFailedOn(
+  cell: Pick<CampaignCellResult<unknown>, 'judgeScores'>,
+  judge: string,
+): boolean {
+  const score = cell.judgeScores[judge]
+  return score?.failed === true || (score?.failedJudges?.length ?? 0) > 0
+}
+
 /** Exact designed-denominator receipt for one campaign. */
 export function campaignCoverage<TArtifact, TScenario extends Scenario>(
   cells: readonly CampaignCellResult<TArtifact>[],
