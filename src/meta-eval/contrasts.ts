@@ -57,17 +57,18 @@ export type ContrastReader<T> = (
   ctx: DispatchContext,
 ) => Promise<ContrastVote>
 
-/** Read one pair twice, the second time with the sides exchanged. */
+/** Read one pair twice, the second time with the sides exchanged. If one reading fails, the other
+ *  still finishes first: a cell that ended with a paid call open would stop the whole campaign. */
 export async function readBothOrders<T>(
   read: ContrastReader<T>,
   scenario: ContrastScenario<T>,
   ctx: DispatchContext,
 ): Promise<ContrastReading> {
   const { question, A, B } = scenario
-  const [asShown, exchanged] = await Promise.all([
-    read({ question, A, B }, ctx),
-    read({ question, A: B, B: A }, ctx),
-  ])
+  const vote = async (first: T, second: T) => read({ question, A: first, B: second }, ctx)
+  const votes = [vote(A, B), vote(B, A)] as const
+  await Promise.allSettled(votes)
+  const [asShown, exchanged] = await Promise.all(votes)
   return {
     asShown,
     swapped: {
