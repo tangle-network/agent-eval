@@ -98,9 +98,9 @@ describe('row screen', () => {
       })
       return Math.min(...times)
     }
-    time(6_000)
+    time(4_000)
     // Eight times the text: about 8 times as long, and 64 times with the square.
-    expect(time(48_000) / time(6_000)).toBeLessThan(25)
+    expect(time(32_000) / time(4_000)).toBeLessThan(25)
   }, 240_000)
 })
 

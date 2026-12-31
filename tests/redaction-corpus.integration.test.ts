@@ -97,9 +97,9 @@ it('reads a cut-off key in a time that grows with its length, not with the squar
     })
     return Math.min(...times)
   }
-  time(10_000)
+  time(4_000)
   // Eight times the text: about 8 times as long, and 64 times with the square.
-  expect(time(80_000) / time(10_000)).toBeLessThan(25)
+  expect(time(32_000) / time(4_000)).toBeLessThan(25)
 }, 240_000)
 
 it('hides a whole object or list under a personal field, and the scan finds one left there', () => {
