@@ -24,7 +24,7 @@ export interface GepaBridgeOutput {
   /** What the bridge saw that makes the result worth less than it looks. */
   warnings?: string[]
   /**
-   * Model calls that failed in the rounds without a new measurement that ended the search. Absent
+   * Model calls that failed in the rounds in a row without any answer that ended the search. Absent
    * when something else ended it: its evaluations, its model budget or a reached score.
    */
   failedCallsAtStop?: number

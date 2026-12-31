@@ -9,6 +9,8 @@ import {
   type GepaOptimizationRecipe,
   type JudgeConfig,
   type OpenAICompatibleOptimizerModel,
+  type OptimizationMethod,
+  type OptimizationMethodResult,
   readGepaCandidatePopulationArtifact,
   type Scenario,
   type SearchRunIdentity,
@@ -98,6 +100,18 @@ async function tune(args: {
   }
   const optimizer = localOptimizerModel(model.baseUrl, { maxRequests: 60 })
   const ledger = join(runDir, 'search-ledger.jsonl')
+  const optimized: OptimizationMethodResult[] = []
+  /** Keep what the method returned, also when the comparison then refuses it. */
+  const recorded = (
+    method: OptimizationMethod<Scenario, Answer>,
+  ): OptimizationMethod<Scenario, Answer> => ({
+    ...method,
+    optimize: async (input) => {
+      const result = await method.optimize(input)
+      optimized.push(result)
+      return result
+    },
+  })
   let nth = 0
   const compare = () => {
     nth += 1
@@ -122,7 +136,7 @@ async function tune(args: {
               }
             : {}),
         }),
-      ],
+      ].map(recorded),
       baselineSurface: 'version 0',
       trainScenarios: scenarios('train', 12),
       selectionScenarios: scenarios('selection', args.selectionCases),
@@ -156,7 +170,6 @@ async function tune(args: {
   }
   try {
     const first = await compare()
-    let second: typeof first | undefined
     let comparison = first
     let searched = 0
     let prompted = 0
@@ -164,7 +177,6 @@ async function tune(args: {
       searched = searchCases(measured)
       prompted = model.requests.length
       comparison = await compare()
-      second ??= comparison
     }
     const provenance = 'best' in comparison ? comparison.best.provenance! : undefined
     const population = provenance?.gepaCandidatePopulation
@@ -173,7 +185,8 @@ async function tune(args: {
     return {
       ...comparison,
       first,
-      second,
+      /** What the method itself returned, one entry for each call. */
+      optimized,
       /** Search evaluations the last call ran again. */
       repeated: searchCases(measured) - searched,
       /** Reflection requests the last call made. */
@@ -624,19 +637,19 @@ officialIt(
       }),
     })
 
-    const [outage, back] = [run.first, run.second!].map((call) => {
-      if (!('best' in call)) throw new Error(call.failure)
-      const { winnerSurface, provenance } = call.best
-      const warnings = provenance!.warnings ?? []
-      const open = warnings.some((text) => text.includes('The run is not finished'))
-      const evaluations = provenance!.evaluationCount
-      return { winnerSurface, open, evaluations, inLedger: call.selectedNodeId !== undefined }
+    const [outage, back] = run.optimized
+    // Three rounds without any answer, before the 60 requests of the model budget are used up.
+    expect(outage!.provenance!.unfinished, 'an outage leaves the run open').toEqual({
+      failedModelCalls: expect.any(Number),
     })
-    expect(outage!.open, 'the last rounds had failed model calls').toBe(true)
-    expect(outage).toMatchObject({ winnerSurface: 'version 0', inLedger: false })
-    expect(back).toMatchObject({ inLedger: true, open: false })
+    expect(outage!.winnerSurface).toBe('version 0')
+    expect(outage!.searchHistory).toBeUndefined()
+    expect('failure' in run.first && run.first.failure).toMatch(/the final cases were not used/)
+
+    expect(back!.provenance!.unfinished).toBeUndefined()
     expect(back!.winnerSurface).not.toBe('version 0')
-    expect(back!.evaluations).toBeGreaterThan(outage!.evaluations)
+    expect(back!.provenance!.evaluationCount).toBeGreaterThan(outage!.provenance!.evaluationCount)
+    expect(back!.searchHistory).toBeDefined()
     // Its evaluations ended that one, so calls that failed on the way do not keep it open.
     expect([run.repeated, run.promptedAgain], 'work of the third call').toEqual([0, 0])
     expect('best' in run && run.best.winnerSurface).toBe(back!.winnerSurface)

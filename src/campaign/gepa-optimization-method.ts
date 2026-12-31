@@ -11,7 +11,6 @@ import {
 import {
   assertGepaSearchHistory,
   buildGepaOutcome,
-  gepaCanGoOn,
   gepaCosts,
   gepaGenerationAccounting,
   gepaObservations,
@@ -156,7 +155,7 @@ export interface GepaOptimizationMethodConfig<TScenario extends Scenario, TArtif
   contrastiveEvidence?: ContrastiveEvidencePolicy
   /**
    * Default: `never`. Compatible runs resume only when explicitly enabled. A finished run returns
-   * its result again and measures nothing. One that ended on failed model calls goes on. A run
+   * its result again and measures nothing. One that an outage of the model ended goes on. A run
    * saved by another version of this package is not compatible: `if-compatible` then pays for a
    * new run, and `required` fails.
    */
@@ -229,7 +228,7 @@ export function gepaOptimizationMethod<TScenario extends Scenario, TArtifact>(
         outcome: buildGepaOutcome(ctx, result, outputDir, selection, modelProxy, costs),
         generationAccounting: gepaGenerationAccounting(ctx, result),
       }
-      if (gepaCanGoOn(ctx, result)) return found.outcome
+      if (found.outcome.provenance?.unfinished) return found.outcome
       ctx.finish(found)
       return recordGepaSearchHistory(ctx, found, gepaObservations(ctx))
     },

@@ -56,6 +56,7 @@ import {
   type OptimizationMethodInput,
   type OptimizationMethodProvenance,
   type OptimizationMethodRunOptions,
+  unfinishedOptimizationRuns,
 } from '../optimization-method'
 import { type RunCampaignOptions, runCampaign } from '../run-campaign'
 import { resolveRunDir } from '../run-dir'
@@ -496,6 +497,12 @@ async function optimizeAllMethods<TScenario extends Scenario, TArtifact>(
     opts.costCeiling,
     'optimization',
   )
+  const unfinished = optimized.flatMap((result) => unfinishedOptimizationRuns(result.name, result))
+  if (unfinished.length > 0) {
+    throw new Error(
+      `compareOptimizationMethods: an outage of the optimizer model stopped ${unfinished.join(', ')}, so the final cases were not used. Make the same call again when the model answers: the search goes on from there`,
+    )
+  }
   return { ...prev, optimizationOwner, optimized }
 }
 

@@ -22,6 +22,8 @@ from agent_eval_rpc.gepa_evaluator import Charge, OwnerEvaluator
 DEFAULT_MINIBATCH = 3
 MERGE_SUBSAMPLE = 5
 MIN_IDLE_ROUNDS = 10
+# One failed round is up to eight requests: GEPA's model retries three times and is asked twice.
+OUTAGE_ROUNDS = 3
 
 
 @dataclass
@@ -36,8 +38,8 @@ class GepaStage:
     round_cost: int = 0
     """The most one round can be charged. 0 for engines without rounds."""
     idle_rounds: int = MIN_IDLE_ROUNDS
-    failed_calls: Callable[[], int] = lambda: 0
-    """Model calls that got no answer so far, not counting those refused for the budget."""
+    model_calls: Callable[[], tuple[int, int]] = lambda: (0, 0)
+    """Model calls so far that failed, not counting those refused for the budget, and answered."""
     window: int | None = None
     """Stop starting rounds here, though a started round may finish past it."""
     charged: int = 0
@@ -46,10 +48,13 @@ class GepaStage:
     unspent: int = 0
     """Evaluations given up by the stop. A slice of a shared budget gives up none."""
     failed_at_stop: int = 0
-    """Failed model calls in the idle rounds that ended this run. 0 after any other stop."""
+    """Failed model calls in the rounds of an outage that ended this run. 0 after any other stop."""
     _in_flight: int = 0
     _idle: int = 0
-    _failed_before_idle: int = 0
+    _outage: int = 0
+    _failed: int = 0
+    _answered: int = 0
+    _failed_before_outage: int = 0
     _round_start: int = 0
     _iteration: int | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -73,9 +78,12 @@ class GepaStage:
     def __call__(self, state: Any) -> bool:
         """GEPA's stop condition, asked before every round."""
         with self._lock:
-            failed = self.failed_calls()
-            if self._iteration is None or self.charged != self._round_start:
-                self._failed_before_idle = failed
+            failed, answered = self.model_calls()
+            if answered > self._answered:
+                self._outage, self._failed_before_outage = 0, failed
+            elif failed > self._failed:
+                self._outage += 1
+            self._failed, self._answered = failed, answered
             if self._iteration is not None and state.i != self._iteration:
                 self.rounds += 1
                 self._idle = self._idle + 1 if self.charged == self._round_start else 0
@@ -90,11 +98,14 @@ class GepaStage:
                 )
             elif self.window is not None and self.charged >= self.window:
                 self.stop_reason = f"spent its slice of {self.window} evaluations"
+            elif self._outage >= OUTAGE_ROUNDS:
+                self.unspent = left or 0
+                self.failed_at_stop = failed - self._failed_before_outage
+                self.stop_reason = f"every model call failed in {self._outage} rounds in a row"
             elif self._idle >= self.idle_rounds:
                 # Rounds answered from earlier evaluations are free, so nothing
                 # else would end a search that has stopped measuring anything.
                 self.unspent = left or 0
-                self.failed_at_stop = failed - self._failed_before_idle
                 self.stop_reason = f"{self._idle} rounds in a row measured nothing new"
                 if left is not None:
                     self.stop_reason += f", with {left} of {self.limit} evaluations left"

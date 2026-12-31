@@ -616,6 +616,10 @@ class _RecipeRun:
                 run["engineConfig"], len(self.train_set), len(self.selection_set)
             )
 
+        # Stages of a composed recipe can run at once and share one count, so none could tell
+        # another's failed calls from its own. Only a single engine run can be resumed anyway.
+        watched = self.proxy_usage if self.input_value["recipe"]["kind"] == "engine" else None
+
         def new_stage(name: str, limit: int | None) -> GepaStage:
             return GepaStage(
                 name=name,
@@ -623,7 +627,7 @@ class _RecipeRun:
                 refuse=self.evaluator.budget_exhausted,
                 round_cost=round_cost,
                 idle_rounds=max(MIN_IDLE_ROUNDS, epoch),
-                **({"failed_calls": self.proxy_usage.failed_calls} if self.proxy_usage else {}),
+                **({"model_calls": watched.model_calls} if watched else {}),
             )
 
         return new_stage

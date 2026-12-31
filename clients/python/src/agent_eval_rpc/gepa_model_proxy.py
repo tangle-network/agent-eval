@@ -39,9 +39,11 @@ class _ProxyUsage:
                 else:
                     self.refused_attempts += 1
 
-    def failed_calls(self) -> int:
+    def model_calls(self) -> tuple[int, int]:
+        """Calls that failed, without those refused for the budget, and calls that were answered."""
         with self.lock:
-            return self.request_attempts - self.successful_completions - self.refused_attempts
+            answered = self.successful_completions
+            return self.request_attempts - answered - self.refused_attempts, answered
 
     def register(self, model: Any, client: httpx.Client) -> None:
         with self.lock:

@@ -51,6 +51,15 @@ export function openGepaRunAttempts(input: {
     return line === undefined ? undefined : (JSON.parse(line) as SavedGepaRun)
   }
 
+  const clash = () =>
+    new Error(
+      `another process worked on GEPA run '${runId}' at the same time, ${
+        finished()
+          ? 'and finished it. Make the same call again: it returns the saved result'
+          : 'so this attempt does not know every measurement and its result was not saved. Make the same call again, from one process at a time: it starts from all of them'
+      }`,
+    )
+
   return {
     finished,
 
@@ -63,10 +72,10 @@ export function openGepaRunAttempts(input: {
     join(attemptId: string) {
       storage.ensureDir(directory)
       const resultBefore = read(resultPath)
-      if (finished()) throw startedTwice(runId)
+      if (finished()) throw clash()
       const index = read(indexPath)
       const earlier = new Map(attemptIds().map((id) => [id, logged(id)]))
-      if (!append(indexPath, index, attemptId)) throw startedTwice(runId)
+      if (!append(indexPath, index, attemptId) || finished()) throw clash()
       return {
         earlierObservations: [...earlier].flatMap(([id, text]) =>
           parseWholeObservationLines(text, observationPath(id)),
@@ -82,17 +91,9 @@ export function openGepaRunAttempts(input: {
             /[\u0080-\uffff]/g,
             (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
           )
-          if (grew || !append(resultPath, resultBefore, line)) throw startedTwice(runId)
+          if (grew || !append(resultPath, resultBefore, line)) throw clash()
         },
       }
     },
   }
-}
-
-function startedTwice(runId: string): Error {
-  return new Error(
-    `another process worked on GEPA run '${runId}' at the same time, so this attempt does not ` +
-      'know every measurement and its result was not saved. Make the same call again, from one ' +
-      'process at a time: it starts from all of them',
-  )
 }

@@ -105,6 +105,11 @@ export interface OptimizationMethodProvenance {
    * be luck. Empty lists are omitted.
    */
   warnings?: string[]
+  /**
+   * Set when an outage of the optimizer model ended the search. `winnerSurface` is the best so far,
+   * and the same call goes on. `compareOptimizationMethods` refuses such a result.
+   */
+  unfinished?: { failedModelCalls: number }
   artifactDir: string
   tokenUsage?: OptimizationTokenUsage
   /** Candidates submitted to the callback, per-case scores, and refusals. */
@@ -265,6 +270,20 @@ export async function executeOptimizationMethod<S extends Scenario, A>(
     throw new Error(`optimization method '${method.name}' returned a disconnected baseline`)
   const history = admitHistory(method.name, selected, options)
   return { selected, cost: costScope.reconcile(selected.cost), history }
+}
+
+/** Runs that an outage ended before they were finished, those of composed stages included. */
+export function unfinishedOptimizationRuns(
+  name: string,
+  result: Pick<OptimizationMethodResult, 'provenance' | 'composition'>,
+): string[] {
+  const calls = result.provenance?.unfinished?.failedModelCalls
+  return [
+    ...(calls === undefined ? [] : [`'${name}' (${calls} failed model calls)`]),
+    ...(result.composition?.stages ?? []).flatMap((stage) =>
+      unfinishedOptimizationRuns(stage.name, stage.result),
+    ),
+  ]
 }
 
 function admitHistory(
@@ -449,6 +468,10 @@ function assertOptimizationProvenance(
       value.warnings.some((warning) => typeof warning !== 'string' || !warning.trim()))
   ) {
     fail('warnings')
+  }
+  const failedModelCalls = value.unfinished?.failedModelCalls
+  if (value.unfinished && !(Number.isSafeInteger(failedModelCalls) && failedModelCalls! > 0)) {
+    fail('unfinished')
   }
   if (typeof value.artifactDir !== 'string' || !value.artifactDir.trim()) fail('artifactDir')
   if (value.tokenUsage !== undefined) {
