@@ -18,7 +18,7 @@ const campaign = await runCampaign({
 })
 ```
 
-`contrasts` and `read` are yours. `read` receives the question and two works, never the outcome, who decided it or when.
+`contrasts` and `read` are yours. `read` receives the question and two works, never the outcome, who decided it or when. If one of its two readings fails, the cell waits for the other and then fails or is retried. Set `dispatchTimeoutMs`, so that a reading that never ends cannot hold the cell.
 
 ## What a reader states
 
