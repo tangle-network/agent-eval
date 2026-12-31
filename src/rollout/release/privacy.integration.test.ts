@@ -30,6 +30,9 @@ const KEYS = [
   j('xa', 'i-', TAIL),
   j('s', 'k_', 'fedcba9876543210'.repeat(2)),
   j('ey', 'J', TAIL, '.', TAIL, '.', TAIL),
+  // The first part of a token can hold the start of another, and so can a word before it.
+  j('ey', 'J', TAIL, 'ey', 'J', 'AifQ.', TAIL, '.', TAIL),
+  j('keyJson_', 'ey', 'J', TAIL, '.', TAIL, '.', TAIL),
   j('ga', 'k_', TAIL),
   j('la', 'k_', TAIL),
   j('pla', 'bs_', TAIL),

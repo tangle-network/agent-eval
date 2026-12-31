@@ -97,6 +97,41 @@ it('a truncated private key span in serialized text leaves the text parseable wh
   expect(redactText(line)).toBe('[REDACTED:private-key]')
 })
 
+it('finds a token whose first part holds the start of another one', () => {
+  // `{"alg":"HS256","kid":"a^Ȑ"}` in base64url, with a made-up second and third part.
+  const header = Buffer.from('{"alg":"HS256","kid":"a^\u0210"}').toString('base64url')
+  expect(header.lastIndexOf('eyJ')).toBeGreaterThan(0)
+  const token = [header, 'Madeup0Madeup1', 'Madeup2Madeup3'].join('.')
+  const detector = CREDENTIAL_DETECTORS.find((rule) => rule.id === 'jwt')!
+  for (const before of ['got ', 'production', 'keyJson_']) {
+    const [span, ...more] = matchValueDetector(`${before}${token} back`, detector)
+    expect(more).toEqual([])
+    expect(span!.start).toBeLessThanOrEqual(before.length)
+    expect(span!.end).toBe(before.length + token.length)
+    expect(redactText(`${before}${token} back`)).toBe('[REDACTED:jwt]')
+  }
+})
+
+it('takes a private key to its end, or a cut one to the end of the text, whatever its lines hold', () => {
+  const detector = CREDENTIAL_DETECTORS.find((rule) => rule.id === 'private-key')!
+  const line = (start: string) => `${start}${'Madeup0Madeup1Madeup2'.repeat(4)}`.slice(0, 64)
+  // The last ones cannot begin a line of a real key, and are hidden with it all the same.
+  const starts = ['AKIA', 'AIza', 'eyJ', 'sk', 'ghp', 'hf', 'sk-', 'ghp_', 'hf_', 'npm_', 'xoxb-']
+  for (const lineBreak of ['\n', '\r\n', '\\n', '\\r\\n']) {
+    for (const start of starts) {
+      const begin = ['-----BEGIN ', 'PRIVATE KEY-----'].join('')
+      const cut = [begin, line(''), line(start), line('Q')].join(lineBreak)
+      const whole = [cut, ['-----END ', 'PRIVATE KEY-----'].join('')].join(lineBreak)
+      expect([...matchValueDetector(`a ${whole} b`, detector)]).toEqual([
+        { start: 2, end: 2 + whole.length },
+      ])
+      expect([...matchValueDetector(`a ${cut}`, detector)]).toEqual([
+        { start: 2, end: 2 + cut.length },
+      ])
+    }
+  }
+})
+
 it('reads a cut-off key in a time that grows with its length, not with the square of it', () => {
   const detector = CREDENTIAL_DETECTORS.find((rule) => rule.id === 'private-key')!
   const time = (length: number) => {
