@@ -16,7 +16,7 @@ A predictive association can justify monitoring a measure. To justify changing w
 
 ## Revise the rubric against outcomes
 
-When a rubric is the thing being improved, use pairs of attempts at one task whose outcomes differ. [Learned rubrics](learned-rubrics.md) fits a revision on some task families, keeps it only when it orders pairs from other families better, and lets the outcome, never the rubric, accept an agent trained on it.
+When a rubric is the thing being improved, use pairs of attempts at one task whose outcomes differ. [Learned rubrics](learned-rubrics.md) makes those pairs from attempts you already have and compares ways of improving a rubric on families none of them saw.
 
 ## Propose an experiment against one target
 

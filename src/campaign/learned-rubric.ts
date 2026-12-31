@@ -390,6 +390,9 @@ const DECISIONS = 'learned-rubric.jsonl'
  *
  * Every decision is written to `<runDir>/learned-rubric.jsonl`. The rules inside the loop are
  * selection, not a claim: compare this method on unseen families with `compareOptimizationMethods`.
+ *
+ * Not exported from the package: no run has shown yet that a learned rubric orders unseen work
+ * better than a plain one (#1663). `examples/learned-rubric/README.md` holds the rules in full.
  */
 export function learnedRubricMethod<S extends Scenario, A>(
   options: LearnedRubricMethodOptions<S, A>,

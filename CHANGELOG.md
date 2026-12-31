@@ -80,11 +80,13 @@ Two checks are stricter:
 
 - `ctx.checkpoint` keeps each version of an attempt's work, also when the attempt fails. `readAttempts` and `scoreCheckpoints` read and judge it later without running the agent again. A custom `CampaignStorage` needs `list` for this, and nothing else changes for it. [Retained work](docs/retained-work.md) (#1675)
 - `runArms` compares several arms in one campaign, and `contrastCases` and `readBothOrders` in `./meta-eval` test a judge against observed outcomes. [Contrasts](docs/contrasts.md) (#1675)
+- `contrastsFromAttempts` turns recorded attempts at the same tasks into pairs with different outcomes, and `rubricComparison` compares ways of improving a rubric on such pairs, without running an agent. [Learned rubrics](docs/learned-rubrics.md) (#1685)
 
 **Package**
 
 - `"sideEffects": false`, so a bundler keeps only what you import. If you import this package only to give Zod its `.openapi()` method, call `extendZodWithOpenApi(z)` yourself: a bundler now drops that import (#1680).
 - New `./model-identity` entry with `modelHasSnapshot`, `modelSnapshot` and `HARNESS_NATIVE_MODEL`, and the streaming detectors in `./traces`. The old imports still work (#1680).
+- The Python client no longer has `agent_eval_rpc.gepa_bridge_proof`. It replayed the output of one repository script, which is gone too. No replacement (#1661).
 
 **Supervisor runs**
 

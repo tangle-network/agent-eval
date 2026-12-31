@@ -115,6 +115,35 @@ it('does not turn few, missing or constructed answers into certainty', () => {
   })
 })
 
+it('tells apart judges that name a poor pair, stay unsure or take a side anyway', () => {
+  const people = answers('synthetic-1', ['tie', 'both', 'neither'])
+  const said = (readings: Parameters<typeof contrastAgreement<string>>[0]['readings']) =>
+    contrastAgreement({ contrasts: people, readings }).said
+  const none = { side: 0, tie: 0, both: 0, neither: 0, unsure: 0, unread: 0 }
+  const table = (tie: object, both: object, neither: object) => ({
+    side: none,
+    tie: { ...none, ...tie },
+    both: { ...none, ...both },
+    neither: { ...none, ...neither },
+    unsure: none,
+  })
+  expect(said(read(['tie', 'both', 'neither']))).toEqual(
+    table({ tie: 1 }, { both: 1 }, { neither: 1 }),
+  )
+  expect(said(read(['unsure', 'unsure', 'unsure']))).toEqual(
+    table({ unsure: 1 }, { unsure: 1 }, { unsure: 1 }),
+  )
+  expect(said(read(['A', 'B', 'A']))).toEqual(table({ side: 1 }, { side: 1 }, { side: 1 }))
+  // One pair read in two ways, one in one order only, and one not at all.
+  const [first, second] = read(['A', 'both'])
+  expect(
+    said([
+      { ...first!, reading: { asShown: { pick: 'A' }, swapped: { pick: 'neither' } } },
+      { ...second!, reading: { asShown: { pick: 'both' } } },
+    ]),
+  ).toEqual(table({ side: 0.5, neither: 0.5 }, { both: 1 }, { unread: 1 }))
+})
+
 it('counts what a judge said in both orders, not only where it took a side', () => {
   const result = contrastAgreement({
     contrasts: answers('synthetic-1', ['A', 'A', 'A', 'A']),
