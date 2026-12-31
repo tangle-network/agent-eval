@@ -296,7 +296,8 @@ export async function scoreCheckpoints<S extends Scenario, A>(options: {
         if (problems.length > 0) {
           unscored.push({ sha256, judge: judge.name, reason: problems.join('; ') })
         } else {
-          storage.write(path, JSON.stringify({ ...identity, score } satisfies CheckpointScore))
+          const kept: CheckpointScore = { ...identity, score }
+          storage.write(path, JSON.stringify(kept), { durable: true })
           scored += 1
         }
       } catch (error) {

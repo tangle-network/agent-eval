@@ -525,7 +525,10 @@ function recordMethodProvenance<TScenario extends Scenario, TArtifact>(input: {
     recordDigest: canonicalDigest(serialized),
   }
   storage.ensureDir(runDir)
-  storage.write(`${runDir}/method-provenance.json`, JSON.stringify(provenance, null, 2))
+  // Its diff can be the only copy on disk of the surface that a method was paid to find.
+  storage.write(`${runDir}/method-provenance.json`, JSON.stringify(provenance, null, 2), {
+    durable: true,
+  })
   return provenance
 }
 

@@ -185,7 +185,8 @@ function openAttempt<TScenario extends Scenario, TArtifact>(
     ),
   )
   artifactsByPath[`${args.slot.cellId}/${attemptPrefix}/identity.json`] = identityPath
-  storage.write(join(cellDir, 'latest-attempt.json'), JSON.stringify(attempt))
+  // The search ledger finds a settled cell through this file and the attempt's result.
+  storage.write(join(cellDir, 'latest-attempt.json'), JSON.stringify(attempt), { durable: true })
   const trace = args.buildTraceWriter(args.slot.cellId, traceDir, attempt)
   const paid = { started: false }
   const artifacts: CampaignArtifactWriter = {
@@ -654,7 +655,7 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
     : false
 
   const resultPath = join(attemptDir, 'result.json')
-  storage.write(resultPath, JSON.stringify(cell))
+  storage.write(resultPath, JSON.stringify(cell), { durable: true })
   artifactsByPath[`${args.slot.cellId}/${attemptPrefix}/result.json`] = resultPath
 
   if (!failure) {
@@ -666,7 +667,7 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
   }
 
   if (!errorMessage && args.resumable && !retry) {
-    storage.write(cachePath, JSON.stringify(cell))
+    storage.write(cachePath, JSON.stringify(cell), { durable: true })
   }
 
   if (fatalCellError !== undefined) throw fatalCellError

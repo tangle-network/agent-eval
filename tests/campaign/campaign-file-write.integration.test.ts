@@ -1,9 +1,20 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import fs, {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { expect, it, onTestFinished } from 'vitest'
-import { fsCampaignStorage } from '../../src/campaign'
+import { basename, dirname, join } from 'node:path'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { fsCampaignStorage, runCampaign, runProfileMatrix } from '../../src/campaign'
+import { exportProductBenchmark } from '../../src/product-benchmark/export'
 
 function directory(): string {
   const dir = mkdtempSync(join(tmpdir(), 'campaign-file-write-'))
@@ -42,6 +53,139 @@ it('keeps the earlier file when a write stops part way', () => {
   expect(storage.read(path)).toBe(stored)
   expect(readdirSync(dir)).toEqual(['cached-result.json'])
 }, 90_000)
+
+/** Watches real file calls until the test ends. The modules under test import them by name. */
+function watching(spies: () => void) {
+  spies()
+  syncBuiltinESMExports()
+  onTestFinished(() => {
+    vi.restoreAllMocks()
+    syncBuiltinESMExports()
+  })
+}
+
+it('keeps a private file private, also while it is replaced', () => {
+  const path = join(directory(), 'cached-result.json')
+  const open = fs.openSync as (...args: unknown[]) => number
+  const opened: number[] = []
+  watching(() => {
+    vi.spyOn(fs, 'openSync').mockImplementation(((...args: unknown[]) => {
+      const fd = open(...args)
+      opened.push(fs.fstatSync(fd).mode & 0o777)
+      return fd
+    }) as typeof fs.openSync)
+  })
+  for (const mode of [0o600, 0o666]) {
+    writeFileSync(path, 'before')
+    chmodSync(path, mode)
+    opened.length = 0
+    fsCampaignStorage().write(path, 'after')
+    const [copy, ...others] = opened.splice(0)
+    expect(copy! & ~mode).toBe(0)
+    expect(others).toEqual([])
+    expect(readFileSync(path, 'utf8')).toBe('after')
+    expect(statSync(path).mode & 0o777).toBe(mode)
+  }
+})
+
+it('syncs only the files that hold paid work, and nothing for a resumed cell', async () => {
+  const runDir = directory()
+  const { fsyncSync, renameSync } = fs
+  const waiting = new Set<number>()
+  let syncs = 0
+  let files: string[] = []
+  watching(() => {
+    vi.spyOn(fs, 'fsyncSync').mockImplementation((fd) => {
+      fsyncSync(fd)
+      waiting.add(fs.fstatSync(fd).ino)
+      syncs += 1
+    })
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      const { ino } = statSync(from)
+      renameSync(from, to)
+      if (waiting.delete(ino)) files.push(basename(String(to)))
+    })
+  })
+  const run = (checkpoint: boolean) =>
+    runCampaign({
+      runDir: join(runDir, String(checkpoint)),
+      scenarios: [{ id: 'task', kind: 'synthetic' }],
+      dispatchRef: 'worker/1',
+      expectUsage: 'off',
+      dispatch: async (_scenario, ctx) => {
+        if (checkpoint) await ctx.checkpoint?.({ synthetic: 'draft' })
+        return { synthetic: true }
+      },
+    })
+
+  await run(false)
+  expect(files).toEqual(['latest-attempt.json', 'result.json', 'cached-result.json'])
+  // One for each file and one for its name.
+  expect(syncs).toBe(6)
+  files = []
+  syncs = 0
+  expect((await run(false)).cells[0]!.cached).toBe(true)
+  expect({ files, syncs }).toEqual({ files: [], syncs: 0 })
+
+  await run(true)
+  expect(files).toContain('1.json')
+})
+
+it('leaves a temporary file that a killed process left out of an exported run', async () => {
+  const dir = directory()
+  const runDir = join(dir, 'run')
+  const { records } = await runProfileMatrix({
+    profiles: [{ name: 'synthetic', model: { default: 'gpt-4.1-2025-04-14' } }],
+    scenarios: [{ id: 'task', kind: 'synthetic' }],
+    runDir,
+    commitSha: 'synthetic',
+    integrity: 'off',
+    judges: [
+      {
+        name: 'done',
+        dimensions: [{ key: 'done', description: 'The synthetic task is done' }],
+        score: () => ({ composite: 1, dimensions: { done: 1 }, notes: '' }),
+      },
+    ],
+    dispatch: async (_profile, _scenario, ctx) => {
+      const model = 'gpt-4.1-2025-04-14'
+      const paid = await ctx.cost.runPaidCall({
+        actor: 'worker',
+        model,
+        execute: async () => 'done',
+        receipt: () => ({ model, inputTokens: 3, outputTokens: 2, actualCostUsd: 0.001 }),
+      })
+      if (!paid.succeeded) throw paid.error
+      return paid.value
+    },
+  })
+  writeFileSync(join(runDir, 'records.jsonl'), records.map((row) => JSON.stringify(row)).join('\n'))
+  const leftover = '.3b0e8f3c-7a52-4c1e-9d3f-0a1b2c3d4e5f.tmp'
+  writeFileSync(join(runDir, leftover), '{"half')
+  writeFileSync(join(runDir, '.notes.tmp'), 'synthetic')
+
+  const outDir = join(dir, 'bundle')
+  const exported = exportProductBenchmark({
+    runDir,
+    outDir,
+    projectId: 'fixture-agent',
+    benchmarkId: 'leftover',
+    agentProfilePath: 'profiles/fixture.json',
+    backendVersion: '1.0.0',
+    substrate: {
+      agentEval: '0.0.0-test',
+      agentRuntime: '0.0.0-test',
+      agentInterface: '0.0.0-test',
+      sandbox: '0.0.0-test',
+    },
+  })
+  const { artifacts } = JSON.parse(readFileSync(exported.recordsPath, 'utf8').split('\n')[0]!)
+  const copied = dirname(join(outDir, artifacts.records))
+  expect(readdirSync(copied)).toEqual(expect.arrayContaining(['records.jsonl', '.notes.tmp']))
+  expect(existsSync(join(copied, leftover))).toBe(false)
+  // It is not ours to delete: another process may be writing it.
+  expect(existsSync(join(runDir, leftover))).toBe(true)
+})
 
 it('writes text and bytes with the permissions of an ordinary file', () => {
   const dir = directory()

@@ -49,6 +49,10 @@ const scores = readCheckpointScores({ runDir })
 
 Each version's bytes are written before the row that names them, and the row before `checkpoint` resolves. A killed process therefore leaves every acknowledged version readable; work it had not checkpointed is lost. `readAttempts` lists that attempt as `unsettled`, and a resumed run adds a new attempt beside it. An attempt still running also reads as `unsettled`. `readCheckpointArtifact` refuses bytes that no longer match their digest.
 
+Logs grow by appending. Every other campaign file is written beside its place and then renamed, so a reader sees the earlier file or the new one, never half of it. A process killed in between can leave the copy, named `.<uuid>.tmp`. Nothing reads such a file and the product export skips it. Delete it once no run is writing there.
+
+A machine that stops, unlike a killed process, can also lose files that were not yet on disk. Files that hold paid work are waited for: checkpoints and their scores, each attempt's result, the cached cell, `arms.json`, a search's stored objects, GEPA's selection and `method-provenance.json`. The others are not, among them traces, reports, failure receipts, measurement conditions and what a dispatch writes with `ctx.artifacts`. A storage of your own gets `{ durable: true }` with the first kind and may ignore it.
+
 ### After a kill during a paid call
 
 The spend ledger does not know what an interrupted call cost, so it refuses new paid work in that run directory: every arm that needs a model fails with `must be reconciled before new paid work`. Settle each interrupted call with what the provider charged, then run again.

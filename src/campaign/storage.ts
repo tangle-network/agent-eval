@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
-import { dirname, join, sep } from 'node:path'
+import { join, sep } from 'node:path'
 import { CostLedger } from '../cost-ledger'
-import { writeLedgerFileAtomically } from '../ledger-core/journal-file'
+import { ownTemporaryPath, writeLedgerFileAtomically } from '../ledger-core/journal-file'
 import { appendSearchLedgerLine, tryWithSearchLedgerFileLock } from './search-ledger-file'
 
 /**
@@ -31,8 +31,10 @@ export interface CampaignStorage {
   /** Read a UTF-8 file; `undefined` when missing or unreadable. */
   read(path: string): string | undefined
   /** Write a file (string or bytes). Parent dir is assumed ensured. A write that fails part way
-   * should leave the earlier file as it was: a resume refuses a cell file that is cut short. */
-  write(path: string, content: string | Uint8Array): void
+   * should leave the earlier file as it was: a resume refuses a cell file that is cut short.
+   * `durable` asks to return only when the file would outlive a machine that stops. It is set where
+   * a lost file costs paid work or a journal names it; a storage may ignore it. */
+  write(path: string, content: string | Uint8Array, options?: { durable?: boolean }): void
   /** Append only when the current UTF-8 byte length matches `expectedBytes`.
    * Returns the new length, or undefined when another writer won. */
   append(path: string, content: string, expectedBytes: number): number | undefined
@@ -73,12 +75,13 @@ export function fsCampaignStorage(): CampaignStorage {
         return undefined
       }
     },
-    write(path, content) {
-      // Two processes may write one file, so each has a temporary file of its own. The name is
-      // short, because the file's own name may already be as long as the filesystem allows.
+    write(path, content, { durable = false } = {}) {
+      // Two processes may write one file, so each has a temporary file of its own. A sync holds up
+      // every cell of this process, so only the files that need one wait for it.
       writeLedgerFileAtomically(path, content, CAMPAIGN_FILE_CONTEXT, {
-        temporaryPath: join(dirname(path), `.${globalThis.crypto.randomUUID()}.tmp`),
-        mode: 0o666,
+        temporaryPath: ownTemporaryPath(path),
+        newFileMode: 0o666,
+        sync: durable,
       })
     },
     append(path, content, expectedBytes) {

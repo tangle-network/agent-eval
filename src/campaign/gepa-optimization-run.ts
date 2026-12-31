@@ -540,7 +540,7 @@ export function persistGepaSelection<TScenario extends Scenario, TArtifact>(
   outputDir: string,
 ): string {
   const path = `${outputDir}/selection-${ctx.attemptId}.json`
-  ctx.storage.write(path, `${JSON.stringify(result, null, 1)}\n`)
+  ctx.storage.write(path, `${JSON.stringify(result, null, 1)}\n`, { durable: true })
   return path
 }
 
