@@ -96,11 +96,17 @@ A pair that a rubric could not read counts against it, in two ways:
 - For a new rubric it is a wrong answer. A new rubric that fails only on the pairs it would get wrong gains nothing by that, and a better one survives a few unread pairs.
 - For the rubric in force it is a pair where it took no side, which lowers its lead. It can avoid wrong answers that way and go on steering, but a better rubric can replace it. One that could read no pair does not steer.
 
-An outage must not replace a good rubric. So before the decision, the pairs that the rubric in force could not read are read once more. Readings that finished come from the `runDir` and are not paid for again; with `resumable: false` nothing is kept there, so nothing is read again. With `reuseFailedCells: true` the second reading returns the same failures and does nothing. If there is still no pair that both rubrics read, the new one is refused. `coverage.unscored` shows how many pairs went unread on each side.
+An outage must not replace a good rubric. So before the decision, the pairs that the rubric in force could not read are read once more. Readings that finished come from the `runDir` and are not paid for again; with `resumable: false` nothing is kept there, so nothing is read again. If there is still no pair that both rubrics read, the new one is refused. `coverage.unscored` shows how many pairs went unread on each side.
 
-One case is different: a rubric in force under which no answer can ever be read. No new rubric could be compared with it, so it would stay for good. If the new rubric read every pair, its own positive lead and the controls decide, and the row says that there was no comparison with the rubric in force. The receipts must show that this is no outage: on every pair, both orders were answered and no call failed. A reader that does not pay through `ctx.cost` leaves no such proof, so the rubric in force stays and does not steer.
+One case is different: a rubric in force under which no answer can ever be read. No new rubric could be compared with it, so it would stay for good. If the new rubric read every pair, its own positive lead and the controls decide, and the row says that there was no comparison with the rubric in force. Otherwise the rubric in force stays and does not steer. The run must show that this is no outage:
 
-"Learning did not help" does not follow from a run whose rows say that no pair was read under both rubrics. Nothing was compared there. Find out why the rubric in force could not be read, and run again.
+- The rubric in force was asked before and after the new one was read. With `resumable: false` it is asked only once, so the exception never applies.
+- No reading of the new rubric comes from an earlier run. Readers must not cache replies either: a stored reply hides an outage, and the run cannot see that.
+- On every pair, both orders were answered and no call failed. The receipts show this only for a reader that pays through `ctx.cost` and makes one call per vote.
+
+So a resumed run can refuse here what a run without a break would keep: in each round whose new rubric was already read before the crash, and again on every later resume. The row then says to start again in a new `runDir`. Start with a rubric whose answers can be read, and the case does not come up.
+
+"Learning did not help" does not follow from a run whose rows say that no pair was read under both rubrics. Nothing was compared there. Find out why the rubric in force could not be read, and run again in a new `runDir`.
 
 Only when there is no pair at all does a rubric steer untested; the outcome still decides.
 

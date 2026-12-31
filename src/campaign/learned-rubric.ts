@@ -377,7 +377,7 @@ const DECISIONS = 'learned-rubric.jsonl'
  *    the pairs from the selection families better, is right about more of them than it is wrong
  *    about, does no worse on the pairs the rubric in force read, and passes every control. A pair
  *    it could not read counts as wrong. Without a pair that both read it is refused, unless it
- *    read every pair and the one in force was answered on every pair without a vote to read;
+ *    read every pair and no answer under the one in force can be read;
  * 3. `agentMethod` improves the agent with the kept rubric as its only judge;
  * 4. the independent judges accept the new agent only when it scores better on selection cases.
  *    A tie is no evidence, and accepting one would leave the choice to the rubric. A new agent
@@ -686,12 +686,17 @@ function coImprovementStages<S extends Scenario, A>(
       const coverage = current ? coverageOf(storage, current, read) : null
       const before = current ? fitOf(current, pairFamilies, NO_SIDE) : null
       const after = read ? fitOf(read, pairFamilies, WRONG) : null
-      const unreadable =
-        current !== undefined && read !== undefined && isUnreadable(current, read, spend.ledger)
+      let unreadable = false
       if (current && read) {
+        let doubt: string | undefined
+        if (before === null && coverageFor(read).complete) {
+          const askedTwice = input.runOptions.resumable !== false
+          doubt = whyMaybeOutage(current, read, spend.ledger, askedTwice)
+          unreadable = doubt === undefined
+        }
         refusal =
           whyNotBetter(before, after) ??
-          (unreadable ? undefined : whyWorseOnShared(current, read, pairFamilies))
+          (unreadable ? undefined : whyWorseOnShared(current, read, pairFamilies, doubt))
         if (refusal === undefined) {
           controls = await checkControls(candidate, join(stage.runDir, 'controls'), spend)
           if (controls?.failed.length) refusal = `it fails ${controls.failed.length} controls`
@@ -857,25 +862,34 @@ function whyNotBetter(before: ContrastFit | null, after: ContrastFit | null): st
 const UNCOMPARED =
   '; there was no comparison with the rubric in force: none of its paid answers held a vote'
 
-/** Whether the rubric in force could never lose a comparison, because no answer under it can be
- *  read, while the new one read every pair. An outage must not look like that. Only receipts tell
- *  them apart: a call that was refused, cancelled or over budget leaves none, or one with an error.
- *  So the last attempt at every pair must hold two paid answers or more, for its two orders, and
- *  no failed call. A reader that pays outside the ledger shows nothing, and then the rubric in
- *  force stays. */
-function isUnreadable<A>(
+/** Asked when the rubric in force read no pair and the new one read every pair. Undefined: no
+ *  answer under the rubric in force can be read, so it could never lose a comparison. Otherwise
+ *  why it may have been an outage.
+ *
+ *  The new one must have been read between two readings of the one in force, so that one outage
+ *  cannot spare it: that takes a second reading, and no reading of the new one from an earlier run.
+ *  Then the receipts decide. A call that was refused, cancelled or over budget leaves none, or one
+ *  with an error, so the last attempt at every pair must hold two paid answers or more, for its two
+ *  orders, and no failed call. This assumes one call per vote: with more, two answers of one order
+ *  could hide a refused call of the other. A reader that pays outside the ledger shows nothing. */
+function whyMaybeOutage<A>(
   current: CampaignResult<ContrastReading, ContrastScenario<A>>,
   read: CampaignResult<ContrastReading, ContrastScenario<A>>,
   ledger: CostLedgerHandle,
-): boolean {
-  if (coverageFor(current).scorableCellIds.length > 0 || !coverageFor(read).complete) return false
+  askedTwice: boolean,
+): string | undefined {
+  if (!askedTwice) return 'with resumable: false it was asked only once, perhaps during an outage'
+  if (read.cells.some(({ cached }) => cached)) {
+    return 'readings of the new one from an earlier run do not rule out an outage since; start again in a new runDir'
+  }
   const receipts = new Map(ledger.list().map((receipt) => [receipt.callId, receipt]))
-  return current.cells.every(({ attempt, costCallIds = [] }) => {
+  const answered = current.cells.every(({ attempt, costCallIds = [] }) => {
     const calls = costCallIds
       .flatMap((callId) => receipts.get(callId) ?? [])
       .filter(({ tags }) => tags?.attemptNumber === String(attempt?.number))
     return calls.length >= 2 && calls.every(({ error }) => error === undefined)
   })
+  return answered ? undefined : 'its receipts do not rule out an outage'
 }
 
 /** A pair the rubric in force could not read lowers the lead to beat. That alone would let an
@@ -885,14 +899,12 @@ function whyWorseOnShared<A>(
   current: CampaignResult<ContrastReading, ContrastScenario<A>>,
   read: CampaignResult<ContrastReading, ContrastScenario<A>>,
   families: ReadonlyMap<string, string>,
+  doubt: string | undefined,
 ): string | undefined {
   const known = new Set(coverageFor(current).scorableCellIds)
-  const { complete, scorableCellIds } = coverageFor(read)
-  if (!scorableCellIds.some((cellId) => known.has(cellId))) {
+  if (!coverageFor(read).scorableCellIds.some((cellId) => known.has(cellId))) {
     const refusal = 'no pair was read under both rubrics, so nothing compares them'
-    return complete && known.size === 0
-      ? `${refusal}; the one in force read none, and its receipts do not rule out an outage`
-      : refusal
+    return doubt ? `${refusal}; the one in force read none, and ${doubt}` : refusal
   }
   const asked = new Map([...scoresOf(read, WRONG)].filter(([cellId]) => known.has(cellId)))
   const leadOf = ({ dimensions }: JudgeScore) => 2 * dimensions.correct! - dimensions.answered!

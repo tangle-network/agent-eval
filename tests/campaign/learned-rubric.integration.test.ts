@@ -753,8 +753,10 @@ describe('learnedRubricMethod', () => {
       ) => ContrastVote | undefined | Promise<undefined>
       cellRetry?: CampaignCellRetryPolicy<Answer>
       rounds?: number
+      resumable?: boolean
+      runDir?: string
     }) => {
-      const runDir = directory()
+      const { runDir = directory(), cellRetry, resumable = true } = input
       const selection = questions('selection', 6)
       const proposing = (winnerSurface: string) => async () => ({ winnerSurface, cost: free })
       const method = learned({
@@ -786,11 +788,14 @@ describe('learnedRubricMethod', () => {
           return picksA ? { pick: 'A', pA: 1 } : { pick: 'B', pA: 0 }
         },
       })
-      const { cellRetry } = input
       await compareOptimizationMethods({
         ...comparing(runDir, [method]),
         selectionScenarios: selection,
-        optimizationRunOptions: { expectUsage: 'off', ...(cellRetry ? { cellRetry } : {}) },
+        optimizationRunOptions: {
+          expectUsage: 'off',
+          resumable,
+          ...(cellRetry ? { cellRetry } : {}),
+        },
       })
       const { rubrics, agents } = decisions(runDir)
       const searched = agents[0]!.outcome.coverage !== null
@@ -878,17 +883,19 @@ describe('learnedRubricMethod', () => {
       expect(await revised({ inForce: [], next: all, read: apart })).toMatchObject(refused)
     })
 
+    /** The rubric in force is answered on every pair, and no answer can be read. */
+    const unreadable = {
+      inForce: [],
+      next: all,
+      async read(rubric: string, _family: number, answer: () => Promise<void>) {
+        if (rubric === 'next') return undefined
+        await answer()
+        throw new Error('unreadable vote: both have their merits')
+      },
+    }
+
     it('replaces a rubric in force that was answered and could never be read', async () => {
-      const { rubrics, agents } = await revised({
-        inForce: [],
-        next: all,
-        rounds: 3,
-        async read(rubric, _family, answer) {
-          if (rubric === 'next') return undefined
-          await answer()
-          throw new Error('unreadable vote: both have their merits')
-        },
-      })
+      const { rubrics, agents } = await revised({ ...unreadable, rounds: 3 })
       expect(rubrics[1]).toMatchObject({
         kept: true,
         reason: expect.stringMatching(/there was no comparison with the rubric in force/),
@@ -920,6 +927,23 @@ describe('learnedRubricMethod', () => {
       expect(row).toMatchObject({
         kept: false,
         reason: expect.stringMatching(/^no pair was read under both .* do not rule out an outage$/),
+        searched: false,
+      })
+    })
+
+    it('takes one reading for no proof that a rubric cannot be read', async () => {
+      const once = await revised({ ...unreadable, resumable: false })
+      expect(once).toMatchObject({
+        kept: false,
+        reason: expect.stringMatching(/^no pair was read under both .* it was asked only once, /),
+        searched: false,
+      })
+      // Readings of the new rubric from an earlier run say nothing about an outage since.
+      const runDir = directory()
+      expect((await revised({ ...unreadable, runDir })).kept).toBe(true)
+      expect(await revised({ ...unreadable, runDir })).toMatchObject({
+        kept: false,
+        reason: expect.stringMatching(/^no pair .* start again in a new runDir$/),
         searched: false,
       })
     })
