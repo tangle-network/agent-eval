@@ -63,7 +63,7 @@ export function shareableAnytime(analysis: AnytimeAnalysis): AnytimeAnalysis {
         judges,
         distinctSubmitted,
         ...populations.map(({ formationRate }) => formationRate.byInvariant),
-        ...paths.flatMap(({ formation }) => formation.invariants ?? []),
+        ...paths.flatMap<object>(({ formation }) => formation.invariants ?? []),
         ...scores,
         ...scores.flatMap((byJudge) =>
           Object.values(byJudge).flatMap(({ dimensions, distribution }) =>
@@ -238,7 +238,9 @@ const versionId = (a: AnytimeAnalysis, path: AnytimePath, { checkpoint }: Anytim
 // ── The answer ───────────────────────────────────────────────────────
 
 function verdict(a: AnytimeAnalysis): string {
-  const at = a.budget && `${amount(a.budget.axis, a.budget.decideAt)}${a.budget.axis === 'tokens' ? ' tokens' : ''}`
+  const at =
+    a.budget &&
+    `${amount(a.budget.axis, a.budget.decideAt)}${a.budget.axis === 'tokens' ? ' tokens' : ''}`
   const lines = a.decision.map(({ arm, verdict, why }) => {
     const words =
       verdict === 'not-shown'
@@ -332,7 +334,10 @@ interface Drawn {
 
 /** One scale for the whole page, so any two panels compare. */
 function scaleOf(a: AnytimeAnalysis): Drawn {
-  const xs = a.paths.flatMap((path) => [endOf(a, path) ?? 0, ...path.points.map(({ at }) => at ?? 0)])
+  const xs = a.paths.flatMap((path) => [
+    endOf(a, path) ?? 0,
+    ...path.points.map(({ at }) => at ?? 0),
+  ])
   if (a.budget && a.budget.axis === a.axis) xs.push(a.budget.decideAt)
   const values = a.paths.flatMap(({ points }) => points.flatMap(({ value }) => value ?? []))
   const xMax = xs.reduce((max, x) => Math.max(max, x), 0) || 1
@@ -371,7 +376,10 @@ function everyRun(a: AnytimeAnalysis, tasks: readonly string[], drawn: Drawn): s
     line('<circle class="v" cx="13" cy="6" r="4"/>', 'submitted version'),
     line('<circle class="v kept" cx="13" cy="6" r="4"/>', 'kept, not submitted'),
     line('<circle class="v unscored" cx="13" cy="6" r="4"/>', 'no score'),
-    line('<path class="mark" d="M13 1V11"/>', a.axis === 'elapsedMs' ? 'recorded event' : 'labelled version'),
+    line(
+      '<path class="mark" d="M13 1V11"/>',
+      a.axis === 'elapsedMs' ? 'recorded event' : 'labelled version',
+    ),
     '<span>● finished &nbsp; ✕ failed &nbsp; ▶ no result &nbsp; ? versions of unknown spend</span>',
     '</div>',
     ...rows.slice(0, OPEN_TASKS),
@@ -442,7 +450,12 @@ function versionLink(
   )
 }
 
-function panel(a: AnytimeAnalysis, task: string, arm: string, { xMax, y: [y0, y1] }: Drawn): string {
+function panel(
+  a: AnytimeAnalysis,
+  task: string,
+  arm: string,
+  { xMax, y: [y0, y1] }: Drawn,
+): string {
   const here = a.paths.filter(({ taskId }) => taskId === task)
   const own = here.filter((path) => path.arm === arm)
   const H = T + PLOT + AXIS + own.length * LANE + 4
@@ -450,12 +463,13 @@ function panel(a: AnytimeAnalysis, task: string, arm: string, { xMax, y: [y0, y1
   const sx = (v: number) => round(L + (v / xMax) * (W - L - R))
   const sy = (v: number) => round(T + PLOT - ((v - y0) / (y1 - y0 || 1)) * PLOT)
   // Repetitions that score alike would hide each other; each sits two pixels from the last.
-  const dodged = (index: number) => (v: number) =>
-    round(sy(v) + (index - (own.length - 1) / 2) * 2)
+  const dodged = (index: number) => (v: number) => round(sy(v) + (index - (own.length - 1) / 2) * 2)
   const parts: string[] = []
   for (const t of ticks(y0, y1, 4)) {
     parts.push(`<line class="grid" x1="${L}" x2="${W - R}" y1="${sy(t)}" y2="${sy(t)}"/>`)
-    parts.push(`<text x="${L - 5}" y="${sy(t) + 4}" text-anchor="end">${Number(t.toPrecision(3))}</text>`)
+    parts.push(
+      `<text x="${L - 5}" y="${sy(t) + 4}" text-anchor="end">${Number(t.toPrecision(3))}</text>`,
+    )
   }
   for (const t of ticks(0, xMax, 4)) {
     parts.push(
@@ -537,7 +551,8 @@ function lane(a: AnytimeAnalysis, path: AnytimePath, y: number, sx: (v: number) 
   }
   const why = attempt.error ?? attempt.unretained
   const ended = `${ENDED[attempt.ended]}${why ? `: ${why}` : ''}`
-  const glyph = attempt.ended === 'dispatch-failed' ? '✕' : attempt.ended === 'unsettled' ? '▶' : '●'
+  const glyph =
+    attempt.ended === 'dispatch-failed' ? '✕' : attempt.ended === 'unsettled' ? '▶' : '●'
   parts.push(text((end === null ? L : sx(end)) + 5, glyph, ended))
   const unplaced = points.filter(({ at }) => at === null)
   if (unplaced.length > 0) {
@@ -565,7 +580,9 @@ function averages(a: AnytimeAnalysis, { xMax }: Drawn): string {
   const parts: string[] = []
   for (const v of ticks(y0, y1, 5)) {
     parts.push(`<line class="grid" x1="${l}" x2="${w - r}" y1="${sy(v)}" y2="${sy(v)}"/>`)
-    parts.push(`<text x="${l - 6}" y="${sy(v) + 4}" text-anchor="end">${Number(v.toPrecision(3))}</text>`)
+    parts.push(
+      `<text x="${l - 6}" y="${sy(v) + 4}" text-anchor="end">${Number(v.toPrecision(3))}</text>`,
+    )
   }
   for (const v of ticks(0, xMax, 8)) {
     parts.push(
@@ -616,7 +633,9 @@ function averages(a: AnytimeAnalysis, { xMax }: Drawn): string {
     `<text class="title" x="${(l + w - r) / 2}" y="${h - 6}" text-anchor="middle">${AXIS_NAME[a.axis]}</text>`,
   )
   const budgets = comparable
-    ? [...new Set([...(a.budget!.alsoAt ?? []), a.budget!.decideAt, a.budget!.cap])].sort((p, q) => p - q)
+    ? [...new Set([...(a.budget!.alsoAt ?? []), a.budget!.decideAt, a.budget!.cap])].sort(
+        (p, q) => p - q,
+      )
     : [...new Set(a.curves.map(({ at }) => at))].sort((p, q) => p - q).slice(-1)
   return [
     `<figure><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Mean score of each arm against ${AXIS_NAME[a.axis]}">${parts.join('')}</svg>` +
@@ -648,7 +667,10 @@ function averages(a: AnytimeAnalysis, { xMax }: Drawn): string {
 // ── Tables ───────────────────────────────────────────────────────────
 
 function armTable(a: AnytimeAnalysis): string {
-  const spent = (axis: ResourceAxis, metric: { n: number; missing: number; mean: number | null } | undefined) =>
+  const spent = (
+    axis: ResourceAxis,
+    metric: { n: number; missing: number; mean: number | null } | undefined,
+  ) =>
     !metric || metric.mean === null
       ? 'unknown'
       : `${amount(axis, metric.mean)}${metric.missing > 0 ? `<span class="sub">${metric.n} of ${metric.n + metric.missing} known</span>` : ''}`
@@ -685,7 +707,8 @@ function runTable(a: AnytimeAnalysis): string {
     const { attempt, earlier, end, formation, points } = path
     const last = points.filter(({ checkpoint }) => checkpoint.submitted).at(-1)
     const ended = attempt === null ? 'never started' : ENDED[attempt.ended]
-    const bad = attempt?.ended === 'dispatch-failed' || attempt === null || attempt.ended === 'unsettled'
+    const bad =
+      attempt?.ended === 'dispatch-failed' || attempt === null || attempt.ended === 'unsettled'
     const history = earlier.map(
       (before) =>
         `earlier attempt ${ENDED[before.ended]}, ${plural(before.checkpoints.length, 'version')} kept in ${before.dir}`,
@@ -698,8 +721,14 @@ function runTable(a: AnytimeAnalysis): string {
           ? `<a href="#${versionId(a, path, last)}">${last.value === null ? 'no score' : quality(last.value)}</a>`
           : 'nothing submitted'
     const formed =
-      formation.formed === null ? 'unknown' : formation.formed ? 'yes' : '<span class="bad">no</span>'
-    const why = [attempt?.error, attempt?.unretained, ...history].filter(Boolean).map((x) => esc(x!))
+      formation.formed === null
+        ? 'unknown'
+        : formation.formed
+          ? 'yes'
+          : '<span class="bad">no</span>'
+    const why = [attempt?.error, attempt?.unretained, ...history]
+      .filter(Boolean)
+      .map((x) => esc(x!))
     return (
       `<tr><td class="${slotOf(a, path.arm)}"><span class="chip"></span>${esc(path.arm)}</td><td class="left">${esc(path.taskId)}</td><td>${path.rep + 1}</td>` +
       `<td class="wrap"><span${bad ? ' class="bad"' : ''}>${ended}</span>${why.map((x) => `<span class="sub">${x}</span>`).join('')}</td>` +
@@ -740,18 +769,22 @@ function drawers(a: AnytimeAnalysis): string {
           ...(at === null
             ? [['Place', 'not on the plot: its spend is unknown'] as [string, string]]
             : []),
-          ...Object.entries(scores).flatMap(([judge, score]): Array<[string, string]> => [
-            [
-              judge,
-              score.failed
-                ? 'the judge failed'
-                : [
-                    quality(score.composite),
-                    ...Object.entries(score.dimensions).map(([name, x]) => `${name} ${quality(x)}`),
-                  ].join(' · '),
+          ...Object.entries(scores).flatMap(
+            ([judge, score]): Array<[string, string]> => [
+              [
+                judge,
+                score.failed
+                  ? 'the judge failed'
+                  : [
+                      quality(score.composite),
+                      ...Object.entries(score.dimensions).map(
+                        ([name, x]) => `${name} ${quality(x)}`,
+                      ),
+                    ].join(' · '),
+              ],
+              ...(score.notes ? [['Reason', score.notes] as [string, string]] : []),
             ],
-            ...(score.notes ? [['Reason', score.notes] as [string, string]] : []),
-          ]),
+          ),
           ...(Object.keys(scores).length === 0 ? [['Score', 'none'] as [string, string]] : []),
           ['Trace', traceText(path.attempt)],
           ['Digest', sha256],
