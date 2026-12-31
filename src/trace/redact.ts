@@ -274,8 +274,7 @@ interface WalkState {
   report: RedactionReport
   /** Created on first use: most calls pseudonymize nothing. */
   pseudonymKey?: Buffer
-  /** Inside the object or list of an email or personal field, where every value is personal. */
-  personal: boolean
+  personal: PersonalGroup
   seen: WeakSet<object>
 }
 
@@ -380,20 +379,39 @@ function pseudonym(value: string | number, state: WalkState): string {
   return `[ID:${digest.slice(0, 12)}]`
 }
 
-/** A value a rule by field name can hide whole. A date is written out as a text. */
-function isScalar(value: unknown): value is string | number | Date {
-  return typeof value === 'string' || typeof value === 'number' || value instanceof Date
+/**
+ * What is personal inside the object or list around a value. An address is never a number, and a
+ * marketing channel is called `email` too, so under an email field only the texts are.
+ */
+type PersonalGroup = 'texts' | 'all' | undefined
+
+/** What is personal inside an object or a list under a key of this kind. */
+function groupUnder(
+  kind: ReturnType<typeof classifyKeyName>,
+  { rules, personal }: { rules: ProfileRules; personal: PersonalGroup },
+): PersonalGroup {
+  // `default` reads a group by the names and shapes inside it, whatever stands above it.
+  if (personal === 'all' || !rules.redactKeys.has('share-personal')) return personal
+  if (kind === 'share-personal') return 'all'
+  return kind === 'email' ? 'texts' : personal
 }
 
-/** Runs `of` with every value it meets counted as personal. */
-function allPersonal<R>(state: { personal: boolean }, of: () => R): R {
+/** Runs `of` inside such a group. */
+function inGroup<R>(state: { personal: PersonalGroup }, group: PersonalGroup, of: () => R): R {
   const outer = state.personal
-  state.personal = true
+  state.personal = group
   try {
     return of()
   } finally {
     state.personal = outer
   }
+}
+
+/** Whether the group around a value makes it personal. A date is written out as a text. */
+function isPersonal(value: unknown, group: PersonalGroup): boolean {
+  if (group === undefined) return false
+  if (typeof value === 'string') return !isPlaceholder(value)
+  return group === 'all' && (typeof value === 'number' || value instanceof Date)
 }
 
 function redactKeyed(
@@ -413,16 +431,16 @@ function redactKeyed(
     record(state, path, 'credential', 'credential-key', 'redacted')
     return marker('credential-key')
   }
-  if (
-    state.personal ||
-    kind === 'email' ||
-    (kind === 'share-personal' && state.rules.redactKeys.has('share-personal'))
-  ) {
-    return allPersonal(state, () => walk(value, path, depth + 1, state))
+  if (kind === 'email' && (typeof value === 'string' || typeof value === 'number')) {
+    record(state, path, 'personal-data', 'personal-data-key', 'redacted')
+    return marker('personal-data-key')
   }
+  const group = groupUnder(kind, state)
+  if (group === 'all') return inGroup(state, group, () => walk(value, path, depth + 1, state))
   if (kind === 'identifier' && state.rules.redactKeys.has('identifier')) {
     const alias = (id: unknown, at: string): string | undefined => {
       if (typeof id !== 'string' && typeof id !== 'number') return undefined
+      if (isPersonal(id, group)) return undefined
       if (typeof id === 'string' && isPlaceholder(id)) return id
       record(state, at, 'identifier', 'identifier-key', 'pseudonymized')
       return pseudonym(id, state)
@@ -442,12 +460,11 @@ function redactKeyed(
     record(state, path, 'raw-content', 'raw-content-key', 'redacted')
     return marker('raw-content-key')
   }
-  return walk(value, path, depth + 1, state)
+  return inGroup(state, group, () => walk(value, path, depth + 1, state))
 }
 
 function walk(value: unknown, path: string, depth: number, state: WalkState): unknown {
-  if (state.personal && isScalar(value)) {
-    if (typeof value === 'string' && isPlaceholder(value)) return value
+  if (isPersonal(value, state.personal)) {
     record(state, path, 'personal-data', 'personal-data-key', 'redacted')
     return marker('personal-data-key')
   }
@@ -524,7 +541,7 @@ function newState(options: RedactOptions, report?: RedactionReport): WalkState {
     maxStringBytes,
     known: knownValues(options.knownSecrets),
     report: report ?? emptyRedactionReport(profile),
-    personal: false,
+    personal: undefined,
     seen: new WeakSet(),
   }
 }
@@ -560,8 +577,7 @@ interface ScanState {
   known: KnownValues
   findings: Map<string, ShareSafetyFinding>
   unreadable: string[]
-  /** As in `WalkState`. */
-  personal: boolean
+  personal: PersonalGroup
   seen: WeakSet<object>
 }
 
@@ -645,18 +661,21 @@ function scanKeyed(
     flag(state, path, 'credential', 'credential-key')
     return
   }
-  // Phone, IP and address fields are flagged from the share profile up; email always.
-  if (
-    state.personal ||
-    (category === 'personal-data' &&
-      (classifyKeyName(key) === 'email' || state.profile !== 'default'))
-  ) {
-    allPersonal(state, () => scan(value, path, depth + 1, state))
+  // An email field is flagged in every profile; phone, IP and address fields from `share` up.
+  const kind = classifyKeyName(key)
+  if (kind === 'email' && (typeof value === 'string' || typeof value === 'number')) {
+    flag(state, path, 'personal-data', 'personal-data-key')
+    return
+  }
+  const group = groupUnder(kind, state)
+  if (group === 'all') {
+    inGroup(state, group, () => scan(value, path, depth + 1, state))
     return
   }
   if (category === 'identifier') {
     const flagId = (id: unknown, at: string) => {
       if (typeof id !== 'number' && (typeof id !== 'string' || isPlaceholder(id))) return
+      if (isPersonal(id, group)) return
       flag(state, at, 'identifier', 'identifier-key')
     }
     if (Array.isArray(value)) value.forEach((id, index) => flagId(id, pointer(path, index)))
@@ -664,12 +683,11 @@ function scanKeyed(
   }
   if (category === 'raw-content' && typeof value !== 'number')
     flag(state, path, 'raw-content', 'raw-content-key')
-  scan(value, path, depth + 1, state)
+  inGroup(state, group, () => scan(value, path, depth + 1, state))
 }
 
 function scan(value: unknown, path: string, depth: number, state: ScanState): void {
-  if (state.personal && isScalar(value)) {
-    if (typeof value === 'string' && isPlaceholder(value)) return
+  if (isPersonal(value, state.personal)) {
     flag(state, path, 'personal-data', 'personal-data-key')
     return
   }
@@ -731,7 +749,7 @@ export function assessShareSafety(value: unknown, options: AssessOptions = {}): 
     known: knownValues(options.knownSecrets),
     findings: new Map(),
     unreadable: [],
-    personal: false,
+    personal: undefined,
     seen: new WeakSet(),
   }
   scan(value, '', 0, state)
@@ -1131,8 +1149,15 @@ function redactTextFields(text: string): string {
     // No number is a credential.
     if (value === '' || (kind === 'credential' && /^[-\d]/.test(value))) continue
     if (isPlaceholder(value.replace(/^["']|["']$/g, ''))) continue
-    if (holdsCounts(name, jsonIn(value)?.value)) continue
-    shown += `${text.slice(from, start)}"${marker(keyDetector(kind))}"`
+    const inside = jsonIn(value)?.value
+    if (holdsCounts(name, inside)) continue
+    let hidden = JSON.stringify(marker(keyDetector(kind)))
+    if (kind === 'email' && inside !== undefined) {
+      // Only its texts go. JSON cut short cannot be read that way, so it goes whole.
+      hidden = JSON.stringify(redact({ email: inside }, { profile: 'share' }).value.email)
+      if (hidden === JSON.stringify(inside)) continue
+    }
+    shown += text.slice(from, start) + hidden
     from = end
   }
   return (shown + text.slice(from)).replace(

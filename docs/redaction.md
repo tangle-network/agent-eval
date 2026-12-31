@@ -25,8 +25,12 @@ The report lists the JSON Pointer, category and detector of each change, never t
 | `share` | Also phone, IP and postal-address fields; pseudonymizes user, account, tenant, session and request ids, alone or in a list | 64 KiB |
 | `strict` | Also prompt, completion, message, tool payload and other raw-content fields, and `data:` media | 4 KiB |
 
-An email field, and under `share` a phone, IP or postal-address field, may hold an object or a list. Its structure stays, and every text, number and date in it is removed. An object under an identifier field is read like any other object.
-The rule goes by name, so a tool called `send_email` whose entry is an object loses its texts and numbers too.
+A single value under an email field is removed in every profile. A phone, IP or postal-address field, or an email field, may also hold an object or a list. From `share` up its structure stays, and
+
+- under a phone, IP or postal-address field every text, number and date in it is removed;
+- under an email field every text in it is removed, at any depth. Numbers and `Date` values stay, because an address is never a number and a marketing channel is called `email` too. A field inside it that is personal or an identifier itself keeps its own rule.
+
+The rule goes by name, so a tool called `send_email` loses its texts from `share` up. `default` reads such an object or list like any other, and removes the addresses it finds in the texts. An object under an identifier field is read like any other in every profile.
 
 A string that holds a credential shape is replaced whole with `[REDACTED:<detector>]`.
 Personal data inside prose is replaced in place.
@@ -70,7 +74,7 @@ A number under a credential name survives, because it is a limit or a count.
 - local paths, as `[local path N]` with one number per path within a call. A path is local under the usual roots (`/home`, `/Users`, `/workspace`, `/tmp`, `/mnt` and the like), under the roots of the home and working directories and of `directories`, on a Windows drive, after `~/` or `~name/`, and in `file:` and editor links. Any other absolute path stays, because nothing tells it from a route such as `/api/users`, and so does the path of a web address;
 - the host and user names of the machine that makes the page, as `[local name]`. A user may be called `claude` or `max`, so a user name goes only beside `@`, `/` or `~` and after a word such as `user` or `account`. A host name goes wherever it stands when it has a digit, a dash or a dot, and otherwise only where a machine is named. Names many machines share, such as `root` and `runner`, stay;
 - terminal control codes;
-- values by field name inside text that holds JSON: a whole document, JSON Lines, a fenced block or a log line;
+- values by field name inside text that holds JSON: a whole document, JSON Lines, a fenced block or a log line. An object or list that is cut short is removed whole, numbers included;
 - `password: Hunter2` without quotes, when the value has six or more characters and mixes letters and digits.
 
 An object that holds only numbers stays under a key that ends in `token`, because `token: { x: 3, y: 4 }` is a place on a board. The plain calls hide it, so read the `verdict` that comes with the result instead of assessing the result again.

@@ -10,6 +10,7 @@ import {
   redactForShare,
   redactText,
 } from '../src/trace/redact'
+import { launchQuarterScenario } from '../src/world/launch-quarter'
 
 it('holds every corpus case: credentials, personal data, numbers read aloud, known secrets and known numbers', () => {
   // The corpus command itself, as `pnpm redaction:corpus` runs it: it exits 1 on any miss and prints each one.
@@ -109,9 +110,54 @@ it('hides a whole object or list under a personal field, and the scan finds one 
     status: 'SAFE_WITH_WARNINGS',
     findings: [{ category: 'identifier', paths: ['/user_id/0', '/user_id/1'] }],
   })
-  // `default` hides email fields and leaves the others, as it does for a single text.
-  expect.soft(redact(personal).value).toEqual(personal)
-  expect(redact({ email: { work: 'at the office' } }).value).toEqual({ email: { work: hidden } })
+  expect(redact(personal).value).toEqual(personal)
+})
+
+it('takes the texts and no numbers from a group under an email field, and only to share it', () => {
+  const hidden = '[REDACTED:personal-data-key]'
+  const tool = {
+    send_email: {
+      description: 'Sends one message',
+      args: { to: ['the whole office'], retries: 3 },
+      addedAt: new Date(0),
+    },
+  }
+  // A private trace keeps what a tool of that name did, and still loses a real address.
+  expect.soft(redact(tool).value).toEqual(tool)
+  expect.soft(assessShareSafety(tool).status).toBe('SAFE')
+  expect
+    .soft(redact({ send_email: { said: 'wrote to synthetic.person@example.com today' } }).value)
+    .toEqual({ send_email: { said: 'wrote to [REDACTED:email] today' } })
+  expect.soft(redact({ email: 'at the office' }).value).toEqual({ email: hidden })
+
+  const { email } = launchQuarterScenario.key.levers
+  const alias = expect.stringMatching(/^\[ID:[0-9a-f]{12}\]$/)
+  const group = { ...tool, email: { phone: 5550143, account_id: 78, opens: 40 } }
+  for (const shared of [
+    redactForShare({ group, lever: { email } }, { profile: 'share' }),
+    redactForPage({ group, lever: { email } }),
+  ]) {
+    expect.soft(shared.value).toEqual({
+      group: {
+        send_email: {
+          description: hidden,
+          args: { to: [hidden], retries: 3 },
+          addedAt: new Date(0),
+        },
+        email: { phone: hidden, account_id: alias, opens: 40 },
+      },
+      lever: { email },
+    })
+    expect.soft(shared.verdict.status).toBe('SAFE')
+  }
+  expect.soft(assessShareSafety(tool, { profile: 'share' }).status).toBe('UNSAFE')
+  expect.soft(assessShareSafety({ email }, { profile: 'share' }).status).toBe('SAFE')
+
+  // The same inside a line of text, and whole when the JSON is cut short.
+  const line = redactForPage('sent {"email": {"to": "the whole office", "opens": 40}} on').value
+  expect.soft(line).toBe(`sent {"email": {"to":"${hidden}","opens":40}} on`)
+  const cut = redactForPage('sent {"email": {"opens": 40, "to": "the whole off').value
+  expect(cut).toBe(`sent {"email": "${hidden}"`)
 })
 
 it('clears a text or a whole document for a page with one call, and leaves other callers alone', () => {
