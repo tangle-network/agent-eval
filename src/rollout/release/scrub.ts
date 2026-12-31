@@ -23,12 +23,15 @@ export interface ScrubRule {
 /**
  * The key shapes of trace redaction. A dropped row is lost, so a word that ends like a prefix, such
  * as `task_test_results` or `task_` before 32 hex digits, is no key here: after a lower case letter
- * one starts only when that letter ends a terminal code, as in `[?25h`.
+ * one starts only when that letter ends an escape, as in `\n`, or a terminal code, as in `[?25h`.
  */
 const KEY_SHAPES = CREDENTIAL_DETECTORS.filter(({ byContext }) => !byContext)
   .map(({ pattern }) => pattern.source)
   .join('|')
-const KEY = new RegExp(String.raw`(?:(?<![a-z])|(?<=\[[?\d;]{1,12}[a-z]))(?:${KEY_SHAPES})`, 'g')
+const KEY = new RegExp(
+  String.raw`(?:(?<![a-z])|(?<=\\[bfnrt]|\[(?:m|[?\d;]{1,12}[a-z])))(?:${KEY_SHAPES})`,
+  'g',
+)
 
 const SCRUB_RULES: readonly ScrubRule[] = [
   {

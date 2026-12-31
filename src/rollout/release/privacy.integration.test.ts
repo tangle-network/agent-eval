@@ -12,7 +12,7 @@ import { runRolloutReleaseCli } from './hf-dataset'
 // carries a scanner-shaped token.
 const j = (...parts: string[]) => parts.join('')
 const TAIL = 'Madeup0Madeup1Madeup2'
-/** A key of each shape trace redaction knows, and two glued to what may stand before a key. */
+/** A key of each shape trace redaction knows, and some glued to what may stand before a key. */
 const KEYS = [
   j('sk-', 'proj-', TAIL),
   j('gh', 'o_', TAIL),
@@ -28,7 +28,7 @@ const KEYS = [
   j('gl', 'pat-', TAIL),
   j('gs', 'k_', TAIL),
   j('xa', 'i-', TAIL),
-  j('s', 'k_', '0123456789abcdef'.repeat(2)),
+  j('s', 'k_', 'fedcba9876543210'.repeat(2)),
   j('ey', 'J', TAIL, '.', TAIL, '.', TAIL),
   j('ga', 'k_', TAIL),
   j('la', 'k_', TAIL),
@@ -37,6 +37,8 @@ const KEYS = [
   j('hc', 't_', TAIL),
   j('BACKUP_', 'gh', 'p_', TAIL),
   j('\u001b[?25h', 'sk-', 'ant-', TAIL),
+  // JSON kept as text writes a line break as two characters.
+  j('first line', '\\n', 'sk-', 'ant-', TAIL),
 ]
 const SECRETS: Record<string, { text: string; rule: string }> = {
   ...Object.fromEntries(KEYS.map((text, at) => [`key-${at}`, { text, rule: 'api-key' }])),
@@ -94,6 +96,7 @@ describe('rollout-release privacy and license screen', () => {
         'sizes 1 2 34 56 78 901 234 567 890 1234',
         // Words that end like the prefix of a key.
         `task_test_results of task_${'0123456789abcdef'.repeat(2)}, in risk-assessment-2026-summary`,
+        String.raw`C:\new\task_test_results [ask_test_question_1]`,
       ].join(' '),
     )
     const unscreened = {

@@ -67,6 +67,13 @@ describe('secret scrubbing', () => {
     expect(counts['api-key']).toBe(4)
   })
 
+  it('reads a long run that keeps starting like a token once, not from every start', () => {
+    const run = 'eyJ'.repeat(22_000)
+    const start = performance.now()
+    expect(scrub(run).text).toBe(run)
+    expect(performance.now() - start).toBeLessThan(1_000)
+  }, 60_000)
+
   it('leaves ordinary KEY=value config alone', () => {
     const { text, counts } = scrub('NODE_ENV=production PORT=3000 model=glm-5.2')
     expect(text).toBe('NODE_ENV=production PORT=3000 model=glm-5.2')
