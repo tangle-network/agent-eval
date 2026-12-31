@@ -260,6 +260,47 @@ describe('a reserved decision without a result', () => {
     expect(calls).toBe(1)
   })
 
+  it('can be resumed when it is cancelled while its intent is written', async () => {
+    let calls = 0
+    const point = forecast(path, async () => {
+      calls += 1
+      return answers(0.75, [1, 0, 0])
+    })
+    const stop = new AbortController()
+    class CancelledAtIntent extends CostLedger {
+      override runPaidCall<T>(call: RunPaidCallInput<T>) {
+        return super.runPaidCall({
+          ...call,
+          execute: (signal, callId) => {
+            // The admitted call first writes the intent, so this comes while that is under way.
+            const running = call.execute(signal, callId)
+            stop.abort()
+            return running
+          },
+        })
+      }
+    }
+    const input = invocation('cancelled-at-intent')
+    const costLedger = new CancelledAtIntent()
+    const cancelled = await point.decide(input, { signal: stop.signal, costLedger })
+    const reserved = ok(await point.decide(input))
+    expect(reserved, 'the cancelled call was recorded as the decision').toMatchObject({
+      record: null,
+      action: 'escalate',
+    })
+    expect(cancelled).toMatchObject({
+      error: { kind: 'unavailable', message: expect.stringContaining('Pass a resume name') },
+    })
+    expect(calls).toBe(0)
+    expect(await costLedger.waitForIdle()).toBe(true)
+    expect(costLedger.summary()).toMatchObject({ unresolvedCalls: 0, accountingComplete: true })
+    expect(ok(await point.decide(input, { resume: 'after-cancel' }))).toMatchObject({
+      action: 'act',
+      replayed: false,
+    })
+    expect(calls).toBe(1)
+  })
+
   it('waits for a cancelled call that is still running, which cannot be settled by hand', async () => {
     const input = invocation('behind-late-call')
     const reserved = Promise.withResolvers<void>()
