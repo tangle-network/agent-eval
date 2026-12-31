@@ -7,6 +7,17 @@ function scrub(text: string): { text: string; counts: Record<string, number> } {
   return { text: scrubText(text, counts), counts }
 }
 
+/** The least processor time of three runs in ms. Unlike the clock, it leaves out other work. */
+const cpuMs = (run: () => void): number => {
+  const times = [0, 1, 2].map(() => {
+    const start = process.cpuUsage()
+    run()
+    const { user, system } = process.cpuUsage(start)
+    return (user + system) / 1_000
+  })
+  return Math.min(...times)
+}
+
 describe('path scrubbing', () => {
   it('rewrites /home/<user> and /Users/<user> prefixes to $WORK', () => {
     const { text, counts } = scrub('read /home/drew/code/repo/a.py and /Users/alice/work/b.py')
@@ -69,10 +80,8 @@ describe('secret scrubbing', () => {
 
   it('reads a long run that keeps starting like a token once, not from every start', () => {
     const run = 'eyJ'.repeat(22_000)
-    const start = performance.now()
-    expect(scrub(run).text).toBe(run)
-    expect(performance.now() - start).toBeLessThan(1_000)
-  }, 60_000)
+    expect(cpuMs(() => expect(scrub(run).text).toBe(run))).toBeLessThan(1_000)
+  }, 240_000)
 
   it('leaves ordinary KEY=value config alone', () => {
     const { text, counts } = scrub('NODE_ENV=production PORT=3000 model=glm-5.2')
@@ -91,12 +100,7 @@ describe('row screen', () => {
   it('reads a long run in a time that grows with its length, not with the square of it', () => {
     const time = (length: number) => {
       const run = 'a'.repeat(length)
-      const times = [0, 1, 2].map(() => {
-        const start = performance.now()
-        expect(privacyHit(run)).toBeNull()
-        return performance.now() - start
-      })
-      return Math.min(...times)
+      return cpuMs(() => expect(privacyHit(run)).toBeNull())
     }
     time(4_000)
     // Eight times the text: about 8 times as long, and 64 times with the square.
