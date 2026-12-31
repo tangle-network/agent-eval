@@ -1,3 +1,10 @@
+export {
+  type BallotVotes,
+  type BallotWork,
+  ballotFromRun,
+  contrastsFromBallot,
+  votesToOutcomes,
+} from '../blind-pairs'
 export type {
   CalibrationResult,
   CandidateScore,
@@ -32,6 +39,7 @@ export {
   regradeRetainedOutputs,
   sealErrata,
 } from './consensus-failure-audit'
+export { type ContrastAgreement, contrastAgreement } from './contrast-agreement'
 export {
   CONTRAST_PICKS,
   type Contrast,
