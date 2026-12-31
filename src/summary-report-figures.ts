@@ -73,7 +73,7 @@ export function summaryTable(runs: RunRecord[], opts: SummaryTableOptions = {}):
   if (runs.length > 0 && !runs.some((run) => run.splitTag === split)) {
     const found = [...new Set(runs.map((run) => run.splitTag))].sort().join(', ')
     throw new ValidationError(
-      `none of the ${runs.length} runs is on the '${split}' split; they are on: ${found}. Pass the split to read, or set splitTag where the records are made (campaignToRunRecords writes 'search' by default)`,
+      `none of the ${runs.length} runs is on the '${split}' split; they are on: ${found}. A report reads 'search' or 'holdout': pass the one the runs are on as split, or set splitTag where the records are made (campaignToRunRecords writes 'search' by default)`,
     )
   }
 

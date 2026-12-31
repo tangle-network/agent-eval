@@ -50,7 +50,8 @@ export async function runVariants(options: {
   runDir: string
   storage?: CampaignStorage
 }) {
-  // Use `FileSystemTraceStore` when a later process has to read the traces, or resume the run.
+  // Use `FileSystemTraceStore` when a later process has to read the traces. Give it a new directory
+  // whenever cells run again: a second attempt has the same run id, and one row would mix both.
   const traces = new InMemoryTraceStore()
   const records: RunRecord[] = []
   for (const [candidateId, prompt] of Object.entries(options.variants)) {
@@ -112,10 +113,11 @@ export async function compareRecords(
   comparator: string,
   split: 'search' | 'holdout',
 ) {
+  const onSplit = records.filter((record) => record.splitTag === split)
   return {
     report: await researchReport(records, { comparator, split }),
     interim: evaluateInterimReleaseConfidence({
-      deltaSeries: pairedDeltaSeries(records, comparator),
+      deltaSeries: pairedDeltaSeries(onSplit, comparator),
     }),
   }
 }

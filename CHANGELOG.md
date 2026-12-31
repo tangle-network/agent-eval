@@ -16,7 +16,7 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 |---|---|---|
 | `runEvalCampaign` and its types | one `runCampaign` (`/campaign`) per variant, then `campaignToRunRecords` (`/rl`) and `researchReport` (`/reporting`) | A rewrite, not a rename. See "Moving off `runEvalCampaign`" below. |
 | `runRLCampaign` and its types (`/rl`) | the same, then `mintRolloutRows` (`/rollout`), `extractPreferences` and `buildRlDataset` | You call the steps yourself. See "Moving off `runRLCampaign`" below. |
-| `runAgentMatrix` and the `/matrix` entry | `runArms`, or `runProfileMatrix` for profile × scenario grids (`/campaign`) | The ceiling reserves each call's maximum before it starts instead of adding up spend afterwards. A second run in the same `runDir` returns the saved cells, even when an arm's code changed but its `ref` did not: change `ref` and use a new directory, or pass `resumable: false`. `withCellSpend`, `CellSpend`, `MatrixResult`, `CellResult`, `MatrixCell` and `AxisSummary` are now in `/multishot`. |
+| `runAgentMatrix` and the `/matrix` entry | `runArms`, or `runProfileMatrix` for profile × scenario grids (`/campaign`) | The ceiling reserves each call's maximum before it starts instead of adding up spend afterwards. A second run in the same `runDir` returns the saved cells, even when the code changed. For `runArms`, change the arm's `ref` and use a new directory, or pass `resumable: false`. For `runProfileMatrix`, change `commitSha` or `dispatchRef`. `withCellSpend`, `CellSpend`, `MatrixResult`, `CellResult`, `MatrixCell` and `AxisSummary` are now in `/multishot`. |
 | `CostTracker`, `CostEntry`, `CostSummary`, `ScenarioCost` | `CostLedger` | See "Moving off `CostTracker`" below. |
 | `ProductClient`, `ProductClientConfig`, `RouteMap` | Your app's own HTTP client | No replacement here. |
 | `MultiLayerVerifier` | `StageVerifier` | Name only. Certificates keep the checker name `agent-eval:multi-layer-verifier`. |
@@ -35,7 +35,7 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 Two checks are stricter:
 
 - `researchReport` and `summaryTable` throw when they are given runs and none is on the split they read. They used to return an empty report. `campaignToRunRecords` writes `search` by default and the reports read `holdout` by default, so set both.
-- `evaluateInterimReleaseConfidence` needs `dealt` beside `deltas`: every pair the comparison was given, scored or not. While any is unscored its decision is `withheld`. `minCoverage` lowers that share, and `pairedDeltaSeries(records, comparator)` makes the input from run records.
+- `evaluateInterimReleaseConfidence` needs `dealt` beside `deltas`: every pair the comparison was given, scored or not. While any is unscored its decision is `withheld`. `minCoverage` lowers that share, and `pairedDeltaSeries(records, comparator)` makes the input from run records of one split. An empty `deltaSeries` now gives `withheld`; it used to give `reject_now`. A series without `dealt` throws, so look for callers that catch the error and return null: they lose the interim verdict without a sign.
 
 **Moving off `runEvalCampaign`**
 

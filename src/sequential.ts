@@ -163,6 +163,7 @@ export interface PairedDeltaSeries {
 /**
  * Pair every candidate with the comparator by experiment, scenario and seed. A failed or unjudged
  * run stays in `dealt`, so pass its record too: a record left out is a pair nobody counts.
+ * It does not filter by split. Pass the runs of one split.
  */
 export function pairedDeltaSeries(
   runs: readonly RunRecord[],
