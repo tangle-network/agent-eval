@@ -771,8 +771,10 @@ export interface CampaignCellResult<TArtifact> {
   generation?: number
   artifact: TArtifact
   judgeScores: Record<string, JudgeScore>
-  /** Known subtotal in USD. When `costProvenance.kind === 'uncaptured'`, this
-   *  remains the sum of known receipts and MUST NOT be treated as total spend. */
+  /** Known subtotal in USD of the calls paid on the `agent` channel. A call the
+   *  dispatch pays on another channel is not in it; `attemptEnd.spend` counts
+   *  every channel. When `costProvenance.kind === 'uncaptured'`, this remains the
+   *  sum of known receipts and MUST NOT be treated as total spend. */
   costUsd: number
   /** Exact origin of the cell's total cost. Unknown cost is never encoded as zero. */
   costProvenance: CostProvenance
