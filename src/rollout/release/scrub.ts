@@ -10,6 +10,7 @@
  * the bare-key rule so one secret is never counted twice.
  */
 
+import { CREDENTIAL_DETECTORS } from '../../trace/redaction/detectors'
 import { assertMinted, type MintedRolloutLine } from '../schema'
 
 export interface ScrubRule {
@@ -18,6 +19,16 @@ export interface ScrubRule {
   /** Rewrite for one match; `g1` is the first capture group when present. */
   rewrite: (match: string, g1?: string) => string
 }
+
+/**
+ * The key shapes of trace redaction. A dropped row is lost, so a word that ends like a prefix, such
+ * as `task_test_results` or `task_` before 32 hex digits, is no key here: after a lower case letter
+ * one starts only when that letter ends a terminal code, as in `[?25h`.
+ */
+const KEY_SHAPES = CREDENTIAL_DETECTORS.filter(({ byContext }) => !byContext)
+  .map(({ pattern }) => pattern.source)
+  .join('|')
+const KEY = new RegExp(String.raw`(?:(?<![a-z])|(?<=\[[?\d;]{1,12}[a-z]))(?:${KEY_SHAPES})`, 'g')
 
 const SCRUB_RULES: readonly ScrubRule[] = [
   {
@@ -63,11 +74,8 @@ const SCRUB_RULES: readonly ScrubRule[] = [
     rewrite: (_match, scheme) => `${scheme} [REDACTED:bearer]`,
   },
   {
-    // Bare provider-prefixed keys (OpenAI/Anthropic sk-, GitHub ghp_/gho_/…,
-    // fine-grained PATs, HuggingFace hf_, Slack xox*, AWS AKIA).
     name: 'api-key',
-    pattern:
-      /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|hf_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b/g,
+    pattern: KEY,
     rewrite: () => '[REDACTED:api-key]',
   },
   {
