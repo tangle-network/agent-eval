@@ -184,8 +184,15 @@ function whyNotAChoice({ ended, responses }: ChatToolLoopTranscript): string | n
   if (ended === 'empty') return `the last of ${calls} returned neither words nor a tool call`
   if (ended !== 'answered') return `no action was accepted in ${calls}, and no answer was given`
   const finish = responses.at(-1)?.finishReason ?? 'stop'
-  return finish === 'stop' ? null : `the model's answer was cut off (finishReason=${finish})`
+  if (FINISHED.has(finish.toLowerCase())) return null
+  return `the model's answer was cut off (finishReason=${finish})`
 }
+
+/** What providers call an answer that came to its own end. */
+const FINISHED: ReadonlySet<string> = new Set([
+  ...['stop', 'end_turn', 'stop_sequence', 'end_of_turn', 'eos', 'eos_token'],
+  ...['complete', 'completed'],
+])
 
 /**
  * An actor that plays each of its turns as a tool loop against a chat model. A

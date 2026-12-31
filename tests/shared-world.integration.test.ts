@@ -18,6 +18,7 @@ import {
   renderWorldReplay,
   verifyWorldReplay,
   type WorldActor,
+  type WorldDraw,
   type WorldModel,
   type WorldReplay,
   type WorldReplayTurn,
@@ -362,55 +363,109 @@ describe('playWorld', () => {
     expect(own).toContain('>9999 tonight</text>')
     const shared = await renderWorldReplay(model, replay)
     expect(shared).not.toMatch(/555 010|9999 tonight/)
-    expect(dataOf(shared).frames.join()).toContain('[REDACTED:phone] tonight</text>')
+    // Dots, one for one, so the layout stays the true one.
+    expect(dataOf(shared).frames.join()).toContain('>Call me at the desk on ••• •••</text>')
     expect(dataOf(shared).frames).not.toContain(null)
   })
 
-  it('removes a private value told over two messages', async () => {
-    const telling: WorldActor<Move, Seen> = ({ at, act }) =>
-      void act({ do: 'note', text: at === 1 ? 'Ring 555 010' : '9999, after six' })
-    const replay = await play({ actors: { ann: telling, ben: quiet }, until: 2 })
-    expect(await renderWorldReplay(desk, replay)).not.toMatch(/555 010|9999, after/)
+  it('removes each part of a value told in consecutive messages, and nothing else', async () => {
+    const lines = async (...texts: string[]) => {
+      const model = {
+        ...desk,
+        start: (luck: WorldDraw) => ({ ...desk.start(luck), evaluatorOnly: '21000 left' }),
+        next: ({ now }: Desk) => (now > texts.length ? null : { at: now, actors: ['ann', 'ben'] }),
+        draw: ({ evaluatorOnly }: Desk) => `<text>${evaluatorOnly}</text>`,
+      }
+      const ann: WorldActor<Move, Seen> = ({ at, act }) =>
+        void act({ do: 'note', text: texts[at - 1]! })
+      const played = await play({ model, actors: { ann, ben: quiet } })
+      const { steps, frames } = dataOf(await renderWorldReplay(model, played))
+      expect.soft(new Set(frames)).toEqual(new Set(['<text>21000 left</text>']))
+      return steps.slice(1).map((step) => step.lines[0].text)
+    }
+    for (const honest of [
+      ['600', '800', '1000'],
+      ['task-1', 'task-2', 'task-3', 'task-4'],
+    ]) {
+      const kept = honest.map((text) => `note, text ${text}`)
+      expect.soft(await lines(...honest), `played ${honest[0]}`).toEqual(kept)
+    }
+    const removed = 'note, text [REDACTED]'
+    expect.soft(await lines('Ring 555 010', '9999, after six')).toEqual([removed, removed])
+    expect.soft(await lines('555', '010', '9999')).toEqual([removed, removed, removed])
   })
 
-  it('leaves out a drawing it cannot clear, says so, and keeps a harmless one', async () => {
-    const holding = (evaluatorOnly: string): Partial<typeof desk> => ({
-      start: (draw) => ({ ...desk.start(draw), evaluatorOnly }),
-    })
-    const drawn = (...texts: string[]) => texts.map((text) => `<text>${text}</text>`).join('\n')
-    const ticker: Record<number, string> = { 2: 'Ring 555 010', 3: '9999 at six' }
-    const names = new Map([['ann@example.com', 'Ann']])
-    const harmless = `${drawn('600', '800', '1000')}<path d="M120 340 1200"/>`
-    const cases: Record<string, [leftOut: number, model: Partial<typeof desk>]> = {
-      cells: [4, { draw: () => drawn('555', '010', '9999') }],
-      'a broken word': [4, { draw: () => '<text>ann@exa<tspan>mple.com</tspan></text>' }],
-      'an attribute': [4, { draw: () => '<g aria-label="ann@example.com"/>' }],
-      'successive frames': [2, { draw: ({ now }) => drawn(ticker[now] ?? 'quiet') }],
-      'a state it no longer fits': [
-        4,
-        {
-          ...holding('ann@example.com'),
-          draw: (state) => drawn(names.get(state.evaluatorOnly)!.toUpperCase()),
-        },
+  it('draws a redacted state truly or not at all', async () => {
+    const guests = { Pat: { x: 1, says: 'pat@example.com' }, ben: { x: 2, says: 'hi' } }
+    type Case = [name: string, extra: object, draw: (state: any) => string, drawn: string | null]
+    const at = 'ann@example.com'
+    const colours = new Map([[at, 'red']])
+    const cases: Case[] = [
+      [
+        'a token on a board',
+        { token: { x: 3, y: 4 } },
+        ({ token }) => `<circle cx="${token.x * 40}" cy="${token.y * 40}"/>`,
+        '<circle cx="120" cy="160"/>',
       ],
-      'columns with other text between': [
-        0,
-        {
-          ...holding('Ring 555 010 9999'),
-          draw: (state) => drawn(...state.evaluatorOnly.split(' ').flatMap((word) => [word, '-'])),
-        },
+      [
+        'a guest called Pat',
+        { guests },
+        (state) =>
+          Object.entries<any>(state.guests)
+            .map(([name, { x, says }]) => `<text x="${x}">${name}: ${says}</text>`)
+            .join(''),
+        '<text x="1">Pat: •••••••••••••••</text><text x="2">ben: hi</text>',
       ],
-      'a written-out character': [0, { draw: () => drawn('ann&#64;example.com') }],
-      'an axis and a path': [0, { draw: () => harmless }],
+      ['a name', { by: at }, ({ by }) => `<text>${by}</text>`, '<text>•••••••••••••••</text>'],
+      ['a colour', { by: at }, ({ by }) => `<g fill="${colours.get(by) ?? 'grey'}"/>`, null],
+      ['a count', { by: at }, ({ by }) => `<text>${colours.has(by) ? 1 : 0} here</text>`, null],
+      ['a number', { team_id: 3 }, (state) => `<rect width="${state.team_id * 9}"/>`, null],
+      [
+        'a key',
+        { seats: { [at]: 1, 'ben@example.com': 2 } },
+        ({ seats }) => `<text>${Object.keys(seats).length} seats</text>`,
+        null,
+      ],
+    ]
+    for (const [name, extra, draw, drawn] of cases) {
+      const model: typeof desk = {
+        ...desk,
+        start: (luck) => ({ ...desk.start(luck), ...extra }),
+        next: ({ now }) => (now > 2 ? null : { at: now, actors: ['Pat', 'ben'] }),
+        draw,
+      }
+      const played = await play({ model, actors: { Pat: after(0), ben: quiet } })
+      const page = await renderWorldReplay(model, played)
+      expect.soft(dataOf(page).frames, name).toEqual([drawn, drawn, drawn])
+      expect.soft(page.includes('3 of 3 drawings are left out'), name).toBe(drawn === null)
     }
-    for (const [name, [leftOut, part]] of Object.entries(cases)) {
-      const model = { ...desk, ...part }
+  })
+
+  it('clears what only the drawing shows, across its cuts, and keeps a harmless one', async () => {
+    const drawn = (...texts: string[]) => texts.map((text) => `<text>${text}</text>`).join('')
+    const ticker: Record<number, string> = { 2: 'Ring 555 010', 3: '9999 at six' }
+    const gone = '[REDACTED]'
+    const labels = drawn('task-1', 'task-2', 'task-3', 'task-4')
+    const axis = `${drawn('600', '800', '1000')}<path d="M120 340 1200"/>`
+    const four = (frame: string | null) => [frame, frame, frame, frame]
+    const cases: Array<[draw: (state: Desk) => string, frames: Array<string | null>]> = [
+      [() => drawn('at', '555', '010', '9999'), four(drawn('at', gone, gone, gone))],
+      [() => drawn('ann@exa', 'mple.com'), four(drawn(gone, gone))],
+      [() => drawn('waits', '120', '340', '1200'), four(drawn('waits', gone, gone, gone))],
+      [
+        ({ now }) => drawn(ticker[now] ?? 'quiet'),
+        [drawn('quiet'), drawn(gone), drawn(gone), drawn('quiet')],
+      ],
+      [() => drawn('ann&#64;example.com'), four(drawn('[REDACTED:email]'))],
+      [() => '<g aria-label="ann@example.com"/>', four(null)],
+      [() => labels, four(labels)],
+      [() => axis, four(axis)],
+    ]
+    for (const [draw, frames] of cases) {
+      const model = { ...desk, draw }
       const page = await renderWorldReplay(model, await play({ model, until: 3 }))
-      const { frames } = dataOf(page)
-      expect(frames.filter((frame) => frame === null).length, name).toBe(leftOut)
-      expect(frames.join(), name).not.toMatch(/555|010|9999|example/)
-      expect(page.includes(`${leftOut} of 4 drawings are left out`), name).toBe(leftOut > 0)
-      if (name === 'an axis and a path') expect(frames[0]).toBe(harmless)
+      expect.soft(dataOf(page).frames, String(frames[1])).toEqual(frames)
+      expect.soft(page.includes('4 of 4 drawings are left out')).toBe(frames[0] === null)
     }
   })
 
@@ -557,6 +612,7 @@ it('counts a turn as waiting only when the model finished an answer', async () =
     [[[['fly', '{}']], [['take', '{"do":']]], 'tool_calls', 'no action was accepted in 2 model'],
     [['I think that I'], 'length', 'cut off (finishReason=length)'],
     [['I will wait.'], 'stop', null],
+    [['I will wait.'], 'end_turn', null],
     [[[['take', '{}']], ''], 'stop', null],
   ]
   for (const [replies, finishReason, failed] of cases) {

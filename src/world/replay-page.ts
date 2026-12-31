@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { ValidationError } from '../errors'
 import { escapeHtml as esc } from '../reporting-html'
 import { redactForShare, shareAllowed } from '../trace/redact'
-import { notShareable, shareDrawings, shareSource } from './replay-share'
+import { notShareable, shareRun } from './replay-share'
 import { retraceToEnd, retraceWorld, type WorldModel, type WorldReplay } from './shared'
 
 export interface RenderWorldReplayOptions {
@@ -37,6 +37,7 @@ export async function renderWorldReplay<State, Action, View>(
   const isPrivate = options.private === true
   const states: State[] = []
   const steps: Step[] = []
+  const people = new Set<string>()
   const show = (state: State, step: Omit<Step, 'outcome'>) => {
     steps.push({ ...step, outcome: model.outcome(state) })
     if (model.draw) states.push(state)
@@ -51,6 +52,7 @@ export async function renderWorldReplay<State, Action, View>(
   if (opening.verified) untouched(opening.state, 0)
   const traced = await retraceToEnd(model, replay, (step) => {
     const { at, actions, refused, failed } = step.turn
+    for (const actor of step.actors) people.add(actor)
     if (step.index > 0 && changedAfter.has(step.index)) untouched(step.before, step.index)
     show(step.after, {
       played: step.index + 1,
@@ -71,25 +73,17 @@ export async function renderWorldReplay<State, Action, View>(
   // A world changed after its last instant ends in a state no instant left.
   if (total > 0 && changedAfter.has(total)) untouched(traced.state, total)
 
-  const source = isPrivate ? { steps, states } : shareSource({ steps, states })
-  const drawings = source.states.map((state, index) => {
-    if (isPrivate) return model.draw!(state)
-    try {
-      return model.draw!(state)
-    } catch {
-      // The redacted state no longer fits the drawing. A fault of its own still throws here.
-      model.draw!(states[index]!)
-      return null
-    }
-  })
-  const frames = isPrivate ? drawings : shareDrawings(drawings)
+  const draw = (state: State) => model.draw!(state)
+  const { steps: told, frames } = isPrivate
+    ? { steps, frames: states.map(draw) }
+    : shareRun(steps, states, people, draw)
   const leftOut = frames.filter((frame) => frame === null).length
   const page = shareable(
     {
       title: options.title ?? `${model.id} replay`,
       world: `${model.id} ${model.version}`,
       assumptions: [...model.assumptions],
-      steps: source.steps.map((step) => readable(step, total)),
+      steps: told.map((step) => readable(step, total)),
     },
     isPrivate,
   )
@@ -108,9 +102,9 @@ export async function renderWorldReplay<State, Action, View>(
 <title>${esc(page.title)}</title><style>${STYLE}</style></head>
 <body><main>
 <header><h1>${esc(page.title)}</h1>
-<p>${esc(about)}</p>${leftOut > 0 ? `<p>${leftOut} of ${frames.length} drawings are left out, because private data in them could not be removed with certainty.</p>` : ''}</header>
+<p>${esc(about)}</p>${leftOut > 0 ? `<p>${leftOut} of ${frames.length} drawings are left out, because hiding private data in them could not be done with certainty or would have made them false.</p>` : ''}</header>
 <div class="stage">
-${frames.length > 0 ? '<div><img id="scene" alt="The state of the world at this instant"><p id="undrawn">The drawing of this instant is left out: it may show private data.</p></div>' : ''}
+${frames.length > 0 ? '<div><img id="scene" alt="The state of the world at this instant"><p id="undrawn">The drawing of this instant is left out: without its private data it could be false or still show some.</p></div>' : ''}
 <section class="log" aria-live="polite"><h2 id="when"></h2><ol id="did"></ol></section>
 </div>
 <div class="time"><button id="play" type="button">Play</button>
@@ -210,7 +204,7 @@ const did=at('did');did.replaceChildren()
 if(!s.lines.length)add(did,'li','Nobody acted.','saw')
 for(const l of s.lines){const li=add(did,'li','',l.kind);add(li,'b',l.actor);li.append(l.text)}
 const out=at('outcome');out.replaceChildren()
-for(const [k,v] of Object.entries(s.outcome)){const d=add(out,'div','');add(d,'dt',k);add(d,'dd',v===null?'not observed':String(Math.round(v*100)/100))}}
+for(const [k,v] of Object.entries(s.outcome)){const d=add(out,'div','');add(d,'dt',k);add(d,'dd',v===null?'not observed':typeof v==='number'?String(Math.round(v*100)/100):v)}}
 function stop(){clearInterval(timer);timer=undefined;play.textContent='Play'}
 play.onclick=()=>{if(timer)return stop();if(+slider.value>=data.steps.length-1)show(0)
 play.textContent='Pause';timer=setInterval(()=>{const i=+slider.value+1;show(i);if(i>=data.steps.length-1)stop()},700)}

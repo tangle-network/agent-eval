@@ -70,9 +70,12 @@ A `WorldReplay` holds the seed, every action in the order it was resolved, and t
 By default the page is made to be shared:
 
 - It leaves out what each actor saw.
-- Actions and states are redacted before anything is phrased or drawn, so `draw` gets a redacted copy of the state. A value told over several messages is found too, and those messages are removed whole.
-- What a drawing still shows is read again across its lines, cells and successive frames. A drawing that cannot be cleared is left out, and the page says so. Three figures side by side can look like a phone number and cost a drawing; a unit beside them prevents it.
-- It finds credentials, email addresses, and card, social security and phone numbers. It does not know names, or a number told one digit at a time. `draw` receives all other state, so do not draw what a reader may not know.
+- Actions and states are redacted before anything is phrased or drawn. In the copy of the state that `draw` gets, a dot stands for each private character, so the layout stays true.
+- A drawing is left out, and the page says so, when it cannot be cleared or could be false. That is so when a key or a number had to be hidden, such as a number under `team_id` or `mobile`, or when the picture of the copy differs from the true one in more than dots, for instance because a colour was looked up by a private name.
+- A value under a key such as `token` is private when it is a text. An object under an actor's name is that person, whatever the name.
+- What a drawing still shows is read again across its lines, cells and successive frames, and the words that together hold a private value are replaced. Three uneven figures in a row, such as 120, 340 and 1200, look like a phone number and are replaced too; a unit beside each prevents it.
+- A value one actor tells in consecutive messages is removed from all of them. With another message in between it is not found, and neither is one told in whole numbers only, or one digit at a time.
+- It finds credentials, email addresses, and card, social security and phone numbers, not names. `draw` receives all other state, so do not draw what a reader may not know.
 
 `private: true` leaves everything in, for your own copy.
 

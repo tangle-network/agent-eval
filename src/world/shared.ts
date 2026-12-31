@@ -49,7 +49,8 @@ export interface WorldModel<State, Action, View> {
   ): State | Promise<State>
   /** For the evaluator; never given to an actor. Null: not observed. */
   outcome(state: State): Record<string, number | null>
-  /** SVG of the state the actors act on. A shared replay page shows it to everyone. */
+  /** SVG of the state the actors act on, and of nothing else. A shared replay
+   *  page shows it to everyone, drawn from a copy without private data. */
   draw?(state: State): string
 }
 
