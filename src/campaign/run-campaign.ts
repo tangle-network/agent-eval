@@ -15,7 +15,11 @@ import { compareCodeUnits } from '../ledger-core/canonical'
 import type { ProblemChecker } from './agent-problems'
 import { computeManifestHash, dispatchRefFor } from './campaign-manifest'
 import { computeAggregates } from './cell-aggregates'
-import { assertScheduleCachesReusable, readCachedCell } from './cell-cache'
+import {
+  assertScheduleCachesReusable,
+  DEFAULT_MAX_JUDGE_REPEATS,
+  readCachedCell,
+} from './cell-cache'
 import { buildCellSchedule, cellCachePath } from './cell-schedule'
 import { assertCampaignDesign, campaignScenarioIdentity, campaignSplitDigest } from './coverage'
 import {
@@ -67,8 +71,16 @@ export interface RunCampaignOptions<TScenario extends Scenario, TArtifact> {
   reps?: number
   /** When true (default), completed cells are cached by
    *  (manifestHash, scenarioId, rep, generation). Re-runs skip cached cells. A judge that
-   *  reported a failure on one is asked again about the stored output; the worker is not run. */
+   *  reported a failure on one is asked again about the stored output; the worker is not run.
+   *  Such a judge must be able to score from the stored output alone: a path in it to a workspace
+   *  that has been cleaned up still matches the digest, and can get a real score of 0. */
   resumable?: boolean
+  /**
+   * How many resumes may pay to ask the failed judges of one cell again before the cell keeps
+   * their failure. A judge that the cost ledger refused, or that paid nothing through it, does
+   * not count. Default 3; 0 never asks again.
+   */
+  maxJudgeRepeats?: number
   /**
    * Optional explicit cell selection. The campaign manifest and split digest
    * still describe the complete declared scenario × replicate design; this
@@ -442,6 +454,7 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
   else opts.signal?.addEventListener('abort', onOwnerAbort, { once: true })
   const campaignSignal = campaignAbort.signal
   const cellsRef = cells
+  const judgesNotAsked: NonNullable<ExecuteCellResult<TArtifact>['judgesNotAsked']>[] = []
   let firstLaneFailure: { cause: unknown } | undefined
   let firstCellFailure: CellFailure | undefined
   try {
@@ -483,6 +496,7 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
             if (!result.retry) break
             attempt += 1
           }
+          if (result.judgesNotAsked) judgesNotAsked.push(result.judgesNotAsked)
           await measurements.record(result.cell, slot.scenario, now().toISOString())
           cellsRef.push(result.cell)
           await opts.onCellSettled?.(result.cell, slot.scenario)
@@ -518,6 +532,16 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
     if (!opts.signal?.aborted) throw error
   } finally {
     opts.signal?.removeEventListener('abort', onOwnerAbort)
+  }
+
+  if (judgesNotAsked.length > 0) {
+    const unverified = judgesNotAsked.filter((why) => why === 'judge-failed-unverified').length
+    console.warn(
+      `[runCampaign] ${judgesNotAsked.length} cached cell(s) keep a judge's reported failure, and no judge was asked again: ` +
+        `${unverified} have no digest that matches their output, ` +
+        `${judgesNotAsked.length - unverified} reached maxJudgeRepeats (${opts.maxJudgeRepeats ?? DEFAULT_MAX_JUDGE_REPEATS}). ` +
+        'To score them, run the worker again with resumable: false or in a new runDir.',
+    )
   }
 
   const endedAt = now()

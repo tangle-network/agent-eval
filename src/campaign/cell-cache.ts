@@ -7,7 +7,9 @@
 
 import type { CostLedgerHandle, CostReceipt } from '../cost-ledger'
 import { CostAccountingIncompleteError } from '../cost-ledger'
+import { hashCanonical } from '../ledger-core/canonical'
 import { type CellScheduleSlot, cellCachePath, stableCostTagsFor } from './cell-schedule'
+import { judgeFailedOn } from './coverage'
 import { campaignCellCostProvenance } from './run-record'
 import type { CampaignStorage } from './storage'
 import type { CampaignCellResult, Scenario } from './types'
@@ -172,6 +174,46 @@ export type CacheIssueReason =
   | 'invalid-cost-receipts'
   | 'judge-snapshot-mismatch'
   | 'corrupt'
+
+/** Resumes that may pay to ask one cell's failed judges again, unless the campaign sets its own. */
+export const DEFAULT_MAX_JUDGE_REPEATS = 3
+
+/** What a resume does with a cell whose judge reported a failure; only `judge-failed` is asked. */
+export type JudgeFailureReason = 'judge-failed' | 'judge-failed-unverified' | 'judge-failed-limit'
+
+/**
+ * Whether a resume asks the failed judges of a stored cell again, or why it does not. Undefined
+ * when no judge reported a failure. The plan and the run both decide here.
+ */
+export function judgeFailureOnResume(
+  cell: CampaignCellResult<unknown>,
+  input: {
+    judges: ReadonlyArray<{ name: string }>
+    costLedger: CostLedgerHandle
+    stableCostTags: Record<string, string>
+    maxJudgeRepeats?: number
+  },
+): JudgeFailureReason | undefined {
+  if (cell.error || !input.judges.some(({ name }) => judgeFailedOn(cell, name))) return undefined
+  // Without its digest, or with another one, the stored output may not be what the worker returned.
+  const returned = cell.attemptEnd?.returned
+  if (returned === undefined || returned !== hashCanonical(cell.artifact)) {
+    return 'judge-failed-unverified'
+  }
+  // Every run that paid a judge for this cell left receipts under its own attempt id. A judge the
+  // ledger refused left none, so a refusal does not use up a repeat.
+  const callIds = new Set(cell.costCallIds)
+  const paidRuns = new Set(
+    input.costLedger
+      .list({ channel: 'judge', tags: input.stableCostTags })
+      .filter(({ callId }) => callIds.has(callId))
+      .map(({ tags }) => tags?.runAttemptId),
+  )
+  paidRuns.delete(cell.attempt?.runAttemptId)
+  return paidRuns.size < (input.maxJudgeRepeats ?? DEFAULT_MAX_JUDGE_REPEATS)
+    ? 'judge-failed'
+    : 'judge-failed-limit'
+}
 
 export type CacheRead<TArtifact> =
   | { status: 'hit'; cell: CampaignCellResult<TArtifact> }
