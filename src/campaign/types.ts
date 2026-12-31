@@ -121,9 +121,8 @@ export interface CheckpointNote {
   /** False retains the work without offering it as the arm's answer. Default true. */
   submitted?: boolean
   /** The executor's own cumulative reading since the attempt began, for spend no settled receipt
-   *  covers yet. `source` names the executor. Once the attempt has made a second paid call, or
-   *  reads meters from more than one member or source, a reading counts only with
-   *  `covers: 'attempt'`: the meter then reads everything every member has used, not one session. */
+   *  covers yet. `source` names the executor. It counts only with `covers: 'attempt'`: the meter
+   *  then reads everything that every member has used, not one session or one call. */
   meter?: { tokens?: number; usd?: number; source: string; covers?: 'attempt' }
 }
 

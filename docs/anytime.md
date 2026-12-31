@@ -13,7 +13,9 @@ const analysis = analyzeAnytime({ runDir: '/data/runs/essay-2' })
 writeFileSync('page.html', renderAnytimePage(analysis))
 ```
 
-It works on a run that is still going, was killed or has not been judged yet. The page is one file without scripts or network calls: every run from its start to its end, and a link from every dot to the exact version behind it, with its score, the judge's reason, its spend and its trace id. The page and the data leave out credentials, personal data and local paths unless you ask for `--private`. A path counts as local under the usual roots (`/home`, `/Users`, `/workspace`, `/tmp`, `/mnt` and the like, or a Windows drive) and under the roots of the run, home and working directories. Any other absolute path stays, because nothing tells it from a route such as `/api/users`. Fields such as `ip_address` are removed by name, in structured work and in text that is one JSON document; in JSON quoted inside other text the names are not read. The work itself stays, so read both files before you publish.
+It works on a run that is still going, was killed or has not been judged yet. The page is one file without scripts or network calls: every run from its start to its end, and a link from every dot to the exact version behind it, with its score, the judge's reason, its spend and its trace id. The page and the data leave out credentials, personal data, local paths and the names of the machine that made them, unless you ask for `--private`. [What that covers and what it misses](./redaction.md#a-page-for-other-people). The names of another machine the run was on are not known to it. The work itself stays, so read both files before you publish.
+
+Size is a limit: 1,200 runs took 18 seconds to analyse and 43 seconds to write as a 21 MB page, on an earlier version. At several thousand runs the page would pass the longest string Node can hold.
 
 [Compare organizations](../examples/compare-organizations/) runs five arms on this machine. Its workers are a small search program, so it shows the page and not how agents compare.
 
@@ -28,14 +30,18 @@ Everything the arm had spent on that task by then, once each: every attempt, a r
 Spend is known when each call goes through `ctx.cost`, or when the arm passes its own `meter` to `ctx.checkpoint`. When the spend of a version cannot be known, it has no place on the axis, the run has no reading there, and `notShown` says why. That happens when
 
 - a call was still open and no meter covered it;
-- members worked at the same time and each read its own meter. One reading that adds them all up, marked `covers: 'attempt'`, makes such a team comparable;
+- a meter did not say `covers: 'attempt'`. One session's reading and a whole team's look alike, so it has to say that it adds up every member and call. That makes a team whose members work at the same time comparable;
 - an earlier attempt spent an unknown amount. A killed attempt's tokens are known once its interrupted calls are [reconciled](./retained-work.md#after-a-kill-during-a-paid-call); its time never is.
+
+An attempt that ended with no work and no call in the run's ledger counts as zero, if every attempt of that arm that had work to show did pay through the ledger. An arm that pays elsewhere gets no such zero.
+
+Whether a meter reads what it says cannot be checked, so `notShown` names each arm that rests on one.
 
 Work paid outside `ctx.cost` and outside the meter stays invisible. `runArms` cannot see it, so an arm that does this looks cheaper than it was. An arm that uses only a meter should return its last checkpoint: other returned work has no known spend.
 
 ## Submitted, or nothing
 
-Longer runs, larger teams and finished statuses earn nothing by themselves. The same work at the same budget gets the same reading. A run known to have handed in nothing by the budget scores the lowest value of `scoreRange`, in the mean and in the verdict, and is counted beside both.
+Longer runs, larger teams and finished statuses earn nothing by themselves. The same work at the same budget gets the same reading. A run known to have handed in nothing by the budget scores the lowest value of `scoreRange`, in the mean and in the verdict, and is counted beside both. When it handed something in after the budget, the verdict says on how many runs and at what spend: an arm that needs a little more than the budget is not an arm that has nothing.
 
 ## When a run has no reading
 
@@ -65,7 +71,9 @@ Beside each verdict the page shows what the compared work had cost on every know
 
 An arm can gain a little on most tasks, fail badly on a few, and still be `better`. With 20 units, a candidate that collapses on 10% of tasks shows no collapse at all in 12% of samples (0.9 to the 20th), and nothing in such a sample can warn the test. If its true mean is no better, `better` is then false about 12% of the time against a nominal 2.5%, and about 8% with 24 units.
 
-`losses` gives the units lost, the three worst, and how many lost a quarter of the score range or more. The page prints them beside the verdict, and a `better` always carries a line in `notShown` about them. If a rare collapse matters to you, run enough units to see one: 59 units show a collapse on 5% of tasks with 95% chance.
+`worse` has the mirror image: an arm that loses a little on most tasks and wins big on a few is falsely `worse` as often, when the sample holds none of its wins.
+
+`losses` gives the units lost, the three worst, and how many lost, or gained (`soared`), a quarter of the score range or more. The page prints them beside the verdict, and every `better` and `worse` carries a line in `notShown` about them. If a rare collapse matters to you, run enough units to see one: 59 units show a collapse on 5% of tasks with 95% chance.
 
 ## What the run cannot show
 

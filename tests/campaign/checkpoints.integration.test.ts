@@ -127,7 +127,9 @@ it('keeps every acknowledged version of a killed run and lists it after the run 
 
 it('reports spend from settled receipts, else a meter, else unknown, and never the smaller of two', async () => {
   const runDir = directory()
-  const meter = (tokens: number) => ({ meter: { tokens, source: 'synthetic meter' } })
+  const meter = (tokens: number) => ({
+    meter: { tokens, source: 'synthetic meter', covers: 'attempt' as const },
+  })
   let late: Promise<unknown> | undefined
   const campaign = await runCampaign<Scenario, string>({
     runDir,
@@ -149,6 +151,7 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
       const usage = { inputTokens: 10, outputTokens: 5, cachedTokens: 3, usd: 0.2 }
       await paid(ctx, usage, async () => {
         await checkpoint('call open')
+        await checkpoint('call open, one session', { meter: { tokens: 9, source: 'session' } })
         await checkpoint('call open, metered', meter(9))
         await checkpoint('call open, meter counts something else', meter(5_000))
       })
@@ -166,11 +169,13 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
   expect(metered.checkpoints.map(({ spend }) => spend)).toEqual([
     { tokens: null, usd: null, source: null, unknown: expect.stringContaining('no paid call') },
     { tokens: null, usd: null, source: null, unknown: expect.stringContaining('1 paid call') },
+    { tokens: null, usd: null, source: null, unknown: expect.stringContaining("'session'") },
     {
       tokens: 9,
       usd: null,
       source: 'executor',
       meter: 'synthetic meter',
+      covers: 'attempt',
       unknown: expect.stringContaining('no usd'),
     },
     { tokens: null, usd: null, source: null, unknown: expect.stringContaining('5000 tokens') },

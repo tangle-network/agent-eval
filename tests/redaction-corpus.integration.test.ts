@@ -4,6 +4,7 @@ import { expect, it } from 'vitest'
 import {
   CREDENTIAL_DETECTORS,
   matchValueDetector,
+  redactForPage,
   redactForShare,
   redactText,
 } from '../src/trace/redact'
@@ -79,4 +80,26 @@ it('a truncated private key span in serialized text leaves the text parseable wh
   ).toBe('before [REDACTED:private-key] after')
   // Whole-value redaction is unchanged: a string holding a credential is replaced whole.
   expect(redactText(line)).toBe('[REDACTED:private-key]')
+})
+
+it('clears a text or a whole document for a page with one call, and leaves other callers alone', () => {
+  const line = 'read \u001b[31m/workspace/customer/a.txt\u001b[0m, then GET /api/v1/users'
+  expect(redactForPage(line)).toMatchObject({
+    value: 'read [local path 1], then GET /api/v1/users',
+    verdict: { status: 'SAFE' },
+  })
+  const step: Record<string, unknown> = { said: line, 'at /workspace/customer/a.txt': 1 }
+  step.self = step
+  expect(redactForPage({ step, api_key: 'planted' }).value).toEqual({
+    step: {
+      said: 'read [local path 1], then GET /api/v1/users',
+      'at [local path 1]': 1,
+      self: '[REDACTED:circular]',
+    },
+    api_key: '[REDACTED:credential-key]',
+  })
+  // Code keeps its colour codes and escaped slashes when nothing private is behind them.
+  const code = String.raw`print("\x1b[31mred", /a\/b/)`
+  expect(redactForPage(code).value).toBe(code)
+  expect(redactForShare(line, { profile: 'share' }).value).toBe(line)
 })

@@ -26,6 +26,8 @@ export const NO_RECEIPT = 'no paid call had settled a receipt'
  * own spend, an internal critic's included, from the judges a campaign charges to the same attempt.
  */
 export const PAID_BY_DISPATCH = { paidBy: 'dispatch' } as const
+/** Part of the reason when a meter read more than the ledger was charged. */
+export const OUTSIDE_LEDGER = 'its settled receipts total'
 /** Label a reader gives the artifact the dispatch returned. */
 export const RETURNED_LABEL = 'returned'
 
@@ -46,34 +48,37 @@ export function meterExcess(
     const total = charged[axis]
     // Dollar sums differ in their last bits by the order they were added in.
     if (read !== null && total !== null && read > total * (1 + 1e-9)) {
-      return `the executor's meter '${meter.source}' read ${read} ${axis}, above the ${total} its settled receipts total`
+      return `the executor's meter '${meter.source}' read ${read} ${axis}, above the ${total} ${OUTSIDE_LEDGER}`
     }
   }
   return undefined
 }
 
-/** Why a meter cannot stand for everything the attempt has spent so far. */
-function meterShortfall(
-  meter: NonNullable<CheckpointNote['meter']>,
-  calls: number,
-  settled: { tokens: number; usd: number },
+/**
+ * Why a meter cannot stand for everything the attempt has spent so far. One session's reading and
+ * a whole team's look alike, however few calls there were, so the executor has to say which it is.
+ */
+export function meterShortfall(
+  { source, covers, ...read }: NonNullable<CheckpointNote['meter']>,
+  settled: { tokens: number; usd: number } = { tokens: 0, usd: 0 },
 ): string | undefined {
+  if (covers !== 'attempt') {
+    return `nothing says that the meter '${source}' read everything the attempt had spent (covers: 'attempt')`
+  }
   for (const axis of ['tokens', 'usd'] as const) {
-    const read = meter[axis]
-    if (read !== undefined && read < settled[axis] * (1 - 1e-9)) {
-      return `the meter '${meter.source}' read ${read} ${axis}, below the ${settled[axis]} that receipts had already settled`
+    const value = read[axis]
+    if (value !== undefined && value < settled[axis] * (1 - 1e-9)) {
+      return `the meter '${source}' read ${value} ${axis}, below the ${settled[axis]} that receipts had already settled`
     }
   }
-  return calls > 1 && meter.covers !== 'attempt'
-    ? `the attempt had made ${calls} paid calls, and nothing says that the meter '${meter.source}' read them all (covers: 'attempt')`
-    : undefined
+  return undefined
 }
 
 /**
  * What the dispatch has paid for under `tags`, on every channel. Settled receipts answer when at
  * least one exists, none is pending, every one reports its usage and no meter read more than they
- * total; otherwise the executor's own meter does, as long as it can stand for the whole attempt,
- * and without one the spend is unknown with the reason. No receipt at all is unknown, not zero.
+ * total; otherwise the executor's own meter does, if it says that it covers the whole attempt, and
+ * without one the spend is unknown with the reason. No receipt at all is unknown, not zero.
  */
 export function attemptSpend(
   ledger: CostLedgerHandle,
@@ -106,7 +111,7 @@ export function attemptSpend(
         ? NO_RECEIPT
         : summary.incompleteReasons.join('; ')
   if (!meter) return unknownSpend(missing)
-  const shortfall = meterShortfall(meter, receipts.length + summary.pendingCalls, {
+  const shortfall = meterShortfall(meter, {
     tokens:
       summary.inputTokens +
       summary.cachedTokens +
@@ -121,7 +126,7 @@ export function attemptSpend(
     usd: meter.usd ?? null,
     source: 'executor',
     meter: meter.source,
-    ...(meter.covers ? { covers: meter.covers } : {}),
+    covers: 'attempt',
     ...(absent.length > 0
       ? { unknown: `${missing}, and the executor's meter reported no ${absent.join(' or ')}` }
       : {}),

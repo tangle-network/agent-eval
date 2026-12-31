@@ -60,6 +60,19 @@ A number under a credential name survives, because it is a limit or a count.
 `shareAllowed(verdict)` is the gate.
 `traces verify-safe`, `traces upload` and run-capsule's opted-in upload refuse UNSAFE and UNKNOWN.
 
+## A page for other people
+
+`redactForPage(value, { directories, knownSecrets })` is the one call for a page or an export that other people read. `value` is one text or a whole document, and the result has the same form as that of `redactForShare` under `share`. Check `shareAllowed(verdict)` before you use it. It removes everything `share` removes, and
+
+- local paths, as `[local path N]` with one number per path within a call. A path is local under the usual roots (`/home`, `/Users`, `/workspace`, `/tmp`, `/mnt` and the like), under the roots of the home and working directories and of `directories`, on a Windows drive, after `~/`, and in `file:` and editor links. Any other absolute path stays, because nothing tells it from a route such as `/api/users`, and so does the path of a web address;
+- the host and user names of the machine that makes the page, as `[local name]`. Names many machines share, such as `root` and `runner`, stay;
+- terminal control codes;
+- values by field name inside text that holds JSON: a whole document, JSON Lines, a fenced block or a log line.
+
+It also looks behind escapes such as `\u000a`, `\/` and `%2F`. A text that hides something there is shown with its escapes read.
+
+It does not know the names of other machines or people, a network share such as `\\server\share`, or a field written without quotes (`ip_address=…`). `redact`, `redactText` and `redactForShare` are unchanged by it.
+
 ## Corpus
 
 `scripts/redaction-corpus.json` holds the must-flag and must-not-flag cases.

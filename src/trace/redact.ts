@@ -23,6 +23,8 @@
  * read part of the value (a cycle, binary data, nesting past the depth limit);
  * it is never reported as safe. `redactForShare` redacts and then assesses the
  * redacted output, so a detector gap shows up as UNSAFE instead of a leak.
+ * `redactForPage` is the call for a page or an export other people will read: it
+ * also removes local paths, terminal codes and this machine's names.
  *
  * Reports and findings carry paths, categories and detector ids, never the
  * values they matched.
@@ -756,4 +758,289 @@ export function redactForShare<T>(
     knownSecrets: options.knownSecrets,
   })
   return { value: redacted.value, report: redacted.report, verdict }
+}
+
+// ── Pages meant to be shared ─────────────────────────────────────────────
+
+export interface PageRedactOptions extends Omit<RedactOptions, 'profile'> {
+  /** Paths under the roots of these count as local, as do those under the home and working
+   *  directories, and under the usual roots such as `/home`, `/workspace` and a Windows drive. */
+  directories?: readonly string[]
+}
+
+/**
+ * `redactForShare` under `share`, for what a page or an export shows to other people. It also
+ * removes what tells of the machine: local paths, terminal control codes, and the names of this
+ * host and its user. Rules by field name also see inside text that holds JSON. A text that hides
+ * a private value behind escapes is shown with the escapes read. Takes one string or a whole
+ * document; one call gives one path the same number everywhere.
+ */
+export function redactForPage<T>(
+  value: T,
+  { directories = [], knownSecrets = [], ...options }: PageRedactOptions = {},
+): { value: T; report: RedactionReport; verdict: ShareSafetyVerdict } {
+  const { home, names } = thisMachine()
+  const cwd = globalThis.process?.cwd?.() ?? ''
+  const clean = localText([home, cwd, ...directories], names)
+  const { opened, close } = openJsonText(value, clean)
+  const shared = redactForShare(opened, {
+    ...options,
+    profile: 'share',
+    knownSecrets: [...knownSecrets, ...(home.length > 3 ? [home] : [])],
+  })
+  return { ...shared, value: close(shared.value) as T }
+}
+
+/** Names many machines share. They tell nothing of whose machine it is. */
+const COMMON_NAMES = new Set(
+  (
+    'admin administrator agent app build builder ci debian desktop dev docker guest home host ' +
+    'laptop local localhost mac macbook nobody node root runner sandbox server test ubuntu user ' +
+    'vscode worker workspace'
+  ).split(' '),
+)
+
+/** Resolved on use, so a bundle that never draws a page needs no `node:os`. */
+function thisMachine(): { home: string; names: string[] } {
+  const os = globalThis.process?.getBuiltinModule?.('node:os') as
+    | typeof import('node:os')
+    | undefined
+  const read = (of: () => string | undefined) => {
+    try {
+      return of() ?? ''
+    } catch {
+      // A user without an entry in the password file has no name to read.
+      return ''
+    }
+  }
+  const home = read(() => os?.homedir())
+  const host = read(() => os?.hostname())
+  const user = read(() => os?.userInfo().username)
+  const names = [user, home.split(/[\\/]/).at(-1) ?? '', host, host.split('.')[0]!]
+  return {
+    home,
+    names: [...new Set(names)]
+      .filter(
+        (name) => /\D/.test(name) && name.length > 2 && !COMMON_NAMES.has(name.toLowerCase()),
+      )
+      // The full host name before its first part, which would leave the domain behind.
+      .sort((a, b) => b.length - a.length),
+  }
+}
+
+/** Key of the stand-in for a text that holds JSON. No JSON anyone writes by accident has it. */
+const OPENED = '\u0000json'
+
+/**
+ * A copy with every text cleaned, in which a text that is itself a JSON object or array stands
+ * beside its parsed form, so that rules by field name see inside it. `close` puts the text back,
+ * rewritten only where the parsed form lost something.
+ */
+function openJsonText(
+  value: unknown,
+  clean: (text: string) => string,
+): { opened: unknown; close: (redacted: unknown) => unknown } {
+  const originals: string[] = []
+  const ancestors = new Set<unknown>()
+  const open = (item: unknown, depth: number): unknown => {
+    if (typeof item === 'string') {
+      const parsed = jsonIn(item)
+      if (parsed === undefined) return clean(item)
+      originals.push(parsed.compact)
+      return {
+        [OPENED]: originals.length - 1,
+        parsed: open(parsed.value, depth + 1),
+        written: clean(item),
+      }
+    }
+    if (item === null || typeof item !== 'object') return item
+    if (ancestors.has(item)) return marker('circular')
+    if (depth > MAX_DEPTH) return marker('depth-limit')
+    ancestors.add(item)
+    const copy = mapChildren(item, (child) => open(child, depth + 1), clean)
+    ancestors.delete(item)
+    return copy
+  }
+  const close = (item: unknown): unknown => {
+    if (item !== null && typeof item === 'object' && OPENED in item) {
+      const { parsed, written, [OPENED]: index } = item as Record<string, unknown>
+      const now = close(parsed)
+      const same = JSON.stringify(now) === originals[index as number]
+      return same ? written : JSON.stringify(now, null, String(written).includes('\n') ? 2 : 0)
+    }
+    return mapChildren(item, close)
+  }
+  return { opened: open(value, 0), close }
+}
+
+function jsonIn(text: string): { value: unknown; compact: string } | undefined {
+  if (!/^\s*[[{]/.test(text)) return undefined
+  try {
+    const value: unknown = JSON.parse(text)
+    return { value, compact: JSON.stringify(value) }
+  } catch {
+    // Not JSON after all, or nested too deep to write again: it is read as text.
+    return undefined
+  }
+}
+
+function mapChildren(
+  item: unknown,
+  of: (child: unknown) => unknown,
+  key: (name: string) => string = (name) => name,
+): unknown {
+  if (Array.isArray(item)) return item.map(of)
+  if (item === null || typeof item !== 'object') return item
+  // `redact` has its own answer for these.
+  if (item instanceof Date || ArrayBuffer.isView(item) || item instanceof ArrayBuffer) return item
+  return Object.fromEntries(Object.entries(item).map(([name, child]) => [key(name), of(child)]))
+}
+
+/** Where machines usually keep people's and customers' files. */
+const LOCAL_ROOTS =
+  'Users home root workspace workspaces tmp private var opt srv mnt media data Volumes'.split(' ')
+
+/**
+ * Local paths in a text. One right after a letter or a `/` belongs to a longer route, so it stays,
+ * and so does the path of a web address. Any other absolute path stays too, since nothing tells it
+ * from a route such as `/api/users`.
+ */
+function localPaths(directories: readonly string[]): RegExp {
+  const roots = new Set([
+    ...LOCAL_ROOTS,
+    ...directories.flatMap((dir) => (dir.startsWith('/') ? dir.split('/')[1] || [] : [])),
+  ])
+  const names = [...roots].map((name) => name.replace(/[^\w-]/g, '\\$&')).join('|')
+  const root = String.raw`\/(?:${names})(?=\/)`
+  const rest = String.raw`(?:\\ |[^\s"'\x60<>|;,)\]}])`
+  // What may stand right before a path besides a space or a mark: an escaped line break, the
+  // remains of a colour code that lost its first character.
+  const before = String.raw`\\[nrt]|\[[\d;]{1,12}m`
+  // `file://localhost/…`, `vscode://file/…` and the like name a file; web addresses do not.
+  const scheme = String.raw`(?<!\w)(?!(?:https?|wss?|ftps?):)[A-Za-z][\w+.-]{0,30}:\/\/[^\s"'\x60<>]{0,200}`
+  return new RegExp(
+    [
+      // Quoted, as in most system errors: up to the closing quote, spaces included.
+      String.raw`(?<=(["'\x60]))${root}[^\n]*?(?=\1)`,
+      // Bare: up to a space or closing mark, also after a flag such as `-I` without a space.
+      String.raw`(?=${root})(?<=^|[^\w./-]|${before}|(?:^|\s)-[A-Za-z]|${scheme})${root}${rest}*`,
+      String.raw`(?<=^|\W|${before})[A-Za-z]:(?:\\{1,2}|\/(?!\/))${rest}+`,
+      String.raw`(?<![\w/])~\w*\/${rest}+`,
+    ].join('|'),
+    'g',
+  )
+}
+
+/** Terminal control codes: titles and links, colours and cursor moves, and the short ones. */
+const TERMINAL_CODES = new RegExp(
+  [
+    String.raw`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`,
+    String.raw`(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]`,
+    String.raw`\x1b[ -/]*[0-~]`,
+  ].join('|'),
+  'g',
+)
+/** Stands where a control code was, so that a path right after one still starts there. */
+const GAP = '\ue000'
+
+/** `"field": value` in any text: JSON Lines, a fenced block, a log line, JSON cut short. */
+const JSON_FIELD =
+  /(["'])([\w .-]{1,60})\1(\s*:\s*)("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|-?\d[\d.]*|[[{][^{}[\]]*[}\]]?)/g
+
+/** The rule `redactKeyed` applies to a field, for fields that are still text. */
+function redactJsonFields(text: string): string {
+  return text.replace(
+    JSON_FIELD,
+    (field, quote: string, name: string, colon: string, value: string) => {
+      const kind = classifyKeyName(name)
+      // As for parsed values: only a credential goes as a whole object, and no number is one.
+      if (/^[[{]/.test(value) && kind !== 'credential') {
+        return `${quote}${name}${quote}${colon}${value[0]}${redactJsonFields(value.slice(1))}`
+      }
+      if (kind === undefined || kind === 'raw-content') return field
+      if (kind === 'credential' && /^[-\d]/.test(value)) return field
+      if (isPlaceholder(value.replace(/^["']|["']$/g, ''))) return field
+      const detector =
+        kind === 'credential' || kind === 'identifier' ? `${kind}-key` : 'personal-data-key'
+      return `${quote}${name}${quote}${colon}"${marker(detector)}"`
+    },
+  )
+}
+
+const ESCAPED =
+  /\\u\{([\da-f]{1,6})\}|\\u([\da-f]{4})|\\x([\da-f]{2})|&#x([\da-f]{1,6});|%([0-7][\da-f])|\\([0-3][0-7]{2})|&#(\d{1,7});|\\([\\/"'abefnrtv])/gi
+const LETTERS: Readonly<Record<string, string>> = {
+  a: '\u0007',
+  b: '\b',
+  e: '\u001b',
+  f: '\f',
+  n: '\n',
+  r: '\r',
+  t: '\t',
+  v: '\v',
+}
+
+/** One layer of escapes read. An escaped space stays, or it would end the path it is in. */
+function unescaped(text: string): string {
+  return text.replace(ESCAPED, (escape: string, ...found: Array<string | undefined>) => {
+    const [braced, unicode, byte, entity, percent, octal, decimal, letter] = found
+    if (letter !== undefined) return LETTERS[letter.toLowerCase()] ?? letter
+    const hex = braced ?? unicode ?? byte ?? entity ?? percent
+    const code =
+      hex !== undefined
+        ? Number.parseInt(hex, 16)
+        : octal !== undefined
+          ? Number.parseInt(octal, 8)
+          : Number(decimal)
+    return code === 0x20 || code > 0x10ffff ? escape : String.fromCodePoint(code)
+  })
+}
+
+/** Texts are rarely escaped more than twice. The bound only keeps a hostile one from looping. */
+const MAX_ESCAPES = 8
+
+/**
+ * The rules for one text. Each path becomes `[local path N]`, one number per path, so two tasks
+ * named by path stay two tasks. Each name becomes `[local name]`.
+ */
+function localText(directories: readonly string[], names: readonly string[]) {
+  const paths = localPaths(directories)
+  const known =
+    names.length > 0
+      ? new RegExp(
+          String.raw`(?<![\p{L}\p{N}])(?:${names
+            .map((name) => name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))
+            .join('|')})(?![\p{L}\p{N}])`,
+          'giu',
+        )
+      : undefined
+  const numbers = new Map<string, number>()
+  const rules = (text: string) => {
+    const pathless = text.replace(paths, (found) => {
+      const path = found.replaceAll(GAP, '')
+      const number = numbers.get(path) ?? numbers.size + 1
+      numbers.set(path, number)
+      return `[local path ${number}]`
+    })
+    return redactJsonFields(known ? pathless.replace(known, '[local name]') : pathless)
+  }
+  const plain = (text: string) => text.replace(TERMINAL_CODES, '')
+  // Once with a gap for each code, for what starts right after one, and once without, for what a
+  // code cuts in two.
+  const clean = (text: string) => {
+    const gapped = text.replace(TERMINAL_CODES, GAP)
+    return rules(gapped === text ? text : rules(gapped).replaceAll(GAP, ''))
+  }
+  return (text: string): string => {
+    let shown = clean(text)
+    let read = shown
+    for (let layer = 0; layer < MAX_ESCAPES; layer++) {
+      const next = unescaped(read)
+      if (next === read) break
+      read = clean(next)
+      // The text stays as it was written unless reading its escapes uncovered something.
+      if (read !== plain(next)) shown = read
+    }
+    return shown
+  }
 }

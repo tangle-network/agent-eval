@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import {
   type DispatchContext,
   inMemoryCampaignStorage,
@@ -48,7 +48,9 @@ const directory = () => {
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
-const metered = (tokens: number) => ({ meter: { tokens, source: 'synthetic meter' } })
+const metered = (tokens: number) => ({
+  meter: { tokens, source: 'synthetic meter', covers: 'attempt' as const },
+})
 const pay = (
   ctx: DispatchContext,
   tokens: number,
@@ -106,8 +108,7 @@ it('compares submitted work at the declared budget, not looks, size, time or the
         run: async (task, ctx) => {
           const same = work(0.5, `steady on ${task.id}`)
           for (let i = 1; i <= 5; i++) {
-            const meter = { ...metered(i * 1_600 - 700).meter, covers: 'attempt' as const }
-            await ctx.checkpoint!(same, { member: `m${i}`, meter })
+            await ctx.checkpoint!(same, { member: `m${i}`, ...metered(i * 1_600 - 700) })
           }
           return same
         },
@@ -171,7 +172,11 @@ type Runs = (task: Scenario, ctx: DispatchContext) => Promise<Work>
 /** A solo baseline that hands in 0.5 for 900 tokens, against `arms`, compared at 1,000 tokens. */
 async function against(
   arms: Record<string, Runs>,
-  options: { judges?: JudgeConfig<Work, Scenario>[]; retry?: (work: Work) => boolean } = {},
+  options: {
+    judges?: JudgeConfig<Work, Scenario>[]
+    retry?: (work: Work) => boolean
+    retryFailures?: boolean
+  } = {},
 ) {
   const storage = inMemoryCampaignStorage()
   const runDir = 'mem://against'
@@ -186,9 +191,11 @@ async function against(
     baseline: 'solo',
     budget: { axis: 'tokens', cap: 2_000, decideAt: 1_000 },
     expectUsage: 'off',
-    ...(options.retry
-      ? { cellRetry: { attempts: 2, retryable: () => false, retryResult: options.retry } }
-      : {}),
+    cellRetry: {
+      attempts: 2,
+      retryable: () => options.retryFailures === true,
+      retryResult: options.retry ?? (() => false),
+    },
     arms: Object.fromEntries(
       Object.entries({ solo, ...arms }).map(([arm, run]) => [arm, { ref: '1', run }]),
     ),
@@ -333,11 +340,87 @@ it('takes no member meter for the spend of a team that works at the same time', 
   expect(apart.verdict).toBe('not-shown')
   expect(apart.why).toContain('apart: 24 spend unknown')
   const limits = analysis.notShown.join(' ')
-  expect(limits).toContain("nothing says that the meter 'session' read them all")
+  expect(limits).toContain("nothing says that the meter 'session' read everything")
   expect(analysis.spend).toMatchObject([{}, { arm: 'apart', inAll: { tokens: 3_600 } }, {}])
   // One reading of everything the four had used makes the same kind of team comparable.
   expect(verdictOf(analysis, 'together').verdict).toBe('better')
   expect(limits).toContain("together by settled receipts and the meter 'host'")
+  expect(limits).toContain("24 of 24 runs place work by the meter 'host', which says that it reads")
+})
+
+it('takes a meter for the whole attempt only when it says so, however few calls there were', async () => {
+  const session = (tokens: number) => ({ meter: { tokens, source: 'session' } })
+  const members = async (name: string, task: Scenario, ctx: DispatchContext) => {
+    await Promise.all(
+      [1, 2, 3, 4].map((member) =>
+        ctx.checkpoint!(work(0.75, `${name} ${member} on ${task.id}`), session(900)),
+      ),
+    )
+    return work(0.75, `${name} on ${task.id}`)
+  }
+  const analysis = analyzeAnytime(
+    await against({
+      // Four members in one paid call. Each reads its own 900 and says nothing of the others.
+      'one-call': async (task, ctx) => {
+        await pay(ctx, 3_600, async () => {
+          await members('one-call', task, ctx)
+        })
+        return work(0.75, `one-call on ${task.id}`)
+      },
+      // The lead reads itself while its workers spend 8,000 more in the same call.
+      led: async (task, ctx) => {
+        await pay(ctx, 8_900, () =>
+          ctx.checkpoint!(work(0.75, `lead on ${task.id}`), session(900)).then(() => {}),
+        )
+        return work(0.75, `led on ${task.id}`)
+      },
+      // The same four members, paid where the ledger cannot see them.
+      outside: (task, ctx) => members('outside', task, ctx),
+    }),
+  )
+  for (const arm of ['one-call', 'led', 'outside']) {
+    expect.soft(verdictOf(analysis, arm).verdict, arm).toBe('not-shown')
+    expect.soft(verdictOf(analysis, arm).why).toContain(`${arm}: 24 spend unknown`)
+  }
+})
+
+it('charges nothing for an attempt that provably paid nothing', async () => {
+  const started = new Set<string>()
+  const stumble = (name: string, task: Scenario) => {
+    const key = `${name} ${task.id}`
+    if (Number(task.id.slice(5)) >= 6 || started.has(key)) return
+    started.add(key)
+    throw new Error('synthetic: the workspace never opened')
+  }
+  const analysis = analyzeAnytime(
+    await against(
+      {
+        stumbles: async (task, ctx) => {
+          stumble('stumbles', task)
+          await pay(ctx, 900)
+          return work(0.75, `stumbles on ${task.id}`)
+        },
+        // Pays where the ledger cannot see it, so an empty ledger proves nothing about it.
+        elsewhere: async (task, ctx) => {
+          stumble('elsewhere', task)
+          const done = work(0.75, `elsewhere on ${task.id}`)
+          await ctx.checkpoint!(done, metered(900))
+          return done
+        },
+      },
+      { retryFailures: true },
+    ),
+  )
+  expect(verdictOf(analysis, 'stumbles').verdict).toBe('better')
+  const first = (arm: string) =>
+    analysis.paths.find((path) => path.arm === arm && path.taskId === 'task-0')!
+  expect(first('stumbles')).toMatchObject({
+    earlier: [{ ended: 'dispatch-failed' }],
+    before: { tokens: 0, usd: 0 },
+    end: { tokens: 900 },
+  })
+  expect(first('elsewhere')).toMatchObject({ earlier: [{}], before: { tokens: null } })
+  expect(verdictOf(analysis, 'elsewhere').verdict).toBe('not-shown')
 })
 
 it('scores an arm that hands in nothing at the bottom', async () => {
@@ -401,6 +484,45 @@ it('prints beside a verdict who decided, the deciding interval, the spend and th
   expect.soft(page).toContain('it lost 0.25 or more on 2 of 24 units')
   // Twenty-four units without a collapse do not show that there is none.
   expect.soft(page).toContain('24 units cannot rule one out on up to 12% of tasks')
+})
+
+it('says beside a verdict who handed in late, and what rare gains could overturn it', async () => {
+  const near: JudgeConfig<Work, Scenario> = {
+    ...noisy,
+    name: 'near',
+    score: async (input) => {
+      const { composite } = await noisy.score(input)
+      const quality = 0.95 * input.artifact.quality + 0.05 * composite
+      return { dimensions: { quality }, composite: quality, notes: 'planted, with a little noise' }
+    },
+  }
+  const analysis = analyzeAnytime(
+    await against(
+      {
+        // As good as any, ten tokens too late.
+        tardy: async (task, ctx) => {
+          await pay(ctx, 1_010)
+          return work(0.9, `tardy on ${task.id}`)
+        },
+        dull: async (task, ctx) => {
+          await pay(ctx, 900)
+          return work(0.4, `dull on ${task.id}`)
+        },
+        // Worse on most tasks, and far better on two.
+        streaky: async (task, ctx) => {
+          await pay(ctx, 900)
+          return work(Number(task.id.slice(5)) < 2 ? 0.95 : 0.3, `streaky on ${task.id}`)
+        },
+      },
+      { judges: [near] },
+    ),
+  )
+  for (const { verdict } of analysis.decision) expect(verdict).toBe('worse')
+  const page = renderAnytimePage(analysis)
+  expect.soft(page).toContain('tardy handed in later on 24 of them, at 1,010 tokens')
+  expect.soft(page).toContain('24 with nothing handed in, 24 of them later')
+  expect.soft(page).toContain('That streaky is worse on every task: it gained 0.25 or more on 2')
+  expect.soft(page).toContain('Whether dull wins big now and then: no unit gained 0.25 or more')
 })
 
 it('gives no credit for earlier work once the arm returned something that could not be retained', async () => {
@@ -653,12 +775,25 @@ it('removes credentials, personal data and local paths unless the page is privat
     ...[secret, 'synthetic.person@example.com', homedir()],
     ...['/workspace/customer-x', 'customer y', 'customer-z'],
     ...['customer-q', '203.0.113.9', '1 Main St', 'customer-r', '203.0.113.10', 'customer-s'],
-    ...['customer-t', runDir],
+    ...['customer-t', 'customer-u', 'customer-v', 'customer-w', 'customer-aa', 'customer-ab'],
+    ...['customer-ac', '203.0.113.11', '203.0.113.12', '203.0.113.13', '203.0.113.14'],
+    ...['synthetic-box', 'synthetic-owner', runDir],
   ]
   const kept = [
     ...['an ordinary draft', 'a structured draft', 'a draft as text'],
-    ...['https://example.com/home/page', 'GET /api/v1/users'],
+    ...['https://example.com/home/page', 'GET /api/v1/users', 'an ordinary line'],
   ]
+  // The names a machine has are its own, so the test gives it some.
+  const builtin = process.getBuiltinModule
+  const named = vi.spyOn(process, 'getBuiltinModule').mockImplementation(((id: string) =>
+    id === 'node:os'
+      ? {
+          ...builtin.call(process, 'node:os'),
+          hostname: () => 'synthetic-box.example',
+          userInfo: () => ({ username: 'synthetic-owner' }),
+        }
+      : builtin.call(process, id)) as typeof process.getBuiltinModule)
+  onTestFinished(() => named.mockRestore())
   await runArms<Scenario, string>({
     runDir,
     tasks: [{ id: 'one', kind: 'synthetic' }],
@@ -690,6 +825,23 @@ it('removes credentials, personal data and local paths unless the page is privat
           )
           await ctx.checkpoint!('cc -I/workspace/customer-s/include C:/work/customer-t/a.c')
           await ctx.checkpoint!(String.raw`saved to C:\\work\\customer-z\\out.txt`)
+          // Behind colour codes, escapes and editor links.
+          await ctx.checkpoint!(
+            '\u001b[31m/workspace/customer-u/a.c\u001b[0m in\u001b[1m/workspace/customer-v/b.c',
+          )
+          await ctx.checkpoint!(
+            String.raw`log \u000a/workspace/customer-w/a.c and \/workspace\/customer-aa\/b.c`,
+          )
+          await ctx.checkpoint!(
+            'file://localhost/workspace/customer-ab/a.c vscode://file/workspace/customer-ac/b.c',
+          )
+          // Fields in JSON Lines, in a fenced block and in a log line.
+          await ctx.checkpoint!(
+            '{"note":"an ordinary line","ip_address":"203.0.113.11"}\n{"ip_address":"203.0.113.12"}',
+          )
+          await ctx.checkpoint!('It said:\n```json\n{\n  "ip_address": "203.0.113.13"\n}\n```')
+          await ctx.checkpoint!('got {"user": {"ip_address": "203.0.113.14"}} back')
+          await ctx.checkpoint!('built by synthetic-owner on synthetic-box.example (synthetic-box)')
           throw new Error(`could not read ${homedir()}/notes.txt or '/mnt/customer y/notes.txt'`)
         },
       },
@@ -697,8 +849,9 @@ it('removes credentials, personal data and local paths unless the page is privat
   })
   const analysis = analyzeAnytime({ runDir })
   for (const text of [renderAnytimePage(analysis), JSON.stringify(shareableAnytime(analysis))]) {
-    for (const value of planted) expect(text).not.toContain(value)
-    for (const value of kept) expect(text).toContain(value)
+    // Soft, so that one run against an older source names every value it lets through.
+    for (const value of planted) expect.soft(text).not.toContain(value)
+    for (const value of kept) expect.soft(text).toContain(value)
   }
   const own = renderAnytimePage(analysis, { private: true })
   for (const value of planted.slice(0, -1)) expect(own).toContain(value)

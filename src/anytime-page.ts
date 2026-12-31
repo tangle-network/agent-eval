@@ -4,7 +4,6 @@
  * version one click away. It computes no result of its own, and no run is left out of it.
  */
 
-import { homedir } from 'node:os'
 import {
   type AnytimeAmounts,
   type AnytimeAnalysis,
@@ -27,128 +26,36 @@ import {
   section,
   ticks,
 } from './reporting-html'
-import { redactForShare, shareAllowed } from './trace/redact'
+import { redactForPage, shareAllowed } from './trace/redact'
 
 /**
- * The analysis with credentials, personal data and this machine's directories removed, or a
+ * The analysis without credentials, personal data, local paths and this machine's names, or a
  * refusal when something that must not leave survives. What a page or an export shows by default.
- * `redactForShare` decides what goes. It reads fields by name, so work stays structured until it
- * is drawn, and text that holds JSON is opened for it.
+ * `redactForPage` decides what goes. It reads fields by name, so work stays structured until it is
+ * drawn.
  */
 export function shareableAnytime(analysis: AnytimeAnalysis): AnytimeAnalysis {
   const inRun = (attempt: RetainedAttempt): RetainedAttempt => ({
     ...attempt,
     dir: attempt.dir.slice(Math.max(0, attempt.dir.lastIndexOf(attempt.cellId))),
   })
-  const home = homedir()
-  const { opened, close } = openJsonText({
-    ...analysis,
-    paths: analysis.paths.map((path) => ({
-      ...path,
-      attempt: path.attempt && inRun(path.attempt),
-      earlier: path.earlier.map(inRun),
-    })),
-  })
-  const { value, verdict } = redactForShare(
-    withoutLocalPaths(
-      opened,
-      [home, process.cwd(), ...analysis.paths.flatMap(({ attempt }) => attempt?.dir ?? [])],
-    ),
-    { profile: 'share', ...(home.length > 3 ? { knownSecrets: [home] } : {}) },
+  const { value, verdict } = redactForPage(
+    {
+      ...analysis,
+      paths: analysis.paths.map((path) => ({
+        ...path,
+        attempt: path.attempt && inRun(path.attempt),
+        earlier: path.earlier.map(inRun),
+      })),
+    },
+    { directories: analysis.paths.flatMap(({ attempt }) => attempt?.dir ?? []) },
   )
   if (!shareAllowed(verdict)) {
     throw new ValidationError(
       `this run cannot be shared: ${verdict.status}. Ask for a private page to read it yourself`,
     )
   }
-  return close(value)
-}
-
-/** Key of the stand-in for a text that holds JSON. No JSON an arm writes by accident has it. */
-const OPENED = '\u0000json'
-
-/**
- * Every text that is itself a JSON object or array beside its parsed form, so that rules by field
- * name and by line see inside it. `close` puts the text back, rewritten only where the parsed form
- * lost something.
- */
-function openJsonText<T>(value: T): { opened: unknown; close: (redacted: unknown) => T } {
-  const originals: string[] = []
-  const open = (item: unknown): unknown => {
-    if (typeof item === 'string') {
-      if (!/^\s*[[{]/.test(item)) return item
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(item)
-      } catch {
-        return item
-      }
-      originals.push(JSON.stringify(parsed))
-      return { [OPENED]: originals.length - 1, parsed: open(parsed), written: item }
-    }
-    return mapChildren(item, open)
-  }
-  const close = (item: unknown): unknown => {
-    if (item !== null && typeof item === 'object' && OPENED in item) {
-      const { parsed, written, [OPENED]: index } = item as Record<string, unknown>
-      const now = close(parsed)
-      const same = JSON.stringify(now) === originals[index as number]
-      return same ? written : JSON.stringify(now, null, String(written).includes('\n') ? 2 : 0)
-    }
-    return mapChildren(item, close)
-  }
-  return { opened: open(value), close: (redacted) => close(redacted) as T }
-}
-
-function mapChildren(
-  item: unknown,
-  of: (child: unknown) => unknown,
-  key: (name: string) => string = (name) => name,
-): unknown {
-  if (Array.isArray(item)) return item.map(of)
-  if (item === null || typeof item !== 'object') return item
-  return Object.fromEntries(Object.entries(item).map(([name, child]) => [key(name), of(child)]))
-}
-
-/** Where machines usually keep people's and customers' files. */
-const LOCAL_ROOTS =
-  'Users home root workspace workspaces tmp private var opt srv mnt media data Volumes'.split(' ')
-
-/**
- * Paths under the usual roots, and under the roots of `here`, become `[local path N]`: one number
- * per path, so two tasks named by path stay two tasks. Other absolute paths stay, since nothing
- * tells them from a route such as `/api/users`.
- */
-function withoutLocalPaths<T>(value: T, here: readonly string[]): T {
-  const roots = new Set([
-    ...LOCAL_ROOTS,
-    ...here.flatMap((dir) => (dir.startsWith('/') ? dir.split('/')[1] || [] : [])),
-  ])
-  const names = [...roots].map((name) => name.replace(/[^\w-]/g, '\\$&')).join('|')
-  const root = String.raw`\/(?:${names})(?=\/)`
-  const pattern = new RegExp(
-    [
-      // Quoted, as in most system errors: up to the closing quote, spaces included.
-      String.raw`(?<=(["'\x60]))${root}[^\n]*?(?=\1)`,
-      // Bare: up to a space or closing mark. A URL's own path follows its host, so it stays. A
-      // path may also follow an escaped line break, or a flag such as `-I` without a space.
-      String.raw`(?<=^|[^\w./-]|file:\/\/|\\[nrt]|(?:^|\s)-[A-Za-z])${root}[^\s"'\x60<>|;,)\]}]*`,
-      String.raw`(?<=^|\W|\\[nrt])[A-Za-z]:(?:\\{1,2}|\/(?!\/))[^\s"'\x60<>|;,)\]}]+`,
-    ].join('|'),
-    'g',
-  )
-  const numbers = new Map<string, number>()
-  const clean = (text: string) =>
-    text.replace(pattern, (path) => {
-      const number = numbers.get(path) ?? numbers.size + 1
-      numbers.set(path, number)
-      return `[local path ${number}]`
-    })
-  const walk = (item: unknown): unknown => {
-    if (typeof item === 'string') return clean(item)
-    return mapChildren(item, walk, clean)
-  }
-  return walk(value) as T
+  return value
 }
 
 /** Render the page. The default removes what must not be shared; `private` shows the bytes. */
@@ -336,27 +243,31 @@ function verdict(a: AnytimeAnalysis): string {
 /** What a mean difference does not say: what each side had spent, and what the worst cases were. */
 function besideVerdict(a: AnytimeAnalysis): string {
   const signed = (value: number) => `${value > 0 ? '+' : ''}${quality(value)}`
-  const rows = a.spend.map(({ arm, handedIn, inAll, overCap }) => {
+  const rows = a.spend.map(({ arm, handedIn, inAll, late, overCap }) => {
     const step = a.curves.find((entry) => entry.arm === arm && entry.at === a.budget!.decideAt)!
     const { mean, empty, read, assigned } = step.submitted
+    const nothing =
+      (empty > 0 ? `, ${empty} with nothing handed in` : '') +
+      (late.runs > 0 ? `, ${late.runs} of them later` : '')
     const losses = a.decision.find((entry) => entry.arm === arm)?.losses
     return (
       `<tr><td class="left ${slotOf(a, arm)}"><span class="chip"></span>${esc(arm)}</td>` +
-      `<td>${quality(mean)}<span class="sub">${read} of ${assigned} runs read${empty > 0 ? `, ${empty} with nothing handed in` : ''}</span></td>` +
+      `<td>${quality(mean)}<span class="sub">${read} of ${assigned} runs read${nothing}</span></td>` +
       `<td>${amounts(a, handedIn)}</td>` +
       `<td>${amounts(a, inAll)}${overCap > 0 ? `<span class="sub">${plural(overCap, 'run')} past the cap</span>` : ''}</td>` +
       (losses
         ? `<td>${losses.lost} of ${losses.units}</td>` +
           `<td class="wrap">${losses.worst.map(({ unit, delta }) => `${signed(delta)} on ${esc(unit)}`).join('<br>') || 'none'}</td>` +
-          `<td>${losses.collapsed} of ${losses.units}</td>`
-        : '<td>—</td><td class="wrap">—</td><td>—</td>') +
+          `<td>${losses.collapsed} of ${losses.units}</td>` +
+          `<td>${losses.soared} of ${losses.units}</td>`
+        : '<td>—</td><td class="wrap">—</td><td>—</td><td>—</td>') +
       '</tr>'
     )
   })
   const collapse = quality(a.decision[0]!.losses.collapse)
   return (
     '<div class="scroll"><table><thead><tr><th class="left">Arm</th><th>Mean score by then</th><th>That work had cost, on average</th><th>Spent in all, on average</th>' +
-    `<th>Units it lost</th><th class="wrap">Worst losses</th><th>Lost ${collapse} or more</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`
+    `<th>Units it lost</th><th class="wrap">Worst losses</th><th>Lost ${collapse} or more</th><th>Gained as much</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`
   )
 }
 
