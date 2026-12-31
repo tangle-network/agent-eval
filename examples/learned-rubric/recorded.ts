@@ -167,29 +167,46 @@ export async function compareRecorded(runDir: string) {
     },
   )
   // This reader answers both orders alike, so one reading says how it orders a pair.
-  const picks = async (rubric: MutableSurface) => {
-    const counts = { right: 0, answered: 0, pairs: cases.testScenarios.length }
-    for (const scenario of cases.testScenarios) {
+  const counts = () => ({ right: 0, answered: 0, pairs: cases.testScenarios.length })
+  const final = { before: counts(), after: counts() }
+  const changes = { both: 0, fixed: 0, lost: 0, stopped: 0, wasRight: 0, started: 0, nowRight: 0 }
+  for (const scenario of cases.testScenarios) {
+    const pick = async (rubric: MutableSurface, tally: ReturnType<typeof counts>) => {
       const vote = await read(rubric, scenario)
       const { dimensions } = await cases.judges[0]!.score({
         artifact: { asShown: vote, swapped: vote },
         scenario,
         signal: new AbortController().signal,
       })
-      counts.right += dimensions.correct!
-      counts.answered += dimensions.answered!
+      const { answered, correct } = dimensions
+      if (answered === 0) return null
+      if (answered !== 1 || (correct !== 0 && correct !== 1)) {
+        throw new Error('The judge did not give a definite result for an answered pair.')
+      }
+      tally.answered++
+      tally.right += correct
+      return correct === 1
     }
-    return counts
+    // A changed answer and an abstention have different meanings, even when both lower the score.
+    const before = await pick(LONGEST, final.before)
+    const after = await pick(comparison.best.winnerSurface, final.after)
+    if (before !== null && after !== null) {
+      changes.both++
+      if (!before && after) changes.fixed++
+      if (before && !after) changes.lost++
+    } else if (before !== null) {
+      changes.stopped++
+      if (before) changes.wasRight++
+    } else if (after !== null) {
+      changes.started++
+      if (after) changes.nowRight++
+    }
   }
-  const final = {
-    before: await picks(LONGEST),
-    after: await picks(comparison.best.winnerSurface),
-  }
-  return { attempts, contrasts, unusable, excluded, comparison, cases, final }
+  return { attempts, contrasts, unusable, excluded, comparison, cases, final, changes }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { attempts, contrasts, unusable, comparison, cases, final } = await compareRecorded(
+  const { attempts, contrasts, unusable, comparison, cases, final, changes } = await compareRecorded(
     mkdtempSync(join(tmpdir(), 'recorded-rubric-')),
   )
   console.log(
@@ -212,6 +229,18 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   )
   for (const [name, { right, answered, pairs }] of Object.entries(final)) {
     console.log(`  ${name}: right on ${right} of the ${answered} pairs it answered, out of ${pairs}`)
+  }
+  const { both, fixed, lost, stopped, wasRight, started, nowRight } = changes
+  if (both) {
+    console.log(
+      `  Both rubrics answered ${both} pairs. The new rubric corrected ${fixed} errors and introduced ${lost}.`,
+    )
+  }
+  if (stopped) {
+    console.log(`  Only the original rubric answered ${stopped} pairs. It got ${wasRight} right.`)
+  }
+  if (started) {
+    console.log(`  Only the new rubric answered ${started} pairs. It got ${nowRight} right.`)
   }
   console.log('The reader always states 0.7, so answering every pair and scoring 0.750 is 60% right.')
   console.log(
