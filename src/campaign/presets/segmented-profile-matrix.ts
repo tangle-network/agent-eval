@@ -637,10 +637,12 @@ function persistSegmentCells<TArtifact, TScenario extends Scenario>(
   for (const [profileId, campaign] of Object.entries(matrix.campaigns)) {
     for (const cell of campaign.cells) {
       const path = cellCachePath(join(runDir, profileDirectory(profileId)), cell.cellId)
+      // A reused cell was read from this file.
+      if (cell.cached && storage.exists(path)) continue
       storage.ensureDir(dirname(path))
       // Campaign caches already use JSON.stringify, which omits optional
       // undefined fields such as a successful cell's `error` property.
-      storage.write(path, `${JSON.stringify(cell)}\n`)
+      storage.write(path, `${JSON.stringify(cell)}\n`, { durable: true })
     }
   }
 }

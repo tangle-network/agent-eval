@@ -162,7 +162,7 @@ export function openCheckpoints(input: {
       // The bytes land before the row that names them, and the row before the acknowledgement,
       // so a killed process leaves every acknowledged version readable and no row without bytes.
       storage.ensureDir(join(attemptDir, 'checkpoints'))
-      storage.write(join(attemptDir, path), canonicalString(document))
+      storage.write(join(attemptDir, path), canonicalString(document), { durable: true })
       const next = storage.append(
         join(attemptDir, CHECKPOINT_ROWS),
         `${JSON.stringify(row)}\n`,

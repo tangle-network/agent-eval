@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
 import { join, sep } from 'node:path'
 import { CostLedger } from '../cost-ledger'
+import { ownTemporaryPath, writeLedgerFileAtomically } from '../ledger-core/journal-file'
 import { appendSearchLedgerLine, tryWithSearchLedgerFileLock } from './search-ledger-file'
 
 /**
@@ -29,14 +30,22 @@ export interface CampaignStorage {
   exists(path: string): boolean
   /** Read a UTF-8 file; `undefined` when missing or unreadable. */
   read(path: string): string | undefined
-  /** Write a file (string or bytes). Parent dir is assumed ensured. */
-  write(path: string, content: string | Uint8Array): void
+  /** Write a file (string or bytes). Parent dir is assumed ensured. A write that fails part way
+   * should leave the earlier file as it was: a resume refuses a cell file that is cut short.
+   * `durable` asks to return only when the file would outlive a machine that stops. It is set where
+   * a lost file costs paid work or a journal names it; a storage may ignore it. */
+  write(path: string, content: string | Uint8Array, options?: { durable?: boolean }): void
   /** Append only when the current UTF-8 byte length matches `expectedBytes`.
    * Returns the new length, or undefined when another writer won. */
   append(path: string, content: string, expectedBytes: number): number | undefined
   /** Names of the files and directories directly inside `dir`; `[]` when it is
    * missing. Reading retained attempts needs it. */
   list?(dir: string): string[]
+}
+
+const CAMPAIGN_FILE_CONTEXT = {
+  subject: 'campaign file',
+  integrityError: (message: string, options?: { cause?: unknown }) => new Error(message, options),
 }
 
 /** Node-filesystem storage — the default. Lazily requires `node:fs` so the
@@ -48,7 +57,7 @@ export interface CampaignStorage {
  *  the shape this package publishes. */
 export function fsCampaignStorage(): CampaignStorage {
   const nodeRequire = createRequire(import.meta.url)
-  const { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } = nodeRequire(
+  const { existsSync, mkdirSync, readdirSync, readFileSync, statSync } = nodeRequire(
     'node:fs',
   ) as typeof import('node:fs')
   return {
@@ -66,8 +75,14 @@ export function fsCampaignStorage(): CampaignStorage {
         return undefined
       }
     },
-    write(path, content) {
-      writeFileSync(path, content as Uint8Array)
+    write(path, content, { durable = false } = {}) {
+      // Two processes may write one file, so each has a temporary file of its own. A sync holds up
+      // every cell of this process, so only the files that need one wait for it.
+      writeLedgerFileAtomically(path, content, CAMPAIGN_FILE_CONTEXT, {
+        temporaryPath: ownTemporaryPath(path),
+        newFileMode: 0o666,
+        sync: durable,
+      })
     },
     append(path, content, expectedBytes) {
       const result = tryWithSearchLedgerFileLock(path, () => {

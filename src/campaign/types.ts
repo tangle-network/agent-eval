@@ -103,9 +103,10 @@ export interface DispatchContext {
   observeAgentReport?: (report: AgentReport) => void
   /**
    * Retain the exact work so far: JSON or text, with files written through `artifacts` under a
-   * fresh name and referred to. It is durable once this resolves, whatever ends the attempt, and
-   * nothing about its quality comes back. Refused once the dispatch has settled, timed out or
-   * been cancelled. Absent on contexts a caller builds by hand.
+   * fresh name and referred to. It is on disk once this resolves, whatever ends the attempt; the
+   * files it refers to outlive a killed process, but a machine that stops can lose them. Nothing
+   * about its quality comes back. Refused once the dispatch has settled, timed out or been
+   * cancelled. Absent on contexts a caller builds by hand.
    */
   checkpoint?: (
     artifact: unknown,

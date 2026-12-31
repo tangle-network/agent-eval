@@ -135,7 +135,7 @@ export async function runArms<S extends Scenario, A>(
   }
   if (!existing) {
     storage.ensureDir(runDir)
-    storage.write(rosterPath(runDir), canonicalString(roster))
+    storage.write(rosterPath(runDir), canonicalString(roster), { durable: true })
   }
   return runCampaign<ArmScenario<S>, A>({
     ...campaign,

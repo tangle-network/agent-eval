@@ -22,6 +22,7 @@ import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { ValidationError } from '../errors'
+import { isOwnTemporaryPath } from '../ledger-core/journal-file'
 import { type RunRecord, runTaskScore } from '../run-record'
 import type {
   ProductBenchmarkManifest,
@@ -438,7 +439,11 @@ function materializeRunArtifacts(
   const destRel = join('source-runs', id)
   const destAbs = join(outDir, destRel)
   mkdirSync(dirname(destAbs), { recursive: true })
-  cpSync(runDir, destAbs, { recursive: true, force: true })
+  cpSync(runDir, destAbs, {
+    recursive: true,
+    force: true,
+    filter: (source) => !isOwnTemporaryPath(source),
+  })
   const source = relativeArtifacts(runDir)
   return {
     records: join(destRel, source.records),
