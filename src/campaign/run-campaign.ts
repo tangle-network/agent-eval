@@ -15,7 +15,11 @@ import { compareCodeUnits } from '../ledger-core/canonical'
 import type { ProblemChecker } from './agent-problems'
 import { computeManifestHash, dispatchRefFor } from './campaign-manifest'
 import { computeAggregates } from './cell-aggregates'
-import { assertScheduleCachesReusable, readCachedCell } from './cell-cache'
+import {
+  assertScheduleCachesReusable,
+  DEFAULT_MAX_JUDGE_REPEATS,
+  readCachedCell,
+} from './cell-cache'
 import { buildCellSchedule, cellCachePath } from './cell-schedule'
 import { assertCampaignDesign, campaignScenarioIdentity, campaignSplitDigest } from './coverage'
 import {
@@ -23,6 +27,7 @@ import {
   defaultBuildTraceWriter,
   type ExecuteCellResult,
   executeCell,
+  type FailedJudgesOnResume,
 } from './execute-cell'
 import { type CampaignMeasurement, campaignMeasurements } from './measurement'
 import { resolveRunDir } from './run-dir'
@@ -66,8 +71,19 @@ export interface RunCampaignOptions<TScenario extends Scenario, TArtifact> {
    *  bootstrap-tight intervals on critical eval. */
   reps?: number
   /** When true (default), completed cells are cached by
-   *  (manifestHash, scenarioId, rep, generation). Re-runs skip cached cells. */
+   *  (manifestHash, scenarioId, rep, generation). Re-runs skip cached cells. A judge that
+   *  reported a failure on one is asked again about the stored output; the worker is not run.
+   *  Such a judge must be able to score from the stored output alone: a path in it to a workspace
+   *  that has been cleaned up still matches the digest, and can get a real score of 0. */
   resumable?: boolean
+  /**
+   * How many resumes may pay to ask the failed judges of one cell again before the cell keeps
+   * their failure. Default 3; 0 never asks again. The count is per cell, not per judge, and comes
+   * from receipts: a failed call that reached the provider counts, so three quick resumes during
+   * one outage use it up. A judge that the cost ledger refused does not count, and one that makes
+   * no call through the ledger has no limit.
+   */
+  maxJudgeRepeats?: number
   /**
    * Optional explicit cell selection. The campaign manifest and split digest
    * still describe the complete declared scenario × replicate design; this
@@ -81,7 +97,8 @@ export interface RunCampaignOptions<TScenario extends Scenario, TArtifact> {
    */
   cellOrder?: (input: { scenario: TScenario; rep: number }) => number
   /**
-   * Reuse a cached cell that has an error instead of dispatching it again.
+   * Reuse a cached cell that has an error instead of dispatching it again, and
+   * a cell with a judge's reported failure without asking that judge again.
    * The default retries failed cells, preserving normal campaign behaviour.
    */
   reuseFailedCells?: boolean
@@ -149,7 +166,8 @@ export interface RunCampaignOptions<TScenario extends Scenario, TArtifact> {
   dispatchTimeoutMs?: number
   /**
    * Time allowed for an aborted dispatch and its paid calls to stop before the
-   * campaign rejects without producing a result. Default 5 seconds.
+   * campaign rejects without producing a result. Default 5 seconds. A failed judge that is asked
+   * again and gives up on a paid call without aborting it can hold each such cell for all of it.
    */
   dispatchShutdownTimeoutMs?: number
   /** Required: where artifacts + traces land. A bare name (not an absolute path)
@@ -382,6 +400,7 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
     throw new Error('runCampaign: costCeiling must match the shared CostLedger ceiling')
   }
   const maxConcurrency = opts.maxConcurrency ?? 2
+  const maxJudgeRepeats = opts.maxJudgeRepeats ?? DEFAULT_MAX_JUDGE_REPEATS
 
   const splitDigest = campaignSplitDigest(opts.scenarios, reps)
 
@@ -440,6 +459,7 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
   else opts.signal?.addEventListener('abort', onOwnerAbort, { once: true })
   const campaignSignal = campaignAbort.signal
   const cellsRef = cells
+  const failedJudges: Array<FailedJudgesOnResume & { cellId: string }> = []
   let firstLaneFailure: { cause: unknown } | undefined
   let firstCellFailure: CellFailure | undefined
   try {
@@ -481,6 +501,9 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
             if (!result.retry) break
             attempt += 1
           }
+          if (result.failedJudges) {
+            failedJudges.push({ cellId: slot.cellId, ...result.failedJudges })
+          }
           await measurements.record(result.cell, slot.scenario, now().toISOString())
           cellsRef.push(result.cell)
           await opts.onCellSettled?.(result.cell, slot.scenario)
@@ -516,6 +539,7 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
     if (!opts.signal?.aborted) throw error
   } finally {
     opts.signal?.removeEventListener('abort', onOwnerAbort)
+    warnAboutFailedJudges(failedJudges, { costLedger, runDir: opts.runDir, maxJudgeRepeats })
   }
 
   const endedAt = now()
@@ -542,5 +566,54 @@ export async function runCampaign<TScenario extends Scenario, TArtifact>(
     runDir: opts.runDir,
     artifactsByPath,
     scenarios: opts.scenarios.map(campaignScenarioIdentity),
+  }
+}
+
+/** One warning per run for failures that stay on reused cells, and one for what went wrong while
+ *  their judges were asked again. */
+function warnAboutFailedJudges(
+  reused: ReadonlyArray<FailedJudgesOnResume & { cellId: string }>,
+  run: { costLedger: CostLedgerHandle; runDir: string; maxJudgeRepeats: number },
+): void {
+  const count = (why: FailedJudgesOnResume['kept']) =>
+    reused.filter(({ kept }) => kept === why).length
+  const failing = count('still-failing')
+  const limited = count('judge-failed-limit')
+  const unverified = count('judge-failed-unverified')
+  if (failing + limited + unverified > 0) {
+    const parts = [
+      failing && `Judged again and still failing: ${failing}.`,
+      limited &&
+        `At maxJudgeRepeats (${run.maxJudgeRepeats}): ${limited}; raise it to ask their judges again, or run the worker again.`,
+      unverified &&
+        `Output without a matching digest: ${unverified}; only running the worker again scores them.`,
+      limited + unverified > 0 && 'resumable: false or a new runDir runs the worker again.',
+    ]
+    console.warn(
+      `[runCampaign] ${failing + limited + unverified} cached cell(s) keep a judge's reported failure. ${parts.filter(Boolean).join(' ')}`,
+    )
+  }
+  const troubled = reused.filter(({ problems }) => problems.length > 0)
+  const [first] = troubled
+  if (first === undefined) return
+  console.warn(
+    `[runCampaign] asking failed judges again went wrong on ${troubled.length} cached cell(s). First, '${first.cellId}': ${first.problems.join('; ')}${aboutOpenCalls(run)}`,
+  )
+}
+
+/** What a warning adds about paid calls that nobody settled. The run's own error may be on its way
+ *  out, so a ledger that throws here must not take its place. */
+function aboutOpenCalls(run: { costLedger: CostLedgerHandle; runDir: string }): string {
+  try {
+    // Late and interrupted calls block the ledger now. One a judge walked away from blocks the
+    // next run.
+    const open = Math.max(
+      run.costLedger.summary().unresolvedCalls,
+      run.costLedger.summary({ tags: { runDir: run.runDir } }).pendingCalls,
+    )
+    if (open === 0) return ''
+    return `. ${open} paid call(s) are still open, and new paid work is refused until each is reconciled: const ledger = createRunCostLedger({ storage, runDir }); for (const call of ledger.listPending()) ledger.reconcile(call.callId, receipt, { failed: true }); see docs/retained-work.md`
+  } catch (error) {
+    return `. The cost ledger could not say how many paid calls are still open: ${error instanceof Error ? error.message : String(error)}`
   }
 }

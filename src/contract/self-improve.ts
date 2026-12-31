@@ -270,6 +270,10 @@ export interface SelfImproveOptions<TScenario extends Scenario, TArtifact>
    *  default: a failed cell is final. */
   cellRetry?: CampaignCellRetryPolicy
 
+  /** How many resumes may pay to ask the failed judges of one cell again, same as
+   *  `RunCampaignOptions.maxJudgeRepeats`. Only a repeated `runDir` resumes. Default 3. */
+  maxJudgeRepeats?: number
+
   /** Streaming hook — fires on baseline + each generation + gate decision.
    *  Consumer routes events wherever (UI, dashboard, logs). */
   onProgress?: (event: SelfImproveProgressEvent) => void
@@ -500,7 +504,7 @@ function assertSelfImproveSearchMode<TScenario extends Scenario, TArtifact>(
     }
     return
   }
-  assertSelfImproveMethod(opts.method, opts.describeArtifact)
+  assertSelfImproveMethod(opts.method, opts.describeArtifact, opts.claim)
   const budget = opts.budget
   if (budget?.generations !== undefined) {
     throw new Error(
@@ -775,7 +779,7 @@ async function runSelfImprove<TScenario extends Scenario, TArtifact>(
   // A gate that would refuse the held-out split refuses it before the search spends.
   opts.gate?.admitHeldOut?.(holdout)
   if (opts.claim?.generalization === 'new-units') {
-    assertIndependentEvaluationSplit(opts.claim, holdout, train)
+    assertIndependentEvaluationSplit(opts.claim, holdout, train, opts.method?.taskKeys)
   }
   if (opts.finalEvidence) {
     if (holdoutDeferred) throw new Error('final evidence requires measured holdout')
@@ -865,6 +869,7 @@ async function runSelfImprove<TScenario extends Scenario, TArtifact>(
     cellPlacement: opts.cellPlacement,
     dispatchTimeoutMs: opts.dispatchTimeoutMs,
     cellRetry: opts.cellRetry,
+    maxJudgeRepeats: opts.maxJudgeRepeats,
     costLedger,
     expectUsage,
     labeledStore: opts.labeledStore,

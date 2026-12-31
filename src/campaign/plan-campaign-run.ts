@@ -4,6 +4,8 @@ import {
   type CacheIssueReason,
   cachedCellReceiptProblem,
   cacheIssueRequiresExplicitRerun,
+  type JudgeFailureReason,
+  judgeFailureOnResume,
   readCachedCell,
 } from './cell-cache'
 import { buildCellSchedule, cellCachePath, stableCostTagsFor } from './cell-schedule'
@@ -20,7 +22,13 @@ export interface CampaignRunPlanCell {
   seed: number
   cachePath: string
   status: 'cached' | 'run' | 'blocked'
-  reason?: CacheIssueReason | 'resumable-off'
+  /**
+   * On a cached cell, what happens to a judge's reported failure. `judge-failed`: that judge is
+   * asked again. The others load the cell as it is: `judge-failed-unverified` when no digest shows
+   * that the stored output is what the worker returned, as in every cell stored by 4.0.0 or older,
+   * and `judge-failed-limit` after `maxJudgeRepeats`.
+   */
+  reason?: CacheIssueReason | 'resumable-off' | JudgeFailureReason
 }
 
 export interface CampaignRunPlan {
@@ -30,6 +38,8 @@ export interface CampaignRunPlan {
   cellsCached: number
   cellsBlocked: number
   cellsToRun: number
+  /** Cached cells whose failed judges are asked again, which can cost judge calls. */
+  cellsToJudge: number
   cells: CampaignRunPlanCell[]
 }
 
@@ -42,6 +52,10 @@ export interface PlanCampaignRunOptions<TScenario extends Scenario, TArtifact> {
   seed?: number
   reps?: number
   resumable?: boolean
+  /** See RunCampaignOptions.reuseFailedCells. */
+  reuseFailedCells?: boolean
+  /** See RunCampaignOptions.maxJudgeRepeats. */
+  maxJudgeRepeats?: number
   /** See RunCampaignOptions.rerunInvalidCachedCells. */
   rerunInvalidCachedCells?: boolean
   runDir: string
@@ -111,11 +125,11 @@ export function planCampaignRun<TScenario extends Scenario, TArtifact>(
       manifestHash,
     })
     if (cached.status === 'hit') {
-      const receiptProblem = cachedCellReceiptProblem(
-        cached.cell,
-        costLedger,
-        stableCostTagsFor({ runDir: opts.runDir, costTags: opts.costTags }, slot),
+      const stableCostTags = stableCostTagsFor(
+        { runDir: opts.runDir, costTags: opts.costTags },
+        slot,
       )
+      const receiptProblem = cachedCellReceiptProblem(cached.cell, costLedger, stableCostTags)
       if (receiptProblem !== undefined) {
         return {
           cellId: slot.cellId,
@@ -127,6 +141,14 @@ export function planCampaignRun<TScenario extends Scenario, TArtifact>(
           reason: 'invalid-cost-receipts',
         }
       }
+      const reason = opts.reuseFailedCells
+        ? undefined
+        : judgeFailureOnResume(cached.cell, {
+            judges: opts.judges ?? [],
+            costLedger,
+            stableCostTags,
+            maxJudgeRepeats: opts.maxJudgeRepeats,
+          })
       return {
         cellId: slot.cellId,
         scenarioId: slot.scenario.id,
@@ -134,6 +156,7 @@ export function planCampaignRun<TScenario extends Scenario, TArtifact>(
         seed: slot.cellSeed,
         cachePath,
         status: 'cached',
+        ...(reason ? { reason } : {}),
       }
     }
 
@@ -158,6 +181,7 @@ export function planCampaignRun<TScenario extends Scenario, TArtifact>(
     cellsCached,
     cellsBlocked,
     cellsToRun: cells.filter((cell) => cell.status === 'run').length,
+    cellsToJudge: cells.filter((cell) => cell.reason === 'judge-failed').length,
     cells,
   }
 }

@@ -12,6 +12,7 @@ import {
 import type { OptimizationMethod, OptimizationMethodResult } from '../campaign/optimization-method'
 import {
   assertArtifactDescriptionSetOnce,
+  assertClaimOnNewUnits,
   executeOptimizationMethod,
 } from '../campaign/optimization-method'
 import {
@@ -239,6 +240,7 @@ export async function runSelfImproveMethod<TScenario extends Scenario, TArtifact
 export function assertSelfImproveMethod<TScenario extends Scenario, TArtifact>(
   method: OptimizationMethod<TScenario, TArtifact>,
   describeArtifact: unknown,
+  claim: EvaluationClaim | undefined,
 ): void {
   if (
     typeof method.name !== 'string' ||
@@ -249,6 +251,7 @@ export function assertSelfImproveMethod<TScenario extends Scenario, TArtifact>(
     throw new Error('selfImprove: method must have a trimmed name and optimize(input)')
   }
   assertArtifactDescriptionSetOnce('selfImprove', method, describeArtifact)
+  assertClaimOnNewUnits('selfImprove', method, claim)
 }
 
 /** An auto-PR needs a target repository before any spend. */
@@ -297,6 +300,7 @@ function searchWithMethod<TScenario extends Scenario, TArtifact>(
         dispatchRef: opts.dispatchRef,
         dispatchTimeoutMs: opts.dispatchTimeoutMs,
         cellRetry: opts.cellRetry,
+        maxJudgeRepeats: opts.maxJudgeRepeats,
         cellPlacement: opts.cellPlacement,
         labeledStore: opts.labeledStore,
         captureSource: opts.captureSource,
@@ -395,6 +399,7 @@ function measureMethodWinner<TScenario extends Scenario, TArtifact>(
     maxConcurrency: budget.maxConcurrency ?? 2,
     dispatchTimeoutMs: opts.dispatchTimeoutMs,
     cellRetry: opts.cellRetry,
+    maxJudgeRepeats: opts.maxJudgeRepeats,
     cellPlacement: opts.cellPlacement,
     expectUsage: opts.expectUsage ?? 'assert',
     label: 'selfImprove',
@@ -525,7 +530,10 @@ function recordMethodProvenance<TScenario extends Scenario, TArtifact>(input: {
     recordDigest: canonicalDigest(serialized),
   }
   storage.ensureDir(runDir)
-  storage.write(`${runDir}/method-provenance.json`, JSON.stringify(provenance, null, 2))
+  // Its diff can be the only copy on disk of the surface that a method was paid to find.
+  storage.write(`${runDir}/method-provenance.json`, JSON.stringify(provenance, null, 2), {
+    durable: true,
+  })
   return provenance
 }
 

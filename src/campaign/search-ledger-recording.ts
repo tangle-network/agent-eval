@@ -413,7 +413,7 @@ export class SearchRecorder {
     const path = join(this.blobDir, `${hex}.json`)
     if (!this.storage.exists(path)) {
       this.storage.ensureDir(this.blobDir)
-      this.storage.write(path, text)
+      this.storage.write(path, text, { durable: true })
     }
     return {
       role,

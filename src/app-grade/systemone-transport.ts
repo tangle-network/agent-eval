@@ -6,7 +6,7 @@
  * distribution, not TypeSafe's classifier output; every stored result records the served model.
  */
 import type { SystemOneQuestions, SystemOneRequest } from '../systemone'
-import { SystemOneResponseError } from '../systemone-protocol'
+import { SystemOneResponseError, systemOneConfidence, systemOneLabels } from '../systemone-protocol'
 import { type AppGradeJudge, askJudge, parseJudgeJson } from './judge'
 
 /** Output cap per SystemOne request, including reasoning tokens; also bounds the ledger reservation. */
@@ -22,12 +22,6 @@ const SYSTEM = [
   'choice questions use the option keys. Reply with JSON only, in the form',
   '{"answers":{"<question>":{"probabilities":{"<answer>":<number>}}}}.',
 ].join(' ')
-
-function labelsFor(question: SystemOneQuestions[string]): string[] {
-  if (question.type === 'noul') return ['true', 'false']
-  if (question.type === 'score') return question.criteria.map((_, index) => String(index))
-  return Object.keys(question.criteria)
-}
 
 /** Keep the model's relative mass; renormalize only rounding drift, never an empty answer. */
 function distribution(raw: unknown, labels: string[], name: string): Record<string, number> {
@@ -48,14 +42,14 @@ function distribution(raw: unknown, labels: string[], name: string): Record<stri
 }
 
 function nativeAnswer(question: SystemOneQuestions[string], raw: unknown, name: string) {
-  const labels = labelsFor(question)
+  const labels = systemOneLabels(question)
   const probabilities = distribution(
     (raw as { probabilities?: unknown })?.probabilities,
     labels,
     name,
   )
   if (question.type === 'noul') return { type: 'noul' as const, noul: probabilities.true! }
-  const confidence = Math.max(...Object.values(probabilities))
+  const confidence = systemOneConfidence({ type: question.type, probabilities })
   if (question.type === 'score') {
     const score = Number(
       labels.reduce((sum, label) => sum + Number(label) * probabilities[label]!, 0).toFixed(6),
@@ -65,7 +59,8 @@ function nativeAnswer(question: SystemOneQuestions[string], raw: unknown, name: 
     )
     return { type: 'score' as const, score, confidence, legend, probabilities }
   }
-  const choice = labels.find((label) => probabilities[label] === confidence)!
+  const peak = Math.max(...Object.values(probabilities))
+  const choice = labels.find((label) => probabilities[label] === peak)!
   return { type: 'choice' as const, choice, confidence, probabilities }
 }
 
@@ -121,7 +116,10 @@ export function chatSystemOneTransport(options: {
         `SystemOne transport: the review names ${request.model}; this transport serves ${judge.ref}`,
       )
     const allowed = Object.fromEntries(
-      Object.entries(request.questions).map(([name, question]) => [name, labelsFor(question)]),
+      Object.entries(request.questions).map(([name, question]) => [
+        name,
+        systemOneLabels(question),
+      ]),
     )
     const usage = { input_tokens: 0, output_tokens: 0 }
     let costUsd: number | null = 0

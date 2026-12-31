@@ -269,7 +269,7 @@ jobs:
       # Idempotent: a version already on the registry is skipped so the downstream
       # PyPI step still runs.
       - name: Admit the release version
-        uses: tangle-network/agent-runtime/.github/actions/admit-release@76b8de28191e31f0c1301a3621bab2188f8695e7
+        uses: tangle-network/agent-runtime/.github/actions/admit-release@6a0ce7089dee11e12808662c23b1dfd53d3b273a
         with:
           directories: .
 

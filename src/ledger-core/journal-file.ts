@@ -4,6 +4,7 @@ import {
   type BigIntStats,
   closeSync,
   constants,
+  fchmodSync,
   fstatSync,
   fsyncSync,
   mkdirSync,
@@ -11,9 +12,10 @@ import {
   readSync,
   renameSync,
   rmSync,
+  statSync,
   writeSync,
 } from 'node:fs'
-import { dirname } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { AtomicFileLockError, tryAcquireAtomicFileLock } from './atomic-file-lock'
 
 /** How a journal binding reports file-layer faults in its own error taxonomy. */
@@ -74,30 +76,67 @@ function recoverTornFinalWrite(path: string, context: LedgerFileContext): void {
   }
 }
 
+/** A temporary sibling that no other writer names. It is short, because the
+ * file's own name may already be as long as the filesystem allows. */
+export function ownTemporaryPath(path: string): string {
+  return join(dirname(path), `.${globalThis.crypto.randomUUID()}.tmp`)
+}
+
+/** Whether `path` is one of those: a killed process can leave it behind. */
+export function isOwnTemporaryPath(path: string): boolean {
+  return /^\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/.test(basename(path))
+}
+
+export interface AtomicWriteOptions {
+  /** Default: the path with `.tmp` added. That name is fixed, so writers without a lock must each
+   * name their own. */
+  temporaryPath?: string
+  /** Mode of a file that does not exist yet, less the umask; an existing file then keeps its own.
+   * Default: the file is always left readable by its owner only. */
+  newFileMode?: number
+  /** Whether to wait until the contents and the name are on disk. Default true. Without it the
+   * file outlives a killed process, but a machine that stops can lose it or leave it empty. */
+  sync?: boolean
+}
+
 /** Replace a small sidecar file whole: write a temporary sibling, fsync it,
  * then rename over the target. A reader therefore sees the previous contents
  * or the new ones, never a partial file. */
 export function writeLedgerFileAtomically(
   path: string,
-  contents: string,
+  contents: string | Uint8Array,
   context: LedgerFileContext,
+  options: AtomicWriteOptions = {},
 ): void {
+  const bytes = typeof contents === 'string' ? Buffer.from(contents, 'utf8') : Buffer.from(contents)
   const directory = dirname(path)
   mkdirSync(directory, { recursive: true })
-  const temporaryPath = `${path}.tmp`
+  const { temporaryPath = `${path}.tmp`, newFileMode, sync = true } = options
+  // Somebody may have made the file private, so its copy starts with no more than its mode. The
+  // umask can only take away from that, and what it took is given back. Some mounts refuse any
+  // change of mode, so none is asked for without need.
+  const existing = newFileMode === undefined ? undefined : statSync(path, { throwIfNoEntry: false })
+  const kept = existing ? existing.mode & 0o777 : undefined
   const fd = openSync(
     temporaryPath,
     constants.O_CREAT | constants.O_WRONLY | constants.O_TRUNC,
-    0o600,
+    kept ?? newFileMode ?? 0o600,
   )
   try {
-    writeAll(fd, Buffer.from(contents, 'utf8'), context)
-    fsyncSync(fd)
-  } finally {
-    closeSync(fd)
+    try {
+      if (kept !== undefined && (fstatSync(fd).mode & 0o777) !== kept) fchmodSync(fd, kept)
+      writeAll(fd, bytes, context)
+      if (sync) fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+    renameSync(temporaryPath, path)
+  } catch (error) {
+    // On a full disk a half-written copy would only take up more of it.
+    rmSync(temporaryPath, { force: true })
+    throw error
   }
-  renameSync(temporaryPath, path)
-  fsyncDirectory(directory)
+  if (sync) fsyncDirectory(directory)
 }
 
 /** Remove whatever occupies a sidecar path and fsync its directory, so the

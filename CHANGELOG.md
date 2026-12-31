@@ -6,7 +6,49 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ## Unreleased
 
-- Supervisor reports take a settled Runtime run's tokens and prices from the account Runtime wrote in `result.json`, so every nested worker shows its own use. The run's total is stated only when every part is priced and the root metered its own turns; otherwise it says what is missing. If you build `SupervisorRunSources` yourself, put the settled price in `result.json` as `spentTotal`: `result.spentUsd` in the state document is no longer read.
+- Resuming a campaign can now cost judge calls. A judge that reported a failure on a stored cell (`failed: true`, or a panel with `failedJudges`) is asked again about the stored output; the worker is not run. At most 3 resumes pay for that on one cell: `maxJudgeRepeats` changes the number and 0 turns it off, as `reuseFailedCells: true` does. The number is per cell, and a failed call that reached the provider counts, so three quick resumes during one outage use it up. `runProfileMatrix`, `runProfileMatrixSegment`, `runBenchmark` and `selfImprove` take `maxJudgeRepeats` too. `planCampaignRun` counts these cells in `cellsToJudge`. Cells stored by 4.0.0 or older have no digest of their output, so they load as before and the run says how many; `resumable: false` or a new `runDir` scores them.
+- A crash or a full disk while a campaign writes a file no longer leaves half of it: the earlier file stays. Before, a cell cut short made the next resume refuse the campaign as `corrupt`. Each file that is not a growing log is now written beside its place and renamed, which changes three things: a symbolic link at that place is replaced by a file, a single file mounted into a container cannot be replaced (`EBUSY`; mount its directory), and the directory must be writable. An existing file keeps its permissions, but read-only ones no longer protect it from being replaced, and a file that somebody else owned belongs to the writer afterwards. Only files that hold paid work are synced to disk; `CampaignStorage.write` marks them with `{ durable: true }`, which a storage of your own may ignore.
+- `readBothOrders` waits for both readings of a pair before it reports that one failed. Before, one failed call beside a call that ran more than 5 seconds longer (`dispatchShutdownTimeoutMs`) stopped the whole campaign with `CostAccountingIncompleteError`, and `cellRetry` could not help. A reading that never ends now holds its cell, so set `dispatchTimeoutMs`.
+
+**Breaking**
+
+- `DecisionQuestions` is now any `SystemOneQuestions`. Code that reads a question's `criteria` as a record of options must first check `type === 'choice'`: a `noul` has no criteria and a `score` has a list. Calls to `decisionPoint` need no change.
+- `decide` returns a `DecisionOutcome`, whose error kind can also be `budget-exhausted`. Handle it wherever you list the kinds.
+- `decide` returns `succeeded: false` when the model was never called. A refused paid call returned `succeeded: true` with `action: 'escalate'`, and so did a cancelled one. Check `succeeded` before you read `action`, and escalate in both cases if you relied on that.
+- `decide` returns an `invalid` error for a `state` the System One protocol rejects. It recorded a failed evaluation.
+- `DispatchContext.resumedFrom` is gone. Nothing ever set it, so delete any code that reads it (#1675).
+- `./rl` drops 18 names that no known consumer imports (#1683). Delete the import:
+  - `PredictiveValidityResearcher` and `PredictiveValidityResearcherOptions`. Call `rubricPredictiveValidity`, which stays.
+  - `bucketLabel`, `BehaviorFeatures`, `EasyModeOptions`, `EasyModeReport`, `FeatureDivergence`, `FeatureShift`, `FidelityReport`, `FidelityVerdict` and `SimFidelityOptions`. No replacement.
+  - `ComputeCurve`, `ComputeCurveBudget`, `ComputeCurvePoint`, `RunComputeCurveOptions`, `SelfConsistencyOptions`, `SelfConsistencyResult` and `EloOptions`. Their functions were never exported. `bestOfN`, `paretoCostScoreFrontier` and `fitBradleyTerry` stay.
+- `PerWorkerRow` has a required `placement`, null when no receipt says where the worker ran. Code that builds this row must set it; code that reads it needs no change (#1677).
+
+**Decisions**
+
+- `decisionPoint` takes `noul` and `score` questions as well as choices, so a decision can state a probability or a number on a stated scale. `reliability()` scores each question's forecasts by its own rule (`forecastError`).
+- `decide(invocation, { resume: 'name' })` evaluates a decision whose process died before it recorded a result, under its own id. If the first call answers late, its result is kept as a `decision-superseded` finding, and `reliability().attempts` counts resumes.
+- `decide` records no result when the cost ledger refuses the call or the caller cancels before it starts, so the same invocation or resume name works later. It recorded a permanent `evaluation-failed` or `cancelled`. A used-up budget returns the new `budget-exhausted` error. A killed call that is still pending returns `unavailable` with its call id: settle it with `reconcile()`, then ask again. If the message names no call, change what it states first. `behavioralAnalyst` leaves the answers it has no budget for empty and answers them in a later run.
+- A record-only question that has labels is now measured. Its labels were ignored before.
+- `decisionMeasuredChange` accepts `true` for a question's own number.
+- `chatSystemOneTransport` reports `UNREPORTED_MODEL` when its client does not name the model that answered, and the decision records a null `servedModel`, which no calibration matches. It recorded the requested model, so a calibrated decision could act on a model nobody confirmed. Its `confidence` now follows `systemOneConfidence` like every other route.
+
+**Optimization**
+
+- `describeArtifact` can return `ComponentEvidence`, and GEPA then revises each component from its own part of the run.
+
+**Campaigns**
+
+- `ctx.checkpoint` keeps each version of an attempt's work, also when the attempt fails. `readAttempts` and `scoreCheckpoints` read and judge it later without running the agent again. A custom `CampaignStorage` needs `list` for this, and nothing else changes for it. [Retained work](docs/retained-work.md) (#1675)
+- `runArms` compares several arms in one campaign, and `contrastCases` and `readBothOrders` in `./meta-eval` test a judge against observed outcomes. [Contrasts](docs/contrasts.md) (#1675)
+
+**Package**
+
+- `"sideEffects": false`, so a bundler keeps only what you import. If you import this package only to give Zod its `.openapi()` method, call `extendZodWithOpenApi(z)` yourself: a bundler now drops that import (#1680).
+- New `./model-identity` entry with `modelHasSnapshot`, `modelSnapshot` and `HARNESS_NATIVE_MODEL`, and the streaming detectors in `./traces`. The old imports still work (#1680).
+
+**Supervisor runs**
+
+- Supervisor reports take a settled Runtime run's tokens and prices from the account Runtime wrote in `result.json`, so every nested worker shows its own use. The run's total is stated only when every part is priced and the root metered its own turns; otherwise it says what is missing. If you build `SupervisorRunSources` yourself, put the settled price in `result.json` as `spentTotal`: `result.spentUsd` in the state document is no longer read (#1677).
 
 ## [4.0.0] — 2026-12-26
 

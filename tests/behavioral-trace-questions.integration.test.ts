@@ -690,5 +690,10 @@ describe('behavioral trace supporting events', () => {
         .every((f) => row(f).answer === null && !row(f).eligibleAlarm),
     ).toBe(true)
     expect((await calls()).length).toBe(before)
+    // Once there is budget, the same analysis answers the questions it could not pay for.
+    const funded = await analyze('stopped', config, { budgetUsd: 1 })
+    expect(funded.map((f) => row(f).answer)).not.toContain(null)
+    expect((await calls()).length).toBe(before + 1)
+    expect(await analyze('stopped', config, { budgetUsd: 0 })).toEqual(funded)
   })
 })

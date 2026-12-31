@@ -104,6 +104,54 @@ it('gives readers the pair and never its answer', () => {
   expect(contrastCases([metadata], { seed: 'draw' }).judge.name).toBe('constructed-outcome')
 })
 
+it('waits for the slow reading of a pair when the other one fails at once', async () => {
+  const run = async (attempts: number) => {
+    const runDir = mkdtempSync(join(tmpdir(), 'contrasts-'))
+    onTestFinished(() => rmSync(runDir, { recursive: true, force: true }))
+    const { scenarios, judge } = contrastCases(pairs.slice(0, 2), { seed: 'draw' })
+    let asked = 0
+    const reader: ContrastReader<Draft> = async ({ A }, ctx) => {
+      const call = asked++
+      const receipt = { model: 'synthetic', inputTokens: 1, outputTokens: 1 }
+      const paid = await ctx.cost.runPaidCall({
+        actor: 'reader',
+        model: 'synthetic',
+        async execute() {
+          if (call === 0) throw new Error('synthetic 502')
+          if (call === 1) await new Promise((resolve) => setTimeout(resolve, 500))
+        },
+        receipt: () => ({ ...receipt, actualCostUsd: 0.01 }),
+        receiptFromError: () => ({ ...receipt, actualCostUsd: 0 }),
+      })
+      if (!paid.succeeded) throw paid.error
+      return A.good ? { pick: 'A', pA: 1 } : { pick: 'B', pA: 0 }
+    }
+    const { cells } = await runCampaign({
+      runDir,
+      scenarios,
+      judges: [judge],
+      dispatchRef: 'synthetic-reader',
+      dispatch: (scenario, ctx) => readBothOrders(reader, scenario, ctx),
+      expectUsage: 'off',
+      maxConcurrency: 1,
+      // Shorter than the slow reading.
+      dispatchShutdownTimeoutMs: 50,
+      cellRetry: { attempts, retryable: () => true },
+    })
+    return cells
+      .map(({ error, costCallIds }) => ({ error, calls: costCallIds?.length }))
+      .sort((left, right) => right.calls! - left.calls!)
+  }
+  const failed = await run(1)
+  expect(failed).toContainEqual({ error: 'synthetic 502', calls: 2 })
+  expect(failed).toContainEqual({ error: undefined, calls: 2 })
+  // The retry asks both readings again, and the receipts of the first attempt stay on the cell.
+  expect(await run(2)).toEqual([
+    { error: undefined, calls: 4 },
+    { error: undefined, calls: 2 },
+  ])
+})
+
 it('separates knowing, guessing by position, abstaining and false confidence', async () => {
   const sure = (first: boolean, confidence = 1) =>
     first ? { pick: 'A' as const, pA: confidence } : { pick: 'B' as const, pA: 1 - confidence }

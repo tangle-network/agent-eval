@@ -998,8 +998,8 @@ export async function emitLoopProvenance<TArtifact, TScenario extends Scenario>(
   args.storage.ensureDir(args.runDir)
   const recordPath = provenanceRecordPath(args.runDir)
   const spansPath = provenanceSpansPath(args.runDir)
-  args.storage.write(recordPath, JSON.stringify(record, null, 2))
-  args.storage.write(spansPath, spans.map((s) => JSON.stringify(s)).join('\n'))
+  args.storage.write(recordPath, JSON.stringify(record, null, 2), { durable: true })
+  args.storage.write(spansPath, spans.map((s) => JSON.stringify(s)).join('\n'), { durable: true })
 
   if (args.hostedClient) {
     // Best-effort: an offline collector is logged, never thrown; the durable

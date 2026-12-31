@@ -22,6 +22,7 @@ pnpm exec tsx examples/evaluate-a-change/index.ts
 | Record and compare scores over time | [`scorecard`](./scorecard/) | Offline |
 | Run the same cases across several profiles | [`profile-matrix`](./profile-matrix/) | Offline |
 | Race profiles and render the decision page | [`profile-matrix-report`](./profile-matrix-report/) | Offline; your own cell rows |
+| Ask people whether direction or reuse made better work | [`creative-direction`](./creative-direction/) | Offline; a maker command to run a model |
 | Run an agent across a simulated quarter where results land late | [`world-launch-quarter`](./world-launch-quarter/) | Offline; an LLM endpoint to run a model |
 
 ## Improve A Surface
@@ -35,6 +36,7 @@ pnpm exec tsx examples/evaluate-a-change/index.ts
 | Let a metered coding agent drive the optimization | [`agent-engine-optimizer`](./agent-engine-optimizer/) | Python GEPA package, the `claude` CLI, and an LLM endpoint |
 | Let another package own the text search | [`adapt-a-text-optimizer`](./adapt-a-text-optimizer/) | Offline |
 | Search a pool of designs to a sealed claim | [`design-search`](./design-search/) | Offline |
+| Improve the rubric too, and let outcomes accept the agent | [`learned-rubric`](./learned-rubric/) | Offline |
 | Compare official GEPA and SkillOpt | [`compare-optimization-methods`](./compare-optimization-methods/) | Python optimizer packages and an LLM endpoint |
 
 Install and run details: [`compare-optimization-methods`](./compare-optimization-methods/).
