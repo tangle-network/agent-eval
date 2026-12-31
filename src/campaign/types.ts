@@ -124,11 +124,22 @@ export interface CheckpointNote {
    *  covers yet. `source` names the executor. It gives the spend only with `covers: 'attempt'`:
    *  the meter then reads everything that every member has used, not one session or one call. A
    *  reading taken while no paid call is open and above the receipts so far shows work paid outside
-   *  the ledger, so open the call before the work it pays for. */
-  meter?: { tokens?: number; usd?: number; source: string; covers?: 'attempt' }
+   *  the ledger, so open the call before the work it pays for.
+   *
+   *  Say `resumed` when the meter goes on from an earlier attempt of the same task and still counts
+   *  everything that attempt paid. What its receipts total is then taken off the reading. Without
+   *  it the whole reading counts against this attempt, and one above its receipts leaves the spend
+   *  unknown. A meter that started again within the attempt has to add up its sessions itself. */
+  meter?: {
+    tokens?: number
+    usd?: number
+    source: string
+    covers?: 'attempt'
+    resumed?: boolean
+  }
 }
 
-/** One reading of a meter, less what the receipts of the cell's other attempts total. */
+/** One reading of a meter. A resumed one is less what the task's other attempts' receipts total. */
 export interface MeterReading {
   meter: string
   tokens?: number
@@ -149,8 +160,8 @@ export interface CheckpointSpend {
   meter?: string
   /** The executor said that its meter reads every member and call of the attempt. */
   covers?: 'attempt'
-  /** What a meter read that did not give the spend, or that read outside the ledger. The attempt
-   *  used that much or more, so receipts that total less do not hold all of it. */
+  /** What a meter had read, whether or not it gave the spend. The attempt used that much or more,
+   *  so receipts that total less do not hold all of it. */
   atLeast?: MeterReading
   /** Why a value is null. */
   unknown?: string

@@ -76,11 +76,14 @@ for (const call of ledger.listPending()) {
 | The same without a `meter` | null, with the reason in `unknown` |
 | No paid call yet, or an agent paid outside the ledger | null: this is not zero |
 | The `meter` read less than receipts had settled, or less than another meter before it | null: it read a part of the attempt |
-| A `meter` with `covers: 'attempt'` read less than it had itself | it started again, so what it had read before is added |
+| A `meter` with `covers: 'attempt'` read less than it had itself | null: it started again or corrected itself, and nothing says which. An executor that starts again adds up its sessions itself |
+| No receipt, or an open call, and a `meter` that says `resumed: true` | null: it reads more than this attempt |
 | The `meter` read more than the receipts settled at that moment, zero included, with no call open, or more than the final ones | null for every version of the attempt, the returned one and the end, with both numbers: work was paid outside the ledger, or the meter counted something else |
 | The same, but only in dollars, by half a cent or more, while its tokens are not above the receipts' | the tokens stay and the dollars are null: the two price the same work differently |
 
-A meter that counts more than one attempt, as a resumed session does, is read without what the receipts of the task's other attempts total. An attempt that pays nothing through `ctx.cost` has only its meter, and nothing contradicts it.
+A new attempt starts with a fresh session, so its whole reading counts against its own receipts. If your executor resumes the session of an earlier attempt, and its meter still counts everything that attempt paid, say `resumed: true`: what the receipts of the task's other attempts total is then taken off the reading. Without it such a reading is above the attempt's receipts, and the spend is unknown.
+
+`atLeast` keeps every reading, also beside receipts that total more. Two meters may each read less than the receipts and more together, and one that fell may have started again. Their readings are not added, and `analyzeAnytime` names the arm in `notShown`. An attempt that pays nothing through `ctx.cost` has only its meter, and nothing contradicts it.
 
 Open the paid call before the work it pays for. A meter read before the call opens shows spend that no receipt will be matched to.
 

@@ -446,7 +446,7 @@ it('reads a resumed session and two meters for what they say', async () => {
           await pay(ctx, first ? 600 : 300)
           if (first) throw new Error('synthetic: the session was closed')
           const done = work(0.75, `resumed on ${task.id}`)
-          await ctx.checkpoint!(done, metered(900))
+          await ctx.checkpoint!(done, { meter: { ...metered(900).meter, resumed: true } })
           return done
         },
         two: async (task, ctx) => {
@@ -465,6 +465,69 @@ it('reads a resumed session and two meters for what they say', async () => {
   expect(analysis.notShown.join(' ')).toContain(
     "on 24 of 24 runs it gave readings of the meters 'crew', 'lead'",
   )
+})
+
+it('takes a session for fresh unless told, and names meters that fell or were two', async () => {
+  const started = new Set<string>()
+  const isFirst = (name: string, task: Scenario) => {
+    const first = !started.has(`${name} ${task.id}`)
+    started.add(`${name} ${task.id}`)
+    return first
+  }
+  const analysis = analyzeAnytime(
+    await against(
+      {
+        // What the first attempt paid would hide what the second read beside its own receipts.
+        fresh: async (task, ctx) => {
+          const first = isFirst('fresh', task)
+          await pay(ctx, first ? 600 : 100)
+          if (first) throw new Error('synthetic: the session was closed')
+          const done = work(0.75, `fresh on ${task.id}`)
+          await ctx.checkpoint!(done, metered(700))
+          return done
+        },
+        // Pays nothing here, and its reading counts more than this attempt.
+        carried: async (task, ctx) => {
+          const done = work(0.75, `carried on ${task.id}`)
+          await ctx.checkpoint!(done, { meter: { ...metered(900).meter, resumed: true } })
+          return done
+        },
+        falls: async (task, ctx) => {
+          await pay(ctx, 900)
+          const done = work(0.75, `falls on ${task.id}`)
+          await ctx.checkpoint!(done, metered(500))
+          await ctx.checkpoint!(done, metered(300))
+          return done
+        },
+        // Two meters below the receipts, and only in the attempt that failed.
+        pair: async (task, ctx) => {
+          const done = work(0.75, `pair on ${task.id}`)
+          await pay(ctx, 400)
+          if (!isFirst('pair', task)) return done
+          await ctx.checkpoint!(done, { meter: { tokens: 300, source: 'lead' } })
+          await ctx.checkpoint!(done, { meter: { tokens: 350, source: 'crew' } })
+          throw new Error('synthetic: the team fell apart')
+        },
+      },
+      { retryFailures: true },
+    ),
+  )
+  const said = analysis.notShown.join(' ')
+  const path = (arm: string) => analysis.paths.find((each) => each.arm === arm)!
+  expect.soft(path('fresh')).toMatchObject({ before: { tokens: 600 }, end: { tokens: null } })
+  expect.soft(verdictOf(analysis, 'fresh').verdict).toBe('not-shown')
+  expect.soft(said).toContain('That the ledger holds all fresh spent')
+  expect.soft(path('carried').points.every(({ at }) => at === null)).toBe(true)
+  // The receipts give these two their spend, and the page says what may be missing from it.
+  for (const arm of ['falls', 'pair']) {
+    expect.soft(verdictOf(analysis, arm).verdict, arm).toBe('better')
+  }
+  for (const line of [
+    "falls had spent more than it says: on 24 of 24 runs a reading of 'synthetic meter' was below",
+    "pair had spent more than it says: on 24 of 24 runs it gave readings of the meters 'crew', 'lead'",
+  ]) {
+    expect.soft(said).toContain(line)
+  }
 })
 
 it('charges nothing for an attempt that provably paid nothing', async () => {

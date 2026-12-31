@@ -19,12 +19,13 @@ import {
   type ArmPopulationReading,
   prepareArmPopulations,
 } from './arm-populations'
-import { NO_RECEIPT, OUTSIDE_LEDGER } from './campaign/checkpoint-writer'
+import { isAbove, NO_RECEIPT, OUTSIDE_LEDGER } from './campaign/checkpoint-writer'
 import {
   type RetainedAttempt,
   readAttempts,
   readCheckpointArtifact,
   readCheckpointScores,
+  readingOf,
   readJudgingSpend,
   settleInterrupted,
   settleUnpaid,
@@ -32,7 +33,7 @@ import {
 import { type ArmBudget, type ResourceAxis, readArmRoster } from './campaign/run-arms'
 import { resolveRunDir } from './campaign/run-dir'
 import { type CampaignStorage, createRunCostLedger, fsCampaignStorage } from './campaign/storage'
-import type { CampaignCheckpoint, JudgeScore } from './campaign/types'
+import type { CampaignCheckpoint, JudgeScore, MeterReading } from './campaign/types'
 import type { CostLedger } from './cost-ledger'
 import { ValidationError } from './errors'
 import { decidePairedPromotion, type PairedPromotionDecision } from './paired-promotion-decision'
@@ -1169,24 +1170,56 @@ function paidElsewhere({ arms, axis, paths }: Omit<AnytimeAnalysis, 'notShown'>)
   })
 }
 
-/** Nothing tells whether two meters read the same work, so their readings are never added. */
+/**
+ * Nothing tells whether two meters read the same work, or whether one that fell started again, so
+ * no readings are ever added. Receipts above each of them do not show that they hold all of them.
+ */
 function severalMeters({ arms, axis, paths }: Omit<AnytimeAnalysis, 'notShown'>): string[] {
   if (axis === 'elapsedMs') return []
   return arms.flatMap(({ arm }) => {
     const own = paths.filter((path) => path.arm === arm)
-    const names = new Set<string>()
-    const several = own.filter(({ attempt }) => {
-      const meters = new Set(
-        attempt?.checkpoints.flatMap(({ spend }) => spend.atLeast?.meter ?? spend.meter ?? []),
+    const attempts = (path: AnytimePath) =>
+      [...path.earlier, ...(path.attempt ? [path.attempt] : [])].map(({ checkpoints }) =>
+        checkpoints.flatMap(({ spend }) => readingOf(spend) ?? []),
       )
-      if (meters.size < 2) return false
-      for (const meter of meters) names.add(`'${meter}'`)
-      return true
+    const runsWith = (metersOf: (readings: MeterReading[]) => string[]) => {
+      const found = own
+        .map((path) => attempts(path).flatMap(metersOf))
+        .filter(({ length }) => length > 0)
+      const names = [...new Set(found.flat())].sort().map((name) => `'${name}'`)
+      return { runs: `on ${found.length} of ${own.length} runs`, names }
+    }
+    const several = runsWith((readings) => {
+      const names = new Set(readings.map(({ meter }) => meter))
+      return names.size > 1 ? [...names] : []
     })
-    if (several.length === 0) return []
+    const fell = runsWith(fallenMeters)
     return [
-      `Whether ${arm} had spent more than it says: on ${several.length} of ${own.length} runs it gave readings of the meters ${[...names].sort().join(', ')}. They are not added together. If each read work of its own, ${arm} looks cheaper than it was.`,
+      ...(several.names.length === 0
+        ? []
+        : [
+            `Whether ${arm} had spent more than it says: ${several.runs} it gave readings of the meters ${several.names.join(', ')}. They are not added together. If each read work of its own, ${arm} looks cheaper than it was.`,
+          ]),
+      ...(fell.names.length === 0
+        ? []
+        : [
+            `Whether ${arm} had spent more than it says: ${fell.runs} a reading of ${fell.names.join(', ')} was below the one before it. The two are not added together. If the meter had started again, ${arm} looks cheaper than it was.`,
+          ]),
     ]
+  })
+}
+
+/** The meters that read less than they had before, which a cumulative reading never does. */
+function fallenMeters(readings: readonly MeterReading[]): string[] {
+  const last = new Map<string, MeterReading>()
+  return readings.flatMap((reading) => {
+    const before = last.get(reading.meter)
+    last.set(reading.meter, reading)
+    const fell = (['tokens', 'usd'] as const).some((axis) => {
+      const now = reading[axis]
+      return now !== undefined && isAbove(axis, before?.[axis] ?? 0, now)
+    })
+    return fell ? [reading.meter] : []
   })
 }
 

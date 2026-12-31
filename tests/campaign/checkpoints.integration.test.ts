@@ -141,6 +141,7 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
       { id: 'cents', kind: 'synthetic' },
       { id: 'priced', kind: 'synthetic' },
       { id: 'restarts', kind: 'synthetic' },
+      { id: 'corrects', kind: 'synthetic' },
       { id: 'hangs', kind: 'synthetic' },
     ],
     dispatchTimeoutMs: 1_500,
@@ -178,9 +179,10 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
         await checkpoint('a draft', { meter: { tokens: 100, usd: 0.13, source: 'session' } })
         return 'done'
       }
-      if (scenario.id === 'restarts') {
-        await checkpoint('a draft', meter(900))
-        await checkpoint('after its restart', meter(100))
+      if (scenario.id === 'restarts' || scenario.id === 'corrects') {
+        const restarts = scenario.id === 'restarts'
+        await checkpoint('a draft', meter(restarts ? 900 : 1_000))
+        await checkpoint('after a lower reading', meter(restarts ? 100 : 995))
         return 'done'
       }
       await checkpoint('nothing paid yet')
@@ -200,7 +202,8 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
   const attempts = readAttempts({ runDir })
   const metered = attempts.find(({ scenarioId }) => scenarioId === 'metered')!
   const settled = { tokens: 18, usd: 0.2, source: 'receipts' }
-  expect(metered.checkpoints.map(({ spend }) => spend)).toEqual([
+  // Soft, so that one run against an older source names every line it breaks.
+  expect.soft(metered.checkpoints.map(({ spend }) => spend)).toEqual([
     { tokens: null, usd: null, source: null, unknown: expect.stringContaining('no paid call') },
     { tokens: null, usd: null, source: null, unknown: expect.stringContaining('1 paid call') },
     {
@@ -219,7 +222,7 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
       atLeast: { meter: 'synthetic meter', tokens: 9, covers: 'attempt' },
       unknown: expect.stringContaining('no usd'),
     },
-    settled,
+    { ...settled, atLeast: { meter: 'synthetic meter', tokens: 1, covers: 'attempt' } },
     settled,
   ])
   expect(metered.end.spend).toEqual(settled)
@@ -246,7 +249,10 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
   const amounts = (id: string) => spends(id).map(({ tokens, usd }) => [tokens, usd])
   expect.soft(amounts('cents')).toEqual(Array(3).fill([100, 0.1273]))
   expect.soft(amounts('priced')).toEqual(Array(3).fill([100, null]))
-  expect.soft(spends('restarts').map(({ tokens }) => tokens)).toEqual([900, 1_000, null, null])
+  // A lower reading is a restart or a correction, and nothing says which.
+  for (const id of ['restarts', 'corrects']) {
+    expect.soft(spends(id).map(({ tokens }) => tokens), id).toEqual([null, null, null, null])
+  }
 
   const hung = attempts.find(({ scenarioId }) => scenarioId === 'hangs')!
   expect(hung).toMatchObject({ ended: 'dispatch-failed', checkpoints: [{ seq: 1 }] })

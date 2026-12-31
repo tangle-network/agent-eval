@@ -152,10 +152,9 @@ function readAttempt(storage: CampaignStorage, dir: string): RetainedAttempt | u
 /**
  * Only a meter that says it covers the attempt gives its spend, also in rows an earlier build
  * stored. A cumulative reading never falls, so one below what had been spent contradicts every
- * other, unless its own meter started again.
+ * other. Its meter may have started again or corrected itself, and nothing here tells which.
  */
-function wholeMeters(stored: CampaignCheckpoint[]): CampaignCheckpoint[] {
-  const rows = addPeaks(stored)
+function wholeMeters(rows: CampaignCheckpoint[]): CampaignCheckpoint[] {
   let fallen: string | undefined
   for (const axis of ['tokens', 'usd'] as const) {
     let before = 0
@@ -178,43 +177,8 @@ function wholeMeters(stored: CampaignCheckpoint[]): CampaignCheckpoint[] {
   })
 }
 
-/**
- * The rows with what a meter had read before it started again added to its later readings. Only a
- * meter that covers the attempt can tell: several sessions may read under one name otherwise, and
- * the lower reading is then another session's.
- */
-function addPeaks(rows: CampaignCheckpoint[]): CampaignCheckpoint[] {
-  const meters = new Map<string, Record<'last' | 'peaks', { tokens: number; usd: number }>>()
-  return rows.map((row) => {
-    const reading = readingOf(row.spend)
-    if (reading?.covers !== 'attempt') return row
-    const { meter } = reading
-    const { last, peaks } = meters.get(meter) ?? {
-      last: { tokens: 0, usd: 0 },
-      peaks: { tokens: 0, usd: 0 },
-    }
-    const axis = reading.tokens === undefined ? 'usd' : 'tokens'
-    if (isAbove(axis, last[axis], reading[axis] ?? 0)) {
-      peaks.tokens += last.tokens
-      peaks.usd += last.usd
-    }
-    meters.set(meter, { last: { tokens: reading.tokens ?? 0, usd: reading.usd ?? 0 }, peaks })
-    if (peaks.tokens === 0 && peaks.usd === 0) return row
-    const add = (value: number | null, peak: number) => (value === null ? null : value + peak)
-    const { spend } = row
-    const atLeast: MeterReading = {
-      ...reading,
-      ...(reading.tokens === undefined ? {} : { tokens: reading.tokens + peaks.tokens }),
-      ...(reading.usd === undefined ? {} : { usd: reading.usd + peaks.usd }),
-    }
-    if (spend.source !== 'executor') return { ...row, spend: { ...spend, atLeast } }
-    const [tokens, usd] = [add(spend.tokens, peaks.tokens), add(spend.usd, peaks.usd)]
-    return { ...row, spend: { ...spend, tokens, usd, atLeast } }
-  })
-}
-
 /** What a meter read when this row was written, whether or not it gave the row its spend. */
-function readingOf(spend: CheckpointSpend): MeterReading | undefined {
+export function readingOf(spend: CheckpointSpend): MeterReading | undefined {
   const { source, meter = 'unnamed', covers, tokens, usd, atLeast } = spend
   if (atLeast || source !== 'executor') return atLeast
   return {

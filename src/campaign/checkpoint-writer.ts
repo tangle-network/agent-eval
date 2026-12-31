@@ -71,9 +71,12 @@ export function meterExcess(
  * a whole team's look alike, however few calls there were, so the executor has to say which it is.
  */
 export function meterShortfall(
-  { source, covers, ...read }: NonNullable<CheckpointNote['meter']>,
+  { source, covers, resumed, ...read }: NonNullable<CheckpointNote['meter']>,
   settled: { tokens: number; usd: number } = { tokens: 0, usd: 0 },
 ): string | undefined {
+  if (resumed) {
+    return `the meter '${source}' goes on from an earlier attempt, so it reads more than this one`
+  }
   if (covers !== 'attempt') {
     return `nothing says that the meter '${source}' read everything the attempt had spent (covers: 'attempt')`
   }
@@ -117,7 +120,9 @@ export function attemptSpend(
       ? optimizationTokenUsageFromSummary(summary, receipts)
       : undefined
   const settled = settledTotal(summary)
-  const reading = meter && readingWithout(meter, otherAttempts(ledger, tags, settled))
+  // A fresh session never saw what an earlier attempt paid, so only a resumed one is reduced by it.
+  const others = meter?.resumed ? otherAttempts(ledger, tags, settled) : { tokens: 0, usd: 0 }
+  const reading = meter && readingWithout(meter, others)
   if (usage) {
     const usd = summary.costProvenance.usd
     const spend: CheckpointSpend = {
@@ -126,8 +131,9 @@ export function attemptSpend(
       source: 'receipts',
       ...(usd === null ? { unknown: summary.incompleteReasons.join('; ') } : {}),
     }
-    const excess = reading && meterExcess(reading, spend)
-    if (!excess) return spend
+    if (!reading) return spend
+    const excess = meterExcess(reading, spend)
+    if (!excess) return { ...spend, atLeast: reading }
     return voidSpend({ ...spend, atLeast: { ...reading, outside: excess.voids } }, excess)
   }
   const missing =
@@ -164,7 +170,7 @@ function settledTotal(summary: CostLedgerSummary): { tokens: number; usd: number
   }
 }
 
-/** What the receipts of the cell's other attempts total. A resumed session still counts them. */
+/** What the receipts of the cell's other attempts total. */
 function otherAttempts(
   ledger: CostLedgerHandle,
   { cellId }: Record<string, string>,
@@ -303,5 +309,8 @@ function assertNote(note: CheckpointNote): void {
   }
   if (meter.covers !== undefined && meter.covers !== 'attempt') {
     throw new ValidationError("checkpoint: meter.covers can only be 'attempt'")
+  }
+  if (meter.resumed !== undefined && typeof meter.resumed !== 'boolean') {
+    throw new ValidationError('checkpoint: meter.resumed must be true or false')
   }
 }
