@@ -413,6 +413,37 @@ describe('playWorld', () => {
     expect.soft(await told({ token: { x: 3, y: 4 } }), 'a piece on a board').toBe(board)
   })
 
+  it('hides a whole address and each identifier of a list, in the log and the drawing', async () => {
+    const extra = {
+      shipping_address: { home: { street: '12 Elm Road', city: 'Leeds' } },
+      user_id: ['u-77', 'ann'],
+      team_id: 'ann',
+    }
+    const page = async (address: object) => {
+      const model: WorldModel<any, Move, Seen> = {
+        ...desk,
+        start: (luck) => ({ ...desk.start(luck), ...extra, shipping_address: address }),
+        draw: ({ shipping_address: { home }, user_id }) =>
+          `<text>${home.street}, ${home.city}</text><text>${user_id.join(' ')}</text>`,
+      }
+      const ann: WorldActor<Move, Seen> = ({ act }) =>
+        void act({ do: 'note', text: 'hi', ...extra } as Move)
+      return renderWorldReplay(model, await play({ model, actors: { ann, ben: quiet }, until: 1 }))
+    }
+    const { frames, steps } = dataOf(await page(extra.shipping_address))
+    const told = steps[1].lines[0].text
+    expect.soft(told, 'an address in the log').not.toMatch(/Elm|Leeds/)
+    // One person keeps one pseudonym, in a list as alone.
+    const [first, second, alone] = told.match(/\[ID:\w+\]/g) ?? []
+    expect.soft([first === second, second === alone], 'pseudonyms').toEqual([false, true])
+    expect.soft(told, 'an identifier in a list').not.toContain('u-77')
+    const drawn = '<text>•• ••• ••••, •••••</text><text>•••• •••</text>'
+    expect.soft(frames, 'an address drawn').toEqual([drawn, drawn])
+    // A number in it could be counted or placed, so it costs the drawing.
+    const numbered = { home: { ...extra.shipping_address.home, floor: 3 } }
+    expect.soft(dataOf(await page(numbered)).frames, 'a floor').toEqual([null, null])
+  })
+
   it('draws a redacted state truly or not at all', async () => {
     const guests = { Pat: { x: 1, says: 'pat@example.com' }, ben: { x: 2, says: 'hi' } }
     type Case = [name: string, extra: object, draw: (state: any) => string, drawn: string | null]

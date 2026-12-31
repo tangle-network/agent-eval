@@ -123,6 +123,9 @@ interface Copy<T> {
 const hidesNumbers = (key: string, kind: KeyKind) =>
   kind === 'credential' ? !/token$/i.test(key) : kind !== undefined && kind !== 'raw-content'
 
+/** Kinds that cover a whole group: a `street` below an address is private too. */
+const GROUPS = new Set<KeyKind>(['credential', 'email', 'share-personal'])
+
 /**
  * A redacted copy. Two rules differ from `redact`, or honest worlds could not
  * be drawn: a number under a key such as `token` stays, so `{ x: 3, y: 4 }` is a
@@ -144,11 +147,8 @@ function copyOf<T>(source: T, read: Reader, people: ReadonlySet<string>): Copy<T
       return text
     }
     if (value === null || typeof value !== 'object') return value
-    // Whatever stands inside a credential is part of it.
-    const inside = kind === 'credential' ? kind : undefined
-    if (Array.isArray(value)) {
-      return value.map((item) => walk(item, typeof item === 'number' ? kind : inside, isHidden))
-    }
+    if (Array.isArray(value)) return value.map((item) => walk(item, kind, isHidden))
+    const inside = GROUPS.has(kind) ? kind : undefined
     let renamed = 0
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => {
