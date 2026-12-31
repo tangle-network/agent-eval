@@ -7,8 +7,8 @@ import type { BehaviorSpace, ExploreOptions } from './types'
 
 const space: BehaviorSpace = { axes: [{ name: 'difficulty', values: ['easy'] }] }
 
-// Single-cell space + uniform allocation + concurrency 1 → the evaluation
-// (and costOf) order is fully deterministic.
+// Single-cell space + concurrency 1 → the evaluation (and costOf) order is
+// fully deterministic.
 function makeOpts(overrides: Partial<ExploreOptions<string>>): ExploreOptions<string> {
   let n = 0
   return {
@@ -18,7 +18,6 @@ function makeOpts(overrides: Partial<ExploreOptions<string>>): ExploreOptions<st
     evaluate: async () => ({ valid: true, score: 0.9 }),
     seedsFor: () => ['seed-0'],
     scenarioId: (s) => s,
-    allocation: 'uniform',
     budget: 50,
     seed: 3,
     ...overrides,
@@ -38,6 +37,7 @@ describe('BehaviorExplorer cost budget', () => {
     expect(capsule.stats.totalRuns).toBe(3)
     expect(capsule.stats.costUsd).toBe(3)
     expect(capsule.stats.costUnknownRuns).toBe(0)
+    expect(capsule.stats.stoppedEarly?.reason).toBe('budget-exhausted')
   })
 
   it('a zero budget stops before any evaluation — same >= semantics as control-runtime', async () => {
@@ -120,7 +120,7 @@ describe('BehaviorExplorer cost budget', () => {
     ).toThrow(/maximumChargeOf/)
   })
 
-  it('reports a ledger refusal as an evaluation error', async () => {
+  it('reports a ledger refusal as an evaluation error, and a spent budget as the end', async () => {
     const progress: string[] = []
     const explorer = new BehaviorExplorer(
       makeOpts({
@@ -136,6 +136,10 @@ describe('BehaviorExplorer cost budget', () => {
 
     expect(capsule.stats.evalErrors).toBe(1)
     expect(progress).toContain('eval-error')
+    expect(capsule.stats.stoppedEarly).toEqual({
+      reason: 'budget-exhausted',
+      detail: expect.stringMatching(/^every evaluation of a round failed: 1 .*exceed ceiling 0/),
+    })
   })
 
   it('rejects a fabricated costOf number loudly — null is the only unknown', async () => {

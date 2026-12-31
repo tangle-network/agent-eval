@@ -1,21 +1,25 @@
 /**
  * The exploration engine — a stateful session over a behavior space.
  *
- * Each `step()`: allocate budget across INPUT cells (floor first, then variance
- * steering toward the least-certain cells), propose candidates (the proposer
- * reads current elites + findings, so the search deepens generationally),
- * evaluate with bounded concurrency, archive the most interesting scenario per
- * input×measured bin, and admit notable candidates that pass the validity gates.
- * `run()` loops to budget. `coverage()`/`findings()`/`capsule()` read live state —
- * the surface `makeExploreTools` exposes so an agent can drive the session.
+ * Each `step()`: offer every INPUT cell the same number of runs, propose
+ * candidates (the proposer reads current elites + findings, so the search deepens
+ * generationally), evaluate with bounded concurrency, archive the most
+ * interesting scenario per input×measured bin, and admit notable candidates that
+ * pass the validity gates. `run()` loops to budget.
+ * `coverage()`/`findings()`/`capsule()` read live state.
  *
- * One evaluation log (`EvalRecord[]`) is the source of truth; allocation
- * observations and coverage are projections of it.
+ * What a run finds decides which scenarios are varied next, not which cells get
+ * more runs. One evaluation log (`EvalRecord[]`) is the source of truth, and
+ * coverage is a projection of it.
  */
 
-import { CostLedger, type CostLedgerHandle, CostReceiptCaptureError } from '../cost-ledger'
+import {
+  CostCeilingReachedError,
+  CostLedger,
+  type CostLedgerHandle,
+  CostReceiptCaptureError,
+} from '../cost-ledger'
 import { ValidationError } from '../errors'
-import { varianceBasedCurriculum } from '../rl/active-curriculum'
 import { mulberry32 } from '../statistics/random'
 import { buildCapsule } from './capsule'
 import type { EvalRecord } from './cube'
@@ -52,15 +56,16 @@ async function pMap<T>(
   await Promise.all(workers)
 }
 
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error)
+
 export class BehaviorExplorer<S> {
   private readonly cells: Cell[]
-  private readonly cellById: Map<string, Cell>
   private readonly objective: FuzzObjective
   private readonly threshold: number
-  private readonly floorPerCell: number
   private readonly perRoundBudget: number
 
-  /** The single evaluation log — coverage + allocation are projections of it. */
+  /** The single evaluation log — coverage is a projection of it. */
   private readonly log: Array<EvalRecord & { scenarioId: string }> = []
   /** binId (input × measured coords) → the most interesting entry seen. */
   private readonly archiveByBin = new Map<string, ArchiveEntry<S>>()
@@ -68,8 +73,9 @@ export class BehaviorExplorer<S> {
   private runsUsed = 0
   private candidateFindings = 0
   private evalErrors = 0
-  private consecutiveEvalErrors = 0
-  private stoppedEarly: { reason: 'eval-errors'; detail: string } | undefined
+  /** The evaluations that failed since the last one that did not. */
+  private failedInARow: unknown[] = []
+  private stoppedEarly: CapsuleData<S>['stats']['stoppedEarly']
   private readonly rng: () => number
   private readonly costLedger?: CostLedgerHandle
   private readonly costPhase = 'fuzz.explore'
@@ -113,12 +119,10 @@ export class BehaviorExplorer<S> {
       )
     }
     if (opts.costOf) this.costLedger = opts.ledger ?? new CostLedger(opts.costBudgetUsd)
-    this.cellById = new Map(this.cells.map((c) => [c.id, c]))
     this.objective = opts.objective ?? adversarialObjective(0.5)
     this.threshold = this.objective.threshold ?? 0.5
-    this.floorPerCell = opts.floorPerCell ?? 2
     this.perRoundBudget = Math.max(
-      this.cells.length * this.floorPerCell,
+      this.cells.length * (opts.floorPerCell ?? 2),
       Math.ceil(opts.budget / 4),
     )
     this.rng = mulberry32(opts.seed ?? 1)
@@ -131,22 +135,6 @@ export class BehaviorExplorer<S> {
       .map((k) => `${k}=${descriptor[k]}`)
       .join('|')
     return `${cell.id}|${measured}`
-  }
-
-  private allocate(budget: number): Array<{ cellId: string; count: number }> {
-    if ((this.opts.allocation ?? 'variance') === 'uniform') {
-      const per = Math.max(this.floorPerCell, Math.floor(budget / this.cells.length))
-      return this.cells.map((c) => ({ cellId: c.id, count: per }))
-    }
-    return varianceBasedCurriculum(
-      this.log.map((r) => ({
-        variantId: r.cell.id,
-        scenarioId: '*',
-        score: r.ev.score,
-      })),
-      this.cells.map((c) => ({ variantId: c.id, scenarioId: '*' })),
-      { budget, floorPerCell: this.floorPerCell },
-    ).map((a) => ({ cellId: a.variantId, count: a.count }))
   }
 
   private objectiveContext() {
@@ -164,26 +152,25 @@ export class BehaviorExplorer<S> {
     return out
   }
 
-  /** One allocate → propose → evaluate → gate → archive round. */
+  /** One propose → evaluate → gate → archive round over every cell. */
   async step(): Promise<{ runs: number; findings: FuzzFinding<S>[] }> {
     const remaining = this.opts.budget - this.runsUsed
     if (remaining <= 0 || this.opts.signal?.aborted) return { runs: 0, findings: [] }
 
-    const allocations = this.allocate(Math.min(this.perRoundBudget, remaining))
+    // The same for every cell. A cell whose proposer runs dry leaves its share to the next round.
+    const round = Math.min(this.perRoundBudget, remaining)
+    const share = Math.max(1, Math.floor(round / this.cells.length))
     const newFindings: FuzzFinding<S>[] = []
     let runsThisStep = 0
 
-    for (const alloc of allocations) {
+    for (const cell of this.cells) {
       if (
         this.runsUsed >= this.opts.budget ||
         this.stoppedEarly !== undefined ||
         this.opts.signal?.aborted
       )
         break
-      const cell = this.cellById.get(alloc.cellId)
-      if (!cell) continue
-      const cap = Math.min(alloc.count, this.opts.budget - this.runsUsed)
-      if (cap <= 0) continue
+      const cap = Math.min(share, this.opts.budget - this.runsUsed)
       this.opts.onProgress?.({ type: 'cell-allocated', cell, count: cap })
 
       const seeds = await this.opts.seedsFor(cell)
@@ -266,7 +253,7 @@ export class BehaviorExplorer<S> {
             const latencyMs = ev.latencyMs ?? performance.now() - startedAt
             this.runsUsed++
             runsThisStep++
-            this.consecutiveEvalErrors = 0
+            this.failedInARow = []
             const costUsd = paid
               ? paid.receipt.costUnknown
                 ? null
@@ -322,20 +309,16 @@ export class BehaviorExplorer<S> {
             // programming mistakes, not backend outcomes — they stay loud.
             if (err instanceof RangeError) throw err
             this.evalErrors++
-            this.consecutiveEvalErrors++
-            const message = err instanceof Error ? err.message : String(err)
+            this.failedInARow.push(err)
             this.opts.onProgress?.({
               type: 'eval-error',
               cell,
               scenarioId: this.opts.scenarioId(scenario),
-              message,
+              message: messageOf(err),
             })
-            const limit = this.opts.maxConsecutiveEvalErrors ?? 5
-            if (this.consecutiveEvalErrors >= limit) {
-              this.stoppedEarly = {
-                reason: 'eval-errors',
-                detail: `${this.consecutiveEvalErrors} consecutive eval errors (last: ${message})`,
-              }
+            const failed = this.failedInARow.length
+            if (failed >= (this.opts.maxConsecutiveEvalErrors ?? 5)) {
+              this.stop(this.failedInARow, `${failed} consecutive eval errors`)
             }
           }
         },
@@ -348,6 +331,15 @@ export class BehaviorExplorer<S> {
     return { runs: runsThisStep, findings: newFindings }
   }
 
+  /** A cost ceiling that refuses every call is a spent budget, not a dead backend. */
+  private stop(errors: readonly unknown[], what: string): void {
+    const spent = errors.every((error) => error instanceof CostCeilingReachedError)
+    this.stoppedEarly = {
+      reason: spent ? 'budget-exhausted' : 'eval-errors',
+      detail: `${what} (last: ${messageOf(errors.at(-1))})`,
+    }
+  }
+
   /** Loop `step()` until the run or dollar budget is spent, the signal aborts,
    *  or no progress is made. */
   async run(): Promise<CapsuleData<S>> {
@@ -356,8 +348,14 @@ export class BehaviorExplorer<S> {
       this.stoppedEarly === undefined &&
       !this.opts.signal?.aborted
     ) {
+      const errorsBefore = this.evalErrors
       const { runs } = await this.step()
-      if (runs === 0 && this.stoppedEarly === undefined) break
+      if (runs > 0 || this.stoppedEarly !== undefined) continue
+      const failed = this.evalErrors - errorsBefore
+      if (failed > 0 && !this.opts.signal?.aborted) {
+        this.stop(this.failedInARow.slice(-failed), `every evaluation of a round failed: ${failed}`)
+      }
+      break
     }
     return this.capsule()
   }

@@ -22,7 +22,6 @@ import {
   tries,
 } from '../../examples/learned-rubric/world'
 import {
-  type AgentRevision,
   type CampaignCellRetryPolicy,
   type CompareOptimizationMethodsOptions,
   type ComparisonCost,
@@ -32,12 +31,9 @@ import {
   contrastsFromAttempts,
   type JudgeConfig,
   type JudgeScore,
-  type LearnedRubricMethodOptions,
-  learnedRubricMethod,
   type MutableSurface,
   type OptimizationMethod,
   type OutcomeAttempt,
-  type RubricRevision,
   readArmRoster,
   readAttempts,
   readCheckpointArtifact,
@@ -49,6 +45,12 @@ import {
   sequentialOptimizationMethod,
   transientDispatchFailure,
 } from '../../src/campaign'
+import {
+  type AgentRevision,
+  type LearnedRubricMethodOptions,
+  learnedRubricMethod,
+  type RubricRevision,
+} from '../../src/campaign/learned-rubric'
 import {
   type Contrast,
   type ContrastReading,

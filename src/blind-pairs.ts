@@ -461,9 +461,22 @@ function describe(readings: readonly BallotVotes[], agreement: BallotEvidence['a
       choseFirst.judge !== null &&
         `${judge} takes the side shown first ${percent(choseFirst.judge)} of the time`,
     ]),
+    ...Object.entries(agreement.judges).map(([judge, { said }]) => withoutSide(judge, said)),
   ]
     .filter(Boolean)
     .join('\n')
+}
+
+/** What a judge said where people took no side. Agreement on sides cannot show it. */
+function withoutSide(judge: string, said: ContrastAgreement['said']): string {
+  const kinds = Object.entries(said).flatMap(([answer, row]) => {
+    const given = Object.entries(row).filter(([, count]) => count > 0)
+    if (answer === 'side' || given.length === 0) return []
+    const all = given.reduce((sum, [, count]) => sum + count, 0)
+    const told = given.map(([kind, count]) => `${kind === 'side' ? 'a side' : kind} ${count}`)
+    return [`${Math.round(all)} ${answer} (${told.join(', ')})`]
+  })
+  return kinds.length ? `${judge} where a person took no side: ${kinds.join('; ')}` : ''
 }
 
 /**

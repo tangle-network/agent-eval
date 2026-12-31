@@ -128,4 +128,4 @@ Keep optimizer-visible train and selection evidence separate from final cases, i
 
 ### Creative artifacts in GEPA reflection
 
-Preserve the original media and measurement evidence when the optimizer needs to distinguish visual alternatives. A text summary alone can erase the feature that drove the choice. [Retained-artifact proof](../scripts/creative-matrix-proof.ts)
+Preserve the original media and measurement evidence when the optimizer needs to distinguish visual alternatives. A text summary alone can erase the feature that drove the choice.

@@ -7,12 +7,6 @@
  * import path makes the default API smaller without hiding useful capability.
  */
 
-/** Advanced budget allocation across (variant, scenario) cells. */
-export type {
-  CellObservation,
-  CurriculumAllocation,
-  VarianceCurriculumOptions,
-} from './active-curriculum'
 /** Advanced adaptation eval — does the policy actually learn from feedback? */
 export * from './adaptation-eval'
 /** Adversarial mutation contract consumed by the fuzz harness. */

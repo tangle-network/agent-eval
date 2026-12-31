@@ -174,7 +174,9 @@ it('masks pictures, keeps unavailable work listed and refuses votes on another b
     },
   })
   const human = votes('human', ['A', 'A', 'tie'])
-  expect(run(input, 'both', human, judge).status).toBe(0)
+  const both = run(input, 'both', human, judge)
+  expect(both.status, both.stderr).toBe(0)
+  expect(both.stdout).toContain('synthetic-judge where a person took no side: 1 tie (a side 1)')
   expect(read('both/evidence.json').agreement.judges['synthetic-judge']).toMatchObject({
     decisive: 2,
     agreed: 1,

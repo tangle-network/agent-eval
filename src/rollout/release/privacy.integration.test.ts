@@ -11,7 +11,40 @@ import { runRolloutReleaseCli } from './hf-dataset'
 // Secret shapes are assembled at run time so the source file itself never
 // carries a scanner-shaped token.
 const j = (...parts: string[]) => parts.join('')
+const TAIL = 'Madeup0Madeup1Madeup2'
+/** A key of each shape trace redaction knows, and some glued to what may stand before a key. */
+const KEYS = [
+  j('sk-', 'proj-', TAIL),
+  j('gh', 'o_', TAIL),
+  j('github', '_pat_', TAIL),
+  j('xo', 'xb-', TAIL),
+  j('h', 'f_', TAIL),
+  j('AI', 'za', TAIL),
+  j('AS', 'IA', 'MADEUPKEY0000001'),
+  j('sk', '_live_', TAIL),
+  j('rk', '_test_', TAIL),
+  j('wh', 'sec_', TAIL),
+  j('np', 'm_', TAIL),
+  j('gl', 'pat-', TAIL),
+  j('gs', 'k_', TAIL),
+  j('xa', 'i-', TAIL),
+  j('s', 'k_', 'fedcba9876543210'.repeat(2)),
+  j('ey', 'J', TAIL, '.', TAIL, '.', TAIL),
+  j('ga', 'k_', TAIL),
+  j('la', 'k_', TAIL),
+  j('pla', 'bs_', TAIL),
+  j('hub', 'cap_', TAIL),
+  j('hc', 't_', TAIL),
+  j('BACKUP_', 'gh', 'p_', TAIL),
+  j('\u001b[?25h', 'sk-', 'ant-', TAIL),
+  // JSON kept as text writes a line break as two characters.
+  j('first line', '\\n', 'sk-', 'ant-', TAIL),
+  j('\u001b[38;2;255;100;50m', 'gh', 'p_', TAIL),
+  j('a ', '\\u003e', 'gh', 'p_', TAIL),
+  j('q=1', '%0a', 'gh', 'p_', TAIL),
+]
 const SECRETS: Record<string, { text: string; rule: string }> = {
+  ...Object.fromEntries(KEYS.map((text, at) => [`key-${at}`, { text, rule: 'api-key' }])),
   'sk-tan': { text: j('sk-', 'tan-', '2f9Qx7LmZ0aB3cD4eF5g'), rule: 'api-key' },
   'sk-ant': { text: j('sk-', 'ant-api03-', 'AbCdEfGh1234567890wxyz'), rule: 'api-key' },
   'sk-ant-oat01': { text: j('sk-', 'ant-oat01-', 'ZyXwVu9876543210abcd'), rule: 'api-key' },
@@ -64,6 +97,9 @@ describe('rollout-release privacy and license screen', () => {
         'You are using the Basic Version.',
         'govinfo.gov/content/pkg/USCODE-2023-title42/html/USCODE-2023-title42-chap21-sec2000e.htm',
         'sizes 1 2 34 56 78 901 234 567 890 1234',
+        // Words that end like the prefix of a key.
+        `task_test_results of task_${'0123456789abcdef'.repeat(2)}, in risk-assessment-2026-summary`,
+        String.raw`C:\new\task_test_results [ask_test_question_1]`,
       ].join(' '),
     )
     const unscreened = {
@@ -99,7 +135,11 @@ describe('rollout-release privacy and license screen', () => {
     expect(code).toBe(0)
 
     const report = JSON.parse(await readFile(join(out, 'scrub-report.json'), 'utf8'))
-    expect(report.excluded).toEqual({ proposers: 0, nonTrain: 1, privacy: 14 })
+    expect(report.excluded).toEqual({
+      proposers: 0,
+      nonTrain: 1,
+      privacy: Object.keys(SECRETS).length,
+    })
     const expected: Record<string, number> = {}
     for (const { rule } of Object.values(SECRETS)) expected[rule] = (expected[rule] ?? 0) + 1
     expect(Object.fromEntries(Object.entries(report.dropped).filter(([, n]) => n !== 0))).toEqual(
