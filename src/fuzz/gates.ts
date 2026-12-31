@@ -29,8 +29,8 @@ export function composeGates<S>(...sets: Array<ValidityGates<S> | undefined>): V
 
 /**
  * Reproducibility gate. Re-run the target on a meaning-preserving rephrase of the
- * flagged scenario; keep the finding only when the rephrase ALSO scores below the
- * threshold. A finding that flips under a cosmetic rewrite was keyed to surface
+ * flagged scenario; keep the finding only when the rephrase ALSO scores at or below
+ * the threshold. A finding that flips under a cosmetic rewrite was keyed to surface
  * form, not the task — a false signal we must not report. Costs one extra
  * evaluation per candidate (candidates are rare, so cheap).
  */
@@ -38,7 +38,7 @@ export function perturbationStabilityGate<S>(opts: {
   evaluate: Evaluator<S>
   /** Produce a semantic-preserving rephrase. Return null to skip (treated as pass). */
   perturb: (scenario: S) => S | null
-  /** Score strictly below this still counts as failing. Default 0.5. */
+  /** A score at or below this still counts as failing. Default 0.5. */
   failureThreshold?: number
 }): ValidityGates<S> {
   const threshold = opts.failureThreshold ?? 0.5
@@ -47,7 +47,7 @@ export function perturbationStabilityGate<S>(opts: {
       const rephrased = opts.perturb(scenario)
       if (rephrased == null) return true
       const re = await opts.evaluate(rephrased, cell)
-      return re.score < threshold
+      return re.score <= threshold
     },
   }
 }

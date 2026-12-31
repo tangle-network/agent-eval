@@ -36,7 +36,7 @@ export interface BuildCapsuleInput<S> {
   /** Evaluations that threw — infra outcomes, never folded into robustness. */
   evalErrors: number
   /** Set when failing evaluations stopped the run early. */
-  stoppedEarly?: { reason: 'eval-errors'; detail: string }
+  stoppedEarly?: CapsuleData<S>['stats']['stoppedEarly']
 }
 
 export function buildCapsule<S>(input: BuildCapsuleInput<S>): CapsuleData<S> {

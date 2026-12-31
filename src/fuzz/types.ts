@@ -8,7 +8,7 @@
  *
  * Two kinds of coordinates, deliberately distinct:
  *  - INPUT axes (`space.axes`) are the stratification plan — enumerable up front,
- *    so allocation and the coverage denominator (planned vs covered) are honest.
+ *    so the budget split and the coverage denominator (planned vs covered) are honest.
  *  - MEASURED descriptors (`Evaluation.descriptor`) are read off the rollout —
  *    they bin the archive by what the agent DID, and never inflate the coverage
  *    denominator (a behavior you haven't seen yet is not a planned cell).
@@ -221,8 +221,9 @@ export interface CapsuleData<S> {
     evalErrors: number
     /** Present when the run stopped before its budget because evaluations
      *  failed: too many in a row, or all of a round (a dead backend must not
-     *  burn the remaining budget). The capsule-so-far is complete and honest. */
-    stoppedEarly?: { reason: 'eval-errors'; detail: string }
+     *  burn the remaining budget). `budget-exhausted` when the cost ceiling
+     *  refused every one of them. The capsule-so-far is complete and honest. */
+    stoppedEarly?: { reason: 'eval-errors' | 'budget-exhausted'; detail: string }
   }
 }
 

@@ -13,7 +13,12 @@
  * coverage is a projection of it.
  */
 
-import { CostLedger, type CostLedgerHandle, CostReceiptCaptureError } from '../cost-ledger'
+import {
+  CostCeilingReachedError,
+  CostLedger,
+  type CostLedgerHandle,
+  CostReceiptCaptureError,
+} from '../cost-ledger'
 import { ValidationError } from '../errors'
 import { mulberry32 } from '../statistics/random'
 import { buildCapsule } from './capsule'
@@ -51,6 +56,9 @@ async function pMap<T>(
   await Promise.all(workers)
 }
 
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error)
+
 export class BehaviorExplorer<S> {
   private readonly cells: Cell[]
   private readonly objective: FuzzObjective
@@ -65,9 +73,9 @@ export class BehaviorExplorer<S> {
   private runsUsed = 0
   private candidateFindings = 0
   private evalErrors = 0
-  private consecutiveEvalErrors = 0
-  private lastEvalError = ''
-  private stoppedEarly: { reason: 'eval-errors'; detail: string } | undefined
+  /** The evaluations that failed since the last one that did not. */
+  private failedInARow: unknown[] = []
+  private stoppedEarly: CapsuleData<S>['stats']['stoppedEarly']
   private readonly rng: () => number
   private readonly costLedger?: CostLedgerHandle
   private readonly costPhase = 'fuzz.explore'
@@ -245,7 +253,7 @@ export class BehaviorExplorer<S> {
             const latencyMs = ev.latencyMs ?? performance.now() - startedAt
             this.runsUsed++
             runsThisStep++
-            this.consecutiveEvalErrors = 0
+            this.failedInARow = []
             const costUsd = paid
               ? paid.receipt.costUnknown
                 ? null
@@ -301,21 +309,16 @@ export class BehaviorExplorer<S> {
             // programming mistakes, not backend outcomes — they stay loud.
             if (err instanceof RangeError) throw err
             this.evalErrors++
-            this.consecutiveEvalErrors++
-            const message = err instanceof Error ? err.message : String(err)
-            this.lastEvalError = message
+            this.failedInARow.push(err)
             this.opts.onProgress?.({
               type: 'eval-error',
               cell,
               scenarioId: this.opts.scenarioId(scenario),
-              message,
+              message: messageOf(err),
             })
-            const limit = this.opts.maxConsecutiveEvalErrors ?? 5
-            if (this.consecutiveEvalErrors >= limit) {
-              this.stoppedEarly = {
-                reason: 'eval-errors',
-                detail: `${this.consecutiveEvalErrors} consecutive eval errors (last: ${message})`,
-              }
+            const failed = this.failedInARow.length
+            if (failed >= (this.opts.maxConsecutiveEvalErrors ?? 5)) {
+              this.stop(this.failedInARow, `${failed} consecutive eval errors`)
             }
           }
         },
@@ -326,6 +329,15 @@ export class BehaviorExplorer<S> {
 
     this.opts.onProgress?.({ type: 'round', runsUsed: this.runsUsed, budget: this.opts.budget })
     return { runs: runsThisStep, findings: newFindings }
+  }
+
+  /** A cost ceiling that refuses every call is a spent budget, not a dead backend. */
+  private stop(errors: readonly unknown[], what: string): void {
+    const spent = errors.every((error) => error instanceof CostCeilingReachedError)
+    this.stoppedEarly = {
+      reason: spent ? 'budget-exhausted' : 'eval-errors',
+      detail: `${what} (last: ${messageOf(errors.at(-1))})`,
+    }
   }
 
   /** Loop `step()` until the run or dollar budget is spent, the signal aborts,
@@ -341,10 +353,7 @@ export class BehaviorExplorer<S> {
       if (runs > 0 || this.stoppedEarly !== undefined) continue
       const failed = this.evalErrors - errorsBefore
       if (failed > 0 && !this.opts.signal?.aborted) {
-        this.stoppedEarly = {
-          reason: 'eval-errors',
-          detail: `every evaluation of a round failed: ${failed} (last: ${this.lastEvalError})`,
-        }
+        this.stop(this.failedInARow.slice(-failed), `every evaluation of a round failed: ${failed}`)
       }
       break
     }

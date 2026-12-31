@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildCoverage, enumerateCells } from './cube'
 
 import { fuzzAgent } from './fuzz-agent'
-import { composeGates } from './gates'
+import { composeGates, perturbationStabilityGate } from './gates'
 import { mutationProposer } from './policies'
 
 import type {
@@ -180,6 +180,13 @@ describe('fuzzAgent (adversarial preset)', () => {
     expect.soft(await found(0.7, 0.6)).toBe(false)
     expect.soft(await found(0.3, 0.3)).toBe(true)
     expect(await found(0.4, 0.3)).toBe(false)
+  })
+
+  it('keeps a finding whose rephrase scores exactly at the threshold', async () => {
+    const evaluate: Evaluator<Scn> = async () => ({ valid: true, score: 0.5 })
+    const gates = perturbationStabilityGate({ evaluate, perturb: (scenario: Scn) => scenario })
+    const { capsule } = await fuzzAgent({ ...base, budget: 4, evaluate, gates })
+    expect(capsule.findings.length).toBeGreaterThan(0)
   })
 
   it('searches for what the caller calls interesting', async () => {
