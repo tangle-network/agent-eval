@@ -10,6 +10,8 @@ Use `runCampaign` for a judged scenario grid and `runEval` for a single surface.
 
 `runArms` runs any functions (one agent, a relay, a team, an external command) on the same tasks and seeds as one campaign. `ctx.checkpoint` keeps each version of the work, failed and killed attempts included, and `scoreCheckpoints` judges those versions afterwards, so a new judge reruns no agent. [Retained work](./retained-work.md)
 
+To see what each arm had submitted by every amount it had spent, and one verdict at the budget declared before the run, use `analyzeAnytime` or `agent-eval anytime <runDir>`. It reads failed, killed and running attempts too. [What each arm had to show, and when](./anytime.md)
+
 ## Which structure can go
 
 `runHarnessAblation` takes one profile and the components a caller declares removable (a prompt section, a tool, a sub-agent policy, an effort level, a budget), each as a function that returns the profile without it. It runs the full profile, one leave-one-out variant per component and an all-off variant through the profile matrix, on the same scenarios, seed and repetitions. Each component gets `remove`, `keep` or `inconclusive` from `decideStructureRemoval`: the paired score must hold within a declared non-inferiority margin and the paired cost (dollars by default, or tokens or seconds) must drop. Every axis is reported as a removed-minus-full interval, verdicts share a Bonferroni-split error rate by default, and a cost no receipt established is never read as zero. The `factors` it returns feed `analyzeProfileMatrix`. [Preset](../src/campaign/presets/run-harness-ablation.ts) · [Decision](../src/paired-promotion-decision.ts)

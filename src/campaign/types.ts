@@ -122,8 +122,33 @@ export interface CheckpointNote {
   /** False retains the work without offering it as the arm's answer. Default true. */
   submitted?: boolean
   /** The executor's own cumulative reading since the attempt began, for spend no settled receipt
-   *  covers yet. `source` names the executor. */
-  meter?: { tokens?: number; usd?: number; source: string }
+   *  covers yet. `source` names the executor. It gives the spend only with `covers: 'attempt'`:
+   *  the meter then reads everything that every member has used, not one session or one call. A
+   *  reading taken while no paid call is open and above the receipts so far shows work paid outside
+   *  the ledger, so open the call before the work it pays for.
+   *
+   *  Say `resumed` when the meter goes on from an earlier attempt of the same task and still counts
+   *  everything that attempt paid. What its receipts total is then taken off the reading. Without
+   *  it the whole reading counts against this attempt, and one above its receipts leaves the spend
+   *  unknown. A meter that started again within the attempt has to add up its sessions itself. */
+  meter?: {
+    tokens?: number
+    usd?: number
+    source: string
+    covers?: 'attempt'
+    resumed?: boolean
+  }
+}
+
+/** One reading of a meter. A resumed one is less what the task's other attempts' receipts total. */
+export interface MeterReading {
+  meter: string
+  tokens?: number
+  usd?: number
+  covers?: 'attempt'
+  /** No paid call was open and this read more than the receipts of that moment, so work was paid
+   *  where the ledger cannot see it. `usd` when only the dollars were above. */
+  outside?: 'all' | 'usd'
 }
 
 /** What an attempt had spent at one moment. A value nothing measured is null, never zero. */
@@ -134,6 +159,11 @@ export interface CheckpointSpend {
   source: 'receipts' | 'executor' | null
   /** The executor's meter that reported the values, when `source` is `executor`. */
   meter?: string
+  /** The executor said that its meter reads every member and call of the attempt. */
+  covers?: 'attempt'
+  /** What a meter had read, whether or not it gave the spend. The attempt used that much or more,
+   *  so receipts that total less do not hold all of it. */
+  atLeast?: MeterReading
   /** Why a value is null. */
   unknown?: string
 }

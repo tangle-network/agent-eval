@@ -213,6 +213,27 @@ function classifyNormalizedKey(normalized: string): KeyClass | undefined {
   return undefined
 }
 
+const RENAMED_KEY = /^\[REDACTED:[\w-]+\](?:#\d+)?$/
+/** `line1`, `address_line_2`: the name of a part, not a value. `LS1` could be a postcode. */
+const NUMBERED_WORD = /^\p{Ll}\p{L}*(?:_\p{L}+)*[_-]?\d{1,2}$/u
+
+/**
+ * The key to show for one inside the object or list of a field of the kind `around`: the key
+ * itself, or a marker when the key is private there. `requests_by_ip` holds its addresses as keys,
+ * and an email field may hold its people that way. Give the outermost `share-personal` field's
+ * kind, else the innermost field's, and the key as it was written: one that was already cleaned may
+ * have lost what gives it away. A caller that shows several hidden keys numbers them.
+ */
+export function keyInGroup(key: string, around: KeyClass | undefined): string {
+  if (around !== 'share-personal' && around !== 'email') return key
+  const hidden =
+    (around === 'share-personal' && /\p{N}/u.test(key) && !NUMBERED_WORD.test(key)) ||
+    (around === 'email' && key.includes('@')) ||
+    detectCredential(key) !== undefined ||
+    detectPersonalData(key).length > 0
+  return hidden && !RENAMED_KEY.test(key) ? '[REDACTED:personal-data-key]' : key
+}
+
 /**
  * The safety category a field name puts its value in, or undefined for an
  * ordinary field. Token counts and model limits (`inputTokens`, `max_tokens`,
@@ -299,6 +320,14 @@ const QUOTED_CREDENTIAL_FIELD =
   /["'][A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key|client[_-]?secret|secret|password|passwd|passphrase|credentials?|(?:access|refresh|id|auth|session|bearer|api|github|gh|slack|npm)[_-]?token)["'][ \t]*:[ \t]*/
 
 /**
+ * Words such as `risk-…` and `task-…` end in `sk-` too. So after a lower case letter it opens a key
+ * only when a digit follows in it, as in nearly every key: that letter may also end a terminal code
+ * (`\x1b[?25hsk-…`) or a text the key was glued to. The digit is the first one, and the bound keeps
+ * a long line full of `sk-` from being read over and over.
+ */
+const BEFORE_SK = String.raw`(?:(?<![a-z])|(?=sk-[A-Za-z_-]{0,200}[0-9]))`
+
+/**
  * High-confidence credential shapes. A hit replaces the whole string. Each
  * pattern is written without the `g` flag so `test` stays stateless.
  *
@@ -311,7 +340,7 @@ const QUOTED_CREDENTIAL_FIELD =
  * are distinctive enough on their own, so scanning without that boundary
  * catches the same real credential wherever it is glued, at the cost of no
  * meaningful new false positives (`scripts/redaction-corpus.json` covers
- * both).
+ * both). `sk-` is the exception, since words end that way.
  */
 export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
   {
@@ -326,13 +355,16 @@ export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
     id: 'authorization-header',
     pattern: /^\s*(?:basic|digest|apikey)\s+[A-Za-z0-9._~+/=:-]{8,}\s*$/i,
   },
-  { id: 'anthropic-key', pattern: /sk-ant-[A-Za-z0-9_-]{8,}/ },
-  { id: 'tangle-key', pattern: /sk-tan-[A-Za-z0-9_-]{8,}/ },
+  { id: 'anthropic-key', pattern: new RegExp(`${BEFORE_SK}sk-ant-[A-Za-z0-9_-]{8,}`) },
+  { id: 'tangle-key', pattern: new RegExp(`${BEFORE_SK}sk-tan-[A-Za-z0-9_-]{8,}`) },
   { id: 'gtm-operator-key', pattern: /gak_[A-Za-z0-9_-]{8,}/ },
   { id: 'agent-app-key', pattern: /lak_[A-Za-z0-9_-]{8,}/ },
   { id: 'platform-labs-key', pattern: /plabs_[A-Za-z0-9_-]{8,}/ },
   { id: 'stripe-webhook-secret', pattern: /whsec_[A-Za-z0-9]{8,}/ },
-  { id: 'provider-key', pattern: /sk-(?:proj-|tan-)?[A-Za-z0-9_-]{16,}/ },
+  {
+    id: 'provider-key',
+    pattern: new RegExp(`${BEFORE_SK}sk-(?:proj-|tan-)?[A-Za-z0-9_-]{16,}`),
+  },
   { id: 'stripe-key', pattern: /(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9_]{8,}/ },
   { id: 'google-api-key', pattern: /AIza[0-9A-Za-z_-]{20,}/ },
   { id: 'github-token', pattern: /(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,})/ },

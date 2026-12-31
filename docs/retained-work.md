@@ -74,13 +74,24 @@ for (const call of ledger.listPending()) {
 
 | Situation | Reading |
 |---|---|
-| Every paid call has settled and reported its usage, and no `meter` reads more | the receipts' totals, `source: 'receipts'` |
-| A call is open, or a receipt lacks usage, and the checkpoint carries a `meter` | the meter, `source: 'executor'` |
+| Every call paid through `ctx.cost`, on any channel, has settled and reported its usage, and no `meter` reads more | the receipts' totals, `source: 'receipts'` |
+| A call is open, or its receipt lacks usage, and the checkpoint carries a `meter` that says `covers: 'attempt'` | the meter, `source: 'executor'` |
+| The same with a `meter` that does not say so | null: it may have read one session of several. `atLeast` keeps the reading |
 | The same without a `meter` | null, with the reason in `unknown` |
 | No paid call yet, or an agent paid outside the ledger | null: this is not zero |
-| The `meter` read more than the settled receipts, then or once the attempt finished | null, with both numbers: work was paid outside the ledger, or the meter counted something else |
+| The `meter` read less than receipts had settled, or less than another meter before it | null: it read a part of the attempt |
+| A `meter` with `covers: 'attempt'` read less than it had itself | null: it started again or corrected itself, and nothing says which. An executor that starts again adds up its sessions itself |
+| No receipt, or an open call, and a `meter` that says `resumed: true` | null: it reads more than this attempt |
+| The `meter` read more than the receipts settled at that moment, zero included, with no call open, or more than the final ones | null for every version of the attempt, the returned one and the end, with both numbers: work was paid outside the ledger, or the meter counted something else |
+| The same, but only in dollars, by half a cent or more, while its tokens are not above the receipts' | the tokens stay and the dollars are null: the two price the same work differently |
 
-An executor that wraps a whole run in one paid call has no receipt until the end, so pass its own cumulative reading as `meter`. `usd` can be null beside known tokens when a model has no price.
+A new attempt starts with a fresh session, so its whole reading counts against its own receipts. If your executor resumes the session of an earlier attempt, and its meter still counts everything that attempt paid, say `resumed: true`: what the receipts of the task's other attempts total is then taken off the reading. Without it such a reading is above the attempt's receipts, and the spend is unknown.
+
+`atLeast` keeps every reading, also beside receipts that total more. Two meters may each read less than the receipts and more together, and one that fell may have started again. Their readings are not added, and `analyzeAnytime` names the arm in `notShown`. An attempt that pays nothing through `ctx.cost` has only its meter, and nothing contradicts it.
+
+Open the paid call before the work it pays for. A meter read before the call opens shows spend that no receipt will be matched to.
+
+An executor that wraps a whole run in one paid call has no receipt until the end, so pass its own cumulative reading as `meter`, with `covers: 'attempt'` if it adds up every member and call. A session's own reading is a part as soon as anyone else works, so without that the spend stays unknown. `usd` can be null beside known tokens when a model has no price.
 
 ## Judging
 
