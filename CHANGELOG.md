@@ -6,6 +6,7 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ## Unreleased
 
+- A crash or a full disk while a campaign writes a file no longer leaves half of it: the earlier file stays. Before, a cell cut short made the next resume refuse the campaign as `corrupt`.
 - Supervisor reports take a settled Runtime run's tokens and prices from the account Runtime wrote in `result.json`, so every nested worker shows its own use. The run's total is stated only when every part is priced and the root metered its own turns; otherwise it says what is missing. If you build `SupervisorRunSources` yourself, put the settled price in `result.json` as `spentTotal`: `result.spentUsd` in the state document is no longer read.
 
 ## [4.0.0] — 2026-12-26

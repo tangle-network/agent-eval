@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
-import { join, sep } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { CostLedger } from '../cost-ledger'
+import { writeLedgerFileAtomically } from '../ledger-core/journal-file'
 import { appendSearchLedgerLine, tryWithSearchLedgerFileLock } from './search-ledger-file'
 
 /**
@@ -29,7 +30,8 @@ export interface CampaignStorage {
   exists(path: string): boolean
   /** Read a UTF-8 file; `undefined` when missing or unreadable. */
   read(path: string): string | undefined
-  /** Write a file (string or bytes). Parent dir is assumed ensured. */
+  /** Write a file (string or bytes). Parent dir is assumed ensured. A write that fails part way
+   * should leave the earlier file as it was: a resume refuses a cell file that is cut short. */
   write(path: string, content: string | Uint8Array): void
   /** Append only when the current UTF-8 byte length matches `expectedBytes`.
    * Returns the new length, or undefined when another writer won. */
@@ -37,6 +39,11 @@ export interface CampaignStorage {
   /** Names of the files and directories directly inside `dir`; `[]` when it is
    * missing. Reading retained attempts needs it. */
   list?(dir: string): string[]
+}
+
+const CAMPAIGN_FILE_CONTEXT = {
+  subject: 'campaign file',
+  integrityError: (message: string, options?: { cause?: unknown }) => new Error(message, options),
 }
 
 /** Node-filesystem storage — the default. Lazily requires `node:fs` so the
@@ -48,7 +55,7 @@ export interface CampaignStorage {
  *  the shape this package publishes. */
 export function fsCampaignStorage(): CampaignStorage {
   const nodeRequire = createRequire(import.meta.url)
-  const { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } = nodeRequire(
+  const { existsSync, mkdirSync, readdirSync, readFileSync, statSync } = nodeRequire(
     'node:fs',
   ) as typeof import('node:fs')
   return {
@@ -67,7 +74,12 @@ export function fsCampaignStorage(): CampaignStorage {
       }
     },
     write(path, content) {
-      writeFileSync(path, content as Uint8Array)
+      // Two processes may write one file, so each has a temporary file of its own. The name is
+      // short, because the file's own name may already be as long as the filesystem allows.
+      writeLedgerFileAtomically(path, content, CAMPAIGN_FILE_CONTEXT, {
+        temporaryPath: join(dirname(path), `.${globalThis.crypto.randomUUID()}.tmp`),
+        mode: 0o666,
+      })
     },
     append(path, content, expectedBytes) {
       const result = tryWithSearchLedgerFileLock(path, () => {

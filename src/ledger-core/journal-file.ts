@@ -76,27 +76,36 @@ function recoverTornFinalWrite(path: string, context: LedgerFileContext): void {
 
 /** Replace a small sidecar file whole: write a temporary sibling, fsync it,
  * then rename over the target. A reader therefore sees the previous contents
- * or the new ones, never a partial file. */
+ * or the new ones, never a partial file. The default temporary path is fixed,
+ * so writers without a lock must each name their own. */
 export function writeLedgerFileAtomically(
   path: string,
-  contents: string,
+  contents: string | Uint8Array,
   context: LedgerFileContext,
+  options: { temporaryPath?: string; mode?: number } = {},
 ): void {
+  const bytes = typeof contents === 'string' ? Buffer.from(contents, 'utf8') : Buffer.from(contents)
   const directory = dirname(path)
   mkdirSync(directory, { recursive: true })
-  const temporaryPath = `${path}.tmp`
+  const { temporaryPath = `${path}.tmp`, mode = 0o600 } = options
   const fd = openSync(
     temporaryPath,
     constants.O_CREAT | constants.O_WRONLY | constants.O_TRUNC,
-    0o600,
+    mode,
   )
   try {
-    writeAll(fd, Buffer.from(contents, 'utf8'), context)
-    fsyncSync(fd)
-  } finally {
-    closeSync(fd)
+    try {
+      writeAll(fd, bytes, context)
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+    renameSync(temporaryPath, path)
+  } catch (error) {
+    // On a full disk a half-written copy would only take up more of it.
+    rmSync(temporaryPath, { force: true })
+    throw error
   }
-  renameSync(temporaryPath, path)
   fsyncDirectory(directory)
 }
 
