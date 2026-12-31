@@ -85,12 +85,18 @@ Two checks are stricter:
 
 - `ctx.checkpoint` keeps each version of an attempt's work, also when the attempt fails. `readAttempts` and `scoreCheckpoints` read and judge it later without running the agent again. A custom `CampaignStorage` needs `list` for this, and nothing else changes for it. [Retained work](docs/retained-work.md) (#1675)
 - `runArms` compares several arms in one campaign, and `contrastCases` and `readBothOrders` in `./meta-eval` test a judge against observed outcomes. [Contrasts](docs/contrasts.md) (#1675)
+- `agent-eval blind-pairs <manifest.json> <new-folder>` makes an offline page on which people choose between two works without being told where either came from. Run it again with their vote files and a new folder: it says how often the people agree with each other, and how often each judge agrees with them. `ballotFromRun` in `./meta-eval` writes the manifest from a `runArms` run. [Blind pairs](docs/blind-pairs.md) (#1662, #1681)
+- `analyzeAnytime` in `./reporting` and `agent-eval anytime <runDir>` show what each arm of a `runArms` run had submitted for every amount it had spent. They compare each arm with the baseline once, at the budget declared before the run. A run that is still going, failed or was killed can be read too. [Anytime](docs/anytime.md) (#1682)
 - `contrastsFromAttempts` turns recorded attempts at the same tasks into pairs with different outcomes, and `rubricComparison` compares ways of improving a rubric on such pairs, without running an agent. [Learned rubrics](docs/learned-rubrics.md) (#1685)
 
 **Fuzzing**
 
 - `fuzzAgent` takes an `objective`, so a search can look for something other than low scores, such as tasks an agent passes only sometimes. `failureThreshold` is not used with it (#1666).
 - A capsule says in `stats.stoppedEarly` when a search ended because every evaluation of a round failed. Before, it did so only after `maxConsecutiveEvalErrors` failures in a row, 5 by default. Its `reason` is `budget-exhausted` when the cost ceiling refused them all, and `eval-errors` otherwise (#1666).
+
+**Simulated worlds**
+
+- `playWorld` in `./world` lets several actors act in one simulated world. Everyone due at an instant sees the same state, and the world settles their moves together, in an order drawn from the seed. A run can be paused, continued and forked. `verifyWorldReplay` checks a recorded run against the rules, and `renderWorldReplay` makes one offline page of it. For one agent, `runWorldEpisode` stays. [Worlds](docs/world.md) (#1684)
 
 **Package**
 
