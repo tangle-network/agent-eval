@@ -42,6 +42,7 @@ import type {
   SearchUnknown,
 } from './search-ledger-types'
 import type { CampaignStorage } from './storage'
+import { surfaceContentHash } from './surface-identity'
 import type { MutableSurface, Scenario } from './types'
 
 /** The external optimizers whose searches this module records. */
@@ -386,7 +387,8 @@ interface ExternalSearchRecordInput {
  * Write GEPA's finished search into its ledger: the baseline as the seeded
  * root, the population as nodes with `correlated` edges, every callback
  * evaluation as an `external` cell, GEPA's proposer spend as one operation,
- * GEPA's choice as the selected node, and the close. GEPA's own selection is a
+ * the version the run returned as the selected node, and the close. That is
+ * GEPA's choice, unless `selected` names another one. GEPA's own selection is a
  * budget decision, so the ledger carries no claim; the final comparison runs
  * outside this search.
  *
@@ -398,12 +400,12 @@ interface ExternalSearchRecordInput {
 export async function recordGepaSearch(
   input: ExternalSearchRecordInput &
     (
-      | { population: GepaCandidatePopulationArtifact }
+      | { population: GepaCandidatePopulationArtifact; selected?: MutableSurface }
       | { population: null; selected: MutableSurface }
     ),
 ): Promise<SearchHistoryReceipt> {
   if (input.population === null) return recordExternalSearch({ ...input, optimizer: 'GEPA' })
-  const { population } = input
+  const { population, selected } = input
   const best = population.candidates.find((candidate) => candidate.index === population.bestIndex)
   if (!best) {
     throw new Error(`GEPA candidate population has no bestIndex entry ${population.bestIndex}`)
@@ -412,7 +414,8 @@ export async function recordGepaSearch(
     ...input,
     population,
     optimizer: 'GEPA',
-    selected: externalSurface(best.candidate),
+    selected: selected ?? externalSurface(best.candidate),
+    optimizerChoice: externalSurface(best.candidate),
   })
 }
 
@@ -433,8 +436,10 @@ export async function recordExternalSearch(
   input: ExternalSearchRecordInput & {
     optimizer: ExternalSearchOptimizer
     population: GepaCandidatePopulationArtifact | null
-    /** The surface the optimizer chose. */
+    /** The surface the run returned. */
     selected: MutableSurface
+    /** The surface the optimizer chose, when the run may have returned another one. */
+    optimizerChoice?: MutableSurface
   },
 ): Promise<SearchHistoryReceipt> {
   const { identity, population, optimizer } = input
@@ -511,9 +516,10 @@ export async function recordExternalSearch(
     operationId,
     source: identity.proposer.source,
   }
-  if (population) await importGepaPopulation({ recorder, population, proposer })
+  const imported = population && (await importGepaPopulation({ recorder, population, proposer }))
+  const kept = imported && new Set([root.nodeId, ...imported.nodeIds.values()])
   const trainIds = new Set(train.map((task) => task.taskId))
-  const evaluations = await importExternalEvaluations({
+  await importExternalEvaluations({
     recorder,
     observations: input.observations,
     proposer,
@@ -551,9 +557,16 @@ export async function recordExternalSearch(
   const state = await recorder.state()
   const nodes = state.nodes()
   const best = chosen.nodeId
+  const replaced =
+    input.optimizerChoice !== undefined &&
+    surfaceContentHash(input.optimizerChoice) !== surfaceContentHash(input.selected)
   const bestScored = state.cells({ nodeId: best }).some((cell) => cell.score !== null)
   // GEPA chooses by its aggregate selection score; SkillOpt by its own validation.
-  const rule = population ? 'gepa-best-aggregate' : `${policyName}-choice`
+  const rule = replaced
+    ? `${policyName}-choice-replaced`
+    : population
+      ? 'gepa-best-aggregate'
+      : `${policyName}-choice`
   const basis = population ? 'its aggregate selection score' : 'its own validation'
   for (const node of nodes) {
     if (node.nodeId === best && bestScored) {
@@ -561,9 +574,11 @@ export async function recordExternalSearch(
         nodeId: node.nodeId,
         decision: { status: 'selected' },
         rule,
-        reason: `${optimizer} chose this candidate by ${basis}`,
+        reason: replaced
+          ? `The run returned this candidate: ${optimizer}'s own choice scored lower wherever both ran`
+          : `${optimizer} chose this candidate by ${basis}`,
       })
-    } else if (population && evaluations.unrecordedParentNodeIds.includes(node.nodeId)) {
+    } else if (kept && !kept.has(node.nodeId)) {
       await recorder.decideNode({
         nodeId: node.nodeId,
         decision: { status: 'pruned' },
@@ -578,7 +593,9 @@ export async function recordExternalSearch(
         reason:
           node.nodeId === best
             ? `${optimizer} chose this candidate, but no evaluation of it was scored`
-            : `${optimizer} chose another candidate`,
+            : replaced
+              ? 'The run returned another candidate'
+              : `${optimizer} chose another candidate`,
       })
     }
   }

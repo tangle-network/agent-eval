@@ -15,9 +15,9 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 **Optimization**
 
-- Omni continues from every version its explore stages kept, and returns the best by measured scores. A failed run's zero no longer hides a later real score, and where it could decide the winner, in any GEPA recipe, the case runs once more if evaluations are left (#1679).
+- Omni continues from every version its explore stages kept, and returns the best by measured scores. A failed run's zero no longer hides a later real score, and where it could decide the winner, the case runs once more if evaluations are left. That covers every recipe with a `gepa` engine, except runs with a refiner; versions from engines that keep no candidate pool are not run again (#1679).
 - A GEPA round starts only when its evaluations can pay for all of it, and a search ends after ten rounds that measure nothing new. A `best_of_n` run without `max_n` ends after the samples its evaluations could pay for (#1679).
-- Read `provenance.warnings`, which names what makes a result worth less than it looks. `gepaSelectionEvidence` says whether the winner's lead is more than chance and how many selection cases had to be left out. If the winner is measurably worse than the baseline on the cases both ran (`behind`), the run returns the baseline (#1679).
+- Read `provenance.warnings`, which names what makes a result worth less than it looks. `gepaSelectionEvidence` says whether the winner's lead is more than chance and how many selection cases had to be left out. If the winner is measurably worse than the baseline on the cases both ran (`behind`), the run returns the baseline, and the search ledger selects it. The same call on a finished resumable run returns the same version (#1679).
 
 **Supervisor runs**
 

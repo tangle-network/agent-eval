@@ -2,7 +2,10 @@ import { isRecord } from '../llm-client/json'
 import { decidePairedPromotion } from '../paired-promotion-decision'
 import { bonferroniConfidence } from '../statistics/multiplicity'
 import { BOOTSTRAP_GATE_MIN_N } from '../statistics/paired-tests'
-import type { ExternalOptimizerEvaluationObservation } from './external-optimizer-contracts'
+import type {
+  ExternalOptimizerEvaluationObservation,
+  ExternalTextCandidate,
+} from './external-optimizer-contracts'
 import type {
   GepaCandidatePopulationArtifact,
   GepaCandidatePopulationCandidate,
@@ -26,9 +29,9 @@ export interface GepaSelectionComparison {
   against: 'baseline' | 'runner-up'
   /** Population index of the other candidate. */
   candidateIndex: number
-  /** Selection cases on which this attempt measured both candidates. */
+  /** Selection cases on which the run measured both candidates. */
   cases: number
-  /** Selection cases left out: a run failed, or was measured before this attempt resumed. */
+  /** Selection cases left out: a candidate has no score there, because its run failed. */
   excluded: number
   /** Mean selected-minus-other score over `cases`. Null when none is left. */
   delta: number | null
@@ -59,8 +62,8 @@ const CONFIDENCE = 0.95
  * {@link gepaKeepsBaseline}.
  *
  * GEPA keeps a zero for a case that failed to run, so scores come from the
- * observations. A case one candidate has no score for is excluded, and a
- * resumed run excludes those from before it resumed. With no case left the
+ * observations: for a resumed run, pass those of its earlier attempts too, oldest
+ * first. A case one candidate has no score for is excluded. With no case left the
  * verdict is `too-few-cases`. A recipe whose first engine keeps no pool has no
  * baseline scores, and then only the runner-up is compared.
  */
@@ -157,6 +160,37 @@ function measuredScores(
   return scores
 }
 
+/** What earlier attempts of a run measured on `scenarioIds`, as the bridge reads it. */
+export interface GepaEarlierEvaluations {
+  candidate: ExternalTextCandidate
+  /** The last score of each case that ran. */
+  scores: Record<string, number>
+  /** How often each case failed to run. */
+  failures: Record<string, number>
+}
+
+/** One entry per candidate. GEPA's saved state does not say which of its zeros were failures. */
+export function gepaEarlierEvaluations(
+  observations: readonly ExternalOptimizerEvaluationObservation[],
+  scenarioIds: readonly string[],
+): GepaEarlierEvaluations[] {
+  const wanted = new Set(scenarioIds)
+  const versions = new Map<string, GepaEarlierEvaluations>()
+  for (const observation of observations) {
+    if (observation.kind !== 'evaluation' || !wanted.has(observation.exampleId)) continue
+    const { response, candidate, candidateHash, exampleId } = observation
+    if (!isRecord(response) || !isRecord(response.info)) continue
+    const version = versions.get(candidateHash) ?? { candidate, scores: {}, failures: {} }
+    if (response.info.status === 'failed') {
+      version.failures[exampleId] = (version.failures[exampleId] ?? 0) + 1
+    } else if (response.info.status === 'scored' && typeof response.score === 'number') {
+      version.scores[exampleId] = response.score
+    } else continue
+    versions.set(candidateHash, version)
+  }
+  return [...versions.values()]
+}
+
 /**
  * True when GEPA's choice scored measurably lower than the baseline on the cases both ran. GEPA
  * then preferred it only for cases the baseline has no score for, so the baseline is returned.
@@ -172,7 +206,7 @@ export function gepaSelectionWarnings(evidence: GepaSelectionEvidence | undefine
   return (evidence?.comparisons ?? []).flatMap((comparison) => {
     const { against, cases, excluded } = comparison
     const left = `${excluded} of ${cases + excluded} selection cases`
-    const why = 'a run failed there, or was measured before this attempt resumed'
+    const why = 'a run failed there'
     if (comparison.delta === null) {
       return [
         `the selected candidate's lead over the ${against} is untested: ${left} have no score for both (${why})`,

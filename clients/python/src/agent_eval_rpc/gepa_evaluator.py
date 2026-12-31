@@ -38,7 +38,9 @@ class OwnerEvaluator:
 
     The owner measures a candidate on a case once and answers every repeat from
     that measurement for free. This keeps the answers it has seen, so a stage
-    out of budget can still read them.
+    out of budget can still read them. A resumed run is also told what its
+    earlier attempts measured: GEPA's saved state holds a zero for a failed run
+    and does not say that it failed.
     """
 
     def __init__(self, input_value: dict[str, Any], *, source_engine: bool) -> None:
@@ -46,7 +48,13 @@ class OwnerEvaluator:
         self._source_engine = source_engine
         self._lock = threading.Lock()
         self._answers: dict[tuple[str, str], Answer] = {}
+        self._earlier: dict[tuple[str, str], Answer] = {}
         self._failures: Counter[tuple[str, str]] = Counter()
+        for version in input_value.get("earlierEvaluations", []):
+            for case, score in version["scores"].items():
+                self._earlier[_answer_key(version["candidate"], case)] = Answer(float(score), None)
+            for case, count in version["failures"].items():
+                self._failures[_answer_key(version["candidate"], case)] = count
         # GEPA indexes the valset (the selection set) by list position.
         self._val_index = {
             example["id"]: index for index, example in enumerate(input_value["selectionSet"])
@@ -63,12 +71,22 @@ class OwnerEvaluator:
         return GepaEvaluationBudgetExhausted("GEPA evaluation limit reached")
 
     def answer(self, candidate: Any, example_id: str) -> Answer | None:
-        return self._answers.get(_answer_key(candidate, example_id))
-
-    def failed_once(self, candidate: Any, example_id: str) -> bool:
-        """Whether the only measurement of this case so far failed to run."""
         key = _answer_key(candidate, example_id)
-        return key not in self._answers and self._failures[key] == 1
+        return self._answers.get(key) or self._earlier.get(key)
+
+    def failures(self, candidate: Any, example_id: str) -> int:
+        """How often this case failed to run. 0 once it has a score."""
+        if self.answer(candidate, example_id) is not None:
+            return 0
+        return self._failures[_answer_key(candidate, example_id)]
+
+    def lost_cases(self, example_ids: list[str]) -> int:
+        """Cases of any version that failed to run and have no score."""
+        wanted = set(example_ids)
+        return sum(
+            case in wanted and (key, case) not in self._answers and (key, case) not in self._earlier
+            for key, case in list(self._failures)
+        )
 
     def __call__(
         self,
@@ -122,7 +140,8 @@ class OwnerEvaluator:
                 return replayed, {}
         if stage is None:
             return self._ask(candidate, example, charge)
-        free = self.answer(candidate, example["id"]) is not None
+        # The owner charges again for a case that only an earlier attempt measured.
+        free = _answer_key(candidate, example["id"]) in self._answers
         with stage.evaluation(charge, free=free):
             return self._ask(candidate, example, charge)
 

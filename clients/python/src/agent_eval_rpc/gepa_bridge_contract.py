@@ -125,8 +125,29 @@ def _validate_input(value: dict[str, Any]) -> None:
         [*value["trainSet"], *value["selectionSet"]],
         value["maxEvidenceChars"],
     )
+    _validate_earlier_evaluations(value.get("earlierEvaluations", []))
     if "testSet" in value or "test_set" in value:
         raise ValueError("GEPA bridge does not accept final test cases")
+
+
+def _validate_earlier_evaluations(value: Any) -> None:
+    """What earlier attempts of a resumed run measured, one entry per version."""
+    if not isinstance(value, list) or not all(
+        isinstance(version, dict)
+        and _is_candidate(version.get("candidate"))
+        and all(
+            isinstance(version.get(field), dict)
+            and all(
+                isinstance(number, (float, int)) and math.isfinite(number)
+                for number in version[field].values()
+            )
+            for field in ("scores", "failures")
+        )
+        for version in value
+    ):
+        raise ValueError(
+            "GEPA bridge input earlierEvaluations must list a candidate, its scores and failures"
+        )
 
 
 def _validate_selected_candidate(

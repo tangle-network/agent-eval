@@ -6,8 +6,8 @@ import {
   gepaSelectionWarnings,
 } from '../../src/campaign/gepa-selection-evidence'
 
-// A resumed run and a first engine without a pool need a second process or an agent program to
-// reach through GEPA, so these cases give the judgment its inputs directly.
+// A run saved by an older version and a first engine without a pool need that version or an agent
+// program to reach through GEPA, so these cases give the judgment its inputs directly.
 
 const scenarioIds = Array.from({ length: 24 }, (_, index) => `case-${index}`)
 const leading = (hash: string, index: number) =>
@@ -69,8 +69,8 @@ function run(args: {
 }
 
 describe('gepaSelectionEvidence', () => {
-  it('says so when a resumed run has no case left to compare with the baseline', () => {
-    // The restored baseline is answered from the saved state, so this attempt observed none of it.
+  it('says so when a run has no case left to compare with the baseline', () => {
+    // A run saved before its attempts were listed: the restored baseline was never observed.
     const { comparisons, warnings } = run({
       seen: (hash) => (hash === 'baseline' ? 'nothing' : 'scored'),
     })

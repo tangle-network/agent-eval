@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +11,7 @@ import {
   type OpenAICompatibleOptimizerModel,
   readGepaCandidatePopulationArtifact,
   type Scenario,
+  type SearchRunIdentity,
 } from '../../src/campaign'
 import { localOptimizerModel, startModelServer } from './official-optimizer-test-support'
 
@@ -21,6 +23,16 @@ import { localOptimizerModel, startModelServer } from './official-optimizer-test
 
 const officialPython = process.env.AGENT_EVAL_TEST_PYTHON?.trim()
 const officialIt = officialPython ? it : it.skip
+
+const identity: SearchRunIdentity = {
+  agent: { uri: 'fixture:agent', revision: 'a'.repeat(40) },
+  proposer: {
+    kind: 'deterministic',
+    source: { uri: 'fixture:optimizer', revision: 'b'.repeat(40) },
+  },
+  search: { uri: 'fixture:search', revision: 'c'.repeat(40) },
+  model: { provider: 'fixture', alias: 'local-model', unknown: 'the fixture declares an alias' },
+}
 
 interface Answer {
   candidate: string
@@ -61,6 +73,8 @@ async function tune(args: {
   runnerArgs?: string[]
   /** True for an evaluation that fails to run instead of returning an answer. */
   fails?: (candidate: string, scenarioId: string) => boolean
+  /** Make the same call twice, the second time on the saved run. Returns the second result. */
+  twice?: boolean
 }) {
   const runDir = await mkdtemp(join(tmpdir(), 'agent-eval-gepa-faults-'))
   const model = await startModelServer(args.reply ?? ((call) => `\`\`\`\nversion ${call}\n\`\`\``))
@@ -77,8 +91,9 @@ async function tune(args: {
     },
   }
   const optimizer = localOptimizerModel(model.baseUrl, { maxRequests: 60 })
-  try {
-    const comparison = await compareOptimizationMethods<Scenario, Answer>({
+  const ledger = join(runDir, 'search-ledger.jsonl')
+  const compare = () =>
+    compareOptimizationMethods<Scenario, Answer>({
       methods: [
         gepaOptimizationMethod<Scenario, Answer>({
           objective: 'Raise the scripted score.',
@@ -91,6 +106,13 @@ async function tune(args: {
             command: officialPython!,
             args: args.runnerArgs ?? ['-m', 'agent_eval_rpc.gepa_bridge'],
           },
+          ...(args.twice
+            ? {
+                resume: 'if-compatible' as const,
+                trustResumeState: true,
+                searchLedger: { identity, path: ledger },
+              }
+            : {}),
         }),
       ],
       baselineSurface: 'version 0',
@@ -109,23 +131,53 @@ async function tune(args: {
       seed: 7,
       resamples: 40,
       expectUsage: 'off',
+      ...(args.twice ? { dispatchRef: 'test:gepa-official-faults' } : {}),
       optimizationRunOptions: {
         expectUsage: 'off',
         ...(args.fails ? { abortOnCellError: false } : {}),
       },
     }).then(
-      (result) => ({ best: result.best }),
+      (result) => ({
+        best: result.best,
+        selectedNodeId: result.searchHistory.producers[0]?.receipt?.selectedNodeId,
+      }),
       (error: unknown) => ({ failure: describeError(error) }),
     )
+  try {
+    const first = await compare()
+    const searched = searchCases(measured)
+    const comparison = args.twice ? await compare() : first
     const provenance = 'best' in comparison ? comparison.best.provenance! : undefined
     const population = provenance?.gepaCandidatePopulation
       ? readGepaCandidatePopulationArtifact({ summary: provenance.gepaCandidatePopulation })
       : undefined
-    return { ...comparison, provenance, population, measured, prompts: model.requests }
+    return {
+      ...comparison,
+      first,
+      /** Search evaluations the second call ran again. */
+      repeated: searchCases(measured) - searched,
+      baselineNodeId: args.twice ? baselineNode(readFileSync(ledger, 'utf8')) : undefined,
+      provenance,
+      population,
+      measured,
+      prompts: model.requests,
+    }
   } finally {
     await model.close()
     await rm(runDir, { recursive: true, force: true })
   }
+}
+
+const searchCases = (measured: readonly Answer[]): number =>
+  measured.filter(({ scenarioId }) => !scenarioId.startsWith('test-')).length
+
+function baselineNode(ledger: string): string | undefined {
+  const events = ledger
+    .trim()
+    .split('\n')
+    .map((line) => (JSON.parse(line) as { event: Record<string, unknown> }).event)
+  return events.find(({ kind, label }) => kind === 'edge-recorded' && label === 'baseline')
+    ?.childNodeId as string | undefined
 }
 
 function describeError(error: unknown): string {
@@ -255,9 +307,10 @@ officialIt(
 )
 
 officialIt(
-  'returns the baseline when the winner scored lower wherever both ran',
+  'returns the baseline when the winner scored lower wherever both ran, and again when resumed',
   async () => {
     const run = await tune({
+      twice: true,
       // The baseline's selection scores and one whole round.
       recipe: { kind: 'engine', run: gepaRun(54) },
       selectionCases: 24,
@@ -276,7 +329,17 @@ officialIt(
       cases: 20,
       verdict: 'behind',
     })
+    expect('best' in run.first && run.first.best.winnerSurface).toBe('version 0')
+    // The resumed run measures nothing, so only the first call's log says that cases failed.
+    expect(run.provenance!.resumed).toBe(true)
+    expect(run.repeated).toBe(0)
     expect('best' in run && run.best.winnerSurface).toBe('version 0')
+    // The search ledger names the version the run returned, not the one GEPA chose.
+    expect(run.baselineNodeId).toBeDefined()
+    expect('best' in run.first && run.first.selectedNodeId, 'the version the ledger selects').toBe(
+      run.baselineNodeId,
+    )
+    expect('best' in run && run.selectedNodeId).toBe(run.baselineNodeId)
     expect(run.population!.candidates[run.population!.bestIndex]!.candidate).toBe('version 1')
   },
   300_000,

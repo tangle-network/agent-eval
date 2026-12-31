@@ -7,6 +7,7 @@ import {
   assertPriorExternalOptimizerUsage,
 } from './external-optimizer-accounting'
 import {
+  joinExternalOptimizerRun,
   openExternalOptimizerExecutionLog,
   openExternalOptimizerObservationLog,
   readExternalOptimizerObservationArtifact,
@@ -55,6 +56,8 @@ import type { GepaOptimizationMethodConfig, GepaRunnerCommand } from './gepa-opt
 import { assertGepaBridgeOutput, type GepaBridgeOutput } from './gepa-optimization-result'
 import { recordGepaSearch } from './gepa-search-import'
 import {
+  type GepaSelectionEvidence,
+  gepaEarlierEvaluations,
   gepaKeepsBaseline,
   gepaSelectionEvidence,
   gepaSelectionWarnings,
@@ -73,7 +76,7 @@ import type { OpenAICompatibleOptimizerModel } from './optimizer-model'
 import type { SearchHistoryReceipt } from './search-history-receipt'
 import type { SearchAttemptAccounting } from './search-ledger'
 import { fsCampaignStorage } from './storage'
-import type { Scenario } from './types'
+import type { MutableSurface, Scenario } from './types'
 
 function anthropicShimEnvironment(
   proxy: Pick<ExternalOptimizerModelProxy, 'baseUrl' | 'apiKey'>,
@@ -331,10 +334,11 @@ export async function prepareGepaRun<TScenario extends Scenario, TArtifact>(
     maxEvidenceChars,
   })
   const compatibleRunId = externalOptimizerCompatibleRunKey(runMaterial)
+  const resumable = resume !== 'never' && gepaRecipeSupportsResume(config.recipe)
   const runId = externalOptimizerRunKey({
     material: runMaterial,
     attemptId,
-    resumeEnabled: resume !== 'never' && gepaRecipeSupportsResume(config.recipe),
+    resumeEnabled: resumable,
   })
   const runBudget = openExternalOptimizerRunBudget({
     storage,
@@ -343,9 +347,19 @@ export async function prepareGepaRun<TScenario extends Scenario, TArtifact>(
     attemptId,
     maxEvaluations: evaluationLimit,
   })
+  const observationPath = (attempt: string) => `${runDir}/observations-${attempt}.jsonl`
+  const earlierObservations = resumable
+    ? joinExternalOptimizerRun({
+        storage,
+        runDir,
+        runKey: runId,
+        attemptId,
+        logPath: observationPath,
+      })
+    : []
   const observationLog = openExternalOptimizerObservationLog({
     storage,
-    path: `${runDir}/observations-${attemptId}.jsonl`,
+    path: observationPath(attemptId),
   })
   const executionLog = config.optimizer
     ? openExternalOptimizerExecutionLog({
@@ -386,6 +400,7 @@ export async function prepareGepaRun<TScenario extends Scenario, TArtifact>(
     compatibleRunId,
     runId,
     runBudget,
+    earlierObservations,
     observationLog,
     executionLog,
     callback,
@@ -418,9 +433,11 @@ export async function runBridge<TScenario extends Scenario, TArtifact>(
     trainSet,
     selectionSet,
     maxPopulationCandidates,
+    populationScenarioIds,
     compatibleRunId,
     runId,
     runBudget,
+    earlierObservations,
     evaluationLimit,
     executionLog,
     callback,
@@ -428,6 +445,7 @@ export async function runBridge<TScenario extends Scenario, TArtifact>(
     config,
     input,
   } = ctx
+  const earlierEvaluations = gepaEarlierEvaluations(earlierObservations, populationScenarioIds)
   const runnerEnv = bridgeRunner?.env ?? {}
   let modelProxy: ExternalOptimizerModelProxy | undefined
   // Injected at spawn time only, after the run keys are computed, so the
@@ -499,6 +517,7 @@ export async function runBridge<TScenario extends Scenario, TArtifact>(
           resume,
           trustedResumeState: config.trustResumeState === true,
           remainingEvaluations: Math.max(0, evaluationLimit - runBudget.acceptedEvaluations()),
+          ...(earlierEvaluations.length > 0 ? { earlierEvaluations } : {}),
           evaluationId: config.evaluationId,
           seed: input.seed,
           callbackUrl: callback.url,
@@ -619,11 +638,39 @@ export function verifyBridgeResult<TScenario extends Scenario, TArtifact>(
   return population
 }
 
+/**
+ * What the run returns: GEPA's choice, or the baseline when that choice is measurably worse. A
+ * resumed run judges by all its attempts, so asking a finished run again gives the same answer.
+ */
+export function gepaSelection<TScenario extends Scenario, TArtifact>(
+  ctx: GepaRun<TScenario, TArtifact>,
+  result: GepaBridgeOutput,
+  population: ReturnType<typeof verifyBridgeResult>,
+): { evidence: GepaSelectionEvidence | undefined; winner: MutableSurface } {
+  const { seedCandidate, earlierObservations, observationLog, storage } = ctx
+  const evidence = population
+    ? gepaSelectionEvidence(
+        population,
+        contentHash({ kind: 'external-text-candidate', candidate: seedCandidate }),
+        [
+          ...earlierObservations,
+          ...readExternalOptimizerObservationArtifact({
+            summary: observationLog.summary(),
+            storage,
+          }).observations,
+        ],
+      )
+    : undefined
+  const winner = gepaKeepsBaseline(evidence) ? seedCandidate : result.bestCandidate
+  return { evidence, winner: decodeExternalTextCandidate(winner) }
+}
+
 /** Every recipe records its search in the search ledger when one is configured. */
 export async function recordGepaSearchHistory<TScenario extends Scenario, TArtifact>(
   ctx: GepaRun<TScenario, TArtifact>,
   result: GepaBridgeOutput,
   population: ReturnType<typeof readGepaCandidatePopulationArtifact> | null,
+  winner: MutableSurface,
 ): Promise<SearchHistoryReceipt | undefined> {
   const { storage, runDir, evaluationLimit, runId, observationLog, name, config, input } = ctx
   // Every recipe records its search. A recipe whose engines keep no
@@ -642,8 +689,8 @@ export async function recordGepaSearchHistory<TScenario extends Scenario, TArtif
         evaluationLimit,
         repsPerEvaluation: input.runOptions.reps ?? 1,
         ...(population
-          ? { population }
-          : { population: null, selected: decodeExternalTextCandidate(result.bestCandidate) }),
+          ? { population, selected: winner }
+          : { population: null, selected: winner }),
         observations: readExternalOptimizerObservationArtifact({
           summary: observationLog.summary(),
           storage,
@@ -780,7 +827,7 @@ export function buildGepaOutcome<TScenario extends Scenario, TArtifact>(
   ctx: GepaRun<TScenario, TArtifact>,
   result: GepaBridgeOutput,
   outputDir: string,
-  population: ReturnType<typeof verifyBridgeResult>,
+  selection: ReturnType<typeof gepaSelection>,
   modelProxy: ExternalOptimizerModelProxy | undefined,
   searchHistory: SearchHistoryReceipt | undefined,
   costs: ReturnType<typeof gepaCosts<TScenario, TArtifact>>,
@@ -793,14 +840,7 @@ export function buildGepaOutcome<TScenario extends Scenario, TArtifact>(
     callback.evaluations(),
     callback.reusedEvaluations(),
   )
-  const selectionEvidence = population
-    ? gepaSelectionEvidence(
-        population,
-        contentHash({ kind: 'external-text-candidate', candidate: ctx.seedCandidate }),
-        readExternalOptimizerObservationArtifact({ summary: observations, storage: ctx.storage })
-          .observations,
-      )
-    : undefined
+  const { evidence: selectionEvidence, winner } = selection
   const attempts = modelProxy?.requestAttempts() ?? 0
   const proposals = modelProxy?.successfulCompletions() ?? 0
   const warnings = [
@@ -820,9 +860,7 @@ export function buildGepaOutcome<TScenario extends Scenario, TArtifact>(
   ]
   const { evaluationCost, tokenUsage, runtime, meteredCost, externalTotalCostUsd } = costs
   return {
-    winnerSurface: decodeExternalTextCandidate(
-      gepaKeepsBaseline(selectionEvidence) ? ctx.seedCandidate : result.bestCandidate,
-    ),
+    winnerSurface: winner,
     ...(searchHistory ? { searchHistory } : {}),
     cost: modelProxy
       ? meteredCost!

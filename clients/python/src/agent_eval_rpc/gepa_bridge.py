@@ -52,6 +52,7 @@ from agent_eval_rpc.gepa_model_proxy import (
 from agent_eval_rpc.gepa_model_proxy import _ProxyUsage as _ProxyUsage
 from agent_eval_rpc.gepa_population import (
     candidate_pool,
+    comparable_score,
     merge_pools,
     retry_failed_cases,
     seed_stage_with_pool,
@@ -190,7 +191,7 @@ def _main() -> None:
             or not math.isfinite(best_score)
         ):
             raise RuntimeError("GEPA produced an invalid best score")
-        population = run_recipe.population(run_recipe.stage_results, candidate)
+        population = run_recipe.population(run_recipe.stage_results, candidate, best_score)
         if population is not None and population.rescored:
             # GEPA chose with a failure penalty that a later real score replaced.
             candidate = population.best_candidate
@@ -264,8 +265,8 @@ def _main() -> None:
     if run_recipe.undecided:
         warnings.append(
             f"{run_recipe.undecided} other version(s) may be better than the selected one: "
-            "a selection case failed to run for each, counts as zero, and no evaluation was "
-            "left to run it again"
+            "a selection case failed to run for each and counts as zero, because it failed twice "
+            "or no evaluation was left to run it again"
         )
     if warnings:
         output["warnings"] = warnings
@@ -336,17 +337,32 @@ class _RecipeRun:
         }[recipe["kind"]]
         return run(recipe)
 
-    def population(self, results: list[Any], selected: Any) -> Any | None:
-        """Every version the stages kept, each with its real scores."""
+    def population(self, results: list[Any], selected: Any, score: float) -> Any | None:
+        """Every version the stages kept, each with its real scores.
+
+        `selected` is the version GEPA returned, and `score` what it chose it by.
+        """
         # A refiner scores a rewrite of the candidate, so its pool's scores are
         # not the candidate's own.
         refined = any(
             run["engineConfig"].get("refiner") is not None
             for run in _recipe_engine_runs(self.input_value["recipe"])
         )
-        if not refined:
+        if refined:
+            lost = self.evaluator.lost_cases(self.selection_ids)
+            if lost:
+                self.warnings.append(
+                    f"{lost} selection case(s) failed to run and count as zero. They are not run "
+                    "again when a refiner is configured, so a better version may have lost"
+                )
+        else:
+            score = comparable_score(
+                selected, score, selection_ids=self.selection_ids, evaluator=self.evaluator
+            )
             self.undecided = retry_failed_cases(
                 results,
+                selected,
+                selected_score=score,
                 cases=self.selection_set or self.train_set,
                 evaluator=self.evaluator,
                 ask=self._ask_again,
@@ -354,6 +370,7 @@ class _RecipeRun:
         return merge_pools(
             results,
             selected,
+            selected_score=score,
             selection_ids=self.selection_ids,
             evaluator=None if refined else self.evaluator,
         )
@@ -470,11 +487,9 @@ class _RecipeRun:
         explore = self._parallel(recipe, "optimize_best_of", recipe["explore"], "explore")
         explore_results = self.stage_results
         continue_with = recipe["continueWith"]
-        self._carry_population(recipe, explore_results, explore.best_candidate)
+        start = self._carry_population(recipe, explore_results, explore)
         config = self._stage_config(continue_with, "stage 'continue'", "continue")
-        continuation = self.api.optimize_anything(
-            explore.best_candidate, **self.task, config=config
-        )
+        continuation = self.api.optimize_anything(start, **self.task, config=config)
         self._collect(config)
         self.cost_results = self.stage_results = [*explore_results, continuation]
         return continuation
@@ -496,9 +511,9 @@ class _RecipeRun:
         return result
 
     def _carry_population(
-        self, recipe: dict[str, Any], explore_results: list[Any], best_candidate: Any
-    ) -> None:
-        """Start the continue stage from every explored version, not only the best one."""
+        self, recipe: dict[str, Any], explore_results: list[Any], best: Any
+    ) -> Any:
+        """Start the continue stage from every explored version, and return the best one."""
         continue_with = recipe["continueWith"]
         runs = [*recipe["explore"], continue_with]
         # A refiner scores a rewrite of the candidate, so its pool's scores are
@@ -506,8 +521,8 @@ class _RecipeRun:
         if continue_with["engine"] != "gepa" or any(
             run["engineConfig"].get("refiner") is not None for run in runs
         ):
-            return
-        pool = self.population(explore_results, best_candidate)
+            return best.best_candidate
+        pool = self.population(explore_results, best.best_candidate, best.best_score)
         if pool is None:
             if any(map(candidate_pool, explore_results)):
                 self.warnings.append(
@@ -515,7 +530,7 @@ class _RecipeRun:
                     "engine that keeps no candidate pool, so the other explored versions "
                     "were not carried over"
                 )
-            return
+            return best.best_candidate
         engine_settings = continue_with["engineConfig"].get("engine") or {}
         seed_stage_with_pool(
             pool,
@@ -524,6 +539,7 @@ class _RecipeRun:
             frontier_type=engine_settings.get("frontier_type", "hybrid"),
             state_dir=self.output_dir / "continue" / "state",
         )
+        return pool.best_candidate
 
     def _composition(self, name: str, recipe: dict[str, Any]) -> Any:
         function = self.api.composition(name)

@@ -11,6 +11,7 @@ import {
 import {
   buildGepaOutcome,
   gepaCosts,
+  gepaSelection,
   persistGepaSelection,
   prepareGepaRun,
   recordGepaSearchHistory,
@@ -197,9 +198,11 @@ export function gepaOptimizationMethod<TScenario extends Scenario, TArtifact>(
       const { result, outputDir, modelProxy } = await runBridge(ctx)
       persistGepaSelection(ctx, result, outputDir)
       const population = verifyBridgeResult(ctx, result)
-      const searchHistory = await recordGepaSearchHistory(ctx, result, population)
+      const selection = gepaSelection(ctx, result, population)
+      const { winner } = selection
+      const searchHistory = await recordGepaSearchHistory(ctx, result, population, winner)
       const costs = gepaCosts(ctx, result, modelProxy)
-      return buildGepaOutcome(ctx, result, outputDir, population, modelProxy, searchHistory, costs)
+      return buildGepaOutcome(ctx, result, outputDir, selection, modelProxy, searchHistory, costs)
     },
   }
 }

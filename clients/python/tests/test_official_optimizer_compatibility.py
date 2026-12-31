@@ -978,30 +978,16 @@ def test_omni_returns_the_best_version_by_real_scores_after_a_failed_stage(
     assert (output["bestCandidate"], output["bestScore"]) == ("BASELINE", 0.9)
 
 
-@pytest.mark.parametrize(
-    ("limit", "best", "score"),
-    [(11, "BASELINE", 0.9), (10, "WORSE", 0.7)],
-    ids=["one-left", "none-left"],
-)
-def test_a_lost_run_does_not_make_the_better_version_lose(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, limit: int, best: str, score: float
-) -> None:
-    lost = False
-
-    def measure(candidate: str, case: str) -> float | None:
-        nonlocal lost
-        if case == "train":
-            return 0.5 if candidate == "WORSE" else 0.3
-        if candidate == "WORSE":
-            return 0.7
-        if case == "selection-0" and not lost:
-            lost = True
-            return None
-        return 0.9
-
+def _run_on_four_selection_cases(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    measure: Any,
+    limit: int,
+    engine_config: dict[str, Any] | None = None,
+    **settings: Any,
+) -> dict[str, Any]:
     with _local_chat_server("```\nWORSE\n```") as (base_url, _requests):
-        # Four baseline cases and one whole round of six; the rest is what may be left over.
-        output = _run_source_bridge(
+        return _run_source_bridge(
             monkeypatch,
             tmp_path,
             {
@@ -1014,6 +1000,7 @@ def test_a_lost_run_does_not_make_the_better_version_lose(
                             "reflection_minibatch_size": 1,
                             "skip_perfect_score": False,
                         },
+                        **(engine_config or {}),
                     },
                     "maxEvaluations": limit,
                 },
@@ -1032,13 +1019,152 @@ def test_a_lost_run_does_not_make_the_better_version_lose(
                     "requestTimeoutMs": 5_000,
                 },
             },
+            **settings,
         )
 
+
+@pytest.mark.parametrize(
+    ("limit", "fails", "used", "best", "score"),
+    [(11, 1, 11, "BASELINE", 0.9), (10, 1, 10, "WORSE", 0.7), (12, 9, 11, "WORSE", 0.7)],
+    ids=["one-left", "none-left", "fails-twice"],
+)
+def test_a_lost_run_does_not_make_the_better_version_lose(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    limit: int,
+    fails: int,
+    used: int,
+    best: str,
+    score: float,
+) -> None:
+    lost = 0
+    measured: list[tuple[str, str]] = []
+
+    def measure(candidate: str, case: str) -> float | None:
+        nonlocal lost
+        measured.append((candidate, case))
+        if case == "train":
+            return 0.5 if candidate == "WORSE" else 0.3
+        if candidate == "WORSE":
+            return 0.7
+        if case == "selection-0" and lost < fails:
+            lost += 1
+            return None
+        return 0.9
+
+    def run(attempt: str, **settings: Any) -> dict[str, Any]:
+        return _run_on_four_selection_cases(
+            monkeypatch,
+            tmp_path,
+            measure,
+            limit,
+            attemptId=attempt,
+            runId="c" * 64,
+            resume="if-compatible",
+            trustedResumeState=True,
+            **settings,
+        )
+
+    # Four baseline cases and one whole round of six; the rest is what may be left over.
+    output = run("first")
     assert output["bestCandidate"] == best
     assert output["bestScore"] == pytest.approx(score)
-    assert output["totalEvaluations"] == output["upstreamReportedEvaluations"] == limit
+    assert output["totalEvaluations"] == output["upstreamReportedEvaluations"] == used
     undecided = [text for text in output.get("warnings", []) if "may be better" in text]
     assert len(undecided) == (0 if best == "BASELINE" else 1)
+
+    # Asked again, the finished run measures nothing and gives the same answer. GEPA's saved
+    # state still holds the failed run's zero; only the owner knows what replaced it.
+    asked = len(measured)
+    baseline = {f"selection-{index}": 0.9 for index in range(best != "BASELINE", 4)}
+    again = run(
+        "again",
+        remainingEvaluations=0,
+        earlierEvaluations=[
+            {"candidate": "BASELINE", "scores": baseline, "failures": {"selection-0": lost}},
+            {
+                "candidate": "WORSE",
+                "scores": {f"selection-{index}": 0.7 for index in range(4)},
+                "failures": {},
+            },
+        ],
+    )
+    assert len(measured) == asked
+    assert again["resumed"] is True
+    assert (again["bestCandidate"], again["bestScore"]) == (best, pytest.approx(score))
+    assert [text for text in again.get("warnings", []) if "may be better" in text] == undecided
+
+
+def test_a_refiner_run_says_that_it_does_not_run_a_lost_case_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A refiner doubles a round to twelve evaluations, so the four left over start none.
+    output = _run_on_four_selection_cases(
+        monkeypatch,
+        tmp_path,
+        lambda _candidate, case: None if case == "selection-0" else 0.9,
+        8,
+        {"refiner": {"max_refinements": 1}},
+    )
+    assert output["totalEvaluations"] == 4
+    [warning] = [text for text in output["warnings"] if "refiner" in text]
+    assert "1 selection case(s) failed to run" in warning
+
+
+def test_a_rerun_beats_a_version_from_an_engine_without_a_pool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from gepa.oa.engines import best_of_n
+
+    class Model:
+        total_cost = 0.0
+
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def __call__(self, _prompt: str) -> str:
+            return "```\nSAMPLE\n```"
+
+    monkeypatch.setattr(best_of_n, "LM", Model)
+    lost = False
+
+    def measure(candidate: str, case: str) -> float | None:
+        nonlocal lost
+        if candidate == "SAMPLE":
+            return 0.85
+        if case == "selection" and not lost:
+            lost = True
+            return None
+        return 0.9
+
+    output = _run_source_bridge(
+        monkeypatch,
+        tmp_path,
+        {
+            "kind": "best-of",
+            "maxWorkers": 1,
+            "runs": [
+                {
+                    # Two evaluations are left: too few for a round, enough for the lost case.
+                    "engine": "gepa",
+                    "engineConfig": {
+                        "engine": {"capture_stdio": False, "max_workers": 1, "parallel": False},
+                        "reflection": {"reflection_minibatch_size": 1},
+                    },
+                    "maxEvaluations": 3,
+                },
+                {
+                    "engine": "best_of_n",
+                    "engineConfig": {"model": "local-model", "temperature": 0},
+                    "maxEvaluations": 1,
+                },
+            ],
+        },
+        measure,
+    )
+
+    assert (output["bestCandidate"], output["bestScore"]) == ("BASELINE", 0.9)
+    assert output["totalEvaluations"] == 3
 
 
 @pytest.mark.parametrize("reply", ["```\nSAME\n```", ""], ids=["repeated", "no-candidate"])
