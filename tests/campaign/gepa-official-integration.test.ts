@@ -272,6 +272,8 @@ officialIt(
     // Seed on selection, then one parent minibatch per iteration plus the
     // proposal's: the run stops at the first refusal, not at 40 evaluations.
     expect(result.best.provenance!.evaluationCount).toBeLessThanOrEqual(4)
+    // The published package counts free repeats too; nothing else may differ.
+    expect(result.best.provenance!.evaluationCountGap?.explained ?? true).toBe(true)
     expect(result.best.optimizationCost.accountingComplete).toBe(true)
     expect(selections).toHaveLength(1)
     expect(selections[0].bestCandidate).toBe('{"k":1}')

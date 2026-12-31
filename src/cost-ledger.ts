@@ -78,6 +78,8 @@ export class CostLedger {
   private readonly activeCallIds = new Set<string>()
   private readonly lateCallIds = new Set<string>()
   private readonly idleWaiters = new Set<() => void>()
+  /** Why each call this process ran is still pending, in the order they failed. */
+  private readonly unresolvedReasons = new Map<string, string>()
   private completedTasks = 0
   private revision = 'memory'
   private costLimitPersisted = false
@@ -159,7 +161,7 @@ export class CostLedger {
           callId,
           error: new CostCallConflictError(
             existing.status === 'pending'
-              ? `CostLedger: callId '${callId}' is unresolved and must be reconciled before retry`
+              ? `CostLedger: callId '${callId}' is unresolved and must be reconciled before retry${this.unresolvedReason(callId)}`
               : `CostLedger: callId '${callId}' already exists`,
             { callId },
           ),
@@ -181,7 +183,7 @@ export class CostLedger {
               succeeded: false,
               callId,
               error: new CostAccountingIncompleteError(
-                `CostLedger: ${admission.unresolvedCalls} unresolved call(s) must be reconciled before new paid work`,
+                `CostLedger: ${admission.unresolvedCalls} unresolved call(s) must be reconciled before new paid work${this.unresolvedReason()}`,
               ),
             }
           }
@@ -242,9 +244,13 @@ export class CostLedger {
     }
 
     try {
-      return await this.execute(input, pending)
+      const result = await this.execute(input, pending)
+      if (!result.succeeded) this.noteUnresolved(pending.callId, result.error)
+      return result
     } catch (error) {
-      return { succeeded: false, callId: pending.callId, error: toError(error) }
+      const typed = toError(error)
+      this.noteUnresolved(pending.callId, typed)
+      return { succeeded: false, callId: pending.callId, error: typed }
     } finally {
       if (!this.lateCallIds.has(pending.callId)) this.releaseActiveCall(pending.callId)
     }
@@ -399,6 +405,21 @@ export class CostLedger {
     }
   }
 
+  private noteUnresolved(callId: string, error: Error): void {
+    if (this.records.get(callId)?.status !== 'pending' || this.lateCallIds.has(callId)) return
+    this.unresolvedReasons.set(callId, error.message)
+  }
+
+  /** The first failure that left a call pending, so a refusal it causes names its cause. */
+  private unresolvedReason(callId?: string): string {
+    for (const [id, reason] of this.unresolvedReasons) {
+      if (callId !== undefined && id !== callId) continue
+      if (this.records.get(id)?.status === 'pending')
+        return `; call '${id}' failed first: ${reason}`
+    }
+    return ''
+  }
+
   private captureLateOutcome<T>(
     input: RunPaidCallInput<T>,
     pending: PendingCostCall,
@@ -494,8 +515,13 @@ export class CostLedger {
         receipt,
       )
     } catch (error) {
-      const typed = error instanceof Error ? error : toError(error)
-      return paidFailure(pending.callId, typed)
+      const typed = toError(error)
+      return paidFailure(
+        pending.callId,
+        typed instanceof CostLedgerPersistenceError || typed instanceof CostCallConflictError
+          ? typed
+          : new CostReceiptCaptureError(pending.callId, cause, receiptError),
+      )
     }
   }
 

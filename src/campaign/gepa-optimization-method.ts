@@ -9,14 +9,20 @@ import {
   snapshotGepaOptimizationConfig,
 } from './gepa-optimization-config'
 import {
+  assertGepaSearchHistory,
   buildGepaOutcome,
   gepaCosts,
+  gepaGenerationAccounting,
+  gepaObservations,
+  gepaSelection,
   persistGepaSelection,
   prepareGepaRun,
   recordGepaSearchHistory,
   runBridge,
+  startGepaAttempt,
   verifyBridgeResult,
 } from './gepa-optimization-run'
+import type { GepaFinishedRun } from './gepa-run-attempts'
 import type { OptimizationMethod } from './optimization-method'
 import type { OpenAICompatibleOptimizerModel } from './optimizer-model'
 import type { ContrastiveEvidencePolicy } from './score-utils'
@@ -107,7 +113,10 @@ export interface GepaOptimizationMethodConfig<TScenario extends Scenario, TArtif
   recipe: GepaOptimizationRecipe
   /** Plain-language goal shown to the external optimizer. */
   objective: string
-  /** Stable identity for the dispatch, judges, model settings, and scoring logic. */
+  /**
+   * Stable identity for the dispatch, judges, model settings, and scoring logic. A resumed run
+   * notices a changed judge only when this changes.
+   */
   evaluationId: string
   /** Optional bounded context about the surface and task. */
   background?: string
@@ -144,7 +153,12 @@ export interface GepaOptimizationMethodConfig<TScenario extends Scenario, TArtif
    * still return scores and omit artifact and judge notes.
    */
   contrastiveEvidence?: ContrastiveEvidencePolicy
-  /** Default: `never`. Compatible runs resume only when explicitly enabled. */
+  /**
+   * Default: `never`. Compatible runs resume only when explicitly enabled. A finished run returns
+   * its result again and measures nothing. One that an outage of the model ended goes on. A run
+   * saved by another version of this package is not compatible: `if-compatible` then pays for a
+   * new run, and `required` fails.
+   */
   resume?: ExternalOptimizerResumeMode
   /**
    * Required for resumable direct GEPA runs because upstream state uses Python
@@ -193,13 +207,30 @@ export function gepaOptimizationMethod<TScenario extends Scenario, TArtifact>(
   return {
     name,
     async optimize(input) {
-      const ctx = await prepareGepaRun(config, input, name)
+      const run = await prepareGepaRun(config, input, name)
+      await assertGepaSearchHistory(run)
+      const finished = run.attempts?.finished()
+      if (finished) {
+        // The run is over: return its result, and measure nothing more.
+        const { outcome } = finished
+        const provenance = { ...outcome.provenance!, resumed: true }
+        const again = { ...outcome, provenance, durationMs: Date.now() - run.started }
+        const observations = run.attempts!.observations(finished.attemptIds)
+        return recordGepaSearchHistory(run, { ...finished, outcome: again }, observations)
+      }
+      const ctx = await startGepaAttempt(run)
       const { result, outputDir, modelProxy } = await runBridge(ctx)
       persistGepaSelection(ctx, result, outputDir)
       const population = verifyBridgeResult(ctx, result)
-      const searchHistory = await recordGepaSearchHistory(ctx, result, population)
+      const selection = gepaSelection(ctx, result, population)
       const costs = gepaCosts(ctx, result, modelProxy)
-      return buildGepaOutcome(ctx, result, outputDir, modelProxy, searchHistory, costs)
+      const found: GepaFinishedRun = {
+        outcome: buildGepaOutcome(ctx, result, outputDir, selection, modelProxy, costs),
+        generationAccounting: gepaGenerationAccounting(ctx, result),
+      }
+      if (found.outcome.provenance?.unfinished) return found.outcome
+      ctx.finish(found)
+      return recordGepaSearchHistory(ctx, found, gepaObservations(ctx))
     },
   }
 }

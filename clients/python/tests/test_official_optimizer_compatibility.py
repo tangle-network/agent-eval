@@ -550,6 +550,34 @@ def test_official_gepa_engine_stops_at_the_first_proxy_refusal(tmp_path: Path) -
     usage.close()
 
 
+def test_only_a_metered_bridge_run_uses_litellms_packaged_price_list() -> None:
+    probe = "\n".join(
+        [
+            "import os, socket",
+            "def refuse(self, address):",
+            "    raise SystemExit(f'connected to {address}')",
+            "socket.socket.connect = refuse",
+            "from agent_eval_rpc.gepa_bridge import _require_model_proxy_dependencies",
+            "_require_model_proxy_dependencies({'modelProxy': None})",
+            # An unmetered dollar cap depends on the current price list.
+            "assert 'LITELLM_LOCAL_MODEL_COST_MAP' not in os.environ",
+            "_require_model_proxy_dependencies({'modelProxy': {}})",
+            "import litellm",
+            "assert litellm.model_cost",
+        ]
+    )
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name != "LITELLM_LOCAL_MODEL_COST_MAP"
+    }
+    finished = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, env=environment, text=True
+    )
+    assert finished.returncode == 0, finished.stderr
+    assert "model cost map" not in finished.stderr
+
+
 def test_agent_eval_gepa_bridge_resumes_state_from_a_real_prior_run(
     monkeypatch,
     tmp_path: Path,
@@ -683,7 +711,7 @@ def test_agent_eval_gepa_bridge_resumes_state_from_a_real_prior_run(
             )
         first_evaluations = len(evaluations)
         assert first_evaluations == 4
-        input_value["ownerBudgetExhausted"] = True
+        input_value["remainingEvaluations"] = 0
         second = run_bridge("second-run")
         # The resumed attempt answers GEPA's discarded seed re-score from the
         # restored state instead of spending the exhausted budget.
@@ -782,7 +810,7 @@ def test_concurrent_gepa_runs_keep_their_logs_off_the_process_streams(
                     "trainSet": [{"id": "train", "data": {"prompt": "Return READY."}}],
                     "selectionSet": [{"id": "selection", "data": {"prompt": "Return READY."}}],
                     "maxCandidateChars": 1_000,
-                    "maxPopulationCandidates": 4,
+                    "maxPopulationCandidates": 13,
                     "maxEvidenceChars": 10_000,
                     "modelProxy": {
                         "apiKey": "local-model-token",
@@ -820,6 +848,370 @@ def test_concurrent_gepa_runs_keep_their_logs_off_the_process_streams(
     run_dir = output_root / "runs" / output["runId"]
     for stage in ("explore-0", "explore-1", "continue"):
         assert (run_dir / stage / "state" / "run_log.txt").read_text().strip()
+
+
+def _run_source_bridge(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    recipe: dict[str, Any],
+    measure: Any,
+    **settings: Any,
+) -> dict[str, Any]:
+    """Run the bridge on one train and one selection case, against an owner that answers
+    repeats of a scored case for free. `measure` gives a score, or None for a failed run."""
+    import httpx
+
+    from agent_eval_rpc import gepa_bridge
+
+    _assert_installed_gepa_runtime()
+    scored: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def callback_post(url: str, **kwargs: Any) -> httpx.Response:
+        key = (kwargs["json"]["candidate"], kwargs["json"]["exampleId"])
+        answer = scored.get(key)
+        charged = "reused" if answer else "measured"
+        if answer is None:
+            score = measure(*key)
+            if score is None:
+                answer = {"score": 0, "info": {"status": "failed"}}
+            else:
+                info = {"status": "scored", "scores": {"quality": score}}
+                answer = scored[key] = {"score": score, "info": info}
+        return httpx.Response(
+            200,
+            json=answer,
+            headers={"x-agent-eval-evaluation": charged},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx, "post", callback_post)
+    input_path, output_path = tmp_path / "input.json", tmp_path / "output.json"
+    input_path.write_text(
+        json.dumps(
+            {
+                "engineModules": [],
+                "attemptId": "attempt",
+                "compatibleRunId": "c" * 64,
+                "runId": f"{'c' * 64}-attempt",
+                "runtimeIdentity": gepa_bridge._runtime_identity([]),
+                "resume": "never",
+                "trustedResumeState": False,
+                "evaluationId": "source-bridge-test",
+                "seed": 7,
+                "callbackUrl": "http://127.0.0.1:9/evaluate",
+                "callbackToken": "local-callback-token",
+                "timeoutMs": 1_800_000,
+                "recipe": recipe,
+                "objective": "Raise the scripted score.",
+                "seedCandidate": "BASELINE",
+                "trainSet": [{"id": "train", "data": {}}],
+                "selectionSet": [{"id": "selection", "data": {}}],
+                "maxCandidateChars": 1_000,
+                "maxPopulationCandidates": 50,
+                "maxEvidenceChars": 10_000,
+                "outputDir": str(tmp_path / "bridge-output"),
+                **settings,
+            }
+        )
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["gepa-bridge", "--input", str(input_path), "--output", str(output_path)]
+    )
+    gepa_bridge.main()
+    return json.loads(output_path.read_text())
+
+
+def test_omni_returns_the_best_version_by_real_scores_after_a_failed_stage(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    failures = 0
+
+    def measure(candidate: str, case: str) -> float | None:
+        nonlocal failures
+        if case == "train":
+            return 0.5 if candidate == "WORSE" else 0.3
+        if candidate == "WORSE":
+            return 0.6
+        # The shared first scoring and the first explore stage fail; the second stage measures.
+        failures += 1
+        return None if failures <= 2 else 0.9
+
+    def gepa_run(max_evaluations: int) -> dict[str, Any]:
+        return {
+            "engine": "gepa",
+            "engineConfig": {
+                "engine": {"capture_stdio": False, "max_workers": 1, "parallel": False},
+                "reflection": {"reflection_minibatch_size": 1, "skip_perfect_score": False},
+            },
+            "maxEvaluations": max_evaluations,
+        }
+
+    with _local_chat_server("```\nWORSE\n```") as (base_url, _):
+        output = _run_source_bridge(
+            monkeypatch,
+            tmp_path,
+            {
+                "kind": "omni",
+                "maxWorkers": 1,
+                "explore": [gepa_run(8), gepa_run(8)],
+                "continueWith": gepa_run(8),
+            },
+            measure,
+            modelProxy={
+                "apiKey": "local-model-token",
+                "baseUrl": base_url,
+                "model": "local-model",
+                "budget": {
+                    "maxRequests": 100,
+                    "maxRequestBytes": 100_000,
+                    "maxResponseBytes": 100_000,
+                    "maxOutputTokensPerRequest": 256,
+                    "requestTimeoutMs": 5_000,
+                },
+            },
+        )
+
+    assert failures == 3
+    population = json.loads(Path(output["candidatePopulation"]["path"]).read_text())
+    scores = {row["candidate"]: row["aggregateScore"] for row in population["candidates"]}
+    assert scores == {"BASELINE": 0.9, "WORSE": 0.6}
+    assert (output["bestCandidate"], output["bestScore"]) == ("BASELINE", 0.9)
+
+
+def _run_on_four_selection_cases(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    measure: Any,
+    limit: int,
+    engine_config: dict[str, Any] | None = None,
+    **settings: Any,
+) -> dict[str, Any]:
+    with _local_chat_server("```\nWORSE\n```") as (base_url, _requests):
+        return _run_source_bridge(
+            monkeypatch,
+            tmp_path,
+            {
+                "kind": "engine",
+                "run": {
+                    "engine": "gepa",
+                    "engineConfig": {
+                        "engine": {"capture_stdio": False, "max_workers": 1, "parallel": False},
+                        "reflection": {
+                            "reflection_minibatch_size": 1,
+                            "skip_perfect_score": False,
+                        },
+                        **(engine_config or {}),
+                    },
+                    "maxEvaluations": limit,
+                },
+            },
+            measure,
+            selectionSet=[{"id": f"selection-{index}", "data": {}} for index in range(4)],
+            modelProxy={
+                "apiKey": "local-model-token",
+                "baseUrl": base_url,
+                "model": "local-model",
+                "budget": {
+                    "maxRequests": 100,
+                    "maxRequestBytes": 100_000,
+                    "maxResponseBytes": 100_000,
+                    "maxOutputTokensPerRequest": 256,
+                    "requestTimeoutMs": 5_000,
+                },
+            },
+            **settings,
+        )
+
+
+@pytest.mark.parametrize(
+    ("limit", "fails", "used", "best", "score"),
+    [(11, 1, 11, "BASELINE", 0.9), (10, 1, 10, "WORSE", 0.7), (12, 9, 11, "WORSE", 0.7)],
+    ids=["one-left", "none-left", "fails-twice"],
+)
+def test_a_lost_run_does_not_make_the_better_version_lose(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    limit: int,
+    fails: int,
+    used: int,
+    best: str,
+    score: float,
+) -> None:
+    lost = 0
+    measured: list[tuple[str, str]] = []
+
+    def measure(candidate: str, case: str) -> float | None:
+        nonlocal lost
+        measured.append((candidate, case))
+        if case == "train":
+            return 0.5 if candidate == "WORSE" else 0.3
+        if candidate == "WORSE":
+            return 0.7
+        if case == "selection-0" and lost < fails:
+            lost += 1
+            return None
+        return 0.9
+
+    def run(attempt: str, **settings: Any) -> dict[str, Any]:
+        return _run_on_four_selection_cases(
+            monkeypatch,
+            tmp_path,
+            measure,
+            limit,
+            attemptId=attempt,
+            runId="c" * 64,
+            resume="if-compatible",
+            trustedResumeState=True,
+            **settings,
+        )
+
+    # Four baseline cases and one whole round of six; the rest is what may be left over.
+    output = run("first")
+    assert output["bestCandidate"] == best
+    assert output["bestScore"] == pytest.approx(score)
+    assert output["totalEvaluations"] == output["upstreamReportedEvaluations"] == used
+    undecided = [text for text in output.get("warnings", []) if "may be better" in text]
+    assert len(undecided) == (0 if best == "BASELINE" else 1)
+
+    # Asked again, the finished run measures nothing and gives the same answer. GEPA's saved
+    # state still holds the failed run's zero; only the owner knows what replaced it.
+    asked = len(measured)
+    baseline = {f"selection-{index}": 0.9 for index in range(best != "BASELINE", 4)}
+    again = run(
+        "again",
+        remainingEvaluations=0,
+        earlierEvaluations=[
+            {"candidate": "BASELINE", "scores": baseline, "failures": {"selection-0": lost}},
+            {
+                "candidate": "WORSE",
+                "scores": {f"selection-{index}": 0.7 for index in range(4)},
+                "failures": {},
+            },
+        ],
+    )
+    assert len(measured) == asked
+    assert again["resumed"] is True
+    assert (again["bestCandidate"], again["bestScore"]) == (best, pytest.approx(score))
+    assert [text for text in again.get("warnings", []) if "may be better" in text] == undecided
+
+
+def test_a_refiner_run_says_that_it_does_not_run_a_lost_case_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A refiner doubles a round to twelve evaluations, so the four left over start none.
+    output = _run_on_four_selection_cases(
+        monkeypatch,
+        tmp_path,
+        lambda _candidate, case: None if case == "selection-0" else 0.9,
+        8,
+        {"refiner": {"max_refinements": 1}},
+    )
+    assert output["totalEvaluations"] == 4
+    [warning] = [text for text in output["warnings"] if "refiner" in text]
+    assert "1 selection case(s) failed to run" in warning
+
+
+def test_a_rerun_beats_a_version_from_an_engine_without_a_pool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from gepa.oa.engines import best_of_n
+
+    class Model:
+        total_cost = 0.0
+
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def __call__(self, _prompt: str) -> str:
+            return "```\nSAMPLE\n```"
+
+    monkeypatch.setattr(best_of_n, "LM", Model)
+    lost = False
+
+    def measure(candidate: str, case: str) -> float | None:
+        nonlocal lost
+        if candidate == "SAMPLE":
+            return 0.85
+        if case == "selection" and not lost:
+            lost = True
+            return None
+        return 0.9
+
+    output = _run_source_bridge(
+        monkeypatch,
+        tmp_path,
+        {
+            "kind": "best-of",
+            "maxWorkers": 1,
+            "runs": [
+                {
+                    # Two evaluations are left: too few for a round, enough for the lost case.
+                    "engine": "gepa",
+                    "engineConfig": {
+                        "engine": {"capture_stdio": False, "max_workers": 1, "parallel": False},
+                        "reflection": {"reflection_minibatch_size": 1},
+                    },
+                    "maxEvaluations": 3,
+                },
+                {
+                    "engine": "best_of_n",
+                    "engineConfig": {"model": "local-model", "temperature": 0},
+                    "maxEvaluations": 1,
+                },
+            ],
+        },
+        measure,
+    )
+
+    assert (output["bestCandidate"], output["bestScore"]) == ("BASELINE", 0.9)
+    assert output["totalEvaluations"] == 3
+    [warning] = [text for text in output["warnings"] if "replaced GEPA's choice" in text]
+    assert "0.8500 on 1 train and 0 selection case(s)" in warning
+    assert "0.9000 on 1 selection case(s)" in warning
+    assert "not from the same cases" in warning
+
+
+@pytest.mark.parametrize("reply", ["```\nSAME\n```", ""], ids=["repeated", "no-candidate"])
+def test_best_of_n_ends_when_its_samples_cost_no_evaluation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reply: str
+) -> None:
+    from gepa.oa.engines import best_of_n
+
+    calls = 0
+
+    class Model:
+        total_cost = 0.0
+
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def __call__(self, _prompt: str) -> str:
+            nonlocal calls
+            calls += 1
+            # The engine ends on a model error, so a run without its own end still returns.
+            if calls > 200:
+                raise RuntimeError("nothing else ended the sampling")
+            return reply
+
+    monkeypatch.setattr(best_of_n, "LM", Model)
+    output = _run_source_bridge(
+        monkeypatch,
+        tmp_path,
+        {
+            "kind": "engine",
+            "run": {
+                "engine": "best_of_n",
+                "engineConfig": {"model": "local-model", "temperature": 0},
+                "maxEvaluations": 6,
+            },
+        },
+        lambda candidate, _case: 0.5,
+    )
+
+    assert calls == 6
+    assert output["totalEvaluations"] == (1 if reply else 0)
+    [warning] = output["warnings"]
+    assert "drew 6 samples" in warning
 
 
 def test_installed_skillopt_runs_reflact_with_packaged_prompts(

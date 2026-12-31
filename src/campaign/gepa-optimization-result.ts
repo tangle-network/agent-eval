@@ -18,10 +18,16 @@ export interface GepaBridgeOutput {
   totalEvaluations: number
   /**
    * Evaluation total GEPA reported from its own counters
-   * (`total_evals`, falling back to `total_metric_calls`). A difference from
-   * `totalEvaluations` means upstream skipped, cached, or double-counted work.
+   * (`total_evals`, falling back to `total_metric_calls`), for this attempt.
    */
   upstreamReportedEvaluations?: number
+  /** What the bridge saw that makes the result worth less than it looks. */
+  warnings?: string[]
+  /**
+   * Model calls that failed in the rounds in a row without any answer that ended the search. Absent
+   * when something else ended it: its evaluations, its model budget or a reached score.
+   */
+  failedCallsAtStop?: number
   recipeKind: GepaOptimizationRecipe['kind']
   proposerCostUsd?: number
   proposerCostAccounting?: 'metered' | 'reported' | 'unavailable'
@@ -73,6 +79,19 @@ export function assertGepaBridgeOutput(
       result.upstreamReportedEvaluations < 0)
   ) {
     throw new Error(`${name}: GEPA bridge returned an invalid upstreamReportedEvaluations`)
+  }
+  if (
+    result.warnings !== undefined &&
+    (!Array.isArray(result.warnings) ||
+      result.warnings.some((warning) => typeof warning !== 'string' || !warning.trim()))
+  ) {
+    throw new Error(`${name}: GEPA bridge returned invalid warnings`)
+  }
+  if (
+    result.failedCallsAtStop !== undefined &&
+    (!Number.isSafeInteger(result.failedCallsAtStop) || result.failedCallsAtStop <= 0)
+  ) {
+    throw new Error(`${name}: GEPA bridge returned an invalid failedCallsAtStop`)
   }
   if (
     result.proposerCostUsd !== undefined &&

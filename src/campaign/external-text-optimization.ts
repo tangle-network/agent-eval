@@ -79,7 +79,8 @@ const MAX_TIMER_DELAY_MS = 2_147_483_647
  * Adapt a third-party text optimizer without reimplementing its search.
  *
  * The callback never receives final test cases. Calls to `evaluate` are
- * counted before execution and stop at `maxEvaluations`.
+ * counted before execution and stop at `maxEvaluations`; a call that repeats an
+ * already scored candidate and case is answered for free.
  */
 export function externalTextOptimizationMethod<TScenario extends Scenario, TArtifact>(
   config: ExternalTextOptimizationMethodConfig<TScenario, TArtifact>,
@@ -408,7 +409,7 @@ function startOptimizerSession<TScenario extends Scenario, TArtifact>(
     if (!state.acceptingEvaluations) {
       throw new Error(`${snapshot.name}: evaluate cannot be called after run() completes`)
     }
-    if (runBudget.acceptEvaluation() === undefined) {
+    if (!score.answered(request) && runBudget.acceptEvaluation() === undefined) {
       throw new Error(`${snapshot.name}: maxEvaluations limit reached`)
     }
     const combinedSignal =
@@ -447,6 +448,7 @@ function startOptimizerSession<TScenario extends Scenario, TArtifact>(
         signal: controller.signal,
         cost: optimizerCostMeter,
         storage: run.storage,
+        answered: score.answered,
         evaluate,
       }),
     ),

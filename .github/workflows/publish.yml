@@ -137,6 +137,7 @@ jobs:
         run: >-
           pnpm exec vitest run
           tests/campaign/gepa-official-integration.test.ts
+          tests/campaign/gepa-official-faults.integration.test.ts
           tests/campaign/skillopt-official-integration.test.ts
 
       - name: Install published GEPA

@@ -18,6 +18,30 @@ from typing import Any
 
 from filelock import FileLock, Timeout
 
+# Set by the TypeScript evaluation callback on every admitted evaluation.
+EVALUATION_HEADER = "x-agent-eval-evaluation"
+
+
+def use_packaged_model_prices() -> None:
+    """Keep litellm from downloading its model price list when it is imported.
+
+    The download prints a warning whenever it fails, and a run whose model calls
+    go through agent-eval's proxy is priced from the caller's rates. Call this
+    only for such a run: any other prices its model, and enforces its dollar
+    cap, from litellm's list, which may be too old for the model in the package.
+    """
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+
+
+def evaluation_was_charged(response: Any) -> bool:
+    """Whether the owner charged this answer to the evaluation limit.
+
+    A repeat of an already scored candidate and case is answered for free. A
+    callback that sends no header charges every answer it gives.
+    """
+    default = "measured" if response.is_success else None
+    return response.headers.get(EVALUATION_HEADER, default) == "measured"
+
 
 def validate_no_secrets(value: Any, path: str, label: str) -> None:
     if isinstance(value, list):

@@ -17,12 +17,20 @@ export interface ExternalOptimizerTokenUsage {
 
 const TOKEN_USAGE_FIELDS = ['inputTokens', 'outputTokens', 'totalTokens', 'calls'] as const
 
+/** Whether another attempt may still spend: only when every earlier model call is accounted for. */
+export function priorExternalOptimizerUsageIsComplete(
+  summary: CostLedgerSummary,
+  budget: OpenAICompatibleOptimizerModel['budget'],
+): boolean {
+  return summary.usageComplete && (budget.maxCostUsd === undefined || summary.accountingComplete)
+}
+
 export function assertPriorExternalOptimizerUsage(
   summary: CostLedgerSummary,
   budget: OpenAICompatibleOptimizerModel['budget'],
   name: string,
 ): void {
-  if (!summary.usageComplete || (budget.maxCostUsd !== undefined && !summary.accountingComplete)) {
+  if (!priorExternalOptimizerUsageIsComplete(summary, budget)) {
     throw new Error(`${name}: cannot resume optimizer-model work with incomplete bounded usage`)
   }
   if (

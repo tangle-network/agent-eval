@@ -15,6 +15,7 @@ import {
   type ExternalOptimizerModelProxy,
   type ExternalOptimizerResumeMode,
   type ExternalOptimizerRunnerCommand,
+  optimizerProcessSignal,
   removeCredentialEnvironment,
   resolveExternalOptimizerCallbackLimits,
   runExternalOptimizerProcess,
@@ -105,7 +106,7 @@ export interface SkillOptOptimizationMethodConfig<TScenario extends Scenario, TA
    * optimizer calls.
    */
   optimizer: OpenAICompatibleOptimizerModel
-  /** Hard cap on candidate-case callback requests. */
+  /** Hard cap on new measurements. A repeated candidate and case is answered for free. */
   maxEvaluations: number
   /** Scores at or above this value count as hard successes. Default: 1. */
   hardScoreThreshold?: number
@@ -310,6 +311,7 @@ async function prepareSkillOptRun<TScenario extends Scenario, TArtifact>(
       return attemptEvaluationCount
     },
     evaluate,
+    answered: evaluate.answered,
     observe: observationLog.observe,
     ...(config.evaluationCallbackLimits ? { limits: config.evaluationCallbackLimits } : {}),
     ...(signal ? { signal } : {}),
@@ -425,7 +427,7 @@ async function runSkillOptBridge<TScenario extends Scenario, TArtifact>(
           },
         },
         timeoutMs: config.timeoutMs ?? SKILLOPT_DEFAULT_TIMEOUT_MS,
-        ...(signal ? { signal } : {}),
+        ...optimizerProcessSignal(signal, modelProxy),
       })
       return { result, outputDir, modelProxy }
     },
@@ -562,6 +564,7 @@ async function finishSkillOptRun<TScenario extends Scenario, TArtifact>(
       runId,
       resumed: result.resumed,
       evaluationCount: runBudget.acceptedEvaluations(),
+      reusedEvaluationCount: callback.reusedEvaluations(),
       artifactDir: outputDir,
       ...(tokenUsage ? { tokenUsage } : {}),
       observations: observationLog.summary(),
