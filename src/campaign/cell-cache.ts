@@ -216,7 +216,8 @@ export function judgeFailureOnResume(
 }
 
 export type CacheRead<TArtifact> =
-  | { status: 'hit'; cell: CampaignCellResult<TArtifact> }
+  /** `text` is what the cell was read from. */
+  | { status: 'hit'; cell: CampaignCellResult<TArtifact>; text: string }
   | { status: 'miss'; reason: CacheIssueReason }
 
 export function readCachedCell<TArtifact>(args: {
@@ -249,7 +250,7 @@ export function readCachedCell<TArtifact>(args: {
   }
   try {
     campaignCellCostProvenance(cached)
-    return { status: 'hit', cell: cached }
+    return { status: 'hit', cell: cached, text: raw }
   } catch {
     return {
       status: 'miss',

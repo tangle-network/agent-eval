@@ -270,6 +270,10 @@ export interface SelfImproveOptions<TScenario extends Scenario, TArtifact>
    *  default: a failed cell is final. */
   cellRetry?: CampaignCellRetryPolicy
 
+  /** How many resumes may pay to ask the failed judges of one cell again, same as
+   *  `RunCampaignOptions.maxJudgeRepeats`. Only a repeated `runDir` resumes. Default 3. */
+  maxJudgeRepeats?: number
+
   /** Streaming hook — fires on baseline + each generation + gate decision.
    *  Consumer routes events wherever (UI, dashboard, logs). */
   onProgress?: (event: SelfImproveProgressEvent) => void
@@ -865,6 +869,7 @@ async function runSelfImprove<TScenario extends Scenario, TArtifact>(
     cellPlacement: opts.cellPlacement,
     dispatchTimeoutMs: opts.dispatchTimeoutMs,
     cellRetry: opts.cellRetry,
+    maxJudgeRepeats: opts.maxJudgeRepeats,
     costLedger,
     expectUsage,
     labeledStore: opts.labeledStore,

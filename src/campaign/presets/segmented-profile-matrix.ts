@@ -111,6 +111,8 @@ export interface RunProfileMatrixSegmentOptions<TScenario extends Scenario, TArt
   maxConcurrency?: number
   maxProfileConcurrency?: number
   costCeiling?: number
+  /** See RunCampaignOptions.maxJudgeRepeats. */
+  maxJudgeRepeats?: number
   labeledStore?: RunProfileMatrixOptions<TScenario, TArtifact>['labeledStore']
   captureSource?: RunProfileMatrixOptions<TScenario, TArtifact>['captureSource']
   now?: () => Date
@@ -304,6 +306,7 @@ export async function runProfileMatrixSegment<TScenario extends Scenario, TArtif
     validate: opts.plan.validate,
     corpusText: opts.plan.corpusText,
     reuseFailedCells: false,
+    maxJudgeRepeats: opts.maxJudgeRepeats,
     rowFilter: ({ profile, scenario, rep }) =>
       selectedIds.has(rowIdFor(opts.plan, agentProfileId(profile), scenario.id, rep)),
   })

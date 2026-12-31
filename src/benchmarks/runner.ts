@@ -36,6 +36,8 @@ export interface BenchmarkRunOptions<TPayload = unknown, TArtifact = string> {
   seed?: number
   reps?: number
   resumable?: boolean
+  /** See RunCampaignOptions.maxJudgeRepeats. */
+  maxJudgeRepeats?: number
   costCeiling?: number
   maxConcurrency?: number
   dispatchTimeoutMs?: number
@@ -154,6 +156,7 @@ export async function runBenchmarkAdapter<TPayload = unknown, TArtifact = string
     seed: options.seed,
     reps: options.reps,
     resumable: options.resumable,
+    maxJudgeRepeats: options.maxJudgeRepeats,
     costCeiling: options.costCeiling,
     maxConcurrency: options.maxConcurrency,
     dispatchTimeoutMs: options.dispatchTimeoutMs,

@@ -93,18 +93,27 @@ export interface ExecuteCellResult<TArtifact> {
   /** True when `cellRetry` will dispatch this slot again: `cell` is not final
    *  and must not enter the campaign result. */
   retry?: boolean
-  /** Why the failed judges of a reused cell were not asked again. */
-  judgesNotAsked?: Exclude<JudgeFailureReason, 'judge-failed'>
+  /** Set on a reused cell with a judge's reported failure, unless failures are reused as well. */
+  failedJudges?: FailedJudgesOnResume
+}
+
+/** What a resume did about the judges that had reported a failure on a reused cell. */
+export interface FailedJudgesOnResume {
+  /** Why the cell still holds a failure. Absent when every judge has scored it now. */
+  kept?: 'still-failing' | Exclude<JudgeFailureReason, 'judge-failed'>
+  /** What went wrong while asking. None of it stops the run. */
+  problems: string[]
 }
 
 type CellArgs<TScenario extends Scenario, TArtifact> = ExecuteCellArgs<TScenario, TArtifact>
 
-/** A cached cell is reused only when its receipts still match the ledger; invalid cache entries need an explicit rerun. */
+/** A cached cell is reused only when its receipts still match the ledger; invalid cache entries need
+ *  an explicit rerun. `stored` is the text the checks were made on. */
 function reuseCachedCell<TScenario extends Scenario, TArtifact>(
   args: CellArgs<TScenario, TArtifact>,
   cachePath: string,
   stableCostTags: ReturnType<typeof stableCostTagsFor>,
-): ExecuteCellResult<TArtifact> | undefined {
+): { result: ExecuteCellResult<TArtifact>; stored: string } | undefined {
   const cached = readCachedCell<TArtifact>({
     storage: args.storage,
     cachePath,
@@ -140,7 +149,10 @@ function reuseCachedCell<TScenario extends Scenario, TArtifact>(
         cellAgentReceipts(cell, args.costLedger, stableCostTags),
         args.opts.expectUsage ?? 'warn',
       )
-      return { cell: { ...cell, cached: true }, artifactsByPath: {} }
+      return {
+        result: { cell: { ...cell, cached: true }, artifactsByPath: {} },
+        stored: cached.text,
+      }
     }
     if (!args.opts.rerunInvalidCachedCells) {
       throw invalidCachedCellsError([
@@ -167,6 +179,7 @@ function reuseCachedCell<TScenario extends Scenario, TArtifact>(
 async function askFailedJudgesAgain<TScenario extends Scenario, TArtifact>(
   args: CellArgs<TScenario, TArtifact>,
   reused: ExecuteCellResult<TArtifact>,
+  stored: string,
   cachePath: string,
   stableCostTags: ReturnType<typeof stableCostTagsFor>,
 ): Promise<ExecuteCellResult<TArtifact>> {
@@ -177,9 +190,8 @@ async function askFailedJudgesAgain<TScenario extends Scenario, TArtifact>(
   const onResume = { judges, costLedger, stableCostTags, maxJudgeRepeats }
   const reason = judgeFailureOnResume(cell, onResume)
   if (reason === undefined) return reused
-  if (reason !== 'judge-failed') return { ...reused, judgesNotAsked: reason }
+  if (reason !== 'judge-failed') return { ...reused, failedJudges: { kept: reason, problems: [] } }
 
-  const stored = storage.read(cachePath)
   const costTags = { ...stableCostTags, runAttemptId: args.runAttemptId }
   const attemptCostTags = { ...costTags, attemptNumber: String(args.attempt) }
   const judgeScores = { ...cell.judgeScores }
@@ -191,16 +203,15 @@ async function askFailedJudgesAgain<TScenario extends Scenario, TArtifact>(
     Object.assign(judgeScores, judged.judgeScores)
     if (judged.errorMessage !== undefined) problems.push(judged.errorMessage)
   }
-  if (problems.length > 0) {
-    // A call that never settles stays open in the ledger, which refuses new paid work by itself.
-    await waitForFailedCellCostSettlement({
-      costLedger,
-      costPhase,
-      costTags,
-      cellId: args.slot.cellId,
-      timeoutMs: args.dispatchShutdownTimeoutMs,
-    }).catch((error: Error) => problems.push(error.message))
-  }
+  // A judge that gave up on a call may still have returned a score, so this waits in any case. A
+  // call that never settles stays open in the ledger, which refuses new paid work by itself.
+  await waitForFailedCellCostSettlement({
+    costLedger,
+    costPhase,
+    costTags,
+    cellId: args.slot.cellId,
+    timeoutMs: args.dispatchShutdownTimeoutMs,
+  }).catch((error: Error) => problems.push(error.message))
   const receipts = costLedger.list({ channel: 'judge', tags: costTags })
   const callIds = receipts.map(({ callId }) => callId)
   const { judgeServedModels } = judgeServedEvidence(receipts)
@@ -217,12 +228,12 @@ async function askFailedJudgesAgain<TScenario extends Scenario, TArtifact>(
   } else {
     problems.push('another process changed the stored cell, so these judge scores are not stored')
   }
-  if (problems.length > 0) {
-    console.warn(
-      `[runCampaign] asking the failed judges of cached cell '${args.slot.cellId}' again: ${problems.join('; ')}`,
-    )
+  const stillFailing = judges.some(({ name }) => judgeFailedOn(settled, name))
+  return {
+    ...reused,
+    cell: settled,
+    failedJudges: { ...(stillFailing ? { kept: 'still-failing' as const } : {}), problems },
   }
-  return { ...reused, cell: settled }
 }
 
 /** The directories, writers, abort chain and dispatch context of one execution attempt. */
@@ -624,10 +635,12 @@ export async function executeCell<TScenario extends Scenario, TArtifact>(
   const cachePath = join(cellDir, 'cached-result.json')
   if (args.resumable) {
     const reused = reuseCachedCell(args, cachePath, stableCostTags)
-    if (reused && (reused.cell.error || !args.cellRetry?.retryResult?.(reused.cell.artifact))) {
-      return reused.cell.error
-        ? reused
-        : askFailedJudgesAgain(args, reused, cachePath, stableCostTags)
+    if (reused) {
+      const { result, stored } = reused
+      if (result.cell.error) return result
+      if (!args.cellRetry?.retryResult?.(result.cell.artifact)) {
+        return askFailedJudgesAgain(args, result, stored, cachePath, stableCostTags)
+      }
     }
   }
 
