@@ -4,7 +4,7 @@
  */
 
 import { join } from 'node:path'
-import type { CostLedgerHandle } from '../cost-ledger'
+import type { CostLedgerHandle, CostLedgerSummary } from '../cost-ledger'
 import { ValidationError } from '../errors'
 import { canonicalString, hashCanonical, jsonDocument } from '../ledger-core/canonical'
 import { optimizationTokenUsageFromSummary } from './optimization-cost'
@@ -15,6 +15,7 @@ import type {
   CheckpointNote,
   CheckpointSpend,
   DispatchContext,
+  MeterReading,
 } from './types'
 
 /** Rows of one attempt's checkpoints, in the order they were acknowledged. */
@@ -35,20 +36,31 @@ export function unknownSpend(unknown: string): CheckpointSpend {
   return { tokens: null, usd: null, source: null, unknown }
 }
 
+/** Dollars are often written in whole cents, so readings less than half a cent apart agree. */
+const HALF_A_CENT = 0.005
+
+/** Whether `amount` is above `other` by more than rounding. */
+export function isAbove(axis: 'tokens' | 'usd', amount: number, other: number): boolean {
+  return amount > other * (1 + 1e-9) + (axis === 'usd' ? HALF_A_CENT : 0)
+}
+
 /**
  * Why a meter and settled receipts cannot both be right: the executor used more than the ledger
- * was charged, so work went unrecorded or the meter counted something else.
+ * was charged, so work went unrecorded or the meter counted something else. When only the dollars
+ * are above, the two price the same work differently, and that voids the dollars alone.
  */
 export function meterExcess(
-  meter: { source: string; tokens?: number | null; usd?: number | null },
+  reading: MeterReading,
   charged: Pick<CheckpointSpend, 'tokens' | 'usd'>,
-): string | undefined {
+): { voids: 'all' | 'usd'; reason: string } | undefined {
   for (const axis of ['tokens', 'usd'] as const) {
-    const read = meter[axis] ?? null
+    const read = reading[axis]
     const total = charged[axis]
-    // Dollar sums differ in their last bits by the order they were added in.
-    if (read !== null && total !== null && read > total * (1 + 1e-9)) {
-      return `the executor's meter '${meter.source}' read ${read} ${axis}, above the ${total} ${OUTSIDE_LEDGER}`
+    if (read === undefined || total === null || !isAbove(axis, read, total)) continue
+    const tokensAgree = axis === 'usd' && reading.tokens !== undefined && charged.tokens !== null
+    return {
+      voids: tokensAgree ? 'usd' : 'all',
+      reason: `the executor's meter '${reading.meter}' read ${read} ${axis}, above the ${total} ${OUTSIDE_LEDGER}`,
     }
   }
   return undefined
@@ -67,24 +79,23 @@ export function meterShortfall(
   }
   for (const axis of ['tokens', 'usd'] as const) {
     const value = read[axis]
-    if (value !== undefined && value < settled[axis] * (1 - 1e-9)) {
+    if (value !== undefined && isAbove(axis, settled[axis], value)) {
       return `the meter '${source}' read ${value} ${axis}, below the ${settled[axis]} that receipts had already settled`
     }
   }
   return undefined
 }
 
-/** An unknown spend that keeps what the meter read, for the receipts to be held against. */
-export function unusedMeter(
-  unknown: string,
-  { source, tokens, usd }: NonNullable<CheckpointNote['meter']>,
+/** `spend` without what an excess voids. */
+export function voidSpend(
+  spend: CheckpointSpend,
+  { voids, reason }: { voids: 'all' | 'usd'; reason: string },
 ): CheckpointSpend {
-  const read = {
-    meter: source,
-    ...(tokens === undefined ? {} : { tokens }),
-    ...(usd === undefined ? {} : { usd }),
+  if (voids === 'all') {
+    const { atLeast } = spend
+    return { ...unknownSpend(reason), ...(atLeast ? { atLeast } : {}) }
   }
-  return { ...unknownSpend(unknown), atLeast: read }
+  return { ...spend, usd: null, unknown: spend.tokens === null ? spend.unknown : reason }
 }
 
 /**
@@ -105,17 +116,19 @@ export function attemptSpend(
     receipts.length > 0 && summary.pendingCalls === 0
       ? optimizationTokenUsageFromSummary(summary, receipts)
       : undefined
+  const settled = settledTotal(summary)
+  const reading = meter && readingWithout(meter, otherAttempts(ledger, tags, settled))
   if (usage) {
     const usd = summary.costProvenance.usd
-    const tokens = usage.totalTokens
-    const excess = meter && meterExcess(meter, { tokens, usd })
-    if (meter && excess) return unusedMeter(excess, meter)
-    return {
-      tokens,
+    const spend: CheckpointSpend = {
+      tokens: usage.totalTokens,
       usd,
       source: 'receipts',
       ...(usd === null ? { unknown: summary.incompleteReasons.join('; ') } : {}),
     }
+    const excess = reading && meterExcess(reading, spend)
+    if (!excess) return spend
+    return voidSpend({ ...spend, atLeast: { ...reading, outside: excess.voids } }, excess)
   }
   const missing =
     summary.pendingCalls > 0
@@ -123,16 +136,12 @@ export function attemptSpend(
       : receipts.length === 0
         ? NO_RECEIPT
         : summary.incompleteReasons.join('; ')
-  if (!meter) return unknownSpend(missing)
-  const shortfall = meterShortfall(meter, {
-    tokens:
-      summary.inputTokens +
-      summary.cachedTokens +
-      (summary.cacheWriteTokens ?? 0) +
-      summary.outputTokens,
-    usd: summary.totalCostUsd,
-  })
-  if (shortfall) return unusedMeter(shortfall, meter)
+  if (!meter || !reading) return unknownSpend(missing)
+  // An open call may turn out to hold what the meter read. Without one, nothing will.
+  const outside = missing === NO_RECEIPT ? meterExcess(reading, settled)?.voids : undefined
+  const atLeast: MeterReading = { ...reading, ...(outside ? { outside } : {}) }
+  const shortfall = meterShortfall(meter, settled)
+  if (shortfall) return { ...unknownSpend(shortfall), atLeast }
   const absent = (['tokens', 'usd'] as const).filter((axis) => meter[axis] === undefined)
   return {
     tokens: meter.tokens ?? null,
@@ -140,9 +149,41 @@ export function attemptSpend(
     source: 'executor',
     meter: meter.source,
     covers: 'attempt',
+    atLeast,
     ...(absent.length > 0
       ? { unknown: `${missing}, and the executor's meter reported no ${absent.join(' or ')}` }
       : {}),
+  }
+}
+
+function settledTotal(summary: CostLedgerSummary): { tokens: number; usd: number } {
+  const { inputTokens, cachedTokens, cacheWriteTokens = 0, outputTokens } = summary
+  return {
+    tokens: inputTokens + cachedTokens + cacheWriteTokens + outputTokens,
+    usd: summary.totalCostUsd,
+  }
+}
+
+/** What the receipts of the cell's other attempts total. A resumed session still counts them. */
+function otherAttempts(
+  ledger: CostLedgerHandle,
+  { cellId }: Record<string, string>,
+  own: { tokens: number; usd: number },
+): { tokens: number; usd: number } {
+  if (cellId === undefined) return { tokens: 0, usd: 0 }
+  const all = settledTotal(ledger.summary({ tags: { cellId, ...PAID_BY_DISPATCH } }))
+  return { tokens: all.tokens - own.tokens, usd: all.usd - own.usd }
+}
+
+function readingWithout(
+  { source, covers, tokens, usd }: NonNullable<CheckpointNote['meter']>,
+  others: { tokens: number; usd: number },
+): MeterReading {
+  return {
+    meter: source,
+    ...(tokens === undefined ? {} : { tokens: Math.max(0, tokens - others.tokens) }),
+    ...(usd === undefined ? {} : { usd: Math.max(0, usd - others.usd) }),
+    ...(covers === undefined ? {} : { covers }),
   }
 }
 

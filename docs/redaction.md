@@ -30,6 +30,8 @@ A single value under an email field is removed in every profile. A phone, IP or 
 - under a phone, IP or postal-address field every text, number and date in it is removed;
 - under an email field every text in it is removed, at any depth. Numbers and `Date` values stay, because an address is never a number and a marketing channel is called `email` too. A field inside it that is personal or an identifier itself keeps its own rule.
 
+Private values also stand as keys there. In the first group a key with a digit in it, such as an IP address, becomes a marker, in the second a key with an `@`, and in both one that a detector finds. The value of a key `type` stays when it is a word of JSON Schema, such as `string`.
+
 The rule goes by name, so a tool called `send_email` loses its texts from `share` up. `default` reads such an object or list like any other, and removes the addresses it finds in the texts. An object under an identifier field is read like any other in every profile.
 
 A string that holds a credential shape is replaced whole with `[REDACTED:<detector>]`.
@@ -69,17 +71,19 @@ A number under a credential name survives, because it is a limit or a count.
 
 ## A page for other people
 
-`redactForPage(value, { directories, keep, named, knownSecrets })` is the one call for a page or an export that other people read. `value` is one text or a whole document, and the result has the same form as that of `redactForShare` under `share`. Check `shareAllowed(verdict)` before you use it. It removes everything `share` removes, and
+`redactForPage(value, { directories, keep, named, knownSecrets })` is the one call for a page or an export that other people read. `value` is one text or a whole document, and the result has a `value` and a `verdict`, as that of `redactForShare` does. Check `shareAllowed(verdict)` before you use it. It removes everything `share` removes, and
 
 - local paths, as `[local path N]` with one number per path within a call. A path is local under the usual roots (`/home`, `/Users`, `/workspace`, `/tmp`, `/mnt` and the like), under the roots of the home and working directories and of `directories`, on a Windows drive, after `~/` or `~name/`, and in `file:` and editor links. Any other absolute path stays, because nothing tells it from a route such as `/api/users`, and so does the path of a web address;
-- the host and user names of the machine that makes the page, as `[local name]`. A user may be called `claude` or `max`, so a user name goes only beside `@`, `/` or `~` and after a word such as `user` or `account`. A host name goes wherever it stands when it has a digit, a dash or a dot, and otherwise only where a machine is named. Names many machines share, such as `root` and `runner`, stay;
+- the host and user names of the machine that makes the page, as `[local name]`. A user may be called `claude` or `max`, so a user name goes only beside `@`, `/` or `~` and after a word such as `user`, `user.name`, `whoami` or `account`, and in a folder name such as `-Users-max-app`. A host name goes wherever it stands when it has a digit, a dash or a dot, and otherwise only where a machine is named. Names many machines share, such as `root` and `runner`, stay;
 - terminal control codes;
 - values by field name inside text that holds JSON: a whole document, JSON Lines, a fenced block or a log line. An object or list that is cut short is removed whole, numbers included;
-- `password: Hunter2` without quotes, when the value has six or more characters and mixes letters and digits.
+- `password: Hunter2` and `PASSWORD="Hunter2"`, when the value has six or more characters and mixes letters and digits.
 
 An object that holds only numbers stays under a key that ends in `token`, because `token: { x: 3, y: 4 }` is a place on a board. The plain calls hide it, so read the `verdict` that comes with the result instead of assessing the result again.
 
 Pass in `keep` the names the document gives its own parts, such as its actors: one that is also the name of this machine or its user then stays. Pass in `named` the objects whose keys somebody chose, such as scores by judge. Those keys are cleaned as texts, and a judge called `secret` or a dimension called `mobile` loses nothing.
+
+It hides whatever `redact` hides under `share`, except for the names in `named` and an object of numbers under a token key. Each text is searched for private values as it was written, on every layer of escapes, before a path or a name in it is replaced: `postgres://max:…@db` is no longer found once `max` is a marker. A text that holds JSON with a credential in it is therefore hidden whole, as `redact` does. One in which nothing was hidden stays as written.
 
 It also looks behind escapes such as `\u000a`, `\/` and `%2F`. A text that hides something there is shown with its escapes read.
 

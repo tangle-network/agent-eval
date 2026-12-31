@@ -13,7 +13,7 @@ const analysis = analyzeAnytime({ runDir: '/data/runs/essay-2' })
 writeFileSync('page.html', renderAnytimePage(analysis))
 ```
 
-It works on a run that is still going, was killed or has not been judged yet. The page is one file without scripts or network calls: every run from its start to its end, and a link from every dot to the exact version behind it, with its score, the judge's reason, its spend and its trace id. The page and the data leave out credentials, personal data, local paths and the names of the machine that made them, unless you ask for `--private`. [What that covers and what it misses](./redaction.md#a-page-for-other-people). The names of another machine the run was on are not known to it. The work itself stays, so read both files before you publish.
+It works on a run that is still going, was killed or has not been judged yet. The page is one file without scripts or network calls: every run from its start to its end, and a link from every dot to the exact version behind it, with its score, the judge's reason, its spend and its trace id. The page and the data leave out credentials, personal data and local paths, and the names of the machine that made them where they stand for the machine or an account, unless you ask for `--private`. A user name in plain prose stays, and so does one that is a whole text by itself. [What that covers and what it misses](./redaction.md#a-page-for-other-people). The names of another machine the run was on are not known to it. The work itself stays, so read both files before you publish.
 
 Size is a limit: 1,200 runs made a 21 MB page on an earlier version. Analysing 4,800 runs with five versions each takes about 4 seconds of processor time, but the shared page for them did not finish within a minute, and it would pass the longest string Node can hold. Without `--out` and `--data` the command prints the numbers and makes no page.
 
@@ -37,7 +37,7 @@ An attempt that ended with no work and no call in the run's ledger counts as zer
 
 Whether a meter reads what it says cannot be checked, so `notShown` names each arm that rests on one.
 
-A meter that cannot give the spend still counts as a lower bound. When it read more than the receipts of its attempt total, work was paid outside the ledger and nobody knows when, so no version of that attempt, the returned one included, has a place on the axis. `notShown` names the arm, since its other runs may have cost more too. Pass a `meter` whenever the agent runs on a subscription and only a critic goes through `ctx.cost`.
+A meter that cannot give the spend still counts as a lower bound. When it read more than the receipts of that moment while no paid call was open, or more than the final ones, work was paid outside the ledger and nobody knows how much, so no version of that attempt, the returned one included, has a place on the axis. `notShown` names the arm, since its other runs may have cost more too. Later receipts do not repair that. When only the dollars are above, by half a cent or more, only the dollars are unknown. Readings of two meters are not added; `notShown` says where that happened. Pass a `meter` whenever the agent runs on a subscription and only a critic goes through `ctx.cost`.
 
 Work paid outside `ctx.cost` and outside the meter stays invisible. `runArms` cannot see it, so an arm that does this looks cheaper than it was. An arm that uses only a meter should return its last checkpoint: other returned work has no known spend.
 

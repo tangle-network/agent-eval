@@ -75,8 +75,14 @@ for (const call of ledger.listPending()) {
 | The same with a `meter` that does not say so | null: it may have read one session of several. `atLeast` keeps the reading |
 | The same without a `meter` | null, with the reason in `unknown` |
 | No paid call yet, or an agent paid outside the ledger | null: this is not zero |
-| The `meter` read less than receipts had settled, or less than an earlier reading | null: it read a part of the attempt |
-| The `meter` read more than the settled receipts, then or once the attempt finished | null for every version of the attempt, the returned one and the end, with both numbers: work was paid outside the ledger, or the meter counted something else |
+| The `meter` read less than receipts had settled, or less than another meter before it | null: it read a part of the attempt |
+| A `meter` with `covers: 'attempt'` read less than it had itself | it started again, so what it had read before is added |
+| The `meter` read more than the receipts settled at that moment, zero included, with no call open, or more than the final ones | null for every version of the attempt, the returned one and the end, with both numbers: work was paid outside the ledger, or the meter counted something else |
+| The same, but only in dollars, by half a cent or more, while its tokens are not above the receipts' | the tokens stay and the dollars are null: the two price the same work differently |
+
+A meter that counts more than one attempt, as a resumed session does, is read without what the receipts of the task's other attempts total. An attempt that pays nothing through `ctx.cost` has only its meter, and nothing contradicts it.
+
+Open the paid call before the work it pays for. A meter read before the call opens shows spend that no receipt will be matched to.
 
 An executor that wraps a whole run in one paid call has no receipt until the end, so pass its own cumulative reading as `meter`, with `covers: 'attempt'` if it adds up every member and call. A session's own reading is a part as soon as anyone else works, so without that the spend stays unknown. `usd` can be null beside known tokens when a model has no price.
 

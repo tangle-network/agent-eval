@@ -213,6 +213,24 @@ function classifyNormalizedKey(normalized: string): KeyClass | undefined {
   return undefined
 }
 
+const RENAMED_KEY = /^\[REDACTED:[\w-]+\](?:#\d+)?$/
+
+/**
+ * The key to show for one inside the object or list of a field of the kind `around`: the key
+ * itself, or a marker when the key is private there. `requests_by_ip` holds its addresses as keys,
+ * and an email field may hold its people that way. Give the outermost `share-personal` field's
+ * kind, else the innermost field's. A caller that shows several hidden keys numbers them.
+ */
+export function keyInGroup(key: string, around: KeyClass | undefined): string {
+  if (around !== 'share-personal' && around !== 'email') return key
+  const hidden =
+    (around === 'share-personal' && /\p{N}/u.test(key)) ||
+    (around === 'email' && key.includes('@')) ||
+    detectCredential(key) !== undefined ||
+    detectPersonalData(key).length > 0
+  return hidden && !RENAMED_KEY.test(key) ? '[REDACTED:personal-data-key]' : key
+}
+
 /**
  * The safety category a field name puts its value in, or undefined for an
  * ordinary field. Token counts and model limits (`inputTokens`, `max_tokens`,

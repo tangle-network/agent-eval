@@ -43,6 +43,7 @@ import {
   credentialIn,
   detectPersonalData,
   type KnownValues,
+  keyInGroup,
   knownValues,
   PERSONAL_DATA_DETECTORS,
 } from './redaction/detectors'
@@ -235,16 +236,35 @@ const DECODABLE_TEXT_MIME = /^text\/|^application\/json$/
 
 /** Whether a decoded data: URI payload holds a credential or personal data,
  *  by key name (for application/json) or by value shape (for any text). */
-function decodedPayloadIsUnsafe(decoded: string, mime: string, known: KnownValues): boolean {
+function decodedPayloadIsUnsafe(decoded: string, mime: string, state: WalkState): boolean {
+  const { known } = state
   if (mime === 'application/json') {
     try {
-      return jsonValueIsUnsafe(JSON.parse(decoded), known)
+      const value: unknown = JSON.parse(decoded)
+      return jsonValueIsUnsafe(value, known) || leavesPersonal(value, state)
     } catch {
       // Not actually valid JSON despite the mime type — fall through to plain text.
     }
   }
   if (credentialIn(decoded, known)) return true
   return detectPersonalData(decoded).length > 0
+}
+
+/** Whether the share check would refuse this decoded value, so that both agree on it. */
+function leavesPersonal(value: unknown, { rules, known, report }: WalkState): boolean {
+  if (!rules.redactKeys.has('share-personal')) return false
+  const state: ScanState = {
+    profile: report.profile,
+    rules,
+    known,
+    findings: new Map(),
+    unreadable: [],
+    personal: undefined,
+    seen: new WeakSet(),
+  }
+  scan(value, '', 0, state)
+  const { status } = verdictFrom(report.profile, [...state.findings.values()], state.unreadable)
+  return status === 'UNSAFE' || status === 'UNKNOWN'
 }
 
 function jsonValueIsUnsafe(value: unknown, known: KnownValues): boolean {
@@ -331,7 +351,7 @@ function redactStringAt(text: string, path: string, state: WalkState): string {
         record(state, path, 'credential', 'data-uri-payload', 'redacted')
         return marker('data-uri-payload')
       }
-      if (decodedPayloadIsUnsafe(decoded, dataUri.mime, state.known)) {
+      if (decodedPayloadIsUnsafe(decoded, dataUri.mime, state)) {
         record(state, path, 'credential', 'data-uri-payload', 'redacted')
         return marker('data-uri-payload')
       }
@@ -383,7 +403,7 @@ function pseudonym(value: string | number, state: WalkState): string {
  * What is personal inside the object or list around a value. An address is never a number, and a
  * marketing channel is called `email` too, so under an email field only the texts are.
  */
-type PersonalGroup = 'texts' | 'all' | undefined
+type PersonalGroup = 'email' | 'share-personal' | undefined
 
 /** What is personal inside an object or a list under a key of this kind. */
 function groupUnder(
@@ -391,9 +411,8 @@ function groupUnder(
   { rules, personal }: { rules: ProfileRules; personal: PersonalGroup },
 ): PersonalGroup {
   // `default` reads a group by the names and shapes inside it, whatever stands above it.
-  if (personal === 'all' || !rules.redactKeys.has('share-personal')) return personal
-  if (kind === 'share-personal') return 'all'
-  return kind === 'email' ? 'texts' : personal
+  if (personal === 'share-personal' || !rules.redactKeys.has('share-personal')) return personal
+  return kind === 'share-personal' || kind === 'email' ? kind : personal
 }
 
 /** Runs `of` inside such a group. */
@@ -411,7 +430,14 @@ function inGroup<R>(state: { personal: PersonalGroup }, group: PersonalGroup, of
 function isPersonal(value: unknown, group: PersonalGroup): boolean {
   if (group === undefined) return false
   if (typeof value === 'string') return !isPlaceholder(value)
-  return group === 'all' && (typeof value === 'number' || value instanceof Date)
+  return group === 'share-personal' && (typeof value === 'number' || value instanceof Date)
+}
+
+const SCHEMA_TYPES = new Set('string number integer boolean object array null'.split(' '))
+
+/** `email: { type: 'string' }` describes a field of a tool and holds no address. */
+function isSchemaType(key: string, value: unknown, { personal }: { personal: PersonalGroup }) {
+  return personal !== undefined && key === 'type' && SCHEMA_TYPES.has(value as string)
 }
 
 function redactKeyed(
@@ -426,6 +452,7 @@ function redactKeyed(
     return value
   }
   if (typeof value === 'string' && isPlaceholder(value)) return value
+  if (isSchemaType(key, value, state)) return value
   // Numbers under a credential name are limits and counts (`password_max_age`), not secrets.
   if (kind === 'credential' && typeof value !== 'number') {
     record(state, path, 'credential', 'credential-key', 'redacted')
@@ -436,7 +463,7 @@ function redactKeyed(
     return marker('personal-data-key')
   }
   const group = groupUnder(kind, state)
-  if (group === 'all') return inGroup(state, group, () => walk(value, path, depth + 1, state))
+  if (group === 'share-personal') return inGroup(state, group, () => walk(value, path, depth + 1, state))
   if (kind === 'identifier' && state.rules.redactKeys.has('identifier')) {
     const alias = (id: unknown, at: string): string | undefined => {
       if (typeof id !== 'string' && typeof id !== 'number') return undefined
@@ -506,6 +533,10 @@ function walk(value: unknown, path: string, depth: number, state: WalkState): un
         renamed += 1
         outKey = `${marker(keyPersonalData)}#${renamed}`
         record(state, pointer(path, outKey), 'personal-data', keyPersonalData, 'redacted')
+      } else if (keyInGroup(key, state.personal) !== key) {
+        renamed += 1
+        outKey = `${keyInGroup(key, state.personal)}#${renamed}`
+        record(state, pointer(path, outKey), 'personal-data', 'personal-data-key', 'redacted')
       }
       out[outKey] = redactKeyed(key, item, pointer(path, outKey), depth, state)
     }
@@ -656,6 +687,7 @@ function scanKeyed(
 ): void {
   if (value === null || value === undefined || typeof value === 'boolean') return
   if (typeof value === 'string' && isPlaceholder(value)) return
+  if (isSchemaType(key, value, state)) return
   const category = classifyKey(key)
   if (category === 'credential' && typeof value !== 'number') {
     flag(state, path, 'credential', 'credential-key')
@@ -668,7 +700,7 @@ function scanKeyed(
     return
   }
   const group = groupUnder(kind, state)
-  if (group === 'all') {
+  if (group === 'share-personal') {
     inGroup(state, group, () => scan(value, path, depth + 1, state))
     return
   }
@@ -722,10 +754,13 @@ function scan(value: unknown, path: string, depth: number, state: ScanState): vo
       const keyCredential = credentialIn(key, state.known)
       const keyPersonalData = keyCredential ? undefined : detectPersonalData(key)[0]
       const keyDetector = keyCredential ?? keyPersonalData
-      const segment = keyDetector ? marker(keyDetector) : key
+      const shown = keyInGroup(key, state.personal)
+      const segment = keyDetector ? marker(keyDetector) : shown
       if (keyCredential) flag(state, pointer(path, segment), 'credential', keyCredential)
       else if (keyPersonalData)
         flag(state, pointer(path, segment), 'personal-data', keyPersonalData)
+      else if (shown !== key)
+        flag(state, pointer(path, segment), 'personal-data', 'personal-data-key')
       scanKeyed(key, item, pointer(path, segment), depth, state)
     }
   } finally {
@@ -825,7 +860,8 @@ export function redactForShare<T>(
 
 // ── Pages meant to be shared ─────────────────────────────────────────────
 
-export interface PageRedactOptions extends Omit<RedactOptions, 'profile'> {
+export interface PageRedactOptions
+  extends Pick<RedactOptions, 'knownSecrets' | 'maxStringBytes'> {
   /** Paths under the roots of these count as local, as do those under the home and working
    *  directories, and under the usual roots such as `/home`, `/workspace` and a Windows drive. */
   directories?: readonly string[]
@@ -840,29 +876,51 @@ export interface PageRedactOptions extends Omit<RedactOptions, 'profile'> {
 /**
  * `redactForShare` under `share`, for what a page or an export shows to other people. It also
  * removes what tells of the machine: local paths, terminal control codes, and the names of this
- * host and its user. Rules by field name also see inside text that holds JSON, and hide a whole
- * object or list under a personal key. A text that hides a private value behind escapes is shown
- * with the escapes read. Takes one string or a whole document; one call gives one path the same
- * number everywhere. `report` covers what the `share` profile changed, not these further rules.
+ * host and its user. Rules by field name also see inside text that holds JSON. A text that hides
+ * a private value behind escapes is shown with the escapes read. Takes one string or a whole
+ * document; one call gives one path the same number everywhere.
+ *
+ * It hides whatever `redact` hides under `share`, except by the names in `named` and for counts
+ * under a token key. Each text therefore meets the value detectors as it was written, before
+ * anything else changes it: a marker inside a private value would keep the rest from being found.
  */
 export function redactForPage<T>(
   value: T,
-  { directories = [], keep = [], named = [], knownSecrets = [], ...options }: PageRedactOptions = {},
-): { value: T; report: RedactionReport; verdict: ShareSafetyVerdict } {
+  options: PageRedactOptions = {},
+): { value: T; verdict: ShareSafetyVerdict } {
+  const { directories = [], keep = [], named = [], knownSecrets = [], maxStringBytes } = options
   const { home, users, hosts } = thisMachine()
   const kept = new Set(keep.map((name) => name.toLowerCase()))
   const others = (names: string[]) => names.filter((name) => !kept.has(name.toLowerCase()))
   const cwd = globalThis.process?.cwd?.() ?? ''
-  const clean = localText([home, cwd, ...directories], machineNames(others(users), others(hosts)))
-  const share = {
-    profile: 'share' as const,
-    knownSecrets: [...knownSecrets, ...(home.length > 3 ? [home] : [])],
-  }
-  const { opened, close } = openForPage(value, clean, new Set(named), (name) =>
-    redactText(clean(name), share),
+  const values = privateValues({ profile: 'share', knownSecrets, maxStringBytes })
+  const clean = pageText(
+    values,
+    localPaths([home, cwd, ...directories]),
+    machineNames(others(users), others(hosts)),
   )
-  const shared = redactForShare(opened, { ...options, ...share })
-  return { ...shared, value: close(shared.value) as T }
+  const { opened, close } = openForPage(value, values, clean, new Set(named))
+  // The home directory is a secret only here: cut out of a path any earlier, it would leave the
+  // rest of that path standing.
+  const shared = redactForShare(opened, {
+    profile: 'share',
+    knownSecrets: [...knownSecrets, ...(home.length > 3 ? [home] : [])],
+    maxStringBytes,
+  })
+  return { value: close(shared.value) as T, verdict: shared.verdict }
+}
+
+/** What `redact` does to one text, any number of times: a text cut to the limit is not cut again. */
+function privateValues(options: RedactOptions): (text: string) => string {
+  const state = newState(options)
+  const limit = state.maxStringBytes
+  // Room for the note that says how much was cut.
+  const cutting = { ...state, maxStringBytes: Math.max(0, limit - 64) }
+  const whole = { ...state, maxStringBytes: Number.POSITIVE_INFINITY }
+  return (text) => {
+    const long = text.length > limit / 4 && Buffer.byteLength(text) > limit
+    return redactStringAt(text, '', long ? cutting : whole)
+  }
 }
 
 /** Names many machines share. They tell nothing of whose machine it is. */
@@ -918,6 +976,8 @@ function machineNames(
     String.raw`(?<![\p{L}\p{N}_-])${oneOf(names)}(?![\p{L}\p{N}_-])`
   const after = (words: string) =>
     String.raw`(?<=(?<![\p{L}\p{N}])(?:${words})["'\x60]?[ \t]{0,3}[:=]?[ \t]{0,3}["'\x60]?)`
+  // As a tool writes the path of a home directory in one name: `-Users-max-app`.
+  const dashed = users.map((name) => name.replace(/[^\p{L}\p{N}]/gu, '-'))
   const telling = hosts.filter((name) => /[\d.-]/.test(name))
   const plain = hosts.filter((name) => !/[\d.-]/.test(name))
   const rules = [
@@ -933,7 +993,9 @@ function machineNames(
       ? [
           String.raw`(?<=[@~\/]|uid=\d{1,10}\()${word(users)}`,
           String.raw`${word(users)}(?=[@\/])`,
-          after('user(?:[ _-]?name)?|login|logname|logged in as|account|owner') + word(users),
+          after('user(?:[ ._-]?name)?|login|logname|logged in as|account|owner') + word(users),
+          String.raw`(?<=whoami[^\p{L}\p{N}]{1,8})${word(users)}`,
+          String.raw`(?<=-(?:Users|home)-)${oneOf(dashed)}(?![\p{L}\p{N}])`,
         ]
       : []),
   ]
@@ -942,44 +1004,54 @@ function machineNames(
   return (text) => text.replace(pattern, '[local name]')
 }
 
-/** Key of the stand-in for a text that holds JSON. No JSON anyone writes by accident has it. */
+/** Key of the stand-in for a text that holds JSON. */
 const OPENED = '\u0000json'
-/** Start of the stand-in for a key that must meet no rule by field name. */
+/** Start of the stand-in for a key that is shown changed, or must meet no rule by field name. */
 const RENAMED = '\u0000key '
 
+type KeyKind = ReturnType<typeof classifyKeyName>
+/** Strictest first, with a field name that stands for the kind in a stand-in key. */
+const KIND_NAMES: ReadonlyArray<[NonNullable<KeyKind>, string]> = [
+  ['credential', 'password'],
+  ['share-personal', 'phone'],
+  ['email', 'email'],
+  ['identifier', 'user_id'],
+]
+
+/** The kind of a field by its name as written and as shown, whichever is stricter. */
+function kindOf(name: string, cleaned: string): KeyKind {
+  // `[REDACTED:email]` in the place of an address names no email field.
+  const shown = cleaned.replace(/\[REDACTED:[\w-]+\]/g, '')
+  const kinds = [classifyKeyName(name), classifyKeyName(shown)]
+  return KIND_NAMES.find(([kind]) => kinds.includes(kind))?.[0]
+}
+
 /**
- * A copy with every text cleaned, in which a text that is itself a JSON object or array stands
- * beside its parsed form, so that rules by field name see inside it. `close` puts the text back,
- * rewritten only where the parsed form lost something, and gives renamed keys their names.
+ * A copy with every text cleaned, in which the parsed form stands for a text that is itself a JSON
+ * object or array, so that rules by field name see inside it. `close` writes those texts again and
+ * gives renamed keys their names.
  */
 function openForPage(
   value: unknown,
+  values: (text: string) => string,
   clean: (text: string) => string,
   named: ReadonlySet<unknown>,
-  nameText: (name: string) => string,
 ): { opened: unknown; close: (redacted: unknown) => unknown } {
-  const originals: string[] = []
+  const originals: Array<{ text: string; compact: string }> = []
   const renamed: string[] = []
   const ancestors = new Set<unknown>()
-  const rename = (name: string) => `${RENAMED}${renamed.push(name) - 1}`
-  const texts = new Map<string, string>()
-  const textOf = (name: string) => {
-    const text = texts.get(name) ?? nameText(name)
-    texts.set(name, text)
-    return text
+  const rename = (shown: string, kind?: KeyKind) => {
+    const name = KIND_NAMES.find(([other]) => other === kind)?.[1] ?? ''
+    return `${RENAMED}${renamed.push(shown) - 1} ${name}`
   }
   // `shut` leaves a text that holds JSON as one text. The rules by field name hide texts, and a
   // text opened under a personal key would be an object to them.
   const open = (item: unknown, depth: number, shut = false): unknown => {
     if (typeof item === 'string') {
-      const parsed = shut ? undefined : jsonIn(item)
+      const parsed = shut ? undefined : jsonWithout(values, item)
       if (parsed === undefined) return clean(item)
-      originals.push(parsed.compact)
-      return {
-        [OPENED]: originals.length - 1,
-        parsed: open(parsed.value, depth + 1),
-        written: clean(item),
-      }
+      originals.push(parsed)
+      return { [OPENED]: originals.length - 1, parsed: open(parsed.value, depth + 1) }
     }
     if (!isContainer(item)) return item
     if (ancestors.has(item)) return marker('circular')
@@ -990,7 +1062,7 @@ function openForPage(
       : Object.fromEntries(
           Object.entries(item).map(([name, child]) =>
             named.has(item)
-              ? [rename(textOf(name)), open(child, depth + 1)]
+              ? [rename(clean(name)), open(child, depth + 1)]
               : field(name, child, depth + 1, shut),
           ),
         )
@@ -999,33 +1071,34 @@ function openForPage(
   }
   const field = (name: string, child: unknown, depth: number, shut: boolean): [string, unknown] => {
     const cleaned = clean(name)
-    const kind = classifyKeyName(cleaned)
-    if (kind === undefined || kind === 'raw-content') {
-      // Two names may read alike once cleaned, and `close` keeps them apart.
-      const key = cleaned === name ? name : rename(textOf(name))
-      return [key, open(child, depth, shut)]
-    }
+    const kind = kindOf(name, cleaned)
     const inside = typeof child === 'string' ? jsonIn(child)?.value : child
-    if (holdsCounts(cleaned, inside)) return [rename(cleaned), open(child, depth, true)]
+    if (holdsCounts(name, inside)) return [rename(cleaned), open(child, depth, true)]
+    // A key that starts like a stand-in gets one, so that no input can forge it.
+    const key = cleaned === name && !name.startsWith('\u0000') ? name : rename(cleaned, kind)
+    if (kind === undefined) return [key, open(child, depth, shut)]
     if (kind === 'identifier' && Array.isArray(child)) {
-      return [cleaned, child.map((id) => open(id, depth + 1, shut || typeof id === 'string'))]
+      return [key, child.map((id) => open(id, depth + 1, shut || typeof id === 'string'))]
     }
     const walked = kind === 'identifier' && isContainer(child)
-    return [cleaned, open(child, depth, shut || !walked)]
+    return [key, open(child, depth, shut || !walked)]
   }
   const close = (item: unknown): unknown => {
     if (!isContainer(item)) return item
     if (Array.isArray(item)) return item.map(close)
     if (OPENED in item) {
-      const { parsed, written, [OPENED]: index } = item as Record<string, unknown>
-      const now = close(parsed)
-      const same = JSON.stringify(now) === originals[index as number]
-      return same ? written : JSON.stringify(now, null, String(written).includes('\n') ? 2 : 0)
+      const { parsed, [OPENED]: index } = item as Record<string, unknown>
+      const { text, compact } = originals[index as number]!
+      const now = JSON.stringify(close(parsed))
+      // Nothing was lost, so the text stays as written, unless its strings have escapes that JSON
+      // does not need or it names a key twice: those are not in the parsed form.
+      if (now === compact) return withoutSpaces(text) === compact ? text : compact
+      return values(text.includes('\n') ? JSON.stringify(JSON.parse(now), null, 2) : now)
     }
     const used = new Set<string>()
     return Object.fromEntries(
       Object.entries(item).map(([key, child]) => {
-        const index = key.startsWith(RENAMED) ? Number(key.slice(RENAMED.length)) : -1
+        const index = key.startsWith(RENAMED) ? Number.parseInt(key.slice(RENAMED.length), 10) : -1
         const name = renamed[index] ?? key
         // Two names may read alike without their private parts, and stay two.
         let shown = name
@@ -1038,6 +1111,30 @@ function openForPage(
   return { opened: open(value, 0), close }
 }
 
+interface JsonText {
+  value: unknown
+  text: string
+  compact: string
+}
+
+/** The JSON a text holds once it is free of private values, if it still holds any. */
+function jsonWithout(values: (text: string) => string, text: string): JsonText | undefined {
+  if (!/^\s*[[{]/.test(text)) return undefined
+  const safe = values(text)
+  // A number that became a marker is no JSON until it stands in quotes.
+  return (
+    jsonIn(safe) ??
+    (safe === text
+      ? undefined
+      : jsonIn(safe.replace(/(?<=[:,[]\s{0,20})\[REDACTED:[\w-]+\](?=\s*[,}\]])/g, '"$&"')))
+  )
+}
+
+/** JSON without the spaces between its parts. */
+function withoutSpaces(json: string): string {
+  return json.replace(/("(?:\\.|[^"\\])*")|\s+/g, '$1')
+}
+
 /** `redact` has its own answer for bytes and dates. */
 function isContainer(item: unknown): item is object {
   return (
@@ -1047,11 +1144,11 @@ function isContainer(item: unknown): item is object {
   )
 }
 
-function jsonIn(text: string): { value: unknown; compact: string } | undefined {
+function jsonIn(text: string): JsonText | undefined {
   if (!/^\s*[[{]/.test(text)) return undefined
   try {
     const value: unknown = JSON.parse(text)
-    return { value, compact: JSON.stringify(value) }
+    return { value, text, compact: JSON.stringify(value) }
   } catch {
     // Not JSON after all, or nested too deep to write again: it is read as text.
     return undefined
@@ -1071,7 +1168,7 @@ function holdsCounts(name: string, value: unknown): boolean {
   )
 }
 
-function keyDetector(kind: ReturnType<typeof classifyKeyName>): string {
+function keyDetector(kind: KeyKind): string {
   return kind === 'credential' || kind === 'identifier' ? `${kind}-key` : 'personal-data-key'
 }
 
@@ -1091,7 +1188,8 @@ function localPaths(directories: readonly string[]): RegExp {
   ])
   const names = [...roots].map((name) => name.replace(/[^\w-]/g, '\\$&')).join('|')
   const root = String.raw`\/(?:${names})(?=\/)`
-  const rest = String.raw`(?:\\ |[^\s"'\x60<>|;,)\]}])`
+  // A marker for a private value inside a path belongs to the path.
+  const rest = String.raw`(?:\\ |\[(?:REDACTED|ID):[^\]\n]{1,80}\]|[^\s"'\x60<>|;,)\]}])`
   // What may stand right before a path besides a space or a mark: an escaped line break, the
   // remains of a colour code that lost its first character.
   const before = String.raw`\\[nrt]|\[[\d;]{1,12}m`
@@ -1100,13 +1198,16 @@ function localPaths(directories: readonly string[]): RegExp {
   // `f:\mathbb{R}` and `f:\Omega \to Y` are formulas, not drives.
   const arrow = String.raw`\\{1,2}(?:to|rightarrow|mapsto|times)(?:\s|\\{1,2}[A-Za-z]+\{|$)`
   const formula = String.raw`[A-Za-z]:\\{1,2}(?:math(?:bb|cal|rm|bf|frak|scr|sf|it)(?![A-Za-z])|[A-Za-z]+(?:\{|\s?${arrow}))`
+  // Nor is `Q:\nWhat is it`: a line break or a tab, when no folder or file name follows.
+  const more = String.raw`\\(?![nrt](?:[A-Z\\]|$))|\/|\.\w`
+  const lineBreak = String.raw`[A-Za-z]:\\{1,2}[nrt](?:[\s\\"'\x60-]|$|(?![^\s"'\x60?*]{0,200}(?:${more})))`
   return new RegExp(
     [
       // Quoted, as in most system errors: up to the closing quote, spaces included.
       String.raw`(?<=(["'\x60]))${root}[^\n]*?(?=\1)`,
       // Bare: up to a space or closing mark, also after a flag such as `-I` without a space.
       String.raw`(?=${root})(?<=^|[^\w./-]|${before}|(?:^|\s)-[A-Za-z]|${scheme})${root}${rest}*`,
-      String.raw`(?<=^|\W|${before})(?!${formula})[A-Za-z]:(?:\\{1,2}|\/(?!\/))${rest}+`,
+      String.raw`(?<=^|\W|${before})(?!${formula}|${lineBreak})[A-Za-z]:(?:\\{1,2}|\/(?!\/))${rest}+`,
       // `~/x` and `~name/x`, but not `~3/4` or `~100/s`.
       String.raw`(?<![\w/~])~(?:[A-Za-z][\w.-]+)?\/${rest}+`,
     ].join('|'),
@@ -1124,13 +1225,14 @@ const TERMINAL_CODES = new RegExp(
   'g',
 )
 /** Stands where a control code was, so that a path right after one still starts there. */
-const GAP = '\ue000'
+const GAP = '\ufdd0'
 
 /** A quoted field name in any text: JSON Lines, a fenced block, a log line, JSON cut short. */
 const JSON_KEY = /(["'])([\w .-]{1,60})\1\s*:\s*/g
-/** `password: Hunter2`, where the value mixes letters and digits, so `password: string` stays. */
+/** `password: Hunter2` and `PASSWORD="Hunter 2"`, also with the doubled quotes of CSV. The value
+ *  mixes letters and digits, so `password: string` stays. */
 const PASSWORD_TEXT =
-  /((?<![A-Za-z])(?:password|passwd|passphrase)\s{0,3}[:=]\s{0,3})(?=[^\s"'`,;<>]{0,200}\d)(?=[^\s"'`,;<>]{0,200}[A-Za-z])[^\s"'`,;<>]{6,}/gi
+  /((?:password|passwd|passphrase)["'`]{0,2}\s{0,3}[:=]\s{0,3})(?:(["'`]{1,2})(?=[^"'`\n]{0,200}\d)(?=[^"'`\n]{0,200}[A-Za-z])[^"'`\n]{6,200}(?=\2)|(?=[^\s"'`,;<>]{0,200}\d)(?=[^\s"'`,;<>]{0,200}[A-Za-z])[^\s"'`,;<>]{6,})/gi
 
 /** The rule `openForPage` applies to a field, for fields that are still text. */
 function redactTextFields(text: string): string {
@@ -1162,7 +1264,7 @@ function redactTextFields(text: string): string {
   }
   return (shown + text.slice(from)).replace(
     PASSWORD_TEXT,
-    (_whole, before: string) => before + marker('credential-key'),
+    (_whole, before: string, quote = '') => before + quote + marker('credential-key'),
   )
 }
 
@@ -1228,43 +1330,59 @@ function unescaped(text: string): string {
 /** Texts are rarely escaped more than twice. The bound only keeps a hostile one from looping. */
 const MAX_ESCAPES = 8
 
+type TextRule = (text: string) => string
+
+/** `rule` for a text with gaps, and once more without them, for what a code cuts in two. */
+function acrossGaps(rule: TextRule): TextRule {
+  return (text) => {
+    const first = rule(text)
+    if (!first.includes(GAP)) return first
+    const whole = first.replaceAll(GAP, '')
+    const cut = rule(whole)
+    return cut === whole ? first : cut
+  }
+}
+
+/** `rule` for a text and for what stands behind its escapes, one layer after the other. */
+function behindEscapes(rule: TextRule): TextRule {
+  return (text) => {
+    let shown = rule(text)
+    let read = shown
+    for (let layer = 0; layer < MAX_ESCAPES; layer++) {
+      const next = unescaped(read).replace(TERMINAL_CODES, GAP)
+      if (next === read) break
+      read = rule(next)
+      // The text stays as it was written unless reading its escapes uncovered something.
+      if (read !== next) shown = read
+    }
+    return shown
+  }
+}
+
 /**
- * The rules for one text. Each path becomes `[local path N]`, one number per path, so two tasks
- * named by path stay two tasks.
+ * The rules for one text, private values first and on every layer, and the names of the machine
+ * last: a name may stand inside a value, such as an address, that is only found whole. Each path
+ * becomes `[local path N]`, one number per path, so two tasks named by path stay two tasks.
  */
-function localText(directories: readonly string[], withoutNames: (text: string) => string) {
-  const paths = localPaths(directories)
+function pageText(values: TextRule, paths: RegExp, withoutNames: TextRule): TextRule {
   const numbers = new Map<string, number>()
-  const rules = (text: string) => {
-    const pathless = text.replace(paths, (found) => {
+  const withoutPaths = (text: string) =>
+    text.replace(paths, (found) => {
       const path = found.replaceAll(GAP, '')
       const number = numbers.get(path) ?? numbers.size + 1
       numbers.set(path, number)
       return `[local path ${number}]`
     })
-    return redactTextFields(withoutNames(pathless))
-  }
-  const plain = (text: string) => text.replace(TERMINAL_CODES, '')
-  // Once with a gap for each code, for what starts right after one, and once without, for what a
-  // code cuts in two.
-  const clean = (text: string) => {
-    const gapped = text.replace(TERMINAL_CODES, GAP)
-    return rules(gapped === text ? text : rules(gapped).replaceAll(GAP, ''))
-  }
+  const first = behindEscapes(acrossGaps((text) => withoutPaths(redactTextFields(values(text)))))
+  const last = behindEscapes(acrossGaps(withoutNames))
   // Most texts of a run, such as the names of its arms, stand in it many times.
   const done = new Map<string, string>()
-  return (text: string): string => {
+  return (text) => {
     const before = done.get(text)
     if (before !== undefined) return before
-    let shown = clean(text)
-    let read = shown
-    for (let layer = 0; layer < MAX_ESCAPES; layer++) {
-      const next = unescaped(read)
-      if (next === read) break
-      read = clean(next)
-      // The text stays as it was written unless reading its escapes uncovered something.
-      if (read !== plain(next)) shown = read
-    }
+    const gapped = text.replace(TERMINAL_CODES, GAP)
+    const start = gapped === text ? text : values(text).replace(TERMINAL_CODES, GAP)
+    const shown = last(first(start)).replaceAll(GAP, '')
     done.set(text, shown)
     return shown
   }

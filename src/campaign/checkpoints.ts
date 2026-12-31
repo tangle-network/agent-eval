@@ -18,6 +18,7 @@ import { judgeVersionFor } from './campaign-manifest'
 import {
   attemptSpend,
   CHECKPOINT_ROWS,
+  isAbove,
   meterExcess,
   meterShortfall,
   NO_RECEIPT,
@@ -25,7 +26,7 @@ import {
   PAID_BY_DISPATCH,
   RETURNED_LABEL,
   unknownSpend,
-  unusedMeter,
+  voidSpend,
 } from './checkpoint-writer'
 import { campaignScenarioIdentity, judgeScoreProblems } from './coverage'
 import { runJudgeCell } from './judge-cell'
@@ -39,6 +40,7 @@ import type {
   CheckpointSpend,
   JudgeConfig,
   JudgeScore,
+  MeterReading,
   Scenario,
 } from './types'
 
@@ -149,16 +151,18 @@ function readAttempt(storage: CampaignStorage, dir: string): RetainedAttempt | u
 
 /**
  * Only a meter that says it covers the attempt gives its spend, also in rows an earlier build
- * stored. A cumulative reading never falls, so one that does contradicts every other.
+ * stored. A cumulative reading never falls, so one below what had been spent contradicts every
+ * other, unless its own meter started again.
  */
-function wholeMeters(rows: CampaignCheckpoint[]): CampaignCheckpoint[] {
+function wholeMeters(stored: CampaignCheckpoint[]): CampaignCheckpoint[] {
+  const rows = addPeaks(stored)
   let fallen: string | undefined
   for (const axis of ['tokens', 'usd'] as const) {
     let before = 0
     for (const { spend } of rows) {
       const read = spend[axis]
       if (read === null) continue
-      if (spend.source === 'executor' && read < before * (1 - 1e-9)) {
+      if (spend.source === 'executor' && isAbove(axis, before, read)) {
         fallen ??= `the meter '${spend.meter}' read ${read} ${axis} after ${before} had been spent, so it did not read the whole attempt`
       }
       before = Math.max(before, read)
@@ -169,55 +173,103 @@ function wholeMeters(rows: CampaignCheckpoint[]): CampaignCheckpoint[] {
     if (source !== 'executor') return row
     const partial = meterShortfall({ source: meter, covers }) ?? fallen
     if (partial === undefined) return row
-    return { ...row, spend: withReading(partial, row.spend) }
+    const atLeast = readingOf(row.spend)
+    return { ...row, spend: { ...unknownSpend(partial), ...(atLeast ? { atLeast } : {}) } }
+  })
+}
+
+/**
+ * The rows with what a meter had read before it started again added to its later readings. Only a
+ * meter that covers the attempt can tell: several sessions may read under one name otherwise, and
+ * the lower reading is then another session's.
+ */
+function addPeaks(rows: CampaignCheckpoint[]): CampaignCheckpoint[] {
+  const meters = new Map<string, Record<'last' | 'peaks', { tokens: number; usd: number }>>()
+  return rows.map((row) => {
+    const reading = readingOf(row.spend)
+    if (reading?.covers !== 'attempt') return row
+    const { meter } = reading
+    const { last, peaks } = meters.get(meter) ?? {
+      last: { tokens: 0, usd: 0 },
+      peaks: { tokens: 0, usd: 0 },
+    }
+    const axis = reading.tokens === undefined ? 'usd' : 'tokens'
+    if (isAbove(axis, last[axis], reading[axis] ?? 0)) {
+      peaks.tokens += last.tokens
+      peaks.usd += last.usd
+    }
+    meters.set(meter, { last: { tokens: reading.tokens ?? 0, usd: reading.usd ?? 0 }, peaks })
+    if (peaks.tokens === 0 && peaks.usd === 0) return row
+    const add = (value: number | null, peak: number) => (value === null ? null : value + peak)
+    const { spend } = row
+    const atLeast: MeterReading = {
+      ...reading,
+      ...(reading.tokens === undefined ? {} : { tokens: reading.tokens + peaks.tokens }),
+      ...(reading.usd === undefined ? {} : { usd: reading.usd + peaks.usd }),
+    }
+    if (spend.source !== 'executor') return { ...row, spend: { ...spend, atLeast } }
+    const [tokens, usd] = [add(spend.tokens, peaks.tokens), add(spend.usd, peaks.usd)]
+    return { ...row, spend: { ...spend, tokens, usd, atLeast } }
   })
 }
 
 /** What a meter read when this row was written, whether or not it gave the row its spend. */
-function readingOf({ source, meter = 'unnamed', tokens, usd, atLeast }: CheckpointSpend) {
-  return source === 'executor'
-    ? { source: meter, tokens: tokens ?? undefined, usd: usd ?? undefined }
-    : atLeast && { source: atLeast.meter, tokens: atLeast.tokens, usd: atLeast.usd }
-}
-
-/** An unknown spend in the place of `spend`, which keeps the reading it held. */
-function withReading(unknown: string, spend: CheckpointSpend): CheckpointSpend {
-  const reading = readingOf(spend)
-  return reading ? unusedMeter(unknown, reading) : unknownSpend(unknown)
+function readingOf(spend: CheckpointSpend): MeterReading | undefined {
+  const { source, meter = 'unnamed', covers, tokens, usd, atLeast } = spend
+  if (atLeast || source !== 'executor') return atLeast
+  return {
+    meter,
+    ...(tokens === null ? {} : { tokens }),
+    ...(usd === null ? {} : { usd }),
+    ...(covers === undefined ? {} : { covers }),
+  }
 }
 
 /**
- * An attempt whose own meter read more than its receipts total spent where the ledger cannot see
- * it, and nobody knows how much or when. So nothing in it has a known spend: not the versions
- * before that reading, not the returned work and not the end. Its times stay, since no meter
+ * An attempt whose own meter read more than its receipts spent where the ledger cannot see it, and
+ * nobody knows how much or when. So nothing in it has a known spend: not the versions before that
+ * reading, not the returned work and not the end. A reading counts against the receipts of its own
+ * moment and against the final ones, because later calls would hide what was paid beside them.
+ * When only the dollars were above, only the dollars are unknown. Its times stay, since no meter
  * gives them.
  */
 function heldAgainstMeters(attempt: RetainedAttempt): RetainedAttempt {
   const { checkpoints, end } = attempt
-  // Without a total, only a reading that was already above the receipts of its moment counts.
-  const excess =
-    end.spend.source === 'receipts'
-      ? firstOf(checkpoints, ({ spend }) => {
-          const reading = readingOf(spend)
-          return reading && meterExcess(reading, end.spend)
-        })
-      : firstOf(checkpoints, ({ spend: { unknown } }) =>
-          unknown?.includes(OUTSIDE_LEDGER) ? unknown : undefined,
-        )
+  const total = end.spend.source === 'receipts' ? end.spend : undefined
+  // An arm that pays nothing through the ledger has only its meter, and nothing contradicts it.
+  const paysHere =
+    total !== undefined ||
+    checkpoints.some(
+      ({ spend }) => spend.source === 'receipts' || spend.unknown?.includes(OUTSIDE_LEDGER),
+    )
+  if (!paysHere) return attempt
+  const found = checkpoints.flatMap(({ spend }) => {
+    const reading = readingOf(spend)
+    const now = reading?.outside
+      ? { voids: reading.outside, reason: reasonOf(spend, reading) }
+      : spend.unknown?.includes(OUTSIDE_LEDGER)
+        ? { voids: spend.tokens === null ? ('all' as const) : ('usd' as const), reason: spend.unknown }
+        : undefined
+    return [now, reading && total && meterExcess(reading, total)].flatMap((excess) => excess ?? [])
+  })
+  const excess = found.find(({ voids }) => voids === 'all') ?? found[0]
   if (excess === undefined) return attempt
+  const held = (spend: CheckpointSpend): CheckpointSpend => {
+    const atLeast = readingOf(spend)
+    return voidSpend({ ...spend, ...(atLeast ? { atLeast } : {}) }, excess)
+  }
   return {
     ...attempt,
-    checkpoints: checkpoints.map((row) => ({ ...row, spend: withReading(excess, row.spend) })),
-    end: { ...end, spend: end.spend.source === 'receipts' ? unknownSpend(excess) : end.spend },
+    checkpoints: checkpoints.map((row) => ({ ...row, spend: held(row.spend) })),
+    end: { ...end, spend: total ? held(total) : end.spend },
   }
 }
 
-function firstOf<T, R>(items: readonly T[], of: (item: T) => R | undefined): R | undefined {
-  for (const item of items) {
-    const found = of(item)
-    if (found !== undefined) return found
-  }
-  return undefined
+function reasonOf({ unknown }: CheckpointSpend, reading: MeterReading): string {
+  if (unknown?.includes(OUTSIDE_LEDGER)) return unknown
+  const { meter, tokens, usd } = reading
+  const read = reading.outside === 'all' && tokens !== undefined ? `${tokens} tokens` : `${usd} usd`
+  return `the executor's meter '${meter}' read ${read} while no paid call was open, above what ${OUTSIDE_LEDGER}`
 }
 
 /**
@@ -265,7 +317,9 @@ export function settleUnpaid(
     working.every(
       (attempt) =>
         paid.has(keyOf(attempt)) &&
-        !attempt.checkpoints.some(({ spend }) => spend.unknown?.includes(OUTSIDE_LEDGER)),
+        !attempt.checkpoints.some(
+          ({ spend }) => spend.atLeast?.outside || spend.unknown?.includes(OUTSIDE_LEDGER),
+        ),
     )
   const spend: CheckpointSpend = { tokens: 0, usd: 0, source: 'receipts' }
   return attempts.map((attempt) =>

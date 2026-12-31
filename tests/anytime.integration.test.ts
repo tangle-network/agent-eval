@@ -434,6 +434,39 @@ it('places no work by receipts that hold less than the arm itself read', async (
   expect(timed.paths.every(({ points }) => points.every(({ at }) => at !== null))).toBe(true)
 })
 
+it('reads a resumed session and two meters for what they say', async () => {
+  const started = new Set<string>()
+  const analysis = analyzeAnytime(
+    await against(
+      {
+        // Its second attempt resumes the session of the first, whose meter goes on.
+        resumed: async (task, ctx) => {
+          const first = !started.has(task.id)
+          started.add(task.id)
+          await pay(ctx, first ? 600 : 300)
+          if (first) throw new Error('synthetic: the session was closed')
+          const done = work(0.75, `resumed on ${task.id}`)
+          await ctx.checkpoint!(done, metered(900))
+          return done
+        },
+        two: async (task, ctx) => {
+          const done = work(0.75, `two on ${task.id}`)
+          await ctx.checkpoint!(done, { meter: { tokens: 300, source: 'lead', covers: 'attempt' } })
+          await ctx.checkpoint!(done, { meter: { tokens: 400, source: 'crew', covers: 'attempt' } })
+          return done
+        },
+      },
+      { retryFailures: true },
+    ),
+  )
+  const path = analysis.paths.find(({ arm }) => arm === 'resumed')!
+  expect.soft(path).toMatchObject({ before: { tokens: 600 }, end: { tokens: 900 } })
+  expect.soft(verdictOf(analysis, 'resumed').verdict).toBe('better')
+  expect(analysis.notShown.join(' ')).toContain(
+    "on 24 of 24 runs it gave readings of the meters 'crew', 'lead'",
+  )
+})
+
 it('charges nothing for an attempt that provably paid nothing', async () => {
   const started = new Set<string>()
   const stumble = (name: string, task: Scenario) => {

@@ -136,6 +136,11 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
     scenarios: [
       { id: 'metered', kind: 'synthetic' },
       { id: 'exceeds', kind: 'synthetic' },
+      { id: 'beside', kind: 'synthetic' },
+      { id: 'before', kind: 'synthetic' },
+      { id: 'cents', kind: 'synthetic' },
+      { id: 'priced', kind: 'synthetic' },
+      { id: 'restarts', kind: 'synthetic' },
       { id: 'hangs', kind: 'synthetic' },
     ],
     dispatchTimeoutMs: 1_500,
@@ -153,6 +158,29 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
         await paid(ctx, { inputTokens: 100, outputTokens: 0, usd: 0.1 })
         await checkpoint('before anyone looked')
         await checkpoint('the subscription read', { meter: { tokens: 9_000, source: 'session' } })
+        return 'done'
+      }
+      if (scenario.id === 'beside') {
+        // What the receipts total later would cover the reading, had it not been paid elsewhere.
+        await paid(ctx, { inputTokens: 100, outputTokens: 0, usd: 0.1 })
+        await checkpoint('a draft', { meter: { tokens: 9_000, source: 'session' } })
+        await paid(ctx, { inputTokens: 10_000, outputTokens: 0, usd: 0.1 })
+        return 'done'
+      }
+      if (scenario.id === 'before') {
+        await checkpoint('a draft', meter(9_000))
+        await paid(ctx, { inputTokens: 12_000, outputTokens: 0, usd: 0.1 })
+        return 'done'
+      }
+      if (scenario.id === 'cents' || scenario.id === 'priced') {
+        const usd = scenario.id === 'cents' ? 0.1273 : 0
+        await paid(ctx, { inputTokens: 100, outputTokens: 0, usd })
+        await checkpoint('a draft', { meter: { tokens: 100, usd: 0.13, source: 'session' } })
+        return 'done'
+      }
+      if (scenario.id === 'restarts') {
+        await checkpoint('a draft', meter(900))
+        await checkpoint('after its restart', meter(100))
         return 'done'
       }
       await checkpoint('nothing paid yet')
@@ -188,6 +216,7 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
       source: 'executor',
       meter: 'synthetic meter',
       covers: 'attempt',
+      atLeast: { meter: 'synthetic meter', tokens: 9, covers: 'attempt' },
       unknown: expect.stringContaining('no usd'),
     },
     settled,
@@ -204,6 +233,20 @@ it('reports spend from settled receipts, else a meter, else unknown, and never t
     { tokens: null, usd: null, unknown },
   ])
   expect(exceeds.end.spend).toMatchObject({ tokens: null, usd: null, unknown })
+
+  // Later receipts do not cover what a meter read while no call was open.
+  const spends = (id: string) => {
+    const { checkpoints, end } = attempts.find(({ scenarioId }) => scenarioId === id)!
+    return [...checkpoints.map(({ spend }) => spend), end.spend]
+  }
+  for (const id of ['beside', 'before']) {
+    expect.soft(spends(id).map(({ tokens }) => tokens), id).toEqual([null, null, null])
+  }
+  // Rounding is no contradiction, and another price for the same tokens costs only the dollars.
+  const amounts = (id: string) => spends(id).map(({ tokens, usd }) => [tokens, usd])
+  expect.soft(amounts('cents')).toEqual(Array(3).fill([100, 0.1273]))
+  expect.soft(amounts('priced')).toEqual(Array(3).fill([100, null]))
+  expect.soft(spends('restarts').map(({ tokens }) => tokens)).toEqual([900, 1_000, null, null])
 
   const hung = attempts.find(({ scenarioId }) => scenarioId === 'hangs')!
   expect(hung).toMatchObject({ ended: 'dispatch-failed', checkpoints: [{ seq: 1 }] })

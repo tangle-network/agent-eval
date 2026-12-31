@@ -1033,7 +1033,7 @@ function notShown(
       )
     }
   }
-  out.push(...restsOnMeters(analysis), ...paidElsewhere(analysis))
+  out.push(...restsOnMeters(analysis), ...paidElsewhere(analysis), ...severalMeters(analysis))
   const unscored = count(
     ({ attempt, points }) =>
       attempt?.unretained !== undefined || points.some(({ value }) => value === null),
@@ -1157,12 +1157,35 @@ function paidElsewhere({ arms, axis, paths }: Omit<AnytimeAnalysis, 'notShown'>)
     const own = paths.filter((path) => path.arm === arm)
     const outside = own.filter(({ attempt, earlier }) =>
       [...earlier, ...(attempt ? [attempt] : [])].some(({ checkpoints }) =>
-        checkpoints.some(({ spend }) => spend.unknown?.includes(OUTSIDE_LEDGER)),
+        checkpoints.some(
+          ({ spend }) => spend[axis] === null && spend.unknown?.includes(OUTSIDE_LEDGER),
+        ),
       ),
     )
     if (outside.length === 0) return []
     return [
       `That the ledger holds all ${arm} spent: on ${outside.length} of ${own.length} runs its own meter read more than its receipts. The spend of those runs is unknown, and any other run of it may have cost more than shown.`,
+    ]
+  })
+}
+
+/** Nothing tells whether two meters read the same work, so their readings are never added. */
+function severalMeters({ arms, axis, paths }: Omit<AnytimeAnalysis, 'notShown'>): string[] {
+  if (axis === 'elapsedMs') return []
+  return arms.flatMap(({ arm }) => {
+    const own = paths.filter((path) => path.arm === arm)
+    const names = new Set<string>()
+    const several = own.filter(({ attempt }) => {
+      const meters = new Set(
+        attempt?.checkpoints.flatMap(({ spend }) => spend.atLeast?.meter ?? spend.meter ?? []),
+      )
+      if (meters.size < 2) return false
+      for (const meter of meters) names.add(`'${meter}'`)
+      return true
+    })
+    if (several.length === 0) return []
+    return [
+      `Whether ${arm} had spent more than it says: on ${several.length} of ${own.length} runs it gave readings of the meters ${[...names].sort().join(', ')}. They are not added together. If each read work of its own, ${arm} looks cheaper than it was.`,
     ]
   })
 }
