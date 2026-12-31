@@ -48,7 +48,7 @@ describe('comparing variants with one campaign each', () => {
 
     const { rows, preferences } = await trainingPreferences(records, traces)
     expect(rows).toHaveLength(16)
-    expect(rows.every((row) => row.steps.length === 1)).toBe(true)
+    expect(rows.every((row) => row.steps?.length === 1)).toBe(true)
     expect(preferences.pairs).toHaveLength(8)
     expect(preferences.pairs.every((pair) => pair.chosenVariantId === 'candidate')).toBe(true)
   })
