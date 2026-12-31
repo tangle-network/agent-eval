@@ -260,6 +260,7 @@ it('hides on a page whatever `redact` hides, wherever a name of the machine stan
     for (const where of ['', '/var/run/secrets/', '/home/max/', 'max/', 'mac-7 ']) {
       check({ [where + key]: 'opened in Leeds' })
       check({ [where + key]: { street: 'Leeds', by: ['Leeds'] } })
+      check({ [where + key]: { 'Leeds@mac-7': 1 } })
     }
   }
   expect(leaks).toEqual([])
@@ -299,6 +300,106 @@ it('hides private values that stand as keys, and leaves the words of a schema', 
   const encoded = Buffer.from('{"shipping_address":{"street":"Elm Road"}}').toString('base64')
   const uri = redactForShare(`data:application/json;base64,${encoded}`, { profile: 'share' })
   expect(uri).toMatchObject({ value: '[REDACTED:data-uri-payload]', verdict: { status: 'SAFE' } })
+})
+
+it('knows a private key by what was written, and leaves the numbered parts of an address', () => {
+  onMachine('max', 'mac-7')
+  const mail = redactForPage({ email: { 'ann@mac-7': { opens: 3 }, user_id: { 'bob@mac-7': 1 } } })
+  expect.soft(JSON.stringify(mail.value)).not.toMatch(/ann|bob/)
+  expect.soft(JSON.stringify(mail.value)).toContain('{"opens":3}')
+  expect.soft(mail.verdict.status).toBe('SAFE')
+
+  const address = { line1: '12 Elm Road', address_line_2: 'Flat 2', LS1: 'north', '203.0.113.7': 1 }
+  const hidden = '[REDACTED:personal-data-key]'
+  for (const { value } of [
+    redact({ shipping_address: address }, { profile: 'share' }),
+    redactForPage({ shipping_address: address }),
+  ]) {
+    expect.soft(value.shipping_address).toEqual({
+      line1: hidden,
+      address_line_2: hidden,
+      [`${hidden}#1`]: hidden,
+      [`${hidden}#2`]: hidden,
+    })
+  }
+})
+
+it('numbers many hidden keys in a time that grows with how many there are', () => {
+  const time = (count: number) => {
+    const people = Object.fromEntries(
+      Array.from({ length: count }, (_, index) => [`a${index}@example.com`, index]),
+    )
+    const start = performance.now()
+    const keys = Object.keys(redactForPage(people).value)
+    const spent = performance.now() - start
+    expect(keys).toHaveLength(count)
+    expect(keys.slice(0, 2)).toEqual(['[REDACTED:email]', '[REDACTED:email] (2)'])
+    return spent
+  }
+  time(1_000)
+  // Ten times the keys: about ten times as long, and a hundred times if each looked at all others.
+  const few = time(3_000)
+  expect(time(30_000) / few).toBeLessThan(25)
+}, 240_000)
+
+it('takes words that end in `sk-` for words, and counts the texts that are lost whole', () => {
+  const plan = '{"name":"risk-assessment-summary","by":"desk-ant-colony-optimization"}'
+  expect.soft(redactText(plan)).toBe(plan)
+  expect.soft(redactForPage(plan)).toMatchObject({ value: plan, hiddenTexts: 0 })
+  const key = ['sk-', 'proj-abcdEFGH1234ijklMNOP5678qrst'].join('')
+  for (const text of [key, `KEY${key}`, String.raw`one\n${key}`, `\u001b[32m${key}`, `%3a${key}`]) {
+    expect.soft(redactText(text), text.slice(0, 8)).toBe('[REDACTED:provider-key]')
+  }
+  // A field that goes by its name, and an address that was the whole text, took nothing else along.
+  const page = redactForPage({
+    log: `{"at":1,"said":"${key}"}`,
+    said: [`it used ${key}`, 'nothing private'],
+    from: 'synthetic.person@example.com',
+    api_key: key,
+  })
+  expect(page).toMatchObject({
+    value: { log: '[REDACTED:provider-key]', said: ['[REDACTED:provider-key]', 'nothing private'] },
+    hiddenTexts: 2,
+  })
+})
+
+it('hides an object or a list of tokens from `share` up, and no record of how many there were', () => {
+  const held = {
+    session_tokens: { abc123def456: true },
+    tokens: ['abc123def456'],
+    refreshTokens: [{ value: 'abc123def456', uses: 3 }],
+  }
+  const text = JSON.stringify(held)
+  for (const { value, verdict } of [
+    redactForShare(held, { profile: 'share' }),
+    redactForPage(held),
+    redactForPage({ text }),
+    redactForPage({ text: `got ${text} back` }),
+  ]) {
+    expect.soft(JSON.stringify(value)).not.toContain('abc123def456')
+    expect.soft(verdict.status).toBe('SAFE')
+  }
+  expect.soft(assessShareSafety(held, { profile: 'share' }).status).toBe('UNSAFE')
+  // A private trace keeps the text tokens that a model reports beside its probabilities.
+  expect.soft(redact(held).value).toEqual(held)
+
+  const counts = {
+    max_tokens: 4_096,
+    total_tokens: null,
+    top_tokens: [11, 12],
+    // As OpenCode and Runtime write them.
+    tokens: { input: 5, cache: { read: 2, write: null }, cacheBreakdownKnown: false },
+    usage: { prompt_tokens: 9, prompt_tokens_details: { cached_tokens: 2 } },
+    usageMetadata: { promptTokensDetails: [{ modality: 'TEXT', tokenCount: 5 }] },
+    attempts: [{ tokens: { status: 'unknown', reason: 'the method did not return usage' } }],
+    fields: { max_tokens: { type: 'integer', description: 'an upper limit' } },
+  }
+  const written = JSON.stringify(counts)
+  expect.soft(redact(counts, { profile: 'share' }).value).toEqual(counts)
+  expect.soft(assessShareSafety(counts, { profile: 'share' }).status).toBe('SAFE')
+  for (const value of [counts, written, `used ${written} so far`]) {
+    expect.soft(redactForPage<unknown>(value).value).toEqual(value)
+  }
 })
 
 it('takes no ordinary word on a page for a name or a path of the machine', () => {

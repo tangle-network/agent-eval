@@ -440,6 +440,37 @@ function isSchemaType(key: string, value: unknown, { personal }: { personal: Per
   return personal !== undefined && key === 'type' && SCHEMA_TYPES.has(value as string)
 }
 
+/** What a record of token counts says about them: `{ status: 'unknown', reason: '…' }`. */
+const COUNT_NOTES = new Set(
+  'basis cause description dtype reason source status store title type unavailable unit'.split(' '),
+)
+
+/**
+ * `tokens: { 'abc123…': true }` and `tokens: ['abc123…']` hold tokens, while a record of how many
+ * there were holds numbers, null for an unknown one, and at most a note on them. This rule starts at
+ * `share`: `default` keeps the text tokens a model reports beside its probabilities.
+ */
+function holdsTokens(key: string, value: unknown): boolean {
+  if (!/tokens\W*$/i.test(key) || !isContainer(value)) return false
+  const above = new Set<unknown>()
+  const counts = (item: unknown): boolean => {
+    if (item === null || item === undefined || typeof item === 'number') return true
+    if (!isContainer(item) || above.has(item) || above.size > MAX_DEPTH) return false
+    above.add(item)
+    const all = Array.isArray(item)
+      ? item.every(counts)
+      : Object.entries(item).every(
+          ([name, child]) =>
+            (typeof child === 'string' && COUNT_NOTES.has(name)) ||
+            (typeof child === 'boolean' && /known$/i.test(name)) ||
+            counts(child),
+        )
+    above.delete(item)
+    return all
+  }
+  return !counts(value)
+}
+
 function redactKeyed(
   key: string,
   value: unknown,
@@ -454,7 +485,10 @@ function redactKeyed(
   if (typeof value === 'string' && isPlaceholder(value)) return value
   if (isSchemaType(key, value, state)) return value
   // Numbers under a credential name are limits and counts (`password_max_age`), not secrets.
-  if (kind === 'credential' && typeof value !== 'number') {
+  if (
+    (kind === 'credential' && typeof value !== 'number') ||
+    (state.rules.redactKeys.has('identifier') && holdsTokens(key, value))
+  ) {
     record(state, path, 'credential', 'credential-key', 'redacted')
     return marker('credential-key')
   }
@@ -689,7 +723,10 @@ function scanKeyed(
   if (typeof value === 'string' && isPlaceholder(value)) return
   if (isSchemaType(key, value, state)) return
   const category = classifyKey(key)
-  if (category === 'credential' && typeof value !== 'number') {
+  if (
+    (category === 'credential' && typeof value !== 'number') ||
+    (state.rules.redactKeys.has('identifier') && holdsTokens(key, value))
+  ) {
     flag(state, path, 'credential', 'credential-key')
     return
   }
@@ -883,11 +920,14 @@ export interface PageRedactOptions
  * It hides whatever `redact` hides under `share`, except by the names in `named` and for counts
  * under a token key. Each text therefore meets the value detectors as it was written, before
  * anything else changes it: a marker inside a private value would keep the rest from being found.
+ *
+ * `hiddenTexts` counts the texts of which nothing but a marker is left, because a credential stood
+ * somewhere in them. What a field name hides is not counted.
  */
 export function redactForPage<T>(
   value: T,
   options: PageRedactOptions = {},
-): { value: T; verdict: ShareSafetyVerdict } {
+): { value: T; verdict: ShareSafetyVerdict; hiddenTexts: number } {
   const { directories = [], keep = [], named = [], knownSecrets = [], maxStringBytes } = options
   const { home, users, hosts } = thisMachine()
   const kept = new Set(keep.map((name) => name.toLowerCase()))
@@ -907,7 +947,8 @@ export function redactForPage<T>(
     knownSecrets: [...knownSecrets, ...(home.length > 3 ? [home] : [])],
     maxStringBytes,
   })
-  return { value: close(shared.value) as T, verdict: shared.verdict }
+  const page = close(shared.value)
+  return { value: page.value as T, verdict: shared.verdict, hiddenTexts: page.hiddenTexts }
 }
 
 /** What `redact` does to one text, any number of times: a text cut to the limit is not cut again. */
@@ -1036,7 +1077,14 @@ function openForPage(
   values: (text: string) => string,
   clean: (text: string) => string,
   named: ReadonlySet<unknown>,
-): { opened: unknown; close: (redacted: unknown) => unknown } {
+): { opened: unknown; close: (redacted: unknown) => { value: unknown; hiddenTexts: number } } {
+  let hiddenTexts = 0
+  /** Counts a text that is lost whole. One that was personal data and no more lost nothing else. */
+  const counted = (text: string, shown: string) => {
+    const lost = !isPlaceholder(text) && isPlaceholder(shown)
+    if (lost && !PERSONAL_DATA_DETECTORS.some(({ id }) => shown === marker(id))) hiddenTexts += 1
+    return shown
+  }
   const originals: Array<{ text: string; compact: string }> = []
   const renamed: string[] = []
   const ancestors = new Set<unknown>()
@@ -1046,69 +1094,98 @@ function openForPage(
   }
   // `shut` leaves a text that holds JSON as one text. The rules by field name hide texts, and a
   // text opened under a personal key would be an object to them.
-  const open = (item: unknown, depth: number, shut = false): unknown => {
+  const open = (item: unknown, depth: number, shut = false, around?: PersonalGroup): unknown => {
     if (typeof item === 'string') {
       const parsed = shut ? undefined : jsonWithout(values, item)
-      if (parsed === undefined) return clean(item)
+      if (parsed === undefined) return counted(item, clean(item))
       originals.push(parsed)
-      return { [OPENED]: originals.length - 1, parsed: open(parsed.value, depth + 1) }
+      const opened = open(parsed.value, depth + 1, false, around)
+      return { [OPENED]: originals.length - 1, parsed: opened }
     }
     if (!isContainer(item)) return item
     if (ancestors.has(item)) return marker('circular')
     if (depth > MAX_DEPTH) return marker('depth-limit')
     ancestors.add(item)
     const copy = Array.isArray(item)
-      ? item.map((child) => open(child, depth + 1, shut))
+      ? item.map((child) => open(child, depth + 1, shut, around))
       : Object.fromEntries(
           Object.entries(item).map(([name, child]) =>
             named.has(item)
-              ? [rename(clean(name)), open(child, depth + 1)]
-              : field(name, child, depth + 1, shut),
+              ? [rename(clean(name)), open(child, depth + 1, false, around)]
+              : field(name, child, depth + 1, shut, around),
           ),
         )
     ancestors.delete(item)
     return copy
   }
-  const field = (name: string, child: unknown, depth: number, shut: boolean): [string, unknown] => {
+  const field = (
+    name: string,
+    child: unknown,
+    depth: number,
+    shut: boolean,
+    around: PersonalGroup,
+  ): [string, unknown] => {
     const cleaned = clean(name)
-    const kind = kindOf(name, cleaned)
     const inside = typeof child === 'string' ? jsonIn(child)?.value : child
     if (holdsCounts(name, inside)) return [rename(cleaned), open(child, depth, true)]
-    // A key that starts like a stand-in gets one, so that no input can forge it.
-    const key = cleaned === name && !name.startsWith('\u0000') ? name : rename(cleaned, kind)
-    if (kind === undefined) return [key, open(child, depth, shut)]
+    const tokens = holdsTokens(name, inside)
+    const kind = tokens ? 'credential' : kindOf(name, cleaned)
+    // A key that starts like a stand-in gets one, so that no input can forge it. Whether the key is
+    // private shows only before it is cleaned: `ann@[local name]` is no address.
+    const key =
+      cleaned === name && !tokens && !name.startsWith('\u0000')
+        ? name
+        : rename(keyInGroup(name, around) === name ? cleaned : marker('personal-data-key'), kind)
+    const group = groupUnder(kind, { rules: PROFILE_RULES.share, personal: around })
+    if (kind === undefined) return [key, open(child, depth, shut, group)]
+    if (kind === 'credential') {
+      // The name hides all of it, so no text in it is lost to anything else.
+      const before = hiddenTexts
+      const opened = open(child, depth, true, group)
+      hiddenTexts = before
+      return [key, opened]
+    }
     if (kind === 'identifier' && Array.isArray(child)) {
-      return [key, child.map((id) => open(id, depth + 1, shut || typeof id === 'string'))]
+      return [key, child.map((id) => open(id, depth + 1, shut || typeof id === 'string', group))]
     }
     const walked = kind === 'identifier' && isContainer(child)
-    return [key, open(child, depth, shut || !walked)]
+    return [key, open(child, depth, shut || !walked, group)]
   }
-  const close = (item: unknown): unknown => {
+  const written = (item: unknown): unknown => {
     if (!isContainer(item)) return item
-    if (Array.isArray(item)) return item.map(close)
-    if (OPENED in item) {
+    if (Array.isArray(item)) return item.map(written)
+    if (Object.hasOwn(item, OPENED)) {
       const { parsed, [OPENED]: index } = item as Record<string, unknown>
       const { text, compact } = originals[index as number]!
-      const now = JSON.stringify(close(parsed))
+      const now = JSON.stringify(written(parsed))
       // Nothing was lost, so the text stays as written, unless its strings have escapes that JSON
       // does not need or it names a key twice: those are not in the parsed form.
       if (now === compact) return withoutSpaces(text) === compact ? text : compact
-      return values(text.includes('\n') ? JSON.stringify(JSON.parse(now), null, 2) : now)
+      return counted(
+        text,
+        values(text.includes('\n') ? JSON.stringify(JSON.parse(now), null, 2) : now),
+      )
     }
     const used = new Set<string>()
+    const next = new Map<string, number>()
     return Object.fromEntries(
       Object.entries(item).map(([key, child]) => {
         const index = key.startsWith(RENAMED) ? Number.parseInt(key.slice(RENAMED.length), 10) : -1
         const name = renamed[index] ?? key
         // Two names may read alike without their private parts, and stay two.
         let shown = name
-        for (let n = 2; used.has(shown); n++) shown = `${name} (${n})`
+        while (used.has(shown)) {
+          const n = next.get(name) ?? 2
+          next.set(name, n + 1)
+          shown = `${name} (${n})`
+        }
         used.add(shown)
-        return [shown, close(child)]
+        return [shown, written(child)]
       }),
     )
   }
-  return { opened: open(value, 0), close }
+  const opened = open(value, 0)
+  return { opened, close: (redacted) => ({ value: written(redacted), hiddenTexts }) }
 }
 
 interface JsonText {
@@ -1238,11 +1315,17 @@ const PASSWORD_TEXT =
 function redactTextFields(text: string): string {
   let shown = ''
   let from = 0
+  let countsUntil = 0
   for (const match of text.matchAll(JSON_KEY)) {
     const name = match[2]!
     const start = match.index! + match[0].length
     if (start <= from) continue
-    const kind = classifyKeyName(name)
+    const byName = classifyKeyName(name)
+    // Token counts mostly end here, and are read once to know them from tokens.
+    const opens = text[start] === '{' || text[start] === '['
+    const counted = byName === undefined && opens && /tokens\W*$/i.test(name)
+    if (counted && start < countsUntil) continue
+    const kind = counted ? 'credential' : byName
     if (kind === undefined || kind === 'raw-content') continue
     // `redact` reads an object under an identifier key like any other.
     if (kind === 'identifier' && text[start] === '{') continue
@@ -1253,6 +1336,10 @@ function redactTextFields(text: string): string {
     if (isPlaceholder(value.replace(/^["']|["']$/g, ''))) continue
     const inside = jsonIn(value)?.value
     if (holdsCounts(name, inside)) continue
+    if (counted && inside !== undefined && !holdsTokens(name, inside)) {
+      countsUntil = end
+      continue
+    }
     let hidden = JSON.stringify(marker(keyDetector(kind)))
     if (kind === 'email' && inside !== undefined) {
       // Only its texts go. JSON cut short cannot be read that way, so it goes whole.
