@@ -80,6 +80,7 @@ Two checks are stricter:
 
 - `ctx.checkpoint` keeps each version of an attempt's work, also when the attempt fails. `readAttempts` and `scoreCheckpoints` read and judge it later without running the agent again. A custom `CampaignStorage` needs `list` for this, and nothing else changes for it. [Retained work](docs/retained-work.md) (#1675)
 - `runArms` compares several arms in one campaign, and `contrastCases` and `readBothOrders` in `./meta-eval` test a judge against observed outcomes. [Contrasts](docs/contrasts.md) (#1675)
+- `contrastsFromAttempts` turns recorded attempts at the same tasks into pairs with different outcomes, and `rubricComparison` compares ways of improving a rubric on such pairs, without running an agent. [Learned rubrics](docs/learned-rubrics.md) (#1685)
 
 **Package**
 

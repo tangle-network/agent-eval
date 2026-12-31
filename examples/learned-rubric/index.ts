@@ -1,5 +1,6 @@
 /**
  * Four ways to improve one agent, compared on questions none of them saw. All data is synthetic.
+ * `learnedRubricMethod` is not exported from the package, so this imports it from the source.
  *
  * Run with: pnpm exec tsx examples/learned-rubric/index.ts
  */
@@ -7,12 +8,12 @@
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { compareOptimizationMethods } from '../../src/campaign'
 import {
   type AgentRevision,
-  compareOptimizationMethods,
   learnedRubricMethod,
   type RubricRevision,
-} from '../../src/campaign'
+} from '../../src/campaign/learned-rubric'
 import type { ContrastReading, ContrastScenario } from '../../src/meta-eval'
 import {
   type Answer,
