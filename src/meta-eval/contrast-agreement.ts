@@ -27,6 +27,9 @@ interface Interval {
   families: number
 }
 
+/** What an answer says once its side is set aside: a side was taken, or why none was. */
+type AnswerKind = 'side' | Exclude<ContrastPick, 'A' | 'B'>
+
 export interface ContrastAgreement {
   /** One per person and pair where both the person and the judge took a side. */
   decisive: number
@@ -40,6 +43,12 @@ export interface ContrastAgreement {
   accuracy: Interval | null
   /** How often the judge took a side on a pair a person answered. An unread pair is no answer. */
   answered: { answered: number; of: number }
+  /**
+   * How often the judge gave each answer, by what the person answered: `said.neither.side` counts
+   * the pairs where a person found both works poor and the judge took a side. A judge that read a
+   * pair in both orders counts half for each reading, and `unread` counts pairs it did not read.
+   */
+  said: Record<AnswerKind, Record<AnswerKind | 'unread', number>>
   /** Share of the pairs read in both orders that got the same pick. Null when none was. */
   sameBothOrders: number | null
   /** Share of the sides taken for the work shown first; 0.5 is no position habit. People with the
@@ -162,6 +171,8 @@ export function contrastAgreement<T>(input: {
   const observations: Array<{ cluster: string; value: number }> = []
   // Squared error of each answer's stated probabilities; null when a side came without one.
   const errors: Array<number | null> = []
+  const row = () => ({ side: 0, tie: 0, both: 0, neither: 0, unsure: 0, unread: 0 })
+  const said = { side: row(), tie: row(), both: row(), neither: row(), unsure: row() }
   let answered = 0
   let of = 0
   for (const { family, people, votes } of pairs.values()) {
@@ -172,6 +183,9 @@ export function contrastAgreement<T>(input: {
       byReader.set(person, against)
       of += 1
       if (tookSide) answered += 1
+      const beside = said[kindOf(answer!.pick)]
+      if (votes.length === 0) beside.unread += 1
+      for (const { pick } of votes) beside[kindOf(pick)] += 1 / votes.length
       if (!isSide(answer!.pick) || !tookSide) continue
       const value = share(votes, ({ pick }) => pick === answer!.pick)!
       observations.push({ cluster: family, value })
@@ -227,6 +241,7 @@ export function contrastAgreement<T>(input: {
     agreed: observations.reduce((sum, { value }) => sum + value, 0),
     accuracy: interval(observations, confidence),
     answered: { answered, of },
+    said,
     sameBothOrders: share(bothOrders, ({ votes }) => votes.every((v) => v.pick === votes[0]!.pick)),
     choseFirst: {
       judge: tookFirst(all.flatMap(({ votes }) => votes)),
@@ -248,6 +263,8 @@ export function contrastAgreement<T>(input: {
     byReader: Object.fromEntries(byReader),
   }
 }
+
+const kindOf = (pick: ContrastPick): AnswerKind => (isSide(pick) ? 'side' : pick)
 
 /** A vote in the frame of its pair, whose A is the other work when `flip` is set. */
 function framed({ pick, pA }: ContrastVote, first: 'A' | 'B', flip: boolean): Vote {

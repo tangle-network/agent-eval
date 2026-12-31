@@ -85,6 +85,7 @@ Two checks are stricter:
 
 - `"sideEffects": false`, so a bundler keeps only what you import. If you import this package only to give Zod its `.openapi()` method, call `extendZodWithOpenApi(z)` yourself: a bundler now drops that import (#1680).
 - New `./model-identity` entry with `modelHasSnapshot`, `modelSnapshot` and `HARNESS_NATIVE_MODEL`, and the streaming detectors in `./traces`. The old imports still work (#1680).
+- The Python client no longer has `agent_eval_rpc.gepa_bridge_proof`. It replayed the output of one repository script, which is gone too. No replacement (#1661).
 
 **Supervisor runs**
 

@@ -90,6 +90,7 @@ Pass any number of files, one per reader. For an automated reading use `kind: "j
 | `judges[x].accuracy` | agreement where both took a side, with an interval over families. A judge that takes the person's side in one order and not in the other agrees by half |
 | `judges[x].byReader` | the same against each person: a judge can share one person's taste and not another's |
 | `judges[x].answered` | how often it took a side at all |
+| `judges[x].said` | what it answered for each kind of answer a person gave. `said.neither.side` counts the pairs a person called poor on both sides where the judge still took one. The command prints these counts for every answer without a side |
 | `judges[x].choseFirst.judge`, `sameBothOrders` | position habit: 0.5 and 1 are clean |
 | `judges[x].choseLonger` | length habit, beside how often people chose the longer text |
 | `judges[x].brier` | error of its stated probabilities; 0.25 is a coin |
