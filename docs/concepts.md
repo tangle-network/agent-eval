@@ -76,6 +76,8 @@ Use held-back good and bad controls representative of the intended decision. Mea
 
 Keep evidence from the execution that produced it. A trace helps distinguish an agent error from a failing build, unavailable dependency or missing observation. [Trace contracts](./trace-contracts.md)
 
+The in-memory trace store patches the first appended span with the requested ID. If a patch renames that span, later patches use the first row that currently has the ID. [Trace store](../src/trace/store.ts)
+
 ## Where to go next
 
 For batch diagnosis, see [trace analysis](./trace-analysis.md). For a finding's scope, see [finding layers](./finding-layers.md). For claims without an answer key, see [verification strategies](./verification-strategies.md).

@@ -2,8 +2,13 @@ import * as fs from 'node:fs/promises'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { Run, Span } from '../src/trace'
-import { FileSystemTraceStore, InMemoryTraceStore, TraceEmitter } from '../src/trace'
+import {
+  FileSystemTraceStore,
+  InMemoryTraceStore,
+  type Run,
+  type Span,
+  TraceEmitter,
+} from '../src/traces'
 
 function makeRun(id: string, overrides: Partial<Run> = {}): Run {
   return {
@@ -30,6 +35,23 @@ describe('InMemoryTraceStore', () => {
     await store.appendRun(makeRun('r1'))
     await expect(store.appendRun(makeRun('r1'))).rejects.toThrow(/already exists/)
     await expect(store.updateRun('missing', {})).rejects.toThrow(/not found/)
+  })
+
+  it('updates the first matching span across duplicate IDs and renames', async () => {
+    const store = new InMemoryTraceStore()
+    for (const spanId of ['a', 'b', 'a']) {
+      await store.appendSpan({ spanId, runId: 'run', kind: 'custom', name: spanId, startedAt: 0 })
+    }
+    await store.updateSpan('a', { spanId: 'b' })
+    await store.updateSpan('b', { endedAt: 1 })
+    await store.updateSpan('a', { spanId: 'b' })
+    await expect(store.updateSpan('a', {})).rejects.toThrow('span a not found')
+    await store.updateSpan('b', { endedAt: 2 })
+    expect((await store.spans()).map(({ spanId, endedAt }) => [spanId, endedAt])).toEqual([
+      ['b', 2],
+      ['b', undefined],
+      ['b', undefined],
+    ])
   })
 
   it('filters spans by kind + toolName', async () => {

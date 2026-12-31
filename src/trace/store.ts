@@ -75,6 +75,7 @@ export interface TraceStore {
 export class InMemoryTraceStore implements TraceStore {
   private runs = new Map<string, Run>()
   private allSpans: Span[] = []
+  private firstSpanIndex = new Map<string, number>()
   private allEvents: TraceEvent[] = []
   private allArtifacts: Artifact[] = []
   private allBudget: BudgetLedgerEntry[] = []
@@ -91,13 +92,24 @@ export class InMemoryTraceStore implements TraceStore {
   }
 
   async appendSpan(span: Span): Promise<void> {
-    this.allSpans.push({ ...span })
+    const stored = { ...span }
+    const idx = this.allSpans.push(stored) - 1
+    if (!this.firstSpanIndex.has(stored.spanId)) this.firstSpanIndex.set(stored.spanId, idx)
   }
 
   async updateSpan(spanId: string, patch: Partial<Span>): Promise<void> {
-    const idx = this.allSpans.findIndex((s) => s.spanId === spanId)
-    if (idx < 0) throw new Error(`span ${spanId} not found`)
-    this.allSpans[idx] = { ...this.allSpans[idx], ...patch } as Span
+    const idx = this.firstSpanIndex.get(spanId)
+    if (idx === undefined) throw new Error(`span ${spanId} not found`)
+    const updated = { ...this.allSpans[idx], ...patch } as Span
+    this.allSpans[idx] = updated
+    if (updated.spanId !== spanId) {
+      // A rename can expose another occurrence of the old ID or precede the new ID's first row.
+      const next = this.allSpans.findIndex((s) => s.spanId === spanId)
+      if (next < 0) this.firstSpanIndex.delete(spanId)
+      else this.firstSpanIndex.set(spanId, next)
+      const first = this.firstSpanIndex.get(updated.spanId)
+      if (first === undefined || idx < first) this.firstSpanIndex.set(updated.spanId, idx)
+    }
   }
 
   async appendEvent(event: TraceEvent): Promise<void> {
