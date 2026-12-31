@@ -13,6 +13,7 @@
  * edge and no parents.
  */
 
+import { errorMessage } from '../errors'
 import { hashCanonical } from '../ledger-core/canonical'
 import type { ExternalTextCandidate } from './external-optimizer-contracts'
 import type { ExternalOptimizerObservationArtifact } from './external-optimizer-observations'
@@ -188,7 +189,7 @@ export interface GepaEvaluationImport {
  */
 export async function importExternalEvaluations(input: {
   recorder: SearchRecorder
-  observations: ExternalOptimizerObservationArtifact
+  observations: Pick<ExternalOptimizerObservationArtifact, 'observations'>
   proposer: SearchProposer
   identity: SearchExecutionIdentity
   /** The split each evaluated example belongs to. */
@@ -365,8 +366,8 @@ export function externalSurface(candidate: ExternalTextCandidate): MutableSurfac
   return typeof candidate === 'string' ? candidate : { kind: 'components', components: candidate }
 }
 
-/** What `recordGepaSearch` and `recordSkillOptSearch` share. */
-interface ExternalSearchRecordInput {
+/** What opens the ledger of an external search. */
+interface ExternalSearchOpeningInput {
   name: string
   path: string
   searchId: string
@@ -379,7 +380,12 @@ interface ExternalSearchRecordInput {
   evaluationLimit: number
   /** Campaign cells one evaluation runs: the evaluation campaign's `reps`. Default 1. */
   repsPerEvaluation?: number
-  observations: ExternalOptimizerObservationArtifact
+}
+
+/** What `recordGepaSearch` and `recordSkillOptSearch` share. */
+interface ExternalSearchRecordInput extends ExternalSearchOpeningInput {
+  /** For a resumed run, those of every attempt, oldest first: the ledger holds the whole run. */
+  observations: Pick<ExternalOptimizerObservationArtifact, 'observations'>
   generationAccounting: SearchAttemptAccounting
 }
 
@@ -432,18 +438,11 @@ export async function recordSkillOptSearch(
   return recordExternalSearch({ ...input, optimizer: 'SkillOpt', population: null })
 }
 
-export async function recordExternalSearch(
-  input: ExternalSearchRecordInput & {
-    optimizer: ExternalSearchOptimizer
-    population: GepaCandidatePopulationArtifact | null
-    /** The surface the run returned. */
-    selected: MutableSurface
-    /** The surface the optimizer chose, when the run may have returned another one. */
-    optimizerChoice?: MutableSurface
-  },
-): Promise<SearchHistoryReceipt> {
-  const { identity, population, optimizer } = input
-  const policyName = optimizer.toLowerCase()
+async function openExternalSearch(
+  input: ExternalSearchOpeningInput & { optimizer: ExternalSearchOptimizer },
+) {
+  const { identity } = input
+  const policyName = input.optimizer.toLowerCase()
   const repsPerEvaluation = input.repsPerEvaluation ?? 1
   if (!Number.isSafeInteger(repsPerEvaluation) || repsPerEvaluation <= 0) {
     throw new Error(`${input.name}: repsPerEvaluation must be a positive safe integer`)
@@ -496,6 +495,39 @@ export async function recordExternalSearch(
       },
     },
   )
+  return { recorder, train, taskSet }
+}
+
+/**
+ * Refuse a GEPA run whose ledger already belongs to another search, or was opened with other
+ * settings. Call it before the run spends anything. It writes nothing.
+ */
+export async function assertGepaSearchLedger(input: ExternalSearchOpeningInput): Promise<void> {
+  const { name, path, searchId } = input
+  try {
+    const { header } = await openSearchLedger({ path, searchId }).state()
+    if (header) await openExternalSearch({ ...input, optimizer: 'GEPA' })
+  } catch (cause) {
+    throw new Error(
+      `${name}: nothing was run, because the search ledger cannot record this run: ${errorMessage(cause)}. Give it another searchLedger.path or runDir`,
+      { cause },
+    )
+  }
+}
+
+export async function recordExternalSearch(
+  input: ExternalSearchRecordInput & {
+    optimizer: ExternalSearchOptimizer
+    population: GepaCandidatePopulationArtifact | null
+    /** The surface the run returned. */
+    selected: MutableSurface
+    /** The surface the optimizer chose, when the run may have returned another one. */
+    optimizerChoice?: MutableSurface
+  },
+): Promise<SearchHistoryReceipt> {
+  const { identity, population, optimizer } = input
+  const policyName = optimizer.toLowerCase()
+  const { recorder, train, taskSet } = await openExternalSearch(input)
   const root = await recorder.registerNode(surfaceNode(recorder, input.baselineSurface))
   await recorder.recordEdge({
     childNodeId: root.nodeId,

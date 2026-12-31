@@ -1,4 +1,11 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import {
+  appendFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -11,6 +18,7 @@ import {
   type MutableSurface,
   type OpenAICompatibleOptimizerModel,
   type Scenario,
+  type SearchRunIdentity,
 } from '../../src/campaign'
 
 interface TestScenario extends Scenario {
@@ -22,6 +30,23 @@ interface TestScenario extends Scenario {
 interface TestArtifact {
   text: string
 }
+
+const SEARCH_IDENTITY: SearchRunIdentity = {
+  agent: { uri: 'fixture:agent', revision: 'a'.repeat(40) },
+  proposer: {
+    kind: 'deterministic',
+    source: { uri: 'fixture:optimizer', revision: 'b'.repeat(40) },
+  },
+  search: { uri: 'fixture:search', revision: 'c'.repeat(40) },
+  model: { provider: 'fixture', alias: 'model', unknown: 'the fixture declares an alias' },
+}
+
+/** Lists each candidate it runs on a train case. */
+const countingDispatch =
+  (measured: string[]) => async (surface: MutableSurface, scenario: TestScenario) => {
+    if (scenario.id === 'train') measured.push(String(surface))
+    return { text: String(surface) }
+  }
 
 let runDir: string
 const openServers: Server[] = []
@@ -338,43 +363,37 @@ describe('gepaOptimizationMethod', () => {
 
   it('keeps evaluation and optimizer-model budgets cumulative across resumes', async () => {
     const upstreamBaseUrl = await startModelServer()
-    const resumeMarker = join(runDir, 'fake-gepa-resume')
-    const method = gepaOptimizationMethod<TestScenario, TestArtifact>({
-      recipe: {
-        kind: 'engine',
-        run: {
-          engine: 'gepa',
-          maxEvaluations: 2,
-          maxProposerCostUsd: 0.1,
+    const resumable = (stops: 'first' | 'always') =>
+      gepaOptimizationMethod<TestScenario, TestArtifact>({
+        recipe: {
+          kind: 'engine',
+          run: { engine: 'gepa', maxEvaluations: 3, maxProposerCostUsd: 0.1 },
         },
-      },
-      objective: 'Return the better policy.',
-      evaluationId: 'resume-budget',
-      optimizer: optimizerModel(upstreamBaseUrl),
-      resume: 'if-compatible',
-      trustResumeState: true,
-      runner: fakeMeteredGepaRunner(upstreamBaseUrl, resumeMarker),
-    })
+        objective: 'Return the better policy.',
+        evaluationId: 'resume-budget',
+        optimizer: optimizerModel(upstreamBaseUrl),
+        resume: 'if-compatible',
+        trustResumeState: true,
+        runner: fakeMeteredGepaRunner(upstreamBaseUrl, join(runDir, `resume-${stops}`), stops),
+      })
+    const call = (stops: 'first' | 'always', dispatchRef: string) =>
+      compareOptimizationMethods(gepaComparisonOptions(resumable(stops), dispatchRef))
 
-    const first = await compareOptimizationMethods(gepaComparisonOptions(method, 'execution-a'))
-    const second = await compareOptimizationMethods(gepaComparisonOptions(method, 'execution-a'))
+    await expect(call('first', 'execution-a')).rejects.toThrow('stopped after scoring')
+    const second = await call('first', 'execution-a')
 
-    expect(first.scores[0]!.provenance).toMatchObject({
-      resumed: false,
-      evaluationCount: 1,
-      tokenUsage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, calls: 1 },
-    })
     expect(second.scores[0]!.optimizationCost).toEqual({
       totalCostUsd: 0.00004,
       costProvenance: { kind: 'estimated', usd: 0.00004 },
       accountingComplete: true,
       incompleteReasons: [],
     })
-    expect(second.scores[0]!.provenance).toMatchObject({
+    const spent = {
       resumed: true,
       evaluationCount: 2,
       tokenUsage: { inputTokens: 20, outputTokens: 10, totalTokens: 30, calls: 2 },
-    })
+    }
+    expect(second.scores[0]!.provenance).toMatchObject(spent)
     const resumedObservations = readFileSync(
       second.scores[0]!.provenance!.observations!.path,
       'utf8',
@@ -390,21 +409,150 @@ describe('gepaOptimizationMethod', () => {
         .filter((observation) => observation.kind === 'evaluation')
         .map((observation) => observation.evaluationNumber),
     ).toEqual([1])
-    expect(first.scores[0]!.provenance?.runId).toBe(first.scores[0]!.provenance?.compatibleRunId)
-    expect(second.scores[0]!.provenance?.runId).toBe(first.scores[0]!.provenance?.compatibleRunId)
-    const changedExecution = await compareOptimizationMethods(
-      gepaComparisonOptions(method, 'execution-b'),
-    )
-    expect(changedExecution.scores[0]!.provenance).toMatchObject({
-      resumed: false,
-      evaluationCount: 1,
+    expect(second.scores[0]!.provenance?.runId).toBe(second.scores[0]!.provenance?.compatibleRunId)
+
+    // The run is finished: the same call returns it and spends nothing, at the same total cost.
+    const third = await call('first', 'execution-a')
+    expect(third.scores[0]!.provenance).toMatchObject(spent)
+    expect(third.scores[0]!.optimizationCost).toEqual(second.scores[0]!.optimizationCost)
+
+    // Another execution is another run, so it starts at its own first attempt.
+    await expect(call('first', 'execution-b')).rejects.toThrow('stopped after scoring')
+
+    await expect(call('always', 'execution-a')).rejects.toThrow('stopped after scoring')
+    await expect(call('always', 'execution-a')).rejects.toThrow('stopped after scoring')
+    await expect(call('always', 'execution-a')).rejects.toThrow('model failed: 429')
+  })
+
+  it('returns a finished run without measuring, also after a crash', async () => {
+    const ledgerPath = join(runDir, 'search-ledger.jsonl')
+    const method = gepaOptimizationMethod<TestScenario, TestArtifact>({
+      recipe: {
+        kind: 'engine',
+        run: { engine: 'gepa', maxEvaluations: 2, maxProposerCostUsd: 0.1 },
+      },
+      objective: 'Return the better policy.',
+      evaluationId: 'finished-run',
+      resume: 'if-compatible',
+      trustResumeState: true,
+      searchLedger: { identity: SEARCH_IDENTITY, path: ledgerPath },
+      runner: fakeGepaRunner(join(runDir, 'finished-input.json'), 'größer'),
     })
-    expect(changedExecution.scores[0]!.provenance?.compatibleRunId).not.toBe(
-      first.scores[0]!.provenance?.compatibleRunId,
+    const measured: string[] = []
+    const call = async () => {
+      const result = await compareOptimizationMethods({
+        ...gepaComparisonOptions(method),
+        dispatchWithSurface: countingDispatch(measured),
+      })
+      const { nodes, cells, selectedNodeId } = result.searchHistory.producers[0]!.receipt!.summary
+      return { score: result.scores[0]!, ledger: { nodes, cells, selectedNodeId } }
+    }
+    const dropLedger = () => {
+      for (const path of [ledgerPath, `${ledgerPath}.head`]) rmSync(path, { force: true })
+    }
+
+    const first = await call()
+    expect(measured).toEqual(['größer'])
+    const again = await call()
+    // As if the process had died after it saved the result and before it wrote the ledger.
+    dropLedger()
+    const recovered = await call()
+    expect(measured).toEqual(['größer'])
+    for (const { score, ledger } of [again, recovered]) {
+      expect(score.winnerSurface).toBe('größer')
+      expect(score.provenance).toEqual({ ...first.score.provenance, resumed: true })
+      expect(ledger).toEqual(first.ledger)
+    }
+
+    // As if it had died while it saved the result: the run is unfinished and can go on.
+    dropLedger()
+    const saved = findFile(runDir, `${first.score.provenance!.runId}.result.jsonl`)!
+    writeFileSync(saved, readFileSync(saved, 'utf8').slice(0, -20))
+    const resumed = { winnerSurface: 'größer', provenance: { evaluationCount: 2 } }
+    expect((await call()).score).toMatchObject(resumed)
+    expect((await call()).score).toMatchObject(resumed)
+  })
+
+  it('refuses a result when another process measured for the same run', async () => {
+    const upstreamBaseUrl = await startModelServer()
+    const model = optimizerModel(upstreamBaseUrl)
+    let firstLog: string | undefined
+    const method = gepaOptimizationMethod<TestScenario, TestArtifact>({
+      recipe: {
+        kind: 'engine',
+        run: { engine: 'gepa', maxEvaluations: 2, maxProposerCostUsd: 0.1 },
+      },
+      objective: 'Return the better policy.',
+      evaluationId: 'two-processes',
+      optimizer: {
+        ...model,
+        call: async (request) => {
+          // The first attempt is still alive in another process, and logs one more line.
+          if (firstLog) appendFileSync(firstLog, readFileSync(firstLog, 'utf8'))
+          return model.call(request)
+        },
+      },
+      resume: 'if-compatible',
+      trustResumeState: true,
+      runner: fakeMeteredGepaRunner(upstreamBaseUrl, join(runDir, 'two-processes'), 'first'),
+    })
+    const options = gepaComparisonOptions(method)
+    await expect(compareOptimizationMethods(options)).rejects.toThrow('stopped after scoring')
+    firstLog = findFile(runDir, undefined, /^observations-.*\.jsonl$/)
+    expect(firstLog).toBeDefined()
+    await expect(compareOptimizationMethods(options)).rejects.toThrow(
+      'another process worked on GEPA run',
     )
-    await expect(
-      compareOptimizationMethods(gepaComparisonOptions(method, 'execution-a')),
-    ).rejects.toThrow('model failed: 429')
+  })
+
+  it('refuses a search ledger that belongs to another run before it measures', async () => {
+    const method = gepaOptimizationMethod<TestScenario, TestArtifact>({
+      recipe: {
+        kind: 'engine',
+        run: { engine: 'gepa', maxEvaluations: 2, maxProposerCostUsd: 0.1 },
+      },
+      objective: 'Return the better policy.',
+      evaluationId: 'other-ledger',
+      searchLedger: { identity: SEARCH_IDENTITY, path: join(runDir, 'search-ledger.jsonl') },
+      runner: fakeGepaRunner(join(runDir, 'other-ledger-input.json')),
+    })
+    const measured: string[] = []
+    const options = {
+      ...gepaComparisonOptions(method),
+      dispatchWithSurface: countingDispatch(measured),
+    }
+    await compareOptimizationMethods(options)
+    await expect(compareOptimizationMethods(options)).rejects.toThrow(
+      /nothing was run.*belongs to search/,
+    )
+    expect(measured).toEqual(['better'])
+  })
+
+  it('starts another run when a scenario or the number of reps changes', async () => {
+    const method = gepaOptimizationMethod<TestScenario, TestArtifact>({
+      recipe: {
+        kind: 'engine',
+        run: { engine: 'gepa', maxEvaluations: 2, maxProposerCostUsd: 0.1 },
+      },
+      objective: 'Return the better policy.',
+      evaluationId: 'run-key',
+      runner: fakeGepaRunner(join(runDir, 'run-key-input.json')),
+    })
+    const options = gepaComparisonOptions(method)
+    const [train] = options.trainScenarios
+    const runs = [
+      options,
+      options,
+      // The optimizer sees the id alone, so nothing it was given changes.
+      { ...options, trainScenarios: [{ ...train!, privateNote: 'changed' }] },
+      { ...options, optimizationRunOptions: { reps: 2, expectUsage: 'off' as const } },
+    ]
+    const keys: (string | undefined)[] = []
+    for (const run of runs) {
+      keys.push((await compareOptimizationMethods(run)).scores[0]!.provenance?.compatibleRunId)
+    }
+    expect(keys[1]).toBe(keys[0])
+    expect(new Set(keys).size).toBe(3)
   })
 
   it('rejects an invalid upstream-reported evaluation count', async () => {
@@ -715,7 +863,12 @@ function fakeGepaRunnerWithFailedEvaluation(observedInputPath: string) {
   return { command: process.execPath, args: ['-e', source, '--'] }
 }
 
-function fakeMeteredGepaRunner(upstreamBaseUrl: string, resumeMarker?: string) {
+/** `stops` ends the bridge after it scored: on a run's first attempt, or on every one. */
+function fakeMeteredGepaRunner(
+  upstreamBaseUrl: string,
+  resumeMarker?: string,
+  stops?: 'first' | 'always',
+) {
   const source = [
     "const fs = require('node:fs')",
     "const crypto = require('node:crypto')",
@@ -753,6 +906,9 @@ function fakeMeteredGepaRunner(upstreamBaseUrl: string, resumeMarker?: string) {
     '  })',
     '  if (!response.ok) throw new Error("callback failed: " + response.status)',
     '  const scored = await response.json()',
+    ...(stops
+      ? [`  if (${stops === 'always'} || !resumed) throw new Error("stopped after scoring")`]
+      : []),
     '  fs.mkdirSync(input.outputDir, { recursive: true })',
     '  const populationPath = input.outputDir + "/candidate-population-test.json"',
     '  const populationContents = JSON.stringify({ schemaVersion: 1, scope: "gepa-candidate-population", runId: input.runId, bestIndex: 0, candidates: [{ index: 0, candidate: "better", parentIndices: [null], aggregateScore: scored.score, selectionScores: [{ scenarioId: (input.selectionSet[0] || input.trainSet[0]).id, score: scored.score }], discoveryEvaluationCount: 1 }] }, null, 2) + "\\n"',
@@ -812,12 +968,12 @@ function gepaComparisonOptions(
   }
 }
 
-function findFile(root: string, name: string): string | undefined {
+function findFile(root: string, name?: string, pattern?: RegExp): string | undefined {
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     const path = join(root, entry.name)
-    if (entry.isFile() && entry.name === name) return path
+    if (entry.isFile() && (entry.name === name || pattern?.test(entry.name))) return path
     if (entry.isDirectory()) {
-      const found = findFile(path, name)
+      const found = findFile(path, name, pattern)
       if (found) return found
     }
   }

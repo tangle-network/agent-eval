@@ -74,6 +74,11 @@ class OwnerEvaluator:
         key = _answer_key(candidate, example_id)
         return self._answers.get(key) or self._earlier.get(key)
 
+    def scores(self, candidate: Any, example_ids: list[str]) -> dict[str, float]:
+        """The real score of every given case that ran."""
+        answers = {case: self.answer(candidate, case) for case in example_ids}
+        return {case: answer.score for case, answer in answers.items() if answer is not None}
+
     def failures(self, candidate: Any, example_id: str) -> int:
         """How often this case failed to run. 0 once it has a score."""
         if self.answer(candidate, example_id) is not None:

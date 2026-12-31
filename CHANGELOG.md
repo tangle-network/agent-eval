@@ -12,12 +12,15 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 - `ExternalTextOptimizerContext` has a required `answered(request)`. Code that builds this context itself, such as a test double, must add it; return false when nothing is reused (#1679).
 - `maxEvaluations` counts new measurements only, for every external optimizer. A repeated candidate and case is answered from its first score, is not charged, and shows in `provenance.reusedEvaluationCount`. The same limit therefore buys more search than before: lower it to keep the old spend (#1679).
 - An external optimizer run stops at the first model reply or cost receipt it cannot read, or when its first reply comes from another model. It went on before. Make your `call` return `raw`, and `servedModels` when a receipt's model is `mixed` (#1679).
+- GEPA runs saved by 4.0.0 or older are not resumed. `resume: 'if-compatible'` starts a new run and pays for the whole search again, up to `maxEvaluations`; `'required'` fails. Finish such runs with the old version first (#1679).
+- A finished resumable GEPA run is over: the same call returns its result and measures nothing, also when evaluations are left. Raise `maxEvaluations` to search on, which starts a new run. A changed scenario or `reps` starts a new run too; changed judges do only when you change `evaluationId` (#1679).
 
 **Optimization**
 
 - Omni continues from every version its explore stages kept, and returns the best by measured scores. A failed run's zero no longer hides a later real score, and where it could decide the winner, the case runs once more if evaluations are left. That covers every recipe with a `gepa` engine, except runs with a refiner; versions from engines that keep no candidate pool are not run again (#1679).
 - A GEPA round starts only when its evaluations can pay for all of it, and a search ends after ten rounds that measure nothing new. A `best_of_n` run without `max_n` ends after the samples its evaluations could pay for (#1679).
-- Read `provenance.warnings`, which names what makes a result worth less than it looks. `gepaSelectionEvidence` says whether the winner's lead is more than chance and how many selection cases had to be left out. If the winner is measurably worse than the baseline on the cases both ran (`behind`), the run returns the baseline, and the search ledger selects it. The same call on a finished resumable run returns the same version (#1679).
+- Read `provenance.warnings`, which names what makes a result worth less than it looks. `gepaSelectionEvidence` says whether the winner's lead is more than chance and how many selection cases had to be left out. If the winner is measurably worse than the baseline on the cases both ran (`behind`), the run returns the baseline, and the search ledger selects it. When a rerun lifts a version above the score of a choice that came from an engine without a pool, that version is returned with a warning; the two scores are from different cases, so this is no evidence that it is better (#1679).
+- With `searchLedger`, a GEPA run whose ledger file belongs to another run is refused before it spends anything. It was refused after the search. The ledger of a resumed run holds the evaluations of all its attempts (#1679).
 
 **Supervisor runs**
 

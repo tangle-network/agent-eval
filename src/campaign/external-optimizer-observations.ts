@@ -264,36 +264,13 @@ export function openExternalOptimizerObservationLog(input: {
   }
 }
 
-/**
- * Name this attempt in its resumable run, and return what the run's earlier attempts observed,
- * oldest first. An attempt that was killed leaves a log without its last line, so only whole
- * lines are read.
- */
-export function joinExternalOptimizerRun(input: {
-  storage: CampaignStorage
-  runDir: string
-  runKey: string
-  attemptId: string
-  logPath: (attemptId: string) => string
-}): ExternalOptimizerEvaluationObservation[] {
-  const { storage } = input
-  const directory = `${input.runDir}/attempts`
-  const path = `${directory}/${input.runKey}.txt`
-  storage.ensureDir(directory)
-  const earlier = storage.read(path) ?? ''
-  const bytes = new TextEncoder().encode(earlier).byteLength
-  if (storage.append(path, `${input.attemptId}\n`, bytes) === undefined) {
-    throw new Error(`external optimizer run '${input.runKey}' was started twice at the same time`)
-  }
-  return earlier
-    .split('\n')
-    .filter(Boolean)
-    .flatMap((attemptId) => {
-      const log = input.logPath(attemptId)
-      const text = storage.read(log) ?? ''
-      const whole = text.slice(0, text.lastIndexOf('\n') + 1)
-      return whole === '' ? [] : parseObservationLines(whole, log)
-    })
+/** The observations of a log whose writer may have been killed: only whole lines are read. */
+export function parseWholeObservationLines(
+  text: string,
+  path: string,
+): ExternalOptimizerEvaluationObservation[] {
+  const whole = text.slice(0, text.lastIndexOf('\n') + 1)
+  return whole === '' ? [] : parseObservationLines(whole, path)
 }
 
 function assertObservationSummary(summary: ExternalOptimizerObservationSummary): void {

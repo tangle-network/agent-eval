@@ -51,7 +51,9 @@ def merge_pools(
 
     `selected` can come from an engine that keeps no pool. GEPA chose it by
     comparing `selected_score` with the pools' best scores, so a corrected score
-    above it wins now. Otherwise the result is None, as when no stage kept a pool.
+    above it replaces that choice, and `replaced` is true. The two scores can be
+    from different cases, so this keeps GEPA's own rule and proves nothing about
+    which version is better. Otherwise the result is None, as when no stage kept a pool.
     """
     merged = SimpleNamespace(
         candidates=[],
@@ -61,6 +63,7 @@ def merge_pools(
         discovery_eval_counts=[],
         _str_candidate_key=None,
         rescored=False,
+        replaced=False,
     )
     index_by_key: dict[str, int] = {}
     counted = 0
@@ -97,7 +100,8 @@ def merge_pools(
     means = merged.val_aggregate_scores
     if merged.rescored:
         top = max(range(len(means)), key=lambda index: (means[index], index == best))
-        if best is not None or means[top] > selected_score:
+        merged.replaced = best is None and means[top] > selected_score
+        if best is not None or merged.replaced:
             best = top
     if best is None:
         return None
@@ -107,21 +111,24 @@ def merge_pools(
 
 
 def comparable_score(
-    selected: Any, score: float, *, selection_ids: list[str], evaluator: OwnerEvaluator
-) -> float:
-    """The score of GEPA's choice to hold a pool's mean against.
+    selected: Any,
+    score: float,
+    *,
+    train_ids: list[str],
+    selection_ids: list[str],
+    evaluator: OwnerEvaluator,
+) -> tuple[float, list[str]]:
+    """The score of GEPA's choice to hold a pool's mean against, and the cases it is from.
 
     Its mean over the selection cases that ran, once every one was tried.
     Otherwise `score`, which GEPA itself compared with the pools' scores: an
     engine such as `best_of_n` scores its versions on the train cases only.
     """
-    answers = [evaluator.answer(selected, case) for case in selection_ids]
-    real = [answer.score for answer in answers if answer is not None]
-    tried = all(
-        answer is not None or evaluator.failures(selected, case)
-        for answer, case in zip(answers, selection_ids, strict=True)
-    )
-    return sum(real) / len(real) if real and tried else score
+    real = evaluator.scores(selected, selection_ids)
+    tried = all(case in real or evaluator.failures(selected, case) for case in selection_ids)
+    if real and tried:
+        return sum(real.values()) / len(real), list(real)
+    return score, list(evaluator.scores(selected, [*train_ids, *selection_ids]))
 
 
 @dataclass

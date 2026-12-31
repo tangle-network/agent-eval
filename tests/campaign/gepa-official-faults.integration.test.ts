@@ -73,6 +73,8 @@ async function tune(args: {
   runnerArgs?: string[]
   /** True for an evaluation that fails to run instead of returning an answer. */
   fails?: (candidate: string, scenarioId: string) => boolean
+  /** True for an evaluation that throws and so ends the whole run. */
+  crashes?: (candidate: string, scenarioId: string) => boolean
   /** Make the same call twice, the second time on the saved run. Returns the second result. */
   twice?: boolean
 }) {
@@ -122,6 +124,7 @@ async function tune(args: {
       dispatchWithSurface: async (surface, scenario) => {
         const answer = { candidate: String(surface), scenarioId: scenario.id }
         measured.push(answer)
+        if (args.crashes?.(answer.candidate, answer.scenarioId)) throw new Error('scripted crash')
         if (args.fails?.(answer.candidate, answer.scenarioId)) throw new Error('scripted failure')
         return answer
       },
@@ -139,13 +142,14 @@ async function tune(args: {
     }).then(
       (result) => ({
         best: result.best,
-        selectedNodeId: result.searchHistory.producers[0]?.receipt?.selectedNodeId,
+        selectedNodeId: result.searchHistory.producers[0]?.receipt?.summary.selectedNodeId,
       }),
       (error: unknown) => ({ failure: describeError(error) }),
     )
   try {
     const first = await compare()
     const searched = searchCases(measured)
+    const prompted = model.requests.length
     const comparison = args.twice ? await compare() : first
     const provenance = 'best' in comparison ? comparison.best.provenance! : undefined
     const population = provenance?.gepaCandidatePopulation
@@ -156,6 +160,8 @@ async function tune(args: {
       first,
       /** Search evaluations the second call ran again. */
       repeated: searchCases(measured) - searched,
+      /** Reflection requests the second call made. */
+      promptedAgain: model.requests.length - prompted,
       baselineNodeId: args.twice ? baselineNode(readFileSync(ledger, 'utf8')) : undefined,
       provenance,
       population,
@@ -330,7 +336,7 @@ officialIt(
       verdict: 'behind',
     })
     expect('best' in run.first && run.first.best.winnerSurface).toBe('version 0')
-    // The resumed run measures nothing, so only the first call's log says that cases failed.
+    // The run is finished, so the second call returns its result and measures nothing.
     expect(run.provenance!.resumed).toBe(true)
     expect(run.repeated).toBe(0)
     expect('best' in run && run.best.winnerSurface).toBe('version 0')
@@ -341,6 +347,37 @@ officialIt(
     )
     expect('best' in run && run.selectedNodeId).toBe(run.baselineNodeId)
     expect(run.population!.candidates[run.population!.bestIndex]!.candidate).toBe('version 1')
+  },
+  300_000,
+)
+
+officialIt(
+  'records the baseline of a crashed run that only its first attempt scored',
+  async () => {
+    let crashed = false
+    const run = await tune({
+      twice: true,
+      // The baseline's selection scores and one whole round of 30. The crash in that round leaves
+      // 26, so the second attempt starts no round and returns the baseline.
+      recipe: { kind: 'engine', run: gepaRun(54) },
+      selectionCases: 24,
+      score: (candidate) => ({ correctness: 0.5 + versionOf(candidate) * 0.01 }),
+      crashes: (candidate) => {
+        if (crashed || versionOf(candidate) === 0) return false
+        crashed = true
+        return true
+      },
+    })
+
+    expect('failure' in run.first && run.first.failure).toBeTruthy()
+    // 24 baseline cases, 3 of its train cases, and the child's first one, which crashed.
+    expect(run.provenance!.evaluationCount).toBe(28)
+    expect(run.provenance!.resumed).toBe(true)
+    expect('best' in run && run.best.winnerSurface).toBe('version 0')
+    expect(run.baselineNodeId).toBeDefined()
+    expect('best' in run && run.selectedNodeId, 'the version the ledger selects').toBe(
+      run.baselineNodeId,
+    )
   },
   300_000,
 )
@@ -519,15 +556,18 @@ officialIt(
 )
 
 officialIt(
-  'says why a search that keeps repeating one version stopped with budget left',
+  'says why a search that keeps repeating one version stopped, and does not go on when called again',
   async () => {
     const run = await tune({
+      twice: true,
       recipe: { kind: 'engine', run: gepaRun(190) },
       selectionCases: 4,
       score: (candidate) => ({ correctness: 0.5 + versionOf(candidate) * 0.01 }),
       reply: () => '```\nversion 1\n```',
     })
 
+    // Evaluations are left, but the run is finished: the same call may not spend them.
+    expect([run.repeated, run.promptedAgain], 'work of the second call').toEqual([0, 0])
     const evaluations = run.provenance!.evaluationCount
     expect(run.provenance!.warnings).toContainEqual(
       expect.stringMatching(
@@ -535,6 +575,12 @@ officialIt(
           `GEPA left ${190 - evaluations} evaluations unspent.*rounds in a row measured nothing new`,
         ),
       ),
+    )
+    expect('best' in run.first && run.first.best.provenance!.evaluationCount).toBe(evaluations)
+    expect('best' in run.first && run.first.best.winnerSurface).toBe('version 1')
+    expect('best' in run && run.best.winnerSurface).toBe('version 1')
+    expect('best' in run && run.selectedNodeId).toBe(
+      'best' in run.first && run.first.selectedNodeId,
     )
   },
   300_000,

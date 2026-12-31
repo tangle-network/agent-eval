@@ -1165,6 +1165,10 @@ def test_a_rerun_beats_a_version_from_an_engine_without_a_pool(
 
     assert (output["bestCandidate"], output["bestScore"]) == ("BASELINE", 0.9)
     assert output["totalEvaluations"] == 3
+    [warning] = [text for text in output["warnings"] if "replaced GEPA's choice" in text]
+    assert "0.8500 on 1 train and 0 selection case(s)" in warning
+    assert "0.9000 on 1 selection case(s)" in warning
+    assert "not from the same cases" in warning
 
 
 @pytest.mark.parametrize("reply", ["```\nSAME\n```", ""], ids=["repeated", "no-candidate"])

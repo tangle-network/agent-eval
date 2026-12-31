@@ -355,9 +355,14 @@ class _RecipeRun:
                     f"{lost} selection case(s) failed to run and count as zero. They are not run "
                     "again when a refiner is configured, so a better version may have lost"
                 )
-        else:
-            score = comparable_score(
-                selected, score, selection_ids=self.selection_ids, evaluator=self.evaluator
+        chosen_on: list[str] = []
+        if not refined:
+            score, chosen_on = comparable_score(
+                selected,
+                score,
+                train_ids=[item["id"] for item in self.train_set],
+                selection_ids=self.selection_ids,
+                evaluator=self.evaluator,
             )
             self.undecided = retry_failed_cases(
                 results,
@@ -367,13 +372,30 @@ class _RecipeRun:
                 evaluator=self.evaluator,
                 ask=self._ask_again,
             )
-        return merge_pools(
+        merged = merge_pools(
             results,
             selected,
             selected_score=score,
             selection_ids=self.selection_ids,
             evaluator=None if refined else self.evaluator,
         )
+        if merged is not None and merged.replaced:
+            now_on = list(self.evaluator.scores(merged.best_candidate, self.selection_ids))
+            train = len(set(chosen_on) - set(self.selection_ids))
+            doubt = (
+                ""
+                if set(chosen_on) == set(now_on)
+                else ". The scores are not from the same cases, so they do not show which "
+                "version is better"
+            )
+            self.warnings.append(
+                f"another version replaced GEPA's choice: GEPA chose by a score of {score:.4f} "
+                f"on {train} train and {len(chosen_on) - train} selection case(s), and a failed "
+                "case that ran after all gave the other version "
+                f"{merged.val_aggregate_scores[merged.best_idx]:.4f} on {len(now_on)} selection "
+                f"case(s){doubt}"
+            )
+        return merged
 
     def _ask_again(self, candidate: Any, case: dict[str, Any]) -> bool:
         """Measure a case on what a finished stage left over. False when nothing is left."""
