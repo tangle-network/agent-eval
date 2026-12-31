@@ -81,9 +81,16 @@ describe('summaryTable', () => {
   })
 
   it('skips candidates with no runs on the requested split', () => {
-    const runs = [rec('A', 0, 'search', 0.8), rec('A', 1, 'search', 0.81)]
+    const runs = [rec('A', 0, 'search', 0.8), rec('B', 1, 'holdout', 0.81)]
     const t = summaryTable(runs, { split: 'holdout' })
-    expect(t.rows).toHaveLength(0)
+    expect(t.rows.map((row) => row.candidateId)).toEqual(['B'])
+  })
+
+  it('refuses runs that are all on another split instead of reporting nothing', async () => {
+    const runs = [rec('A', 0, 'search', 0.8), rec('B', 0, 'search', 0.81)]
+    expect(() => summaryTable(runs)).toThrow(/none of the 2 runs is on the 'holdout' split.*search/)
+    await expect(researchReport(runs, { comparator: 'A' })).rejects.toThrow(/'holdout' split/)
+    expect(summaryTable([]).rows).toEqual([])
   })
 })
 

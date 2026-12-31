@@ -72,12 +72,7 @@ export interface PairedArmRow {
 export interface PairArmsOptions {
   /** Arm treated as the control side of every pair. */
   baselineArm: string
-  /** @deprecated Select the compared arm with candidateArm. */
-  treatmentArm: string
-}
-
-export interface CandidateArmSelection {
-  baselineArm: string
+  /** Arm compared against it. */
   candidateArm: string
 }
 
@@ -120,12 +115,8 @@ export interface PairArmsResult {
  * when a (`pairKey`, arm) group repeats a `repKey` (the match would be
  * ambiguous).
  */
-export function pairArms(
-  rows: readonly PairedArmRow[],
-  opts: PairArmsOptions | CandidateArmSelection,
-): PairArmsResult {
-  const { baselineArm } = opts
-  const candidateArm = 'candidateArm' in opts ? opts.candidateArm : opts.treatmentArm
+export function pairArms(rows: readonly PairedArmRow[], opts: PairArmsOptions): PairArmsResult {
+  const { baselineArm, candidateArm } = opts
   if (baselineArm === candidateArm) {
     throw new ValidationError(
       `pairArms: baselineArm and candidateArm are both '${baselineArm}' — an arm cannot be compared to itself`,
@@ -277,9 +268,6 @@ export interface ComparePairedArmsOptions extends PairArmsOptions {
   bootstrap?: PairedBootstrapOptions
 }
 
-export type CompareCandidateArmsOptions = Omit<ComparePairedArmsOptions, 'treatmentArm'> &
-  CandidateArmSelection
-
 export interface PairedArmsComparison {
   /** Absent when the assignment population is unknown (no roster supplied). */
   armPopulations?: ArmPopulationReading[]
@@ -310,15 +298,12 @@ export interface PairedArmsComparison {
  */
 export function comparePairedArms(
   rows: readonly PairedArmRow[],
-  opts: ComparePairedArmsOptions | CompareCandidateArmsOptions,
+  opts: ComparePairedArmsOptions,
 ): PairedArmsComparison {
   const populations =
     opts.assignments === undefined
       ? undefined
-      : prepareArmPopulations(rows, opts.assignments, {
-          ...opts,
-          candidateArm: 'candidateArm' in opts ? opts.candidateArm : opts.treatmentArm,
-        })
+      : prepareArmPopulations(rows, opts.assignments, opts)
   const { pairs, unpairedBaseline, unpairedTreatment } = pairArms(populations?.rows ?? rows, opts)
 
   let correctness: PairedCorrectness | null = null
@@ -386,19 +371,6 @@ export function comparePairedArms(
   }
 }
 
-export interface MatchedRunRecordPair {
-  pairKey: string
-  repKey: string
-  baseline: RunRecord
-  treatment: RunRecord
-}
-
-export interface PairRunRecordsResult {
-  pairs: MatchedRunRecordPair[]
-  unpairedBaseline: RunRecord[]
-  unpairedTreatment: RunRecord[]
-}
-
 interface RunRecordArmRow extends PairedArmRow {
   run: RunRecord
   repKey: string
@@ -451,25 +423,12 @@ export function pairCandidateRunRecords(
   }
 }
 
-/** @deprecated Use pairCandidateRunRecords for baseline and candidate records. */
-export function pairRunRecords(
-  baselineRuns: readonly RunRecord[],
-  treatmentRuns: readonly RunRecord[],
-): PairRunRecordsResult {
-  const result = pairCandidateRunRecords(baselineRuns, treatmentRuns)
-  return {
-    pairs: result.pairs.map(({ candidate, ...rest }) => ({ ...rest, treatment: candidate })),
-    unpairedBaseline: result.unpairedBaseline,
-    unpairedTreatment: result.unpairedCandidate,
-  }
-}
-
 function runRecordArmRows(runs: readonly RunRecord[], arm: string): RunRecordArmRow[] {
   return runs.map((run) => {
     const scenarioId = run.scenarioId.trim()
     if (!scenarioId) {
       throw new ValidationError(
-        `pairRunRecords: run '${run.runId}' is missing scenarioId; paired comparisons require explicit scenario identity`,
+        `pairCandidateRunRecords: run '${run.runId}' is missing scenarioId; paired comparisons require explicit scenario identity`,
       )
     }
     return {

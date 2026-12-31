@@ -104,8 +104,6 @@ interface SignedSignalExportOptions extends TrainingExportOptions {
   gatedLines?: GatedLineDisposition
 }
 
-export type SftExportOptions = TrainingExportOptions
-
 /** Copied context conditions a row but is never a target; both SFT loss fields read this. */
 const lossWeight = (copied: boolean | undefined): 0 | 1 => (copied === true ? 0 : 1)
 
@@ -139,7 +137,10 @@ export interface SftRow {
  * every config with one rule rather than skipping the one whose row shape
  * happened to omit the field.
  */
-export function toSftRows(lines: MintedRolloutLine[], options: SftExportOptions = {}): SftRow[] {
+export function toSftRows(
+  lines: MintedRolloutLine[],
+  options: TrainingExportOptions = {},
+): SftRow[] {
   for (const line of lines) assertRewardGate(line, 'SFT export')
   return lines
     .filter((line) => isTrainingLineEligible(line, options) && line.messages.length > 0)

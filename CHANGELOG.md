@@ -6,10 +6,39 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 
 ## Unreleased
 
+5.0.0 removes every deprecated name and most second names for the same thing. Stored run records, campaign cells, ledgers, search records, multishot files and findings load as before; no record format changed.
+
 - Resuming a campaign can now cost judge calls. A judge that reported a failure on a stored cell (`failed: true`, or a panel with `failedJudges`) is asked again about the stored output; the worker is not run. At most 3 resumes pay for that on one cell: `maxJudgeRepeats` changes the number and 0 turns it off, as `reuseFailedCells: true` does. The number is per cell, and a failed call that reached the provider counts, so three quick resumes during one outage use it up. `runProfileMatrix`, `runProfileMatrixSegment`, `runBenchmark` and `selfImprove` take `maxJudgeRepeats` too. `planCampaignRun` counts these cells in `cellsToJudge`. Cells stored by 4.0.0 or older have no digest of their output, so they load as before and the run says how many; `resumable: false` or a new `runDir` scores them.
 - A crash or a full disk while a campaign writes a file no longer leaves half of it: the earlier file stays. Before, a cell cut short made the next resume refuse the campaign as `corrupt`. Each file that is not a growing log is now written beside its place and renamed, which changes three things: a symbolic link at that place is replaced by a file, a single file mounted into a container cannot be replaced (`EBUSY`; mount its directory), and the directory must be writable. An existing file keeps its permissions, but read-only ones no longer protect it from being replaced, and a file that somebody else owned belongs to the writer afterwards. Only files that hold paid work are synced to disk; `CampaignStorage.write` marks them with `{ durable: true }`, which a storage of your own may ignore.
 - `readBothOrders` waits for both readings of a pair before it reports that one failed. Before, one failed call beside a call that ran more than 5 seconds longer (`dispatchShutdownTimeoutMs`) stopped the whole campaign with `CostAccountingIncompleteError`, and `cellRetry` could not help. A reading that never ends now holds its cell, so set `dispatchTimeoutMs`.
 - **Breaking:** from the `share` profile up, redaction 2.7.0 removes every text, number and date inside an object or list under a phone, IP or postal-address field, and every text inside one under an email field, a tool called `send_email` included, with the private values that stand as keys there; it also pseudonymizes each entry of a list under an identifier field, and the share-safety check finds what is left there. What 2.6.0 stored for sharing may still hold such values: redact it again. An object or list under a name that ends in `tokens` is removed too, unless it is a record of counts. In every profile a word such as `risk-assessment-summary`, with a lower case letter before its `sk-` and no digit after it, is no longer taken for a provider key; nothing else that `default` does has changed. An unfinished Runtime optimizer run saved under 2.6.0 is no longer compatible: `resume: 'if-compatible'` starts it afresh and `'required'` refuses. `traces upload` sends sessions it already sent once more.
+
+**What to change when you upgrade**
+
+| Old name | Use | What differs |
+|---|---|---|
+| `runEvalCampaign` and its types | one `runCampaign` (`/campaign`) per variant, then `campaignToRunRecords` (`/rl`) and `researchReport` (`/reporting`) | A rewrite, not a rename. See "Moving off `runEvalCampaign`" below. |
+| `runRLCampaign` and its types (`/rl`) | the same, then `mintRolloutRows` (`/rollout`), `extractPreferences` and `buildRlDataset` | You call the steps yourself. See "Moving off `runRLCampaign`" below. |
+| `runAgentMatrix` and the `/matrix` entry | `runArms`, or `runProfileMatrix` for profile × scenario grids (`/campaign`) | The ceiling reserves each call's maximum before it starts instead of adding up spend afterwards. A second run in the same `runDir` returns the saved cells, even when the code changed. For `runArms`, change the arm's `ref` and use a new directory, or pass `resumable: false`. For `runProfileMatrix`, change `commitSha` or `dispatchRef`. `withCellSpend`, `CellSpend`, `MatrixResult`, `CellResult`, `MatrixCell` and `AxisSummary` are now in `/multishot`. |
+| `CostTracker`, `CostEntry`, `CostSummary`, `ScenarioCost` | `CostLedger` | See "Moving off `CostTracker`" below. |
+| `ProductClient`, `ProductClientConfig`, `RouteMap` | Your app's own HTTP client | No replacement here. |
+| `MultiLayerVerifier` | `StageVerifier` | Name only. Certificates keep the checker name `agent-eval:multi-layer-verifier`. |
+| `deployGateLayer`, `DeployGateLayerInput` | `deployGateStage`, `DeployGateStageInput` | Name only. |
+| `correlateLayers`, `ThreeLayerProjectReport` | `correlateStages`, `ProjectStageReport` | Name only. |
+| `treatmentArm` option of `pairArms` and `comparePairedArms` | `candidateArm` | Name only. Result fields keep their names. |
+| `CandidateArmSelection`, `CompareCandidateArmsOptions` | `PairArmsOptions`, `ComparePairedArmsOptions` | Name only. |
+| `pairRunRecords`, `PairRunRecordsResult`, `MatchedRunRecordPair` | `pairCandidateRunRecords` | A pair holds `candidate` and the leftovers are `unpairedCandidate`, not `treatment` and `unpairedTreatment`. Its result has no named type; use `ReturnType`. |
+| `CampaignTokenUsage` (`/campaign`), `ExtractedUsage` (root and `/traces`) | `RunTokenUsage` (root only) | Name and entry. |
+| `SearchClaimPlantRate` (`/campaign`) | `JudgePlantRate` (`/meta-eval`) | Name and entry. |
+| `WallDistribution` (`/supervisor-run`) | `SeriesDistribution` (root and `/campaign`) | Name and entry. |
+| `VerifiableRewardSource` (`/rl`) | `VerificationStrategySource` (root only) | Name and entry. |
+| `SftExportOptions` (`/rollout`), `TrainingLineSelectionOptions` (`/rl`) | `TrainingExportOptions` (`/rollout`) | Name; the entry too for the `/rl` one. |
+| `DpoLineContext` (`/rl`), `RoutingPayload`, `RuntimeResolution` | `RolloutLineContext`, `RoutingItem`, `AgentProfileRuntimeReceipt` | Name only, same entry. |
+
+Two checks are stricter:
+
+- `researchReport` and `summaryTable` throw when they are given runs and none is on the split they read. They used to return an empty report. `campaignToRunRecords` writes `search` by default and the reports read `holdout` by default, so set both.
+- `evaluateInterimReleaseConfidence` needs `dealt` beside `deltas`: every pair the comparison was given, scored or not. While any is unscored its decision is `withheld`. `minCoverage` lowers that share, and `pairedDeltaSeries(records, comparator)` makes the input from run records of one split. An empty `deltaSeries` now gives `withheld`; it used to give `reject_now`. A series without `dealt` throws, so look for callers that catch the error and return null: they lose the interim verdict without a sign.
 
 **Breaking**
 
@@ -60,6 +89,30 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 **Supervisor runs**
 
 - Supervisor reports take a settled Runtime run's tokens and prices from the account Runtime wrote in `result.json`, so every nested worker shows its own use. The run's total is stated only when every part is priced and the root metered its own turns; otherwise it says what is missing. If you build `SupervisorRunSources` yourself, put the settled price in `result.json` as `spentTotal`: `result.spentUsd` in the state document is no longer read (#1677).
+
+**Moving off `runEvalCampaign`**
+
+[`examples/compare-variants`](./examples/compare-variants/) is the whole route, with a test. What changes for a caller:
+
+- Run one `runCampaign` per variant, each with its own `runDir`, the same scenarios and the same seed. Then call `campaignToRunRecords(result, { candidateId, splitTag: 'holdout', ... })` for each. `runArms` does not lead there: it takes no judge and hides the arm in the cell id, so read it with `scoreCheckpoints` and `readArmRoster`.
+- The score comes from a judge, not from the dispatch.
+- Failed cells are now records without a score. They used to be left out of `runs`. A mean over `score ?? 0` therefore drops: 8 cells at 1 and 2 that failed give 0.8, not 1.
+- `model`, `promptHash` and `configHash` are given once per `campaignToRunRecords` call, not returned by each run. If they differ by scenario, use one campaign for each.
+- `reps` replaces `seeds`. It is 1 unless you set it; `seeds` was `[0, 1, 2]`.
+- A second run in the same `runDir` returns the saved cells unless `dispatchRef` changed or you pass `resumable: false`.
+- With a cost ceiling, every paid call states `maximumCharge`.
+- For the old capture check, open a `TraceEmitter` and a raw provider sink in the dispatch and call `assertRunCaptured`.
+
+**Moving off `runRLCampaign`**
+
+After the records, call `mintRolloutRows(records, traceStore)`, then `extractPreferences(rows)` and `buildRlDataset(rows, ...)`; the last two take rollout rows, not run records. The dispatch has to write its trace to that store under the run id the record gets, `${candidateId}:${cellId}`. Mint only scored records, on the `search` split. The interim verdict is `evaluateInterimReleaseConfidence({ deltaSeries: pairedDeltaSeries(records, comparator) })`; pass the failed records too, because they are what withholds it. The example above has each step.
+
+**Moving off `CostTracker`**
+
+- Record a call with `runPaidCall`, label it with `tags: { scenarioId }` and read `summary({ tags })`.
+- Subtract `cachedTokens` from `inputTokens` when the provider counts cached tokens inside its prompt tokens. The ledger prices the two apart and adds them; `CostTracker` counted `cachedTokens` but did not price them.
+- Set `usageUnknown: true` on a call without usage. It then shows both as `usageComplete: false` and in `unpricedModels`, so find unpriced calls with `list({ tags })` where `costUnknown && !usageUnknown`.
+- Call `markCompleted()` once per completed task and read `costPerCompletedTask()`. `markOutcome(id, true)` could be repeated; `markCompleted()` adds one each time.
 
 ## [4.0.0] — 2026-12-26
 

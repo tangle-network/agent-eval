@@ -45,6 +45,7 @@ export { evaluateReleaseConfidence } from './release-confidence'
 export type {
   InterimReleaseConfidence,
   InterimReleaseConfidenceInput,
+  PairedDeltaSeries,
   PairedEvalueOptions,
   PairedEvalueSequence,
   PairedEvalueStep,
@@ -52,6 +53,7 @@ export type {
 } from './sequential'
 export {
   evaluateInterimReleaseConfidence,
+  pairedDeltaSeries,
   pairedEvalueSequence,
 } from './sequential'
 export type {

@@ -49,10 +49,9 @@ agent-eval analyst-benchmark \
   --limit 20 \
   --seed 7 \
   --concurrency 1
-
-node benchmarks/trace-analysis/tools/compare-analyst-runs.mjs \
-  .artifacts/prime-run/result.json .artifacts/dspy-run/result.json
 ```
+
+Each run's `result.json` holds the summary of its own arm.
 
 ## Protocol notes
 

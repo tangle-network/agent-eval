@@ -188,7 +188,7 @@ export interface ViteDeployRunnerInput {
 /**
  * Canonical runner for `frontend-static` family — runs the build script,
  * validates `<artifactDir>/<artifactEntry>` exists. Use as the `runner:`
- * factory for {@link deployGateLayer}.
+ * factory for {@link deployGateStage}.
  */
 export function viteDeployRunner(input: ViteDeployRunnerInput): DeployRunner {
   return {
@@ -301,9 +301,3 @@ export function wranglerDeployRunner(input: WranglerDeployRunnerInput): DeployRu
     },
   }
 }
-
-/** @deprecated Use deployGateStage. */
-export const deployGateLayer = deployGateStage
-
-/** @deprecated Use DeployGateStageInput. */
-export type DeployGateLayerInput = DeployGateStageInput

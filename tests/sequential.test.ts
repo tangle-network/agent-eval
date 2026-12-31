@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   evaluateInterimReleaseConfidence,
+  type PairedDeltaSeries,
   pairedEvalueSequence,
   sequentialCrossingHorizon,
   sequentialPairedPower,
@@ -148,8 +149,8 @@ describe('evaluateInterimReleaseConfidence', () => {
   it('returns campaign-level promote_now when any candidate decisively wins', () => {
     const out = evaluateInterimReleaseConfidence({
       deltaSeries: [
-        { candidateId: 'a', deltas: deltasWithEffect(400, 0.04) },
-        { candidateId: 'b', deltas: deltasUnderNull(400, 5) },
+        { candidateId: 'a', dealt: 400, deltas: deltasWithEffect(400, 0.04) },
+        { candidateId: 'b', dealt: 400, deltas: deltasUnderNull(400, 5) },
       ],
       alpha: 0.05,
       bound: 0.2,
@@ -161,8 +162,8 @@ describe('evaluateInterimReleaseConfidence', () => {
   it('returns continue while all candidates are still live', () => {
     const out = evaluateInterimReleaseConfidence({
       deltaSeries: [
-        { candidateId: 'a', deltas: deltasWithEffect(10, 0.02) },
-        { candidateId: 'b', deltas: deltasWithEffect(10, 0.01) },
+        { candidateId: 'a', dealt: 10, deltas: deltasWithEffect(10, 0.02) },
+        { candidateId: 'b', dealt: 10, deltas: deltasWithEffect(10, 0.01) },
       ],
     })
     expect(out.recommendation.decision).toBe('continue')
@@ -171,8 +172,8 @@ describe('evaluateInterimReleaseConfidence', () => {
   it('returns equivalent when at least one candidate is equivalent and none are decisively winning', () => {
     const out = evaluateInterimReleaseConfidence({
       deltaSeries: [
-        { candidateId: 'a', deltas: deltasWithEffect(2000, 0.0001, 11, 0.02) },
-        { candidateId: 'b', deltas: deltasUnderNull(2000, 12, 0.02) },
+        { candidateId: 'a', dealt: 2000, deltas: deltasWithEffect(2000, 0.0001, 11, 0.02) },
+        { candidateId: 'b', dealt: 2000, deltas: deltasUnderNull(2000, 12, 0.02) },
       ],
       alpha: 0.05,
       bound: 0.05,
@@ -183,7 +184,7 @@ describe('evaluateInterimReleaseConfidence', () => {
 
   it('reports per-candidate metadata so callers can render an interim dashboard', () => {
     const out = evaluateInterimReleaseConfidence({
-      deltaSeries: [{ candidateId: 'cand', deltas: deltasWithEffect(20, 0.03) }],
+      deltaSeries: [{ candidateId: 'cand', dealt: 20, deltas: deltasWithEffect(20, 0.03) }],
     })
     expect(out.candidates).toHaveLength(1)
     const c = out.candidates[0]!
@@ -192,6 +193,34 @@ describe('evaluateInterimReleaseConfidence', () => {
     expect(c.finalEvalue).toBeGreaterThan(0)
     expect(c.finalPValue).toBeGreaterThan(0)
     expect(c.finalPValue).toBeLessThanOrEqual(1)
+  })
+
+  it('withholds the verdict while a dealt pair has no score on both sides', () => {
+    const winner = { candidateId: 'a', dealt: 400, deltas: deltasWithEffect(400, 0.04) }
+    const partial = { candidateId: 'b', dealt: 1600, deltas: deltasWithEffect(400, 0.04) }
+    const out = evaluateInterimReleaseConfidence({ deltaSeries: [winner, partial], bound: 0.2 })
+    expect(out.recommendation).toEqual({ decision: 'withheld', candidateId: null })
+    expect(out.candidates.map((c) => [c.decision, c.pairs, c.dealt])).toEqual([
+      ['promote_now', 400, 400],
+      ['withheld', 400, 1600],
+    ])
+
+    const lowered = { deltaSeries: [partial], bound: 0.2, minCoverage: 0.25 }
+    expect(evaluateInterimReleaseConfidence(lowered).recommendation.decision).toBe('promote_now')
+    expect(evaluateInterimReleaseConfidence({ deltaSeries: [] }).recommendation.decision).toBe(
+      'withheld',
+    )
+  })
+
+  it('refuses a series that does not say how many pairs were dealt', () => {
+    const undealt = { candidateId: 'a', deltas: [0.1, 0.2] } as unknown as PairedDeltaSeries
+    expect(() => evaluateInterimReleaseConfidence({ deltaSeries: [undealt] })).toThrow(/dealt/)
+    expect(() =>
+      evaluateInterimReleaseConfidence({ deltaSeries: [{ ...undealt, dealt: 1 }] }),
+    ).toThrow(/2 deltas and dealt 1/)
+    expect(() => evaluateInterimReleaseConfidence({ deltaSeries: [], minCoverage: 1.5 })).toThrow(
+      /minCoverage/,
+    )
   })
 })
 

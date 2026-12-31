@@ -629,10 +629,11 @@ function readStructure(input: TeamShapeInput) {
  * The provisional class label for a tree. A tree that matches no class fails
  * here and still reads through `readTeamStructure`.
  *
- * @deprecated Use `organizationFeatures` and `checkOrganizationInvariants`
- * (`src/organization`, entry `./supervisor-run`) to describe the organization
- * that ran and to decide whether a design formed. A class names seven shapes
- * and cannot say whether a design outside them was built.
+ * It answers one question: which group a finding rollup pools a run into. A
+ * class names seven shapes and cannot say whether a design outside them was
+ * built; `organizationFeatures` and `checkOrganizationInvariants` (entry
+ * `./supervisor-run`) describe the organization that ran and decide whether a
+ * design formed.
  */
 export function classifyTeamShape(input: TeamShapeInput): TeamShapeOutcome {
   const read = readStructure(input)
@@ -942,10 +943,6 @@ function parseCoordinationRows(text: string): { rows: CoordinationRow[]; invalid
  * The team-shape analyst: one `team`-layer finding per run naming its class,
  * with the features and every class check in metadata. A record with no
  * timestamps fails the analyst instead of emitting a shape it did not measure.
- *
- * @deprecated Use `organizationFeatures` (`src/organization`, entry
- * `./supervisor-run`): it describes the organization by features and reads a
- * design's own invariants, where this names one of seven classes.
  */
 export function teamShapeAnalyst(): Analyst<TeamShapeInput> {
   return {

@@ -147,7 +147,7 @@ function verifyRlImports(appDir) {
       '--eval',
       `
         const rl = await import('@tangle-network/agent-eval/rl')
-        for (const name of ['campaignToRunRecords', 'extractPreferences', 'buildRlDataset', 'toSftRowsWithLookups', 'runRLCampaign']) {
+        for (const name of ['campaignToRunRecords', 'extractPreferences', 'buildRlDataset', 'toSftRowsWithLookups']) {
           if (!(name in rl)) throw new Error('missing rl export ' + name)
         }
         if ('isTrainingRunEligible' in rl) {

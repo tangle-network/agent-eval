@@ -2350,16 +2350,6 @@
         "tax-agent"
       ]
     },
-    "correlateLayers": {
-      "production": [
-        "agent-builder:src/lib/.server/eval/stores/session.ts"
-      ],
-      "typeOnly": [],
-      "tests": [],
-      "mentions": [
-        "agent-builder"
-      ]
-    },
     "correlationStudy": {
       "production": [
         "ph0ny:products/builder/api/src/eval/outcomes.ts"
@@ -2597,21 +2587,6 @@
         "supervisor-lab",
         "tax-agent",
         "workcomp-agent"
-      ]
-    },
-    "CostTracker": {
-      "production": [
-        "creative-agent:eval/canonical-runner.ts",
-        "creative-agent:eval/missions.ts",
-        "starter-foundry:scripts/agent-eval-scaffold.ts"
-      ],
-      "typeOnly": [],
-      "tests": [
-        "starter-foundry:tests/agent-eval-cost-tracking.test.ts"
-      ],
-      "mentions": [
-        "creative-agent",
-        "starter-foundry"
       ]
     },
     "createAntiSlopJudge": {
@@ -3237,16 +3212,6 @@
       ],
       "mentions": [
         "traces"
-      ]
-    },
-    "deployGateLayer": {
-      "production": [
-        "blueprint-agent:scripts/experiments/lib/deploy-runner.ts"
-      ],
-      "typeOnly": [],
-      "tests": [],
-      "mentions": [
-        "blueprint-agent"
       ]
     },
     "describeTraceInsightScope": {
@@ -6476,21 +6441,6 @@
         "discovery-lab"
       ]
     },
-    "MultiLayerVerifier": {
-      "production": [
-        "agent-builder:src/lib/.server/eval/loops/forge-refinement.ts",
-        "blueprint-agent:scripts/experiments/lib/verification-harness.ts",
-        "physim:apps/server/src/lib/eval.ts"
-      ],
-      "typeOnly": [],
-      "tests": [],
-      "mentions": [
-        "agent-builder",
-        "blueprint-agent",
-        "physim",
-        "starter-foundry"
-      ]
-    },
     "MultishotDriverEmptyError": {
       "production": [
         "gtm-agent:eval/lib/multishot-graph.ts"
@@ -6995,18 +6945,6 @@
         "agent-dev-container"
       ]
     },
-    "pairRunRecords": {
-      "production": [
-        "agent-dev-container:products/intelligence/api/src/lib/eval-engine.ts",
-        "starter-foundry:src/lib/held-out-gate.ts"
-      ],
-      "typeOnly": [],
-      "tests": [],
-      "mentions": [
-        "agent-dev-container",
-        "starter-foundry"
-      ]
-    },
     "PairwiseSteeringOptimizer": {
       "production": [
         "browser-agent-driver:bench/research/webvoyager-agent-eval-loop.mjs",
@@ -7352,17 +7290,6 @@
       "tests": [],
       "mentions": [
         "agent-app",
-        "creative-agent"
-      ]
-    },
-    "ProductClient": {
-      "production": [
-        "creative-agent:eval/e2e/creative-product-harness.ts",
-        "creative-agent:scripts/evals/run-driver-soak.ts"
-      ],
-      "typeOnly": [],
-      "tests": [],
-      "mentions": [
         "creative-agent"
       ]
     },
@@ -8375,20 +8302,6 @@
         "ph0ny"
       ]
     },
-    "runAgentMatrix": {
-      "production": [
-        "blueprint-agent:scripts/experiments/lib/vb-matrix.ts"
-      ],
-      "typeOnly": [],
-      "tests": [
-        "tax-agent:tests/eval/multishot.ts"
-      ],
-      "mentions": [
-        "blueprint-agent",
-        "tax-agent",
-        "trustgate"
-      ]
-    },
     "runAgentProfileImprovementExperiment": {
       "production": [
         "agent-runtime:src/intelligence/authored-profile-improvement.ts",
@@ -8496,24 +8409,6 @@
         "discovery-lab",
         "physim",
         "tangle-router"
-      ]
-    },
-    "runEvalCampaign": {
-      "production": [
-        "agent-builder:scripts/eval.ts",
-        "agent-builder:src/lib/.server/eval/loops/canonical-campaign.ts",
-        "agent-builder:src/lib/.server/eval/loops/differential-driver.ts",
-        "agent-dev-container:products/intelligence/api/src/lib/eval-engine.ts",
-        "starter-foundry:registry/families/agent-eval-harness-ts/files/src/eval/campaign.ts"
-      ],
-      "typeOnly": [],
-      "tests": [],
-      "mentions": [
-        "agent-app",
-        "agent-builder",
-        "agent-dev-container",
-        "physim",
-        "starter-foundry"
       ]
     },
     "runFailureClass": {
@@ -8722,14 +8617,6 @@
       "tests": [],
       "mentions": [
         "traces"
-      ]
-    },
-    "runRLCampaign": {
-      "production": [],
-      "typeOnly": [],
-      "tests": [],
-      "mentions": [
-        "creative-agent"
       ]
     },
     "runSearch": {

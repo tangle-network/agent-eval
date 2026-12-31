@@ -126,12 +126,10 @@ export { proposeSynthesisTargets } from './active-learning'
 export { DEFAULT_BOUNDED_PROCESS_TIMEOUT_MS, runBoundedProcess } from './bounded-process'
 export { runCampaign } from './campaign/run-campaign'
 export { transientDispatchFailure } from './campaign/transient-failure'
-export { ProductClient } from './client'
 export { localCommandRunner } from './command-runner'
 export { runAgentControlLoop } from './control-runtime'
 export { objectiveEval, subjectiveEval } from './control-runtime/policy'
 export { discoverPersonas } from './discover-personas'
-export { runEvalCampaign } from './eval-campaign'
 
 export { hashJson, manifestContentDigest } from './pre-registration'
 export {
@@ -145,6 +143,7 @@ export { buildReflectionPrompt, parseReflectionResponse } from './reflective-mut
 export { mintRolloutRows } from './rollout/index'
 export {
   evaluateInterimReleaseConfidence,
+  pairedDeltaSeries,
   pairedEvalueSequence,
   sequentialCrossingHorizon,
   sequentialPairedPower,
@@ -162,7 +161,6 @@ export { AnalystRegistry } from './analyst/registry'
 export { computeFindingId, makeFinding, makeProposalFinding } from './analyst/types'
 export { iqr, welchsTTest } from './baseline'
 export { assertCapabilityHeadroom, capabilityHeadroom } from './capability-headroom'
-export { CostTracker } from './cost-tracker'
 export { errorStreakDetector, observeAll, repeatedActionDetector } from './detectors'
 export { ERROR_COUNT_PATTERNS, extractErrorCount } from './error-count-extractor'
 export {
@@ -186,7 +184,7 @@ export {
   MODEL_PRICING,
   resolveModelPricing,
 } from './metrics'
-export { comparePairedArms, pairArms, pairCandidateRunRecords, pairRunRecords } from './paired-arms'
+export { comparePairedArms, pairArms, pairCandidateRunRecords } from './paired-arms'
 export { minimumPairsForPairedDeltaTest, pairedDeltaTest } from './paired-delta-test'
 export { dominates, paretoFrontier } from './pareto'
 export { partitionHeldOut } from './partition-held-out'
@@ -281,7 +279,6 @@ export {
 } from './completion-verifier'
 export { checkCanaries } from './contamination-guard'
 export {
-  deployGateLayer,
   deployGateStage,
   viteDeployRunner,
   wranglerDeployRunner,
@@ -326,7 +323,7 @@ export {
   registerCalibrationSet,
   snapshotFromJudgeAgreement,
 } from './meta-eval/judge-gate'
-export { gradeSemanticStatus, MultiLayerVerifier, StageVerifier } from './multi-layer-verifier'
+export { gradeSemanticStatus, StageVerifier } from './multi-layer-verifier'
 export { evaluateOracles, jsonShape } from './oracle'
 export { decidePairedPromotion, decideStructureRemoval } from './paired-promotion-decision'
 export { pairedPromotionPower, requiredPairsForPairedPromotion } from './paired-promotion-power'

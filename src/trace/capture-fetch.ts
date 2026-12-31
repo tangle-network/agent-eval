@@ -5,12 +5,8 @@
  * default; set `failClosed` when telemetry loss must stop the provider call.
  */
 
-import {
-  type ExtractedUsage,
-  extractUsage,
-  extractUsageFromSse,
-  type SseUsageMode,
-} from './extract-usage'
+import type { RunTokenUsage } from '../run-record'
+import { extractUsage, extractUsageFromSse, type SseUsageMode } from './extract-usage'
 import {
   defaultProviderRedactor,
   type ProviderRedactor,
@@ -51,7 +47,7 @@ export interface CaptureFetchOptions {
    * usage. Best-effort: a throw here is swallowed (it never kills the LLM call)
    * unless `failClosed` is set.
    */
-  onUsage?: (usage: ExtractedUsage, ctx: CaptureFetchContext) => void
+  onUsage?: (usage: RunTokenUsage, ctx: CaptureFetchContext) => void
   /** How repeated SSE usage events should be reconciled. Default `cumulative`. */
   sseUsageMode?: SseUsageMode
 }

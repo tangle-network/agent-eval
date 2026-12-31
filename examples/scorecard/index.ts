@@ -58,7 +58,7 @@ console.log('flash hash:', agentProfileHash(flash).slice(0, 12))
 console.log('glm   hash:', agentProfileHash(glm).slice(0, 12))
 
 // ── A minimal RunRecord-shaped object. Real harnesses build these via
-//    `runEvalCampaign`; here we hand-roll them so the example runs offline. ──
+//    `runCampaign` and `campaignToRunRecords`; here we hand-roll them so the example runs offline. ──
 function makeRun(scenarioId: string, seed: number, score: number, model: string): RunRecord {
   return {
     runId: `${scenarioId}-${model}-${seed}`,

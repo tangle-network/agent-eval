@@ -27,6 +27,10 @@ export interface CostBreakdown {
 }
 
 export interface CostUsage {
+  /**
+   * Prompt tokens at the full input rate. `cachedTokens` and `cacheWriteTokens` are priced on their
+   * own and added, so subtract them when a provider counts them inside its prompt tokens.
+   */
   inputTokens: number
   /** Includes reasoning tokens when the provider bills them as output. */
   outputTokens: number

@@ -14,7 +14,6 @@ import {
 } from '@tangle-network/agent-core/telemetry'
 import type { RunTokenUsage } from '../run-record'
 
-export type ExtractedUsage = RunTokenUsage
 export type SseUsageMode = 'cumulative' | 'delta'
 
 export interface ExtractUsageFromSseOptions {
@@ -73,8 +72,11 @@ function nestedNumber(
  * Pull `{ input, output, cached?, cacheWrite? }` from a parsed response
  * body. Accepts a top-level `usage` object (the common case) or a body that IS
  * the usage object. Returns null only when none of those categories is present.
+ *
+ * The counts are the provider's own. OpenAI-style responses include cache reads in `input` and
+ * Anthropic-style responses do not; a `CostLedger` receipt needs `inputTokens` without them.
  */
-export function extractUsage(body: unknown): ExtractedUsage | null {
+export function extractUsage(body: unknown): RunTokenUsage | null {
   if (!body || typeof body !== 'object') return null
   const obj = body as Record<string, unknown>
   const usage = tokenUsageSource(obj)
@@ -107,7 +109,7 @@ export function extractUsage(body: unknown): ExtractedUsage | null {
     cacheWrite === undefined
   )
     return null
-  const result: ExtractedUsage = {
+  const result: RunTokenUsage = {
     input: (input ?? 0) + (inputOther ?? 0),
     output:
       (output ?? (inclusiveReasoning !== undefined ? inclusiveReasoning : 0)) +
@@ -127,7 +129,7 @@ export function extractUsage(body: unknown): ExtractedUsage | null {
 export function extractUsageFromSse(
   text: string,
   options: ExtractUsageFromSseOptions = {},
-): ExtractedUsage | null {
+): RunTokenUsage | null {
   const mode = options.mode ?? 'cumulative'
   let input = 0
   let output = 0

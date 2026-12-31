@@ -3,7 +3,7 @@
  *
  * This subpath groups everything that turns eval output into training signal:
  * stable adapters/rewards, dataset packaging, trainer-format exporters,
- * process rewards, and closed-loop campaign research. Keeping it off the root
+ * and process rewards. Keeping it off the root
  * import path makes the default API smaller without hiding useful capability.
  */
 
@@ -88,7 +88,6 @@ export type {
 export { buildRlDataset, validateDatasetFormats } from './dataset'
 export type {
   DpoExportRow,
-  DpoLineContext,
   DpoLookups,
   GrpoExportRow,
   GrpoLookups,
@@ -99,7 +98,6 @@ export type {
   SftExportRow,
   SftLookups,
   StepRewardJsonlRow,
-  TrainingLineSelectionOptions,
 } from './exporters'
 /** Trainer-format exporters (HuggingFace datasets, JSONL, parquet). */
 export { toDpoRows, toGrpoRows, toPrmRows, toSftJsonl, toSftRowsWithLookups } from './exporters'
@@ -134,8 +132,6 @@ export {
 } from './process-reward'
 /** Reward-hacking signatures: reward divergence, distribution shift, judge drift. */
 export * from './reward-hacking'
-/** Closed-loop campaign runner: eval → preferences → mutate → re-eval. */
-export * from './rl-campaign'
 export type { AdapterContext } from './run-record-adapters'
 /** @stable Canonical `RunRecord` adapters: trials → records, verification reports → records. */
 export { campaignToRunRecords } from './run-record-adapters'
@@ -150,7 +146,6 @@ export { buildPairwiseFromCampaign, fitBradleyTerry } from './tournament'
 export type {
   VerifiableReward,
   VerifiableRewardExtractionOptions,
-  VerifiableRewardSource,
 } from './verifiable-reward'
 /** @stable Verifiable reward extraction (compile / test / schema) with judge-noise filtering. */
 export { extractVerifiableReward, extractVerifiableRewardsFromRecords } from './verifiable-reward'

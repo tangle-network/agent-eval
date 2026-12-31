@@ -638,12 +638,6 @@ export interface CampaignArtifactWriter {
   writeJson(path: string, value: unknown): Promise<string>
 }
 
-/** Token usage accumulated for a cell. Aliased to the canonical `RunTokenUsage`
- *  (run-record.ts, same package) so a cell maps onto a `RunRecord` for the
- *  backend-integrity guard with ONE source of truth — a field added to
- *  `RunTokenUsage` is a compile error here, not a silent drift. */
-export type CampaignTokenUsage = RunTokenUsage
-
 /** Cell-scoped paid-call entry point. The dispatch places every paid operation
  *  inside `runPaidCall`; the returned provider result supplies one receipt with
  *  cost, tokens, and resolved model. Calls made outside this method are not
@@ -787,7 +781,7 @@ export interface CampaignCellResult<TArtifact> {
   /** Agent-call token usage committed by `ctx.cost.runPaidCall`.
    *  Counts are zero when no paid agent call was recorded. A failed cell without agent receipts
    *  also carries `tokensKnown: false`; a receipt that explicitly reports zero stays measured. */
-  tokenUsage: CampaignTokenUsage
+  tokenUsage: RunTokenUsage
   /** Every distinct concrete model reported by committed agent receipts, in
    *  first-seen order. Multiple entries mean the cell used mixed models. */
   resolvedModels?: string[]

@@ -272,7 +272,7 @@ Return STRICT JSON. No prose outside the JSON.`
 
 /**
  * Run the semantic concept judge. Soft-fails to available=false on
- * LLM/JSON errors — callers in a MultiLayerVerifier pipeline can treat
+ * LLM/JSON errors — callers in a StageVerifier pipeline can treat
  * that as "skip" rather than "fail."
  */
 export async function runSemanticConceptJudge(

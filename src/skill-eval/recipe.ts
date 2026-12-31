@@ -429,7 +429,7 @@ function processOf(
   rows: readonly PairedArmRow[],
   settings: Settings,
 ): Pick<SkillEvalComparison, 'process' | 'reliablyLower' | 'reliablyHigher'> {
-  const arms = { baselineArm: against, treatmentArm: 'with' }
+  const arms = { baselineArm: against, candidateArm: 'with' }
   const process = comparePairedArms(rows, {
     ...arms,
     metricNames: [...SKILL_EVAL_METRICS],

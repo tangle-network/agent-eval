@@ -3,7 +3,6 @@ import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createChatClient } from '../src/analyst/chat-client'
 import { CostLedger } from '../src/cost-ledger'
-import { CostTracker } from '../src/cost-tracker'
 import { costReceiptFromLlm, costReceiptFromLlmError } from '../src/llm-client'
 
 // Cost per completed task through the one owner of the figure, CostLedger: real paid calls over
@@ -76,55 +75,5 @@ describe('cost per completed task', () => {
     ledger.markCompleted(1)
     expect(ledger.summary().costProvenance.usd).toBeNull()
     expect(ledger.costPerCompletedTask()).toBeNull()
-  })
-})
-
-// The deprecated CostTracker, as its pinned callers feed it: usage and cost read off each real
-// response, one scenario per call.
-async function tracked(tracker: CostTracker, model: string, id: string, passed: boolean) {
-  const response = await client().chat({
-    model,
-    messages: [{ role: 'user', content: `run ${id}` }],
-  })
-  const raw = response.raw as { cost_usd?: number }
-  tracker.record({
-    scenarioId: id,
-    model,
-    inputTokens: response.usage.promptTokens,
-    outputTokens: response.usage.completionTokens,
-    ...(raw.cost_usd === undefined ? {} : { actualCostUsd: raw.cost_usd }),
-  })
-  tracker.markOutcome(id, passed)
-}
-
-describe('CostTracker cost per completed task (deprecated, for pinned callers)', () => {
-  it('divides all spend, failures included, by completed scenarios', async () => {
-    const tracker = new CostTracker()
-    for (let i = 0; i < 10; i++) await tracked(tracker, 'priced/model', `scenario-${i}`, i < 2)
-    const summary = tracker.summary()
-    expect(summary.totalCostUsd).toBeCloseTo(1, 10)
-    expect(summary.costPerCompletedTaskUsd).toBeCloseTo(0.5, 10)
-    expect(summary.costPerCompletedTaskUnavailable).toBeNull()
-  })
-
-  it('gives null with a reason for an unpriced call or a verdict with no usage, never 0 or a drop', async () => {
-    const unpriced = new CostTracker()
-    await tracked(unpriced, 'priced/model', 'priced', true)
-    await tracked(unpriced, 'unpriced/model', 'unpriced', false)
-    expect(unpriced.summary()).toMatchObject({
-      costComplete: false,
-      costPerCompletedTaskUsd: null,
-      costPerCompletedTaskUnavailable: 'unpriced',
-    })
-
-    const noUsage = new CostTracker()
-    await tracked(noUsage, 'priced/model', 'with-usage', true)
-    expect(noUsage.recordVerdict({ verdict: 'fail' }, 'compile-gate')).toBeNull()
-    expect(noUsage.summary()).toMatchObject({
-      scenarioCount: 2,
-      completedCount: 1,
-      costPerCompletedTaskUsd: null,
-      costPerCompletedTaskUnavailable: 'usage-missing',
-    })
   })
 })

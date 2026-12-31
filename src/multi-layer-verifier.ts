@@ -168,14 +168,14 @@ export class StageVerifier<Env = unknown> {
   constructor(private readonly layers: Layer<Env>[]) {
     const seen = new Set<string>()
     for (const l of layers) {
-      if (seen.has(l.name)) throw new Error(`MultiLayerVerifier: duplicate layer name "${l.name}"`)
+      if (seen.has(l.name)) throw new Error(`StageVerifier: duplicate layer name "${l.name}"`)
       seen.add(l.name)
     }
     for (const l of layers) {
       for (const dep of l.dependsOn ?? []) {
         if (!seen.has(dep)) {
           throw new Error(
-            `MultiLayerVerifier: layer "${l.name}" depends on "${dep}" which is not registered`,
+            `StageVerifier: layer "${l.name}" depends on "${dep}" which is not registered`,
           )
         }
       }
@@ -409,6 +409,3 @@ function mergeSignals(a: AbortSignal, b: AbortSignal): AbortSignal {
   b.addEventListener('abort', onAbort(b), { once: true })
   return c.signal
 }
-
-/** @deprecated Use StageVerifier. */
-export { StageVerifier as MultiLayerVerifier }

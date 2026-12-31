@@ -97,7 +97,7 @@ Only `search`-split rows export by default; the exporter is fail-closed, and the
 
 ## Adapting for your real campaign
 
-Replace `synthetic-runs.jsonl` with the `RunRecord` rows from a real `runEvalCampaign`.
+Replace `synthetic-runs.jsonl` with the `RunRecord` rows of a real `runCampaign`; `campaignToRunRecords` from `@tangle-network/agent-eval/rl` converts its result.
 The script reads NDJSON and mints each scored record into the canonical rollout format before export.
 Every record needs a `runId`, either `outcome.searchScore` or `outcome.holdoutScore`, and one of:
 
@@ -119,7 +119,7 @@ event log and join it back to the run records by `runId`.
 - **DPO training:** mint rollout lines, derive preference triples with `extractPreferences`, then route them through
   `toDpoRows` from `@tangle-network/agent-eval/rl` to HuggingFace TRL's
   `DPOTrainer`. Different trainer, same data pipeline.
-- **GRPO training:** wrap agent-eval's `MultiLayerVerifier` as a
+- **GRPO training:** wrap agent-eval's `StageVerifier` as a
   `verifiers.Environment` and let prime-rl's online GRPO call into it. Larger
   integration; out of scope for this example.
 - **PRM training:** build step rewards with `extractStepRewards`, then route

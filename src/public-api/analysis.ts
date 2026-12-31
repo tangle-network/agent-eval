@@ -78,7 +78,6 @@ export type {
   HeadroomInput,
   TaskHeadroom,
 } from '../capability-headroom'
-export type { CostEntry, CostSummary, ScenarioCost } from '../cost-tracker'
 export type {
   DetectorEvent,
   DetectorSignal,
@@ -109,18 +108,14 @@ export type {
 } from '../knowledge/types'
 export type { LeaderboardOptions, LeaderboardRow } from '../leaderboard'
 export type {
-  CandidateArmSelection,
-  CompareCandidateArmsOptions,
   ComparePairedArmsOptions,
   MatchedPair,
-  MatchedRunRecordPair,
   PairArmsOptions,
   PairArmsResult,
   PairedArmRow,
   PairedArmsComparison,
   PairedCorrectness,
   PairedMetricDelta,
-  PairRunRecordsResult,
 } from '../paired-arms'
 export type { PairedDeltaTestOptions, PairedDeltaTestResult } from '../paired-delta-test'
 export type { Objective, ParetoResult } from '../pareto'

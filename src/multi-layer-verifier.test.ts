@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type Layer, type LayerResult, MultiLayerVerifier } from './multi-layer-verifier'
+import { type Layer, type LayerResult, StageVerifier } from './multi-layer-verifier'
 
 function passLayer(name: string, score = 1, extras: Partial<Layer> = {}): Layer {
   return {
@@ -29,9 +29,9 @@ function failLayer(name: string, score = 0, extras: Partial<Layer> = {}): Layer 
   }
 }
 
-describe('MultiLayerVerifier — execution', () => {
+describe('StageVerifier — execution', () => {
   it('runs layers in order, produces aggregated report', async () => {
-    const v = new MultiLayerVerifier([passLayer('install', 1), passLayer('build', 0.8)])
+    const v = new StageVerifier([passLayer('install', 1), passLayer('build', 0.8)])
     const r = await v.run({ env: null })
     expect(r.passCount).toBe(2)
     expect(r.failCount).toBe(0)
@@ -44,7 +44,7 @@ describe('MultiLayerVerifier — execution', () => {
   })
 
   it('keeps a partial blend diagnostic without publishing it as a task score', async () => {
-    const v = new MultiLayerVerifier([failLayer('install', 0), passLayer('build', 0.7)])
+    const v = new StageVerifier([failLayer('install', 0), passLayer('build', 0.7)])
     const r = await v.run({ env: null })
     expect(r.allPass).toBe(false)
     expect(r.valid).toBe(r.allPass)
@@ -54,7 +54,7 @@ describe('MultiLayerVerifier — execution', () => {
   })
 
   it('skips downstream layers when upstream fails', async () => {
-    const v = new MultiLayerVerifier([
+    const v = new StageVerifier([
       failLayer('install', 0),
       { ...passLayer('build', 1), dependsOn: ['install'] },
       { ...passLayer('test', 1), dependsOn: ['build'] },
@@ -69,7 +69,7 @@ describe('MultiLayerVerifier — execution', () => {
   })
 
   it('failContributesToScore=true keeps failed layers in the blend', async () => {
-    const v = new MultiLayerVerifier([
+    const v = new StageVerifier([
       { ...failLayer('semantic', 0.3), failContributesToScore: true },
       passLayer('install', 1),
     ])
@@ -79,7 +79,7 @@ describe('MultiLayerVerifier — execution', () => {
   })
 
   it('leaves an all-error report without a task score', async () => {
-    const v = new MultiLayerVerifier([
+    const v = new StageVerifier([
       {
         name: 'boom',
         run: () => {
@@ -97,7 +97,7 @@ describe('MultiLayerVerifier — execution', () => {
   })
 
   it('enforces a layer cap when the layer ignores its abort signal', async () => {
-    const v = new MultiLayerVerifier([
+    const v = new StageVerifier([
       {
         name: 'ignores-signal',
         capMs: 5,
@@ -111,7 +111,7 @@ describe('MultiLayerVerifier — execution', () => {
   })
 
   it('leaves an unscored pass without a task score', async () => {
-    const v = new MultiLayerVerifier([
+    const v = new StageVerifier([
       {
         name: 'diagnostic',
         run: () => ({
@@ -130,7 +130,7 @@ describe('MultiLayerVerifier — execution', () => {
   })
 
   it('preserves a partial panel without claiming complete task quality', async () => {
-    const v = new MultiLayerVerifier([
+    const v = new StageVerifier([
       passLayer('tests', 0.8),
       {
         name: 'semantic',
@@ -150,7 +150,7 @@ describe('MultiLayerVerifier — execution', () => {
   })
 
   it('allows a successful non-scoring check beside a complete scored layer', async () => {
-    const v = new MultiLayerVerifier([
+    const v = new StageVerifier([
       passLayer('tests', 0.8),
       {
         name: 'diagnostic',
@@ -171,7 +171,7 @@ describe('MultiLayerVerifier — execution', () => {
   })
 
   it('rejects a non-finite or out-of-range layer score as incomplete', async () => {
-    const v = new MultiLayerVerifier([
+    const v = new StageVerifier([
       {
         name: 'invalid',
         run: () => ({
@@ -191,7 +191,7 @@ describe('MultiLayerVerifier — execution', () => {
   })
 
   it('publishes a complete score for an actual scored failure', async () => {
-    const v = new MultiLayerVerifier([
+    const v = new StageVerifier([
       { ...failLayer('semantic', 0.3), failContributesToScore: true },
     ])
     const r = await v.run({ env: null })
@@ -204,7 +204,7 @@ describe('MultiLayerVerifier — execution', () => {
 
   it('prior results are visible to subsequent layers', async () => {
     const seen: Record<string, unknown> = {}
-    const v = new MultiLayerVerifier([
+    const v = new StageVerifier([
       passLayer('a', 1),
       {
         name: 'b',
@@ -219,9 +219,9 @@ describe('MultiLayerVerifier — execution', () => {
   })
 })
 
-describe('MultiLayerVerifier — certification', () => {
+describe('StageVerifier — certification', () => {
   it('every report carries a composite certification with the pipeline checker identity', async () => {
-    const verifier = new MultiLayerVerifier([passLayer('install'), passLayer('typecheck')])
+    const verifier = new StageVerifier([passLayer('install'), passLayer('typecheck')])
     const report = await verifier.run({ env: {} })
     expect(report.certification?.strategy).toBe('composite')
     expect(report.certification?.checker.name).toBe('agent-eval:multi-layer-verifier')
@@ -231,7 +231,7 @@ describe('MultiLayerVerifier — certification', () => {
   })
 
   it('names every unmeasured layer as an assumption instead of folding it into the blend silently', async () => {
-    const verifier = new MultiLayerVerifier([
+    const verifier = new StageVerifier([
       failLayer('install'),
       passLayer('typecheck', 1, { dependsOn: ['install'] }),
     ])

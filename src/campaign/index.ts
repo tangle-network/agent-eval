@@ -686,7 +686,6 @@ export type {
   SearchClaimGradingStratum,
   SearchClaimJudgeError,
   SearchClaimOutcome,
-  SearchClaimPlantRate,
 } from './search-ledger-types'
 // ── Search plan: cost and resolution before the first cell, against the ledger at close ──
 export {
@@ -824,7 +823,6 @@ export type {
   CampaignProblemReportCounts,
   CampaignResult,
   CampaignScenarioIdentity,
-  CampaignTokenUsage,
   CampaignTraceWriter,
   CheckpointNote,
   CheckpointSpend,

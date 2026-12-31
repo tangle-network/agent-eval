@@ -496,9 +496,6 @@ export type SearchClaimContrast =
       promote: boolean
     }
 
-/** One kind of calibration plant error of one node's judge, over distinct calibration plants. */
-export type SearchClaimPlantRate = JudgePlantRate
-
 /** A node's judge error on the calibration plants graded in its test cells. */
 export interface SearchClaimJudgeError {
   nodeId: string
@@ -510,9 +507,9 @@ export interface SearchClaimJudgeError {
   /** The confidence of each rate's interval. */
   intervalConfidence: number
   /** Known-wrong calibration plants the judge accepted. */
-  falseAcceptance: SearchClaimPlantRate
+  falseAcceptance: JudgePlantRate
   /** Known-equivalent calibration plants the judge rejected. */
-  falseRejection: SearchClaimPlantRate
+  falseRejection: JudgePlantRate
 }
 
 /**

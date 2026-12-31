@@ -74,12 +74,9 @@ export interface DpoExportRow {
   meta?: Record<string, unknown>
 }
 
-/** The minted lines for the runs a `PreferenceTriple` names on each side. */
-export type DpoLineContext = RolloutLineContext
-
 const DPO_CONTEXT_REQUIREMENT: LineContextRequirement = {
   exporter: 'DPO export',
-  contextType: 'DpoLineContext',
+  contextType: 'RolloutLineContext',
   because:
     'a PreferenceTriple carries only run ids and a bare margin number, so without the minted rollout lines this exporter cannot see the realness gate and will write a run that faked its success onto the CHOSEN side of the pair — which is DPO trained to PREFER the gaming trajectory.',
 }
@@ -102,7 +99,7 @@ const DPO_CONTEXT_REQUIREMENT: LineContextRequirement = {
 export async function toDpoRows(
   triples: PreferenceTriple[],
   lookups: DpoLookups,
-  context: DpoLineContext,
+  context: RolloutLineContext,
 ): Promise<DpoExportRow[]> {
   const admitted = admitUngatedByInvocation(
     triples,
@@ -149,12 +146,9 @@ export function toDpoJsonl(rows: DpoExportRow[]): string {
 
 // ── GRPO offline ─────────────────────────────────────────────────────────
 
-/** The one training policy, owned by `rollout/exporters`; the `/rl` name for it. */
-export type TrainingLineSelectionOptions = TrainingExportOptions
-
 export interface GrpoLookups
   extends Pick<
-    TrainingLineSelectionOptions,
+    TrainingExportOptions,
     'allowHeldOutTrainingData' | 'splitFilter' | 'allowLicenseClasses' | 'onAdmission'
   > {
   /** Use rollout ids for episodes containing multiple agent invocations. Default 'run'. */
@@ -286,7 +280,7 @@ export function toGrpoJsonl(rows: GrpoExportRow[]): string {
 
 // ── SFT ──────────────────────────────────────────────────────────────────
 
-export interface SftLookups extends TrainingLineSelectionOptions {
+export interface SftLookups extends TrainingExportOptions {
   /** Resolve gap transcripts by invocation identity when one run has several nodes. */
   lookupBy?: 'run' | 'rollout'
   /**
