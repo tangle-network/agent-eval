@@ -166,7 +166,8 @@ export interface RunCampaignOptions<TScenario extends Scenario, TArtifact> {
   dispatchTimeoutMs?: number
   /**
    * Time allowed for an aborted dispatch and its paid calls to stop before the
-   * campaign rejects without producing a result. Default 5 seconds.
+   * campaign rejects without producing a result. Default 5 seconds. A failed judge that is asked
+   * again and gives up on a paid call without aborting it can hold each such cell for all of it.
    */
   dispatchShutdownTimeoutMs?: number
   /** Required: where artifacts + traces land. A bare name (not an absolute path)
@@ -595,17 +596,24 @@ function warnAboutFailedJudges(
   const troubled = reused.filter(({ problems }) => problems.length > 0)
   const [first] = troubled
   if (first === undefined) return
-  // Late and interrupted calls block the ledger now. One a judge walked away from blocks the next
-  // run.
-  const open = Math.max(
-    run.costLedger.summary().unresolvedCalls,
-    run.costLedger.summary({ tags: { runDir: run.runDir } }).pendingCalls,
-  )
-  const blocked =
-    open === 0
-      ? ''
-      : `. ${open} paid call(s) are still open, and new paid work is refused until each is reconciled: createRunCostLedger({ storage, runDir }).reconcile(callId, receipt, { failed: true }); see docs/retained-work.md`
   console.warn(
-    `[runCampaign] asking failed judges again went wrong on ${troubled.length} cached cell(s). First, '${first.cellId}': ${first.problems.join('; ')}${blocked}`,
+    `[runCampaign] asking failed judges again went wrong on ${troubled.length} cached cell(s). First, '${first.cellId}': ${first.problems.join('; ')}${aboutOpenCalls(run)}`,
   )
+}
+
+/** What a warning adds about paid calls that nobody settled. The run's own error may be on its way
+ *  out, so a ledger that throws here must not take its place. */
+function aboutOpenCalls(run: { costLedger: CostLedgerHandle; runDir: string }): string {
+  try {
+    // Late and interrupted calls block the ledger now. One a judge walked away from blocks the
+    // next run.
+    const open = Math.max(
+      run.costLedger.summary().unresolvedCalls,
+      run.costLedger.summary({ tags: { runDir: run.runDir } }).pendingCalls,
+    )
+    if (open === 0) return ''
+    return `. ${open} paid call(s) are still open, and new paid work is refused until each is reconciled: const ledger = createRunCostLedger({ storage, runDir }); for (const call of ledger.listPending()) ledger.reconcile(call.callId, receipt, { failed: true }); see docs/retained-work.md`
+  } catch (error) {
+    return `. The cost ledger could not say how many paid calls are still open: ${error instanceof Error ? error.message : String(error)}`
+  }
 }

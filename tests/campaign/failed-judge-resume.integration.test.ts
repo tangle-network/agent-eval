@@ -5,6 +5,8 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import {
   type CampaignResult,
   campaignCoverage,
+  createRunCostLedger,
+  fsCampaignStorage,
   type JudgeConfig,
   planCampaignRun,
   type RunCampaignOptions,
@@ -40,6 +42,7 @@ function campaign(judges: JudgeConfig<Draft>[]) {
     },
   })
   return {
+    runDir,
     worker,
     plan: (over: Partial<Options> = {}) => planCampaignRun({ ...options(), ...over }),
     cachePath: cellCachePath(runDir, 'task:0'),
@@ -246,7 +249,7 @@ it('loads the cell when a paid judge call hangs, and when a crash left one open'
   expect(printed).toEqual([
     expect.stringContaining('Judged again and still failing: 1.'),
     expect.stringMatching(
-      /did not settle within 50ms.* 1 paid call\(s\) are still open, .* createRunCostLedger/,
+      /did not settle within 50ms.* 1 paid call\(s\) are still open, .* createRunCostLedger.*listPending\(\)/,
     ),
   ])
 
@@ -259,6 +262,36 @@ it('loads the cell when a paid judge call hangs, and when a crash left one open'
   // Nothing was paid, so no repeat is used up.
   expect(plan().cellsToJudge).toBe(1)
   expect(worker.runs).toBe(1)
+})
+
+it("throws the run's own error when the ledger cannot count open calls", async () => {
+  const { run, runDir } = campaign([answering('judge', ['reports a failure', 'throws'])])
+  const scenarios = ['task', 'stuck'].map((id) => ({ id, kind: 'synthetic' }))
+  const printed = warnings()
+  await run({ scenarios, cellFilter: ({ scenario }) => scenario.id === 'task' })
+
+  const costLedger = createRunCostLedger({ storage: fsCampaignStorage(), runDir })
+  const summary = costLedger.summary.bind(costLedger)
+  let broken = false
+  costLedger.summary = (filter) => {
+    if (broken) throw new Error('synthetic ledger failure')
+    return summary(filter)
+  }
+  const resumed = run({
+    scenarios,
+    costLedger,
+    maxConcurrency: 1,
+    dispatchTimeoutMs: 50,
+    dispatchShutdownTimeoutMs: 50,
+    dispatch: () => {
+      broken = true
+      return new Promise<never>(() => {})
+    },
+  })
+  await expect(resumed).rejects.toThrow('ignored cancellation')
+  expect(printed.at(-1)).toMatch(
+    /'task:0': .* could not say how many paid calls are still open: synthetic ledger failure$/,
+  )
 })
 
 it('counts a paid call that settles after its judge gave up on it', async () => {
