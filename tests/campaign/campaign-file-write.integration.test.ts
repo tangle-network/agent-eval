@@ -13,13 +13,43 @@ import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { fsCampaignStorage, runCampaign, runProfileMatrix } from '../../src/campaign'
+import type { AgentProfile } from '../../src/agent-profile'
+import {
+  createProfileMatrixPlan,
+  type DispatchContext,
+  fsCampaignStorage,
+  type JudgeConfig,
+  runCampaign,
+  runProfileMatrix,
+  runProfileMatrixSegment,
+  type Scenario,
+} from '../../src/campaign'
 import { exportProductBenchmark } from '../../src/product-benchmark/export'
 
 function directory(): string {
   const dir = mkdtempSync(join(tmpdir(), 'campaign-file-write-'))
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
   return dir
+}
+
+const model = 'gpt-4.1-2025-04-14'
+const profiles: AgentProfile[] = [{ name: 'synthetic', model: { default: model } }]
+const scenarios: Scenario[] = [{ id: 'task', kind: 'synthetic' }]
+const done: JudgeConfig<string, Scenario> = {
+  name: 'done',
+  judgeVersion: 'done/1',
+  dimensions: [{ key: 'done', description: 'The synthetic task is done' }],
+  score: () => ({ composite: 1, dimensions: { done: 1 }, notes: '' }),
+}
+const dispatch = async (_profile: AgentProfile, _scenario: Scenario, ctx: DispatchContext) => {
+  const paid = await ctx.cost.runPaidCall({
+    actor: 'worker',
+    model,
+    execute: async () => 'done',
+    receipt: () => ({ model, inputTokens: 3, outputTokens: 2, actualCostUsd: 0.001 }),
+  })
+  if (!paid.succeeded) throw paid.error
+  return paid.value
 }
 
 it('keeps the earlier file when a write stops part way', () => {
@@ -74,6 +104,7 @@ it('keeps a private file private, also while it is replaced', () => {
       opened.push(fs.fstatSync(fd).mode & 0o777)
       return fd
     }) as typeof fs.openSync)
+    vi.spyOn(fs, 'fchmodSync')
   })
   for (const mode of [0o600, 0o666]) {
     writeFileSync(path, 'before')
@@ -85,6 +116,8 @@ it('keeps a private file private, also while it is replaced', () => {
     expect(others).toEqual([])
     expect(readFileSync(path, 'utf8')).toBe('after')
     expect(statSync(path).mode & 0o777).toBe(mode)
+    // Some mounts refuse any change of mode, and this copy was made with the right one.
+    if (mode === 0o600) expect(fs.fchmodSync).not.toHaveBeenCalled()
   }
 })
 
@@ -119,9 +152,14 @@ it('syncs only the files that hold paid work, and nothing for a resumed cell', a
     })
 
   await run(false)
-  expect(files).toEqual(['latest-attempt.json', 'result.json', 'cached-result.json'])
+  expect(files).toEqual([
+    'identity.json',
+    'latest-attempt.json',
+    'result.json',
+    'cached-result.json',
+  ])
   // One for each file and one for its name.
-  expect(syncs).toBe(6)
+  expect(syncs).toBe(8)
   files = []
   syncs = 0
   expect((await run(false)).cells[0]!.cached).toBe(true)
@@ -131,33 +169,44 @@ it('syncs only the files that hold paid work, and nothing for a resumed cell', a
   expect(files).toContain('1.json')
 })
 
+it('keeps the stored file of a cell that a segment reuses', async () => {
+  const runDir = directory()
+  const plan = createProfileMatrixPlan({
+    profiles,
+    scenarios,
+    judges: [done],
+    commitSha: 'synthetic',
+    dispatchRef: 'worker/1',
+    reps: 1,
+    seed: 1,
+    integrity: 'off',
+  })
+  const run = () =>
+    runProfileMatrixSegment({ plan, segmentId: 'all', rows: plan.rows, runDir, dispatch })
+  const [cell] = Object.values((await run()).matrix.campaigns).flatMap(({ cells }) => cells)
+  const [profile] = readdirSync(runDir).filter((name) =>
+    existsSync(join(runDir, name, 'task_0', 'cached-result.json')),
+  )
+  const path = join(runDir, profile!, 'task_0', 'cached-result.json')
+  const stored = { text: readFileSync(path, 'utf8'), ino: statSync(path).ino }
+  expect(cell!.cached).toBe(false)
+
+  const again = Object.values((await run()).matrix.campaigns).flatMap(({ cells }) => cells)
+  expect(again).toMatchObject([{ cached: true }])
+  expect({ text: readFileSync(path, 'utf8'), ino: statSync(path).ino }).toEqual(stored)
+})
+
 it('leaves a temporary file that a killed process left out of an exported run', async () => {
   const dir = directory()
   const runDir = join(dir, 'run')
   const { records } = await runProfileMatrix({
-    profiles: [{ name: 'synthetic', model: { default: 'gpt-4.1-2025-04-14' } }],
-    scenarios: [{ id: 'task', kind: 'synthetic' }],
+    profiles,
+    scenarios,
     runDir,
     commitSha: 'synthetic',
     integrity: 'off',
-    judges: [
-      {
-        name: 'done',
-        dimensions: [{ key: 'done', description: 'The synthetic task is done' }],
-        score: () => ({ composite: 1, dimensions: { done: 1 }, notes: '' }),
-      },
-    ],
-    dispatch: async (_profile, _scenario, ctx) => {
-      const model = 'gpt-4.1-2025-04-14'
-      const paid = await ctx.cost.runPaidCall({
-        actor: 'worker',
-        model,
-        execute: async () => 'done',
-        receipt: () => ({ model, inputTokens: 3, outputTokens: 2, actualCostUsd: 0.001 }),
-      })
-      if (!paid.succeeded) throw paid.error
-      return paid.value
-    },
+    judges: [done],
+    dispatch,
   })
   writeFileSync(join(runDir, 'records.jsonl'), records.map((row) => JSON.stringify(row)).join('\n'))
   const leftover = '.3b0e8f3c-7a52-4c1e-9d3f-0a1b2c3d4e5f.tmp'

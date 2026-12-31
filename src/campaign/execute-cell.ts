@@ -183,6 +183,8 @@ function openAttempt<TScenario extends Scenario, TArtifact>(
       null,
       2,
     ),
+    // `readAttempts` takes an attempt without one for an attempt that did no work.
+    { durable: true },
   )
   artifactsByPath[`${args.slot.cellId}/${attemptPrefix}/identity.json`] = identityPath
   // The search ledger finds a settled cell through this file and the attempt's result.

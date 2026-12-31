@@ -113,7 +113,8 @@ export function writeLedgerFileAtomically(
   mkdirSync(directory, { recursive: true })
   const { temporaryPath = `${path}.tmp`, newFileMode, sync = true } = options
   // Somebody may have made the file private, so its copy starts with no more than its mode. The
-  // umask can only take away from that, and what it took is given back.
+  // umask can only take away from that, and what it took is given back. Some mounts refuse any
+  // change of mode, so none is asked for without need.
   const existing = newFileMode === undefined ? undefined : statSync(path, { throwIfNoEntry: false })
   const kept = existing ? existing.mode & 0o777 : undefined
   const fd = openSync(
@@ -123,7 +124,7 @@ export function writeLedgerFileAtomically(
   )
   try {
     try {
-      if (kept !== undefined) fchmodSync(fd, kept)
+      if (kept !== undefined && (fstatSync(fd).mode & 0o777) !== kept) fchmodSync(fd, kept)
       writeAll(fd, bytes, context)
       if (sync) fsyncSync(fd)
     } finally {

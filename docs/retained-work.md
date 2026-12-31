@@ -51,7 +51,7 @@ Each version's bytes are written before the row that names them, and the row bef
 
 Logs grow by appending. Every other campaign file is written beside its place and then renamed, so a reader sees the earlier file or the new one, never half of it. A process killed in between can leave the copy, named `.<uuid>.tmp`. Nothing reads such a file and the product export skips it. Delete it once no run is writing there.
 
-A machine that stops, unlike a killed process, can also lose files that were not yet on disk. Files that hold paid work are waited for: checkpoints and their scores, each attempt's result, the cached cell, `arms.json`, a search's stored objects, GEPA's selection and `method-provenance.json`. The others are not, among them traces, reports, failure receipts, measurement conditions and what a dispatch writes with `ctx.artifacts`. A storage of your own gets `{ durable: true }` with the first kind and may ignore it.
+A machine that stops, unlike a killed process, can also lose files that were not yet on disk. Files that hold paid work are waited for: checkpoints and their scores, each attempt's identity and result, the cached cell, `arms.json`, a search's stored objects, GEPA's selection and the provenance of a method or a loop. The others are not, among them cell traces, reports, failure receipts, measurement conditions and what a dispatch writes with `ctx.artifacts`. A storage of your own gets `{ durable: true }` with the first kind and may ignore it.
 
 ### After a kill during a paid call
 
