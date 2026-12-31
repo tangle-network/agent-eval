@@ -199,7 +199,10 @@ export function ticks(min: number, max: number, count = 5): number[] {
 }
 
 /** The range of `values` with a margin, held inside `clamp`. */
-export function extent(values: readonly number[], clamp?: readonly [number, number]): [number, number] {
+export function extent(
+  values: readonly number[],
+  clamp?: readonly [number, number],
+): [number, number] {
   let low = Math.min(...values)
   let high = Math.max(...values)
   if (low === high) {

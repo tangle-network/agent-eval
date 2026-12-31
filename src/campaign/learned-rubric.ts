@@ -855,7 +855,8 @@ function leads(fit: ContrastFit | null): boolean {
 }
 
 function whyNotBetter(before: ContrastFit | null, after: ContrastFit | null): string | undefined {
-  if (after === null || !leads(after)) return 'it is right about no more pairs than it is wrong about'
+  if (after === null || !leads(after))
+    return 'it is right about no more pairs than it is wrong about'
   return before && lead(after) <= lead(before) + ROUNDING
     ? 'it orders selection pairs no better'
     : undefined

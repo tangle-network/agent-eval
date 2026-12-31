@@ -497,7 +497,8 @@ function redactKeyed(
     return marker('personal-data-key')
   }
   const group = groupUnder(kind, state)
-  if (group === 'share-personal') return inGroup(state, group, () => walk(value, path, depth + 1, state))
+  if (group === 'share-personal')
+    return inGroup(state, group, () => walk(value, path, depth + 1, state))
   if (kind === 'identifier' && state.rules.redactKeys.has('identifier')) {
     const alias = (id: unknown, at: string): string | undefined => {
       if (typeof id !== 'string' && typeof id !== 'number') return undefined
@@ -747,8 +748,11 @@ function scanKeyed(
       if (isPersonal(id, group)) return
       flag(state, at, 'identifier', 'identifier-key')
     }
-    if (Array.isArray(value)) value.forEach((id, index) => flagId(id, pointer(path, index)))
-    else flagId(value, path)
+    if (Array.isArray(value)) {
+      value.forEach((id, index) => {
+        flagId(id, pointer(path, index))
+      })
+    } else flagId(value, path)
   }
   if (category === 'raw-content' && typeof value !== 'number')
     flag(state, path, 'raw-content', 'raw-content-key')
@@ -897,8 +901,7 @@ export function redactForShare<T>(
 
 // ── Pages meant to be shared ─────────────────────────────────────────────
 
-export interface PageRedactOptions
-  extends Pick<RedactOptions, 'knownSecrets' | 'maxStringBytes'> {
+export interface PageRedactOptions extends Pick<RedactOptions, 'knownSecrets' | 'maxStringBytes'> {
   /** Paths under the roots of these count as local, as do those under the home and working
    *  directories, and under the usual roots such as `/home`, `/workspace` and a Windows drive. */
   directories?: readonly string[]
@@ -1400,7 +1403,7 @@ const LETTERS: Readonly<Record<string, string>> = {
  * the arrows of a formula, which would no longer look like one.
  */
 function unescaped(text: string): string {
-  return text.replace(ESCAPED, (escape: string, ...found: Array<string | undefined>) => {
+  return text.replace(ESCAPED, (sequence: string, ...found: Array<string | undefined>) => {
     const [braced, unicode, byte, entity, percent, octal, decimal, letter] = found
     if (letter !== undefined) return LETTERS[letter.toLowerCase()] ?? letter
     const hex = braced ?? unicode ?? byte ?? entity ?? percent
@@ -1410,7 +1413,7 @@ function unescaped(text: string): string {
         : octal !== undefined
           ? Number.parseInt(octal, 8)
           : Number(decimal)
-    return code === 0x20 || code > 0x10ffff ? escape : String.fromCodePoint(code)
+    return code === 0x20 || code > 0x10ffff ? sequence : String.fromCodePoint(code)
   })
 }
 

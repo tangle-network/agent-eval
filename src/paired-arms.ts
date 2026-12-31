@@ -301,9 +301,7 @@ export function comparePairedArms(
   opts: ComparePairedArmsOptions,
 ): PairedArmsComparison {
   const populations =
-    opts.assignments === undefined
-      ? undefined
-      : prepareArmPopulations(rows, opts.assignments, opts)
+    opts.assignments === undefined ? undefined : prepareArmPopulations(rows, opts.assignments, opts)
   const { pairs, unpairedBaseline, unpairedTreatment } = pairArms(populations?.rows ?? rows, opts)
 
   let correctness: PairedCorrectness | null = null

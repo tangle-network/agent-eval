@@ -258,7 +258,7 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
   const readScores = options.value ?? onlyComposite(judges)
   const decidedBy = new Set<string>()
   // Only the caller knows what its function does, so what it reads is observed.
-  const valueOf = (scores: Record<string, JudgeScore>) =>
+  const scoreAt = (scores: Record<string, JudgeScore>) =>
     readScores(
       new Proxy(scores, {
         get(all, judge) {
@@ -267,10 +267,7 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
         },
       }),
     )
-  const stored = groupBy(
-    readAttempts({ runDir: options.runDir, storage }),
-    ({ cellId }) => cellId,
-  )
+  const stored = groupBy(readAttempts({ runDir: options.runDir, storage }), ({ cellId }) => cellId)
   let ledger: CostLedger | undefined
   const runLedger = () => {
     ledger ??= createRunCostLedger({
@@ -319,7 +316,7 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
         }
       }
       const scores = scoresOf(taskId, taskDigest, sha256)
-      const value = Object.keys(scores).length === 0 ? null : valueOf(scores)
+      const value = Object.keys(scores).length === 0 ? null : scoreAt(scores)
       if (value !== null && !(value >= scoreRange[0] && value <= scoreRange[1])) {
         throw new ValidationError(
           `analyzeAnytime: a value of ${value} lies outside scoreRange [${scoreRange.join(', ')}]`,
@@ -399,11 +396,13 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
     names.map((arm) => [
       arm,
       new Set(
-        byArm.get(arm)!.flatMap(({ taskId, points }) =>
-          points
-            .filter(({ checkpoint }) => checkpoint.submitted)
-            .map(({ checkpoint }) => `${checkpoint.sha256} ${taskId}`),
-        ),
+        byArm
+          .get(arm)!
+          .flatMap(({ taskId, points }) =>
+            points
+              .filter(({ checkpoint }) => checkpoint.submitted)
+              .map(({ checkpoint }) => `${checkpoint.sha256} ${taskId}`),
+          ),
       ).size,
     ]),
   )
@@ -434,9 +433,11 @@ export function analyzeAnytime(options: AnalyzeAnytimeOptions): AnytimeAnalysis 
         ? null
         : names.map((arm) => {
             const mine = byArm.get(arm)!
-            const reached = mine.map(reader(Infinity)).filter(
-              (read) => 'value' in read && read.point !== undefined && read.value >= target,
-            ).length
+            const reached = mine
+              .map(reader(Infinity))
+              .filter(
+                (read) => 'value' in read && read.point !== undefined && read.value >= target,
+              ).length
             const spent = mine
               .map(({ end }) => end[axis])
               .reduce((sum, spend) => (sum === null || spend === null ? null : sum + spend), 0)
@@ -653,8 +654,9 @@ function readBest(
   if (ended) return { missing: ended, looks: 0 }
   const { within, perhaps } = byBudget(path, axis, at)
   const scored = new Map(
-    within.flatMap(({ checkpoint, value }): Array<[string, number]> =>
-      value === null ? [] : [[checkpoint.sha256, value]],
+    within.flatMap(
+      ({ checkpoint, value }): Array<[string, number]> =>
+        value === null ? [] : [[checkpoint.sha256, value]],
     ),
   )
   const looks = scored.size
@@ -708,10 +710,10 @@ const mean = (values: readonly number[]) =>
 /** Repetitions averaged inside their unit; a unit without any value is left out. */
 function unitsOf(
   paths: readonly AnytimePath[],
-  valueOf: (index: number) => number | null,
+  scoreAt: (index: number) => number | null,
 ): Array<{ unit: string; value: number }> {
   const units = groupBy(
-    paths.map(({ unit }, index) => ({ unit, value: valueOf(index) })),
+    paths.map(({ unit }, index) => ({ unit, value: scoreAt(index) })),
     ({ unit }) => unit,
   )
   return [...units].flatMap(([unit, cells]) => {
@@ -1008,7 +1010,9 @@ function notShown(
     out.push('How models or agents compare: no run recorded a model call, by receipt or by meter.')
   }
   if (budget === null) {
-    out.push('A verdict: no budget was declared before the run, so every comparison is exploratory.')
+    out.push(
+      'A verdict: no budget was declared before the run, so every comparison is exploratory.',
+    )
   } else if (axis !== budget.axis) {
     out.push(
       `A verdict on this axis: the budget was declared on ${budget.axis}, so this view is exploratory.`,

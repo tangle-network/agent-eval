@@ -79,7 +79,12 @@ export async function renderWorldReplay<State, Action, View>(
     world: `${model.id} ${model.version}`,
     assumptions: [...model.assumptions],
   }
-  const { head, steps: told, frames, hiddenTexts } = isPrivate
+  const {
+    head,
+    steps: told,
+    frames,
+    hiddenTexts,
+  } = isPrivate
     ? { head: about, steps, frames: states.map(draw), hiddenTexts: 0 }
     : shareRun(about, steps, states, people, draw)
   const leftOut = frames.filter((frame) => frame === null).length
