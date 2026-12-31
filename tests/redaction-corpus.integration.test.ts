@@ -112,6 +112,16 @@ it('finds a token whose first part holds the start of another one', () => {
   }
 })
 
+it('has no detector that looks back over a whole run of letters from every one of them', () => {
+  // Safari does that unless the pattern first looks ahead for its own first letters. Node does not show it.
+  const lookBehinds = CREDENTIAL_DETECTORS.flatMap(({ pattern, substringPattern }) =>
+    [pattern, ...(substringPattern ? [substringPattern] : [])].flatMap(({ source }) => [
+      ...source.matchAll(/(.{0,7})\(\?<[!=][^)]*[*+]/g),
+    ]),
+  )
+  expect(lookBehinds.map(([, before]) => before)).toEqual(['(?=eyJ)'])
+})
+
 it('takes a private key to its end, or a cut one to the end of the text, whatever its lines hold', () => {
   const detector = CREDENTIAL_DETECTORS.find((rule) => rule.id === 'private-key')!
   const line = (start: string) => `${start}${'Madeup0Madeup1Madeup2'.repeat(4)}`.slice(0, 64)
