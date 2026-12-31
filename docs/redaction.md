@@ -45,9 +45,9 @@ A whole-string base64 payload that holds a known secret at any byte offset is re
 ## Field names
 
 `classifyKey` normalizes camelCase, kebab-case and dotted names to snake_case before it matches them.
-`apiKey`, `x-api-key`, `client.secret`, `refreshToken` and `OPENAI_API_KEY` are credentials.
+`apiKey`, `x-api-key`, `client.secret`, `refreshToken` and `OPENAI_API_KEY` are credentials, and so are several tokens of one login kind, such as `accessTokens`, `session_tokens` and `GITHUB_TOKENS`.
 Token counts and model limits are not: `inputTokens`, `outputTokens`, `max_tokens`, `token_count`, `gen_ai.usage.input_tokens` and `next_page_token` survive.
-An object or a list under a name that ends in `tokens` is removed from `share` up unless it is a record of counts: numbers at any depth, `null` for an unknown one, a boolean such as `cacheBreakdownKnown`, and notes under names such as `status`, `reason` and `type`. `tokens: { input: 5, cache: { read: 2 } }` survives, and `tokens: { 'abc123…': true }` does not. Neither does a model's list of text tokens; `default` keeps it.
+An object or a list under any other name that ends in `tokens` is removed from `share` up unless it is a record of counts: numbers at any depth, `null` for an unknown one, a boolean such as `cacheBreakdownKnown`, and notes under names such as `status`, `reason` and `type`. `tokens: { input: 5, cache: { read: 2 } }` survives, and `tokens: { 'abc123…': true }` does not. Neither does a model's list of text tokens; `default` keeps it.
 `author`, `auth_type`, `secret_name` and `content_type` also survive, because they name or describe a value instead of holding it.
 
 agent-interface's `looksLikeCredential` stays the candidate schemas' refusal check, and the core does not call it.
@@ -80,11 +80,11 @@ A number under a credential name survives, because it is a limit or a count.
 - values by field name inside text that holds JSON: a whole document, JSON Lines, a fenced block or a log line. An object or list that is cut short is removed whole, numbers included;
 - `password: Hunter2` and `PASSWORD="Hunter2"`, when the value has six or more characters and mixes letters and digits.
 
-An object that holds only numbers stays under a key that ends in `token`, because `token: { x: 3, y: 4 }` is a place on a board. The plain calls hide it, so read the `verdict` that comes with the result instead of assessing the result again.
+A place on a board stays under a key named exactly `token`: `token: { x: 3, y: 4 }`. Its keys must be coordinates, which are `x`, `y`, `z`, `q`, `r`, `row`, `col` and `column`, and its values numbers. Anything else there is hidden, as under `access_token` or `player_token`. The plain calls hide it, so read the `verdict` that comes with the result instead of assessing the result again.
 
 Pass in `keep` the names the document gives its own parts, such as its actors: one that is also the name of this machine or its user then stays. Pass in `named` the objects whose keys somebody chose, such as scores by judge. Those keys are cleaned as texts, and a judge called `secret` or a dimension called `mobile` loses nothing.
 
-It hides whatever `redact` hides under `share`, except for the names in `named` and an object of numbers under a token key. Each text is searched for private values as it was written, on every layer of escapes, before a path or a name in it is replaced: `postgres://max:…@db` is no longer found once `max` is a marker. A text that holds JSON with a credential in it is therefore hidden whole, as `redact` does. One in which nothing was hidden stays as written.
+It hides whatever `redact` hides under `share`, except for the names in `named` and a place on a board under `token`. Each text is searched for private values as it was written, on every layer of escapes, before a path or a name in it is replaced: `postgres://max:…@db` is no longer found once `max` is a marker. A text that holds JSON with a credential in it is therefore hidden whole, as `redact` does. One in which nothing was hidden stays as written.
 
 It also looks behind escapes such as `\u000a`, `\/` and `%2F`. A text that hides something there is shown with its escapes read.
 

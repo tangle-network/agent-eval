@@ -165,7 +165,7 @@ interface Copy<T> {
 /** Whether a number under `key`, or below it, is private. A `token` may be a
  *  piece on a board, and `email` a channel with what it cost and brought. */
 function hidesNumbers(key: string, kind: KeyKind, value: unknown): boolean {
-  if (kind === 'credential') return !/token$/i.test(key)
+  if (kind === 'credential') return !/tokens?$/i.test(key)
   if (kind === 'email') return typeof value === 'number'
   return kind !== undefined && kind !== 'raw-content'
 }

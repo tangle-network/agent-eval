@@ -920,8 +920,8 @@ export interface PageRedactOptions extends Pick<RedactOptions, 'knownSecrets' | 
  * a private value behind escapes is shown with the escapes read. Takes one string or a whole
  * document; one call gives one path the same number everywhere.
  *
- * It hides whatever `redact` hides under `share`, except by the names in `named` and for counts
- * under a token key. Each text therefore meets the value detectors as it was written, before
+ * It hides whatever `redact` hides under `share`, except by the names in `named` and for the place
+ * of a piece under `token`. Each text therefore meets the value detectors as it was written, before
  * anything else changes it: a marker inside a private value would keep the rest from being found.
  *
  * `hiddenTexts` counts the texts of which nothing but a marker is left, because a credential stood
@@ -1130,7 +1130,7 @@ function openForPage(
   ): [string, unknown] => {
     const cleaned = clean(name)
     const inside = typeof child === 'string' ? jsonIn(child)?.value : child
-    if (holdsCounts(name, inside)) return [rename(cleaned), open(child, depth, true)]
+    if (holdsPlace(name, inside)) return [rename(cleaned), open(child, depth, true)]
     const tokens = holdsTokens(name, inside)
     const kind = tokens ? 'credential' : kindOf(name, cleaned)
     // A key that starts like a stand-in gets one, so that no input can forge it. Whether the key is
@@ -1235,16 +1235,19 @@ function jsonIn(text: string): JsonText | undefined {
   }
 }
 
+const PLACE_KEYS = new Set('x y z q r row col column'.split(' '))
+
 /**
- * `token: { x: 3, y: 4 }` is a place on a board or a count, not a credential. No other key gets
- * this: `credentials: { pin: 4321 }` is one. Bytes written out as numbers have only numbers as keys.
+ * `token: { x: 3, y: 4 }` is the place of a piece on a board, not a credential. Only the bare name
+ * gets this, since `access_token` and `GITHUB_TOKEN` are logins, and only with the names of
+ * coordinates, since a key can itself be private: `{ 'ann@example.com': 1 }`.
  */
-function holdsCounts(name: string, value: unknown): boolean {
+function holdsPlace(name: string, value: unknown): boolean {
   return (
-    /token$/i.test(name) &&
+    name === 'token' &&
     isContainer(value) &&
     !Array.isArray(value) &&
-    Object.entries(value).every(([key, item]) => typeof item === 'number' && /\D/.test(key))
+    Object.entries(value).every(([key, item]) => typeof item === 'number' && PLACE_KEYS.has(key))
   )
 }
 
@@ -1338,7 +1341,7 @@ function redactTextFields(text: string): string {
     if (value === '' || (kind === 'credential' && /^[-\d]/.test(value))) continue
     if (isPlaceholder(value.replace(/^["']|["']$/g, ''))) continue
     const inside = jsonIn(value)?.value
-    if (holdsCounts(name, inside)) continue
+    if (holdsPlace(name, inside)) continue
     if (counted && inside !== undefined && !holdsTokens(name, inside)) {
       countsUntil = end
       continue
