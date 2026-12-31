@@ -51,6 +51,8 @@ Two checks are stricter:
   - `PredictiveValidityResearcher` and `PredictiveValidityResearcherOptions`. Call `rubricPredictiveValidity`, which stays.
   - `bucketLabel`, `BehaviorFeatures`, `EasyModeOptions`, `EasyModeReport`, `FeatureDivergence`, `FeatureShift`, `FidelityReport`, `FidelityVerdict` and `SimFidelityOptions`. No replacement.
   - `ComputeCurve`, `ComputeCurveBudget`, `ComputeCurvePoint`, `RunComputeCurveOptions`, `SelfConsistencyOptions`, `SelfConsistencyResult` and `EloOptions`. Their functions were never exported. `bestOfN`, `paretoCostScoreFrontier` and `fitBradleyTerry` stay.
+- `./rl` drops `CellObservation`, `CurriculumAllocation` and `VarianceCurriculumOptions`, and `./fuzz` drops `ExploreToolDef`. Delete the import: no exported function took or returned them (#1666).
+- `fuzzAgent` drops the `allocation` option. Delete it: every cell now gets the same number of runs, to within one unless its proposer runs dry or its evaluations fail. The old default promised more runs where scores vary most, and at usual budgets split them evenly too (#1666).
 - `PerWorkerRow` has a required `placement`, null when no receipt says where the worker ran. Code that builds this row must set it; code that reads it needs no change (#1677).
 - `ExternalOptimizerEvaluationObservation.evaluationNumber` is optional: an answer reused from an earlier evaluation has none. Check for `undefined` where you read it. An older version of this package refuses an observation log that holds such a line (#1679).
 - `ExternalTextOptimizerContext` has a required `answered(request)`. Code that builds this context itself, such as a test double, must add it; return false when nothing is reused (#1679).
@@ -80,6 +82,10 @@ Two checks are stricter:
 
 - `ctx.checkpoint` keeps each version of an attempt's work, also when the attempt fails. `readAttempts` and `scoreCheckpoints` read and judge it later without running the agent again. A custom `CampaignStorage` needs `list` for this, and nothing else changes for it. [Retained work](docs/retained-work.md) (#1675)
 - `runArms` compares several arms in one campaign, and `contrastCases` and `readBothOrders` in `./meta-eval` test a judge against observed outcomes. [Contrasts](docs/contrasts.md) (#1675)
+
+**Fuzzing**
+
+- `fuzzAgent` takes an `objective`, so a search can look for something other than low scores, such as tasks an agent passes only sometimes. `failureThreshold` is not used with it (#1666).
 
 **Package**
 

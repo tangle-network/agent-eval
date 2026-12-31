@@ -7,8 +7,8 @@ import type { BehaviorSpace, ExploreOptions } from './types'
 
 const space: BehaviorSpace = { axes: [{ name: 'difficulty', values: ['easy'] }] }
 
-// Single-cell space + uniform allocation + concurrency 1 → the evaluation
-// (and costOf) order is fully deterministic.
+// Single-cell space + concurrency 1 → the evaluation (and costOf) order is
+// fully deterministic.
 function makeOpts(overrides: Partial<ExploreOptions<string>>): ExploreOptions<string> {
   let n = 0
   return {
@@ -18,7 +18,6 @@ function makeOpts(overrides: Partial<ExploreOptions<string>>): ExploreOptions<st
     evaluate: async () => ({ valid: true, score: 0.9 }),
     seedsFor: () => ['seed-0'],
     scenarioId: (s) => s,
-    allocation: 'uniform',
     budget: 50,
     seed: 3,
     ...overrides,

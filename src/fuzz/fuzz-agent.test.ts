@@ -144,25 +144,45 @@ describe('fuzzAgent (adversarial preset)', () => {
     }
   })
 
-  it('uniform allocation is available as the unsteered ablation baseline', async () => {
-    // A proposer that never exhausts: uniform consumption then matches uniform
-    // allocation (base's mutation operator runs dry on easy cells, which is
-    // legitimate engine behavior, not an allocation skew).
-    let n = 0
+  it('spends the whole budget evenly, however uncertain one cell looks', async () => {
+    // A proposer that never runs dry, so only the engine decides who gets a run.
+    let made = 0
     const fresh: MutationProposer<Scn> = (ctx) =>
       Array.from({ length: ctx.count }, () => {
-        n++
-        return {
-          id: `${ctx.cell.id}#p${n}`,
-          topic: ctx.cell.coords.topic ?? '',
-          difficulty: ctx.cell.coords.difficulty ?? '',
-          hardness: 1,
-        }
+        made++
+        return { id: `${ctx.cell.id}#p${made}`, topic: '', difficulty: '', hardness: 1 }
       })
-    const { capsule } = await fuzzAgent({ ...base, proposer: fresh, allocation: 'uniform' })
-    expect(capsule.stats.cellsCovered).toBe(4)
+    let turns = 0
+    const { capsule } = await fuzzAgent({
+      ...base,
+      space: { axes: [{ name: 'topic', values: [...'abcdefghij'] }] },
+      proposer: fresh,
+      // One cell passes every second time, and the others always.
+      evaluate: async (_scenario, cell) => ({
+        valid: true,
+        score: cell.coords.topic === 'e' ? turns++ % 2 : 0.9,
+      }),
+      budget: 203,
+    })
+    expect(capsule.stats.totalRuns).toBe(203)
     const runs = capsule.coverage.map((c) => c.runs)
-    expect(Math.max(...runs) - Math.min(...runs)).toBeLessThanOrEqual(2)
+    expect(Math.max(...runs) - Math.min(...runs)).toBeLessThanOrEqual(1)
+  })
+
+  it('searches for what the caller calls interesting', async () => {
+    // Hard tasks are passed half of the time and easy ones never, so low scores would lead away.
+    const { capsule } = await fuzzAgent({
+      ...base,
+      evaluate: async ({ difficulty }) => ({
+        valid: true,
+        score: difficulty === 'hard' ? 0.5 : 0,
+      }),
+      objective: { kind: 'mixed', interest: ({ score: p }) => 4 * p * (1 - p) },
+    })
+    expect(capsule.objective).toBe('mixed')
+    expect(new Set(capsule.findings.map(({ cell }) => cell.coords.difficulty))).toEqual(
+      new Set(['hard']),
+    )
   })
 })
 

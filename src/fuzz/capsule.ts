@@ -42,8 +42,8 @@ export interface BuildCapsuleInput<S> {
 export function buildCapsule<S>(input: BuildCapsuleInput<S>): CapsuleData<S> {
   const coverage = buildCoverage(input.cells, input.log, input.threshold)
   const covered = coverage.filter((c) => c.runs > 0)
-  // Cells weigh equally: variance steering sends more runs to weak cells, so a
-  // run-weighted average would bias the headline low.
+  // Cells weigh equally: one whose proposer ran dry or whose evaluations failed has fewer runs, and
+  // is no less a part of the plan.
   const robustness =
     covered.length === 0 ? null : distribution(covered.map((c) => (c.score as Distribution).mean))
   const latencyMs = input.log.length === 0 ? null : distribution(input.log.map((r) => r.latencyMs))
