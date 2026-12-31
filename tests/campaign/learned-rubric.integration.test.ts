@@ -47,6 +47,7 @@ import {
   type Scenario,
   scoreCheckpoints,
   sequentialOptimizationMethod,
+  transientDispatchFailure,
 } from '../../src/campaign'
 import {
   type Contrast,
@@ -583,7 +584,10 @@ describe('learnedRubricMethod', () => {
     const stopped = run()
     await expect(stopped).rejects.toThrow(/is incomplete \(11\/12 .*long outage/)
     const kept = join(runDir, 'optimization', 'learned')
-    await expect(stopped).rejects.toThrow(`kept in '${kept}'. Run again with the same runDir`)
+    await expect(stopped).rejects.toThrow(
+      /Run again with the runDir you passed to the comparison or selfImprove/,
+    )
+    await expect(stopped).rejects.toThrow(`keeps its part of that runDir in '${kept}'`)
     expect(decisions(runDir).agents).toEqual([])
 
     expect((await run()).scores[0]!.winnerSurface).toBe(CAREFUL)
@@ -730,9 +734,152 @@ describe('learnedRubricMethod', () => {
     // Right about five of six, and wrong about one that the rubric in force gets right. That one
     // leads on what it read, so it goes on steering.
     expect(await revised(readable[0]!)).toMatchObject({
-      reason: 'it orders the pairs that both rubrics read worse',
+      reason: 'it orders the pairs that the rubric in force read worse',
       kept: false,
       searched: true,
+    })
+  })
+
+  describe('when a pair goes unread', () => {
+    /** One round that compares two synthetic rubrics on six families. Each is the list of families
+     *  it gets right, and `read` may throw to leave a pair unread or return a vote of its own. */
+    const revised = async (input: {
+      inForce: number[]
+      next: number[]
+      read: (rubric: 'in force' | 'next', family: number) => ContrastVote | undefined
+      cellRetry?: CampaignCellRetryPolicy<Answer>
+    }) => {
+      const runDir = directory()
+      const selection = questions('selection', 6)
+      const proposing = (winnerSurface: string) => async () => ({ winnerSurface, cost: free })
+      const method = learned({
+        rubric: 'in force',
+        rubricMethod: { name: 'one rubric', optimize: proposing('next') },
+        agentMethod: { name: 'one agent', optimize: proposing(CAREFUL) },
+        rounds: 1,
+        async readWith(rubric, { question, A }) {
+          const family = selection.findIndex((asked) => ask(asked) === question)
+          const own = input.read(rubric as 'in force' | 'next', family)
+          if (own) return own
+          const { a, b } = selection[family]!
+          const right = (rubric === 'next' ? input.next : input.inForce).includes(family)
+          const picksA = A.text.includes(` ${a * b}.`) === right
+          return picksA ? { pick: 'A', pA: 1 } : { pick: 'B', pA: 0 }
+        },
+      })
+      const { cellRetry } = input
+      await compareOptimizationMethods({
+        ...comparing(runDir, [method]),
+        selectionScenarios: selection,
+        optimizationRunOptions: { expectUsage: 'off', ...(cellRetry ? { cellRetry } : {}) },
+      })
+      const { rubrics, agents } = decisions(runDir)
+      return { ...rubrics[1]!, searched: agents[0]!.outcome.coverage !== null }
+    }
+    const all = [0, 1, 2, 3, 4, 5]
+    const unreadBy = (reader: string, ...families: number[]) => ({
+      read(rubric: string, family: number) {
+        if (rubric === reader && families.includes(family)) throw new Error('synthetic outage')
+        return undefined
+      },
+    })
+
+    it('counts it as a wrong answer of the new rubric', async () => {
+      const better = await revised({ inForce: [0, 1, 2], next: all, ...unreadBy('next', 5) })
+      expect(better).toMatchObject({
+        kept: true,
+        reason: expect.stringMatching(/better; \d+ of \d+ pairs went unread .* count as wrong$/),
+        selection: {
+          before: { correct: 0.5 },
+          after: { correct: expect.closeTo(5 / 6), answered: 1 },
+        },
+      })
+      // It fails only on pairs it would get wrong. As no side taken, that would be a lead of 1/3.
+      expect(
+        await revised({ inForce: [0, 1, 2], next: [0, 1], ...unreadBy('next', 2, 3, 4, 5) }),
+      ).toMatchObject({ kept: false, selection: { after: { correct: 1 / 3, answered: 1 } } })
+      // The rubric in force reads families 0 and 1, and is right about both. The new one leads by
+      // more, but it could not read one of those two.
+      const read = (rubric: string, family: number) => {
+        if (rubric === 'next' ? family === 0 : family > 1) throw new Error('synthetic outage')
+        return undefined
+      }
+      expect(await revised({ inForce: all, next: all, read })).toMatchObject({
+        kept: false,
+        reason: expect.stringMatching(/^it orders the pairs that the rubric in force read worse; /),
+      })
+    })
+
+    it('reads the gaps of the rubric in force again before a new one replaces it', async () => {
+      // The outage lasts until the new rubric is read, and spares the first `finished` families.
+      const afterOutage = async (finished: number) => {
+        const during: number[] = []
+        const after: number[] = []
+        let outage = true
+        const row = await revised({
+          inForce: all,
+          next: [0, 1, 2, 3, 4],
+          read(rubric, family) {
+            if (rubric === 'next') outage = false
+            else if (!outage) after.push(family)
+            else if (family >= finished) throw new Error('synthetic outage')
+            else during.push(family)
+            return undefined
+          },
+        })
+        return { row, during: new Set(during), after: new Set(after) }
+      }
+      const total = await afterOutage(0)
+      expect(total.row).toMatchObject({
+        kept: false,
+        reason: 'it orders selection pairs no better',
+        selection: { before: { correct: 1 }, coverage: { unscored: { before: 0, after: 0 } } },
+      })
+      // The readings that finished are not paid for twice.
+      const partial = await afterOutage(2)
+      expect(partial.row.kept).toBe(false)
+      expect(partial.during).toEqual(new Set([0, 1]))
+      expect(partial.after).toEqual(new Set([2, 3, 4, 5]))
+    })
+
+    it('keeps the rubric in force when no pair was read under both', async () => {
+      const refused = { kept: false, reason: expect.stringMatching(/^no pair was read under both/) }
+      const never = unreadBy('in force', ...all)
+      expect(await revised({ inForce: all, next: all, ...never })).toMatchObject({
+        ...refused,
+        selection: { before: null, after: { correct: 1 } },
+        searched: false,
+      })
+      // Each reads some families, and none that the other reads.
+      const apart = (rubric: string, family: number) => {
+        if ((rubric === 'next') === family < 2) throw new Error('synthetic outage')
+        return undefined
+      }
+      expect(await revised({ inForce: [], next: all, read: apart })).toMatchObject(refused)
+    })
+
+    it('repeats a malformed answer with the retry rule of the guide', async () => {
+      const transient = transientDispatchFailure({ extraPatterns: [/unreadable vote/] })
+      const waiting = new Set([0, 1])
+      const row = await revised({
+        inForce: [0, 1, 2],
+        next: all,
+        read(rubric, family) {
+          if (rubric !== 'next' || !waiting.delete(family)) return undefined
+          // One answer the reader cannot parse, and one that is no vote.
+          if (family === 0) throw new Error('unreadable vote: the first one is better')
+          return { pick: 'first' as never }
+        },
+        cellRetry: {
+          attempts: 2,
+          retryable: (failure) => failure.stage === 'judge' || transient(failure),
+        },
+      })
+      expect(row).toMatchObject({
+        kept: true,
+        selection: { after: { correct: 1 }, coverage: { unscored: { after: 0 } } },
+      })
+      expect(row.selection.coverage!.retried!.after).toBe(2)
     })
   })
 

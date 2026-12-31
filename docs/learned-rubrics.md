@@ -67,7 +67,7 @@ Agents are compared on every planned selection attempt or not at all. A missing 
 Gaps are ordinary. If 1% of attempts end without a score and nothing is repeated, 3 attempts per case leave both agents complete in 48% of comparisons with 12 cases, 16% with 30 and 0.2% with 100. One arm that stops ends the whole comparison. At the same rate, that happens to 30% of arms with 12 cases, 60% with 30 and 95% with 100; if every failure is repeated once, to 0.4%, 0.9% and 3%. So repeat failures:
 
 ```ts
-const transient = transientDispatchFailure()
+const transient = transientDispatchFailure({ extraPatterns: [/unreadable vote/] })
 
 const optimizationRunOptions = {
   cellRetry: {
@@ -79,7 +79,9 @@ const optimizationRunOptions = {
 
 `transientDispatchFailure()` alone never repeats after a failed judge. This does, and it runs the agent again. A judge that returns `failed` or names `failedJudges` counts as a failed judge here, as if it had thrown.
 
-A stopped run keeps its finished attempts in its `runDir`. Run it again with the same `runDir` and only the failed attempts are repeated. Set one for `selfImprove`: by default each call gets a new directory and pays for everything again.
+The same rule repeats readings of pairs. A vote with an unknown pick, or a probability against its pick, fails in the judge and is repeated. A model's answer that `readWith` cannot parse is different: a reader runs at stage `dispatch`, so the rule repeats it only if it knows the message. Let `readWith` throw one of its own, such as `unreadable vote: …`, and name it in `extraPatterns`.
+
+A stopped run keeps its finished attempts in its `runDir`. Run it again with the `runDir` you passed to `compareOptimizationMethods` or `selfImprove`, and only the failed attempts are repeated. The error also names the directory inside it that belongs to this method; passing that one starts a new run and pays for everything again. Set one for `selfImprove`: by default each call gets a new directory and pays for everything again.
 
 Repeats favor an agent that fails often. They replace only what failed, so one that crashes on 30% of attempts scores as if it never did. Each decision row therefore counts, per side, the attempts that ran more than once (`coverage.retried`), and its reason says so. Read a score beside that count. Where crashing is part of what you measure, let the agent return what it has, and let one with nothing return an explicit empty answer the judge can score. An attempt that returns `null` has no score, even if a judge gave it 0.
 
@@ -87,13 +89,14 @@ A tie refuses the new agent. Where the outcome cannot tell two agents apart, acc
 
 The arm to beat is `agentMethod` alone. A learned rubric measures every agent several times to teach itself, so it costs more; it earns that only where the rubric tells the search something the bare outcome does not.
 
-A rubric is judged by how it orders pairs: the share it gets right less the share it gets wrong. A new rubric is kept when it read every selection pair, its lead is positive and larger than the lead of the rubric in force, and it does no worse on the pairs both of them read. A rubric in force without a positive lead does not steer a search in that round.
+A rubric is judged by how it orders pairs: the share it gets right less the share it gets wrong. A new rubric is kept when that lead is positive and larger than the lead of the rubric in force, and it does no worse on the pairs the rubric in force read. A rubric in force without a positive lead does not steer a search in that round.
 
-A pair a rubric could not read counts as one where it took no side. That is better for it than a wrong answer and worse than a right one:
+A pair that a rubric could not read counts against it, in two ways:
 
-- A new rubric gains nothing by being unreadable on hard pairs, because one unread pair refuses it.
-- The rubric in force can avoid wrong answers that way and go on steering, but its lead shrinks with every unread pair, so a better rubric can replace it. One that could read no pair does not steer.
-- The comparison on shared pairs protects a good rubric during an outage. With few shared pairs it says little, and then a single pair can refuse a rubric that is better overall. With none it says nothing, and a positive lead is enough. `coverage.unscored.before` shows how many pairs were not shared; retries and a resumed run read them again.
+- For a new rubric it is a wrong answer. A new rubric that fails only on the pairs it would get wrong gains nothing by that, and a better one survives a few unread pairs.
+- For the rubric in force it is a pair where it took no side, which lowers its lead. It can avoid wrong answers that way and go on steering, but a better rubric can replace it. One that could read no pair does not steer.
+
+An outage must not replace a good rubric. So before the decision, the pairs that the rubric in force could not read are read once more. Readings that finished come from the `runDir` and are not paid for again; with `resumable: false` nothing is kept there, so nothing is read again. If there is still no pair that both rubrics read, the new one is refused. A rubric that can never be read therefore stays in place, and does not steer. `coverage.unscored` shows how many pairs went unread on each side.
 
 Only when there is no pair at all does a rubric steer untested; the outcome still decides.
 

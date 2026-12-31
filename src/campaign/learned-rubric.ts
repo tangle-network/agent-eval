@@ -264,9 +264,10 @@ function readsUnder<A>(read: RubricReader<A>) {
 }
 
 /** How a rubric read pairs, averaged over families. `correct` and `answered` say how it orders
- *  them and decide what the rubric may do. A pair it could not read counts in both as one where it
- *  took no side. `composite` is the proper score of its stated confidence over the pairs it read,
- *  and is reported only: a reader can order well and still overstate how sure it is. */
+ *  them and decide what the rubric may do. A pair that went unread counts as no side taken for the
+ *  rubric in force and as a wrong answer for a new one. `composite` is the proper score of its
+ *  stated confidence over the pairs it read, and is reported only: a reader can order well and
+ *  still overstate how sure it is. */
 export interface ContrastFit {
   composite: number
   /** Share of picks that match the outcome. */
@@ -279,7 +280,8 @@ export interface ContrastFit {
  *  with. */
 export interface ComparisonCoverage {
   planned: number
-  /** A gap under the new one refuses it. The agent in force has none, or the run stops. */
+  /** A new agent with a gap is refused, and for a new rubric each gap is a wrong answer. The agent
+   *  in force has none, or the run stops. */
   unscored: { before: number; after: number | null }
   /** Planned attempts that ran more than once, in this run or an earlier one. A repeat replaces a
    *  failure, so an agent that often fails scores as if it did not. Null: storage cannot list. */
@@ -371,10 +373,10 @@ const DECISIONS = 'learned-rubric.jsonl'
  * against independent outcomes. Each round:
  *
  * 1. attempts by every agent measured so far, refused ones included, become contrasts;
- * 2. `rubricMethod` fits the rubric on train families, and the result is kept only when it reads
- *    every pair from the selection families, orders them better, is right about more of them than
- *    it is wrong about, does no worse on the pairs the rubric in force read, and passes every
- *    control;
+ * 2. `rubricMethod` fits the rubric on train families, and the result is kept only when it orders
+ *    the pairs from the selection families better, is right about more of them than it is wrong
+ *    about, does no worse on the pairs the rubric in force read, and passes every control. A pair
+ *    it could not read counts as wrong, and without a pair that both read it is refused;
  * 3. `agentMethod` improves the agent with the kept rubric as its only judge;
  * 4. the independent judges accept the new agent only when it scores better on selection cases.
  *    A tie is no evidence, and accepting one would leave the choice to the rubric. A new agent
@@ -642,13 +644,13 @@ function coImprovementStages<S extends Scenario, A>(
         options.attempts,
         true,
         'learnedRubricMethod: the agent in force on selection cases',
-        `The finished attempts are kept in '${input.runDir}'. Run again with the same runDir to repeat only the failed ones; another runDir pays for all of them again.`,
+        `Run again with the runDir you passed to the comparison or selfImprove to repeat only the failed attempts; any other one pays for all of them again. This method keeps its part of that runDir in '${input.runDir}'.`,
       )
       const train = rubricMethod ? await contrastsOf('train', spend) : undefined
       const selection = await contrastsOf('selection', spend)
       const place = join(stage.runDir, 'readings')
       const pairFamilies = new Map(selection.contrasts.map(({ id, family }) => [id, family]))
-      const current = selection.contrasts.length
+      let current = selection.contrasts.length
         ? await readPairs(rubric, selection.contrasts, place, spend)
         : undefined
 
@@ -656,9 +658,7 @@ function coImprovementStages<S extends Scenario, A>(
       let provenance: Awaited<ReturnType<typeof fit>>['selected']['provenance']
       let controls: RubricRevision['controls'] = null
       let refusal: string | undefined
-      let coverage = current ? coverageOf(storage, current) : null
-      const before = current ? fitOf(current, pairFamilies) : null
-      let after: ContrastFit | null = null
+      let read: typeof current
 
       if (!rubricMethod || !train) refusal = 'the rubric is frozen'
       else if (!current)
@@ -673,17 +673,23 @@ function coImprovementStages<S extends Scenario, A>(
         if (surfaceContentHash(candidate) === surfaceContentHash(rubric)) {
           refusal = 'the rubric method returned the rubric in force'
         } else {
-          const read = await readPairs(candidate, selection.contrasts, place, spend)
-          coverage = coverageOf(storage, current, read)
-          after = fitOf(read, pairFamilies)
-          refusal =
-            whyIncomplete(coverage, 'pairs') ??
-            whyNotBetter(before, after!) ??
-            whyWorseOnShared(current, read, pairFamilies)
-          if (refusal === undefined) {
-            controls = await checkControls(candidate, join(stage.runDir, 'controls'), spend)
-            if (controls?.failed.length) refusal = `it fails ${controls.failed.length} controls`
-          }
+          read = await readPairs(candidate, selection.contrasts, place, spend)
+        }
+      }
+
+      // An outage may be over by now. A finished reading comes from the directory, so only pairs
+      // that went unread are paid for again. Without `resumable` nothing was kept to read from.
+      if (current && !coverageFor(current).complete && input.runOptions.resumable !== false) {
+        current = await readPairs(rubric, selection.contrasts, place, spend)
+      }
+      const coverage = current ? coverageOf(storage, current, read) : null
+      const before = current ? fitOf(current, pairFamilies, NO_SIDE) : null
+      const after = read ? fitOf(read, pairFamilies, WRONG) : null
+      if (current && read) {
+        refusal = whyNotBetter(before, after) ?? whyWorseOnShared(current, read, pairFamilies)
+        if (refusal === undefined) {
+          controls = await checkControls(candidate, join(stage.runDir, 'controls'), spend)
+          if (controls?.failed.length) refusal = `it fails ${controls.failed.length} controls`
         }
       }
 
@@ -695,7 +701,7 @@ function coImprovementStages<S extends Scenario, A>(
         rubric: candidate,
         previous: surfaceContentHash(rubric),
         kept,
-        reason: refusal ?? 'it orders pairs from unseen families better',
+        reason: `${refusal ?? 'it orders pairs from unseen families better'}${unread(coverage)}`,
         selection: { before, after, families: selection.evidence.families, coverage },
         controls,
         evidence: { train: train?.evidence ?? null, selection: selection.evidence },
@@ -765,7 +771,7 @@ function coImprovementStages<S extends Scenario, A>(
         const fresh = await measure(candidate, 'selection', spend)
         const score = ({ composite }: JudgeScore) => composite
         outcome.coverage = coverageOf(storage, old, fresh)
-        const gap = whyIncomplete(outcome.coverage, 'attempts')
+        const gap = whyIncomplete(outcome.coverage)
         outcome.families = new Set(families.selection.values()).size
         outcome.before = familyMean(scoresOf(old), families.selection, score)
         outcome.after = gap ? null : familyMean(scoresOf(fresh), families.selection, score)
@@ -832,38 +838,43 @@ function leads(fit: ContrastFit | null): boolean {
   return fit !== null && lead(fit) > ROUNDING
 }
 
-function whyNotBetter(before: ContrastFit | null, after: ContrastFit): string | undefined {
-  if (!leads(after)) return 'it is right about no more pairs than it is wrong about'
+function whyNotBetter(before: ContrastFit | null, after: ContrastFit | null): string | undefined {
+  if (after === null || !leads(after)) return 'it is right about no more pairs than it is wrong about'
   return before && lead(after) <= lead(before) + ROUNDING
     ? 'it orders selection pairs no better'
     : undefined
 }
 
 /** A pair the rubric in force could not read lowers the lead to beat. That alone would let an
- *  outage replace a good rubric, so the new one must hold its own on the pairs both read. */
+ *  outage replace a good rubric, so the new one must hold its own on the pairs that one read, and
+ *  one of them at least must have been read by both. */
 function whyWorseOnShared<A>(
   current: CampaignResult<ContrastReading, ContrastScenario<A>>,
   read: CampaignResult<ContrastReading, ContrastScenario<A>>,
   families: ReadonlyMap<string, string>,
 ): string | undefined {
-  const known = scoresOf(current)
-  const shared = new Map(
-    [...scoresOf(read)].filter(([cellId]) => Object.keys(known.get(cellId) ?? {}).length > 0),
-  )
+  const known = new Set(coverageFor(current).scorableCellIds)
+  if (!coverageFor(read).scorableCellIds.some((cellId) => known.has(cellId))) {
+    return 'no pair was read under both rubrics, so nothing compares them'
+  }
+  const asked = new Map([...scoresOf(read, WRONG)].filter(([cellId]) => known.has(cellId)))
   const leadOf = ({ dimensions }: JudgeScore) => 2 * dimensions.correct! - dimensions.answered!
-  const before = familyMean(known, families, leadOf)
-  const after = familyMean(shared, families, leadOf)
-  return before !== null && after !== null && after < before - ROUNDING
-    ? 'it orders the pairs that both rubrics read worse'
+  const before = familyMean(scoresOf(current), families, leadOf)!
+  const after = familyMean(asked, families, leadOf)!
+  return after < before - ROUNDING
+    ? 'it orders the pairs that the rubric in force read worse'
     : undefined
 }
 
-function whyIncomplete(
-  { planned, unscored }: ComparisonCoverage,
-  what: string,
-): string | undefined {
+function whyIncomplete({ planned, unscored }: ComparisonCoverage): string | undefined {
   if (!unscored.after) return undefined
-  return `not compared: ${unscored.after} of ${planned} planned ${what} have no score under the new one`
+  return `not compared: ${unscored.after} of ${planned} planned attempts have no score under the new one`
+}
+
+/** Said beside a decision about a rubric, because these count against it like wrong answers. */
+function unread(coverage: ComparisonCoverage | null): string {
+  if (!coverage?.unscored.after) return ''
+  return `; ${coverage.unscored.after} of ${coverage.planned} pairs went unread under the new one and count as wrong`
 }
 
 /** Said beside a decision, because its scores leave out the failures that a repeat replaced. */
@@ -948,15 +959,20 @@ function familyMean(
   return pairs.after.length > 0 ? meanOrZero(aggregatePairedHoldout(pairs, families).after) : null
 }
 
-/** Stands in for a pair the rubric could not read. */
+/** Stands in for a pair the rubric in force could not read: it has no say there. */
 const NO_SIDE: JudgeScore = { composite: 0, dimensions: { correct: 0, answered: 0 }, notes: '' }
+
+/** Stands in for a pair a new rubric could not read. As no side taken, it would let a worse rubric
+ *  in that fails on the pairs it would get wrong. */
+const WRONG: JudgeScore = { composite: 0, dimensions: { correct: 0, answered: 1 }, notes: '' }
 
 function fitOf<A>(
   campaign: CampaignResult<ContrastReading, ContrastScenario<A>>,
   families: ReadonlyMap<string, string>,
+  missing: JudgeScore,
 ): ContrastFit | null {
   const composite = familyMean(scoresOf(campaign), families, (score) => score.composite)
-  const planned = scoresOf(campaign, NO_SIDE)
+  const planned = scoresOf(campaign, missing)
   const correct = familyMean(planned, families, (score) => score.dimensions.correct)
   const answered = familyMean(planned, families, (score) => score.dimensions.answered)
   if (composite === null || correct === null || answered === null) return null
