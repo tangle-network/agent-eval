@@ -564,6 +564,7 @@ describe('playWorld', () => {
       ],
       [() => drawn('ann&#64;example.com'), four(drawn('[REDACTED:email]'))],
       [() => '<g aria-label="ann@example.com"/>', four(null)],
+      [() => '<style>.r{stroke-dasharray:120 340 1200}</style><path class="r"/>', four(null)],
       [() => labels, four(labels)],
       [() => axis, four(axis)],
     ]

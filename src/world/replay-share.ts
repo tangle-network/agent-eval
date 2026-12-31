@@ -311,15 +311,11 @@ function drawTruly<State>(
 function differsOnlyInWords(before: string, after: string): boolean {
   const old = partsOf(before)
   const now = partsOf(after)
-  let isCode = false
+  const code = codeIn(now)
   return (
     old.length === now.length &&
     now.every((part, index) => {
-      if (index % 2 === 1) {
-        if (CODE_TAG.test(part)) isCode = !part.startsWith('</') && !part.endsWith('/>')
-        return part === old[index]
-      }
-      if (isCode) return part === old[index]
+      if (index % 2 === 1 || code.has(index)) return part === old[index]
       const was = readAsText(old[index]!)
       const shown = readAsText(part)
       if (shown.length !== was.length) return false
@@ -331,8 +327,19 @@ function differsOnlyInWords(before: string, after: string): boolean {
   )
 }
 
-/** A style sheet is no visible text: it colours the drawing. */
-const CODE_TAG = /^<\/?(?:[\w-]+:)?(?:style|script)\b/i
+/** The parts that are a style sheet or a script: no visible text, they shape the drawing. */
+function codeIn(parts: readonly string[]): Set<number> {
+  const code = new Set<number>()
+  let isCode = false
+  for (const [index, part] of parts.entries()) {
+    if (index % 2 === 0) {
+      if (isCode) code.add(index)
+    } else if (/^<\/?(?:[\w-]+:)?(?:style|script)\b/i.test(part)) {
+      isCode = !part.startsWith('</') && !part.endsWith('/>')
+    }
+  }
+  return code
+}
 
 /** Markup cut at its tags: words stand at the even places, tags at the odd
  *  ones, also with a `>` in an attribute. A comment draws nothing and is dropped. */
@@ -387,6 +394,7 @@ function shareDrawing(
   tagIsClean: (tag: string) => boolean,
 ): Drawing | null {
   const drawing: Drawing = { parts: partsOf(svg), words: [], places: [] }
+  const code = codeIn(drawing.parts)
   for (const [index, part] of drawing.parts.entries()) {
     if (index % 2 === 1) {
       if (!tagIsClean(part)) return null
@@ -396,6 +404,10 @@ function shareDrawing(
     if (text === '') continue
     const shared = read(text, undefined)
     if (!isClean(shared)) return null
+    if (code.has(index)) {
+      if (shared !== text) return null
+      continue
+    }
     if (shared !== text) drawing.parts[index] = escapeHtml(shared)
     drawing.words.push(shared)
     drawing.places.push(index)
