@@ -48,12 +48,13 @@ export function clusterBootstrap<T>(
   const rng = mulberry32(seed),
     values: number[] = []
   for (let b = 0; b < resamples; b++) {
-    const sample = [...cells.values()].flatMap((clusters) =>
-      Array.from(
-        { length: clusters.length },
-        () => clusters[Math.floor(rng() * clusters.length)]!,
-      ).flat(),
-    )
+    const sample: T[] = []
+    for (const clusters of cells.values()) {
+      for (let draw = 0; draw < clusters.length; draw++) {
+        const selected = clusters[Math.floor(rng() * clusters.length)]!
+        for (const row of selected) sample.push(row)
+      }
+    }
     const value = statistic(sample)
     if (Number.isFinite(value)) values.push(value)
   }

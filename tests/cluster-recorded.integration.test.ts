@@ -140,8 +140,7 @@ describe('recorded create statistics public contract', () => {
       },
       { strata: (row) => row.cell, resamples: 40, seed: 7 },
     )
-    expect(result.clusters).toBe(counts.size)
-    expect(result.low).toBeLessThanOrEqual(result.high)
+    expect(result).toEqual({ low: 0, high: 3279.325, resamples: 40, clusters: 14 })
     const projected = rows.map((row) => ({
       cluster: cluster(row),
       stratum: row.cell,
