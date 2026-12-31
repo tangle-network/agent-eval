@@ -741,13 +741,18 @@ describe('learnedRubricMethod', () => {
   })
 
   describe('when a pair goes unread', () => {
-    /** One round that compares two synthetic rubrics on six families. Each is the list of families
-     *  it gets right, and `read` may throw to leave a pair unread or return a vote of its own. */
+    /** Two synthetic rubrics on six families. Each is the list of families it gets right. `read`
+     *  may throw to leave a pair unread or return its own vote, and `answer` pays for an answer. */
     const revised = async (input: {
       inForce: number[]
       next: number[]
-      read: (rubric: 'in force' | 'next', family: number) => ContrastVote | undefined
+      read: (
+        rubric: 'in force' | 'next',
+        family: number,
+        answer: (outage?: boolean) => Promise<void>,
+      ) => ContrastVote | undefined | Promise<undefined>
       cellRetry?: CampaignCellRetryPolicy<Answer>
+      rounds?: number
     }) => {
       const runDir = directory()
       const selection = questions('selection', 6)
@@ -756,10 +761,24 @@ describe('learnedRubricMethod', () => {
         rubric: 'in force',
         rubricMethod: { name: 'one rubric', optimize: proposing('next') },
         agentMethod: { name: 'one agent', optimize: proposing(CAREFUL) },
-        rounds: 1,
-        async readWith(rubric, { question, A }) {
+        rounds: input.rounds ?? 1,
+        async readWith(rubric, { question, A }, ctx) {
           const family = selection.findIndex((asked) => ask(asked) === question)
-          const own = input.read(rubric as 'in force' | 'next', family)
+          const answered = async (outage = false) => {
+            const receipt = { model: 'synthetic@1', inputTokens: 1, outputTokens: 1 }
+            const paid = await ctx.cost.runPaidCall({
+              actor: 'reader',
+              model: 'synthetic@1',
+              maximumCharge: { externallyEnforcedMaximumUsd: CALL_USD },
+              execute: async () => {
+                if (outage) throw new Error('synthetic outage')
+              },
+              receipt: () => ({ ...receipt, actualCostUsd: CALL_USD }),
+              receiptFromError: () => ({ ...receipt, actualCostUsd: 0 }),
+            })
+            if (!paid.succeeded) throw paid.error
+          }
+          const own = await input.read(rubric as 'in force' | 'next', family, answered)
           if (own) return own
           const { a, b } = selection[family]!
           const right = (rubric === 'next' ? input.next : input.inForce).includes(family)
@@ -774,7 +793,8 @@ describe('learnedRubricMethod', () => {
         optimizationRunOptions: { expectUsage: 'off', ...(cellRetry ? { cellRetry } : {}) },
       })
       const { rubrics, agents } = decisions(runDir)
-      return { ...rubrics[1]!, searched: agents[0]!.outcome.coverage !== null }
+      const searched = agents[0]!.outcome.coverage !== null
+      return { ...rubrics[1]!, searched, rubrics, agents }
     }
     const all = [0, 1, 2, 3, 4, 5]
     const unreadBy = (reader: string, ...families: number[]) => ({
@@ -856,6 +876,68 @@ describe('learnedRubricMethod', () => {
         return undefined
       }
       expect(await revised({ inForce: [], next: all, read: apart })).toMatchObject(refused)
+    })
+
+    it('replaces a rubric in force that was answered and could never be read', async () => {
+      const { rubrics, agents } = await revised({
+        inForce: [],
+        next: all,
+        rounds: 3,
+        async read(rubric, _family, answer) {
+          if (rubric === 'next') return undefined
+          await answer()
+          throw new Error('unreadable vote: both have their merits')
+        },
+      })
+      expect(rubrics[1]).toMatchObject({
+        kept: true,
+        reason: expect.stringMatching(/there was no comparison with the rubric in force/),
+        selection: { before: null, after: { correct: 1 }, coverage: { unscored: { after: 0 } } },
+      })
+      expect(rubrics.slice(2)).toMatchObject([{ kept: false }, { kept: false }])
+      expect(rubrics.at(-1)!.selection.before).toMatchObject({ correct: 1 })
+      expect(agents[0]).toMatchObject({ accepted: true })
+    })
+
+    it.each([
+      { outage: 'before any call', lost: () => true, called: false },
+      { outage: 'at the provider', lost: () => true, called: true },
+      { outage: 'on every second call', lost: (call: number) => call % 2 === 1, called: true },
+    ])('does not take an outage $outage for a rubric that cannot be read', async (outage) => {
+      const asked = new Map<number, number>()
+      const row = await revised({
+        inForce: all,
+        next: all,
+        async read(rubric, family, answer) {
+          if (rubric === 'next') return undefined
+          const call = asked.get(family) ?? 0
+          asked.set(family, call + 1)
+          if (!outage.called) throw new Error('synthetic refusal')
+          await answer(outage.lost(call))
+          throw new Error('unreadable vote: both have their merits')
+        },
+      })
+      expect(row).toMatchObject({
+        kept: false,
+        reason: expect.stringMatching(/^no pair was read under both .* do not rule out an outage$/),
+        searched: false,
+      })
+    })
+
+    it('keeps the rubric in force when each reads pairs that the other cannot', async () => {
+      const row = await revised({
+        inForce: [],
+        next: all,
+        async read(rubric, family, answer) {
+          await answer()
+          if ((rubric === 'next') === family < 2) throw new Error('unreadable vote: no idea')
+          return undefined
+        },
+      })
+      expect(row).toMatchObject({
+        kept: false,
+        reason: expect.stringMatching(/^no pair was read under both rubrics, .* count as wrong$/),
+      })
     })
 
     it('repeats a malformed answer with the retry rule of the guide', async () => {
