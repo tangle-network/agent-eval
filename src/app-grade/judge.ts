@@ -7,6 +7,7 @@
 import type { ChatClient } from '../analyst/chat-client'
 import type { CustomTokenPricing } from '../cost-ledger'
 import { stripFencedJson } from '../llm-client/json'
+import { UNREPORTED_MODEL } from '../systemone-protocol'
 
 export interface AppGradeJudge {
   /** The reference every receipt and review digest names, e.g. `router:gpt-5.6-luna`. */
@@ -28,6 +29,7 @@ export interface AppGradeJudge {
 
 export interface JudgeReply {
   content: string
+  /** The model the client says answered, or `UNREPORTED_MODEL`; never the requested id. */
   servedModel: string
   inputTokens: number
   outputTokens: number
@@ -67,7 +69,7 @@ export async function askJudge(
   )
   return {
     content: result.content,
-    servedModel: result.servedModel ?? result.model,
+    servedModel: result.servedModel ?? UNREPORTED_MODEL,
     inputTokens: result.usage.promptTokens,
     outputTokens: result.usage.completionTokens,
     costUsd: result.costUsd,

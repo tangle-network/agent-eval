@@ -15,12 +15,12 @@
 // real user's message.
 
 import type { FindingCalibration } from '../analyst/finding-scope'
-import type { FindingsLedger, FindingsLedgerOutcome } from '../analyst/findings-ledger'
+import type { FindingsLedger } from '../analyst/findings-ledger'
 import type { EvidenceRef } from '../analyst/types'
 import type { CostLedgerHandle } from '../cost-ledger/contract'
 import {
   DECISION_POINT_MIN_KAPPA,
-  type DecisionPointResult,
+  type DecisionOutcome,
   type DecisionQuestions,
   decisionPoint,
   decisionQuestionDigest,
@@ -457,7 +457,7 @@ export async function measureSimulatorRealism(
   }
 }
 
-function judgedAnswer(judged: FindingsLedgerOutcome<DecisionPointResult>) {
+function judgedAnswer(judged: DecisionOutcome) {
   if (!judged.succeeded) return undefined
   const record = judged.value.record
   if (!record || record.error) return undefined

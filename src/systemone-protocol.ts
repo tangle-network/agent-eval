@@ -82,6 +82,12 @@ export interface SystemOneResult<Q extends SystemOneRecordedQuestions = SystemOn
   readonly usage: { readonly input_tokens: number; readonly output_tokens: number }
 }
 
+/**
+ * The `model` a transport returns when nothing says which model answered. A decision records it as
+ * a null served model, which matches no calibration.
+ */
+export const UNREPORTED_MODEL = 'unreported'
+
 export class SystemOneResponseError extends Error {
   constructor(message: string) {
     super(`System One: ${message}`)
@@ -187,12 +193,25 @@ export function systemOneUsage(raw: unknown): SystemOneResult['usage'] {
 /** The strict parser's allowance for floating-point error; provider rounding is normalized first. */
 export const SYSTEM_ONE_PROBABILITY_TOLERANCE = 0.0001
 
-function levelsOf(question: SystemOneRecordedQuestion): string[] {
-  return question.type === 'score'
-    ? question.criteria.map((_, index) => String(index))
-    : question.type === 'choice'
-      ? Object.keys(question.criteria)
-      : []
+/** Every answer a question allows, in the order it was asked: options, score levels, or true/false. */
+export function systemOneLabels(question: SystemOneRecordedQuestion): string[] {
+  if (question.type === 'choice') return Object.keys(question.criteria)
+  if (question.type === 'score') return question.criteria.map((_, level) => String(level))
+  return ['true', 'false']
+}
+
+/** An answer of any type as one probability per allowed label. */
+export function systemOneDistribution(
+  answer:
+    | { readonly type: 'noul'; readonly noul: number }
+    | {
+        readonly type: 'choice' | 'score'
+        readonly probabilities: Readonly<Record<string, number>>
+      },
+): Record<string, number> {
+  return answer.type === 'noul'
+    ? { true: answer.noul, false: 1 - answer.noul }
+    : { ...answer.probabilities }
 }
 
 /** Σ level·p over score levels "0".."n-1". */
@@ -237,7 +256,7 @@ export function parseSystemOneResult<Q extends SystemOneRecordedQuestions>(
       continue
     }
     probability(answer.confidence)
-    const levels = levelsOf(question)
+    const levels = systemOneLabels(question)
     const probabilities = object(answer.probabilities)
     exactKeys(probabilities, levels)
     const sum = levels.reduce((total, level) => total + probability(probabilities[level]), 0)
@@ -346,7 +365,7 @@ function normalizeAnswer(
   question: Exclude<SystemOneRecordedQuestion, { type: 'noul' }>,
   profile: SystemOneResultProfile,
 ): Record<string, unknown> {
-  const levels = levelsOf(question)
+  const levels = systemOneLabels(question)
   const probabilities = answer.probabilities as Record<string, unknown>
   const keys = Object.keys(probabilities)
   if (
