@@ -48,10 +48,10 @@ Two checks are stricter:
 - `decide` returns `succeeded: false` when the model was never called. A refused paid call returned `succeeded: true` with `action: 'escalate'`, and so did a cancelled one. Check `succeeded` before you read `action`, and escalate in both cases if you relied on that.
 - `decide` returns an `invalid` error for a `state` the System One protocol rejects. It recorded a failed evaluation.
 - `DispatchContext.resumedFrom` is gone. Nothing ever set it, so delete any code that reads it (#1675).
-- `./rl` drops 18 names that no known consumer imports (#1683). Delete the import:
-  - `PredictiveValidityResearcher` and `PredictiveValidityResearcherOptions`. Call `rubricPredictiveValidity`, which stays.
+- `./rl` drops 18 names (#1683). The repository scan found no downstream imports.
+  - `PredictiveValidityResearcher` and `PredictiveValidityResearcherOptions`. Use `rubricPredictiveValidity` from `./reporting` for the association with a declared outcome. It does not group failures or propose rubric edits. To [compare rubrics on recorded attempts](docs/learned-rubrics.md), use `contrastsFromAttempts` and `rubricComparison` from `./campaign`.
   - `bucketLabel`, `BehaviorFeatures`, `EasyModeOptions`, `EasyModeReport`, `FeatureDivergence`, `FeatureShift`, `FidelityReport`, `FidelityVerdict` and `SimFidelityOptions`. No replacement.
-  - `ComputeCurve`, `ComputeCurveBudget`, `ComputeCurvePoint`, `RunComputeCurveOptions`, `SelfConsistencyOptions`, `SelfConsistencyResult` and `EloOptions`. Their functions were never exported. `bestOfN`, `paretoCostScoreFrontier` and `fitBradleyTerry` stay.
+  - `ComputeCurve`, `ComputeCurveBudget`, `ComputeCurvePoint`, `RunComputeCurveOptions`, `SelfConsistencyOptions`, `SelfConsistencyResult` and `EloOptions`. Version 0.216.1 exported `runComputeCurve`, `selfConsistency` and `applyEloUpdate`. Their [runtime exports were removed in October](https://github.com/tangle-network/agent-eval/commit/c23fc63dbce655cca8af510c42194f754aa585fd). This release removes their remaining types. `bestOfN`, `paretoCostScoreFrontier` and `fitBradleyTerry` stay.
 - `./rl` drops `CellObservation`, `CurriculumAllocation` and `VarianceCurriculumOptions`, and `./fuzz` drops `ExploreToolDef`. Delete the import: no exported function took or returned them (#1666).
 - `fuzzAgent` drops the `allocation` option. Delete it: every cell now gets the same number of runs, to within one unless its proposer runs dry or its evaluations fail. The old default promised more runs where scores vary most, and at usual budgets split them evenly too (#1666).
 - `fuzzAgent` drops the `descriptor` option. Delete the line: nothing read it. Return `descriptor` with the evaluation, which works as before (#1666).

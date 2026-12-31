@@ -416,10 +416,7 @@ interface Drawing {
 }
 
 /** The drawings without private words. Null: one that could not be cleared. */
-function shareDrawings(
-  drawings: ReadonlyArray<string | null>,
-  read: Reader,
-): Array<string | null> {
+function shareDrawings(drawings: ReadonlyArray<string | null>, read: Reader): Array<string | null> {
   const known = new Map<string, boolean>()
   const tagIsClean = (tag: string) => {
     const clean = known.get(tag) ?? isClean(readAsText(tag.replace(GEOMETRY, '')))
