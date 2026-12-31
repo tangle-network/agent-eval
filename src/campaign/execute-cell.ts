@@ -224,7 +224,7 @@ async function askFailedJudgesAgain<TScenario extends Scenario, TArtifact>(
       : {}),
   }
   if (storage.read(cachePath) === stored) {
-    storage.write(cachePath, JSON.stringify({ ...settled, cached: false }))
+    storage.write(cachePath, JSON.stringify({ ...settled, cached: false }), { durable: true })
   } else {
     problems.push('another process changed the stored cell, so these judge scores are not stored')
   }
