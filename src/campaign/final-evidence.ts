@@ -98,11 +98,13 @@ export function evaluationUnitMap<TScenario extends Scenario>(
   return map
 }
 
-/** Shared source variants cannot serve as unseen-unit evidence after development. */
+/** Shared source variants cannot serve as unseen-unit evidence after development. Each of
+ *  `taskKeys` names the task of a case, so one task may not return under another unit name. */
 export function assertIndependentEvaluationSplit<TScenario extends Scenario>(
   claim: EvaluationClaim,
   finalScenarios: readonly TScenario[],
   developmentScenarios: readonly TScenario[],
+  taskKeys: readonly ((scenario: TScenario) => string)[] = [],
 ): void {
   const finalUnitIds = new Set(evaluationUnitMap(claim, finalScenarios).values())
   const developmentUnits = summarizeEvaluationUnits(claim, developmentScenarios)
@@ -111,6 +113,18 @@ export function assertIndependentEvaluationSplit<TScenario extends Scenario>(
     throw new ValidationError(
       `development and final evidence share independent units: ${overlap.map((unit) => unit.id).join(', ')}`,
     )
+  }
+  for (const taskKey of taskKeys) {
+    const developed = new Map(
+      developmentScenarios.map((scenario) => [taskKey(scenario), scenario.id]),
+    )
+    for (const scenario of finalScenarios) {
+      const same = developed.get(taskKey(scenario))
+      if (same === undefined) continue
+      throw new ValidationError(
+        `final case '${scenario.id}' asks the same as development case '${same}'; keep one, or give the method a task key that tells them apart`,
+      )
+    }
   }
 }
 

@@ -14,6 +14,10 @@ Seal the plan before inspecting later changes. Document what counts as an outcom
 
 A predictive association can justify monitoring a measure. To justify changing work to raise it, test an intervention with randomized or interleaved assignment. Optimizing a previously predictive signal can change what it measures.
 
+## Revise the rubric against outcomes
+
+When a rubric is the thing being improved, use pairs of attempts at one task whose outcomes differ. [Learned rubrics](learned-rubrics.md) fits a revision on some task families, keeps it only when it orders pairs from other families better, and lets the outcome, never the rubric, accept an agent trained on it.
+
 ## Propose an experiment against one target
 
 Name the target outcome, expected direction, candidate rubric and comparison. Specify an observation that would change the decision. Estimate the treatment effect from the intervention; the historical correlation has different units and a different interpretation.

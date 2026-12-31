@@ -184,22 +184,30 @@ export function splitContrasts<T>(
     contrasts.filter(({ family }) => parts[part].has(family))
   const split = { train: take('train'), selection: take('selection'), final: take('final') }
 
+  assertWorksApart(split)
+  return split
+}
+
+/** Refuse parts that share a work, whatever its families are called: the answer to a pair in one
+ *  part would be the answer to a pair in the other. */
+export function assertWorksApart(
+  parts: Readonly<Record<string, readonly Contrast<unknown>[]>>,
+): void {
   const homes = new Map<string, { part: string; family: string }>()
-  for (const [part, members] of Object.entries(split)) {
+  for (const [part, members] of Object.entries(parts)) {
     for (const { family, A, B } of members) {
       for (const work of [A, B]) {
         const digest = hashCanonical(work)
         const home = homes.get(digest)
         if (home && home.part !== part) {
           throw new ValidationError(
-            `splitContrasts: families '${home.family}' and '${family}' share work ${digest} across ${home.part} and ${part}; give them one family`,
+            `contrasts: families '${home.family}' and '${family}' share work ${digest} across ${home.part} and ${part}; give them one family`,
           )
         }
         homes.set(digest, { part, family })
       }
     }
   }
-  return split
 }
 
 /** Same work, one fact changed that quality does not depend on: the right answer is a tie. */
