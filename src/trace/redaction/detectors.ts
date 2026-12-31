@@ -337,14 +337,16 @@ const QUOTED_CREDENTIAL_FIELD = new RegExp(
  * - that letter ends an escape or a terminal code: `\nsk-…`, `[32msk-…`, `[?25hsk-…`; or
  * - one of its parts is as long as a key's, 16 letters and digits without a break, and holds a digit.
  *   `task-1task-2` and `risk-assessment-2026-summary` have no such part; or
- * - it is a Tangle key. Its 43 characters may hold a `-` or `_` every few, so one in 25 has no such part.
- * All bounds are fixed, so a long line full of `sk-` is not read over and over.
+ * - it is a Tangle or a Langfuse key, 32 characters or more with a digit. The first may hold a `-` or
+ *   `_` every few characters, and the second is a UUID, so they need not have such a part.
+ * Not found right after a lower case letter: a short key that a `-` or `_` cuts into smaller parts,
+ * as some of 22 characters are. All bounds are fixed, so a long line full of `sk-` is not read over and over.
  */
 const BEFORE_SK = [
   '(?=sk-)(?:(?<![a-z])',
   String.raw`(?<=\\[abefnrtv]|\\u[\dA-Fa-f]{4}|\\x[\dA-Fa-f]{2}|%[\dA-Fa-f]{2}|\[[\d;]{0,12}m|\[\?\d{1,5}[a-z])`,
   '(?=sk-(?:[A-Za-z0-9]{0,64}[_-]){0,12}(?=[A-Za-z]{0,64}[0-9])[A-Za-z0-9]{16})',
-  '(?=sk-tan-(?=[A-Za-z_-]{0,64}[0-9])[A-Za-z0-9_-]{32}))',
+  '(?=sk-(?:tan|lf)-(?=[A-Za-z_-]{0,64}[0-9])[A-Za-z0-9_-]{32}))',
 ].join('|')
 
 /**

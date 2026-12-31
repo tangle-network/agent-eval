@@ -458,13 +458,15 @@ it('takes words that end in `sk-` for words, and counts the texts that are lost 
   for (const text of [key, `API key${key}`, String.raw`one\n${key}`, `%3a${key}`, ...codes]) {
     expect.soft(redactText(text), text.slice(0, 8)).toBe('[REDACTED:provider-key]')
   }
-  // After an escape or a terminal code it needs no digit, and after a word a Tangle key no long part.
+  // After an escape or a terminal code it needs no digit, and after a word these two no long part.
   const letters = ['sk-', 'abcdefghijklmnopqrst'].join('')
   for (const before of ['\u001b[32m', '\u001b[?25h', String.raw`one\n`]) {
     expect.soft(redactText(before + letters)).toBe('[REDACTED:provider-key]')
   }
   const broken = ['sk-', 'tan-', 'Madeup0Madeup1_Madeup2-Madeup3_Madeup4Made5'].join('')
   expect.soft(redactText(`the key${broken}`)).toBe('[REDACTED:tangle-key]')
+  const uuid = ['sk-', 'lf-', '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'].join('')
+  expect.soft(redactText(`the key${uuid}`)).toBe('[REDACTED:provider-key]')
   // A field that goes by its name, and an address that was the whole text, took nothing else along.
   const page = redactForPage({
     log: `{"at":1,"said":"${key}"}`,
