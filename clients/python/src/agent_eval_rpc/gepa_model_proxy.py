@@ -39,6 +39,10 @@ class _ProxyUsage:
                 else:
                     self.refused_attempts += 1
 
+    def failed_calls(self) -> int:
+        with self.lock:
+            return self.request_attempts - self.successful_completions - self.refused_attempts
+
     def register(self, model: Any, client: httpx.Client) -> None:
         with self.lock:
             self.models.append(model)

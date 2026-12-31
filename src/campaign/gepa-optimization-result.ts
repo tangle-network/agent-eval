@@ -23,6 +23,11 @@ export interface GepaBridgeOutput {
   upstreamReportedEvaluations?: number
   /** What the bridge saw that makes the result worth less than it looks. */
   warnings?: string[]
+  /**
+   * Model calls that failed in the rounds without a new measurement that ended the search. Absent
+   * when something else ended it: its evaluations, its model budget or a reached score.
+   */
+  failedCallsAtStop?: number
   recipeKind: GepaOptimizationRecipe['kind']
   proposerCostUsd?: number
   proposerCostAccounting?: 'metered' | 'reported' | 'unavailable'
@@ -81,6 +86,12 @@ export function assertGepaBridgeOutput(
       result.warnings.some((warning) => typeof warning !== 'string' || !warning.trim()))
   ) {
     throw new Error(`${name}: GEPA bridge returned invalid warnings`)
+  }
+  if (
+    result.failedCallsAtStop !== undefined &&
+    (!Number.isSafeInteger(result.failedCallsAtStop) || result.failedCallsAtStop <= 0)
+  ) {
+    throw new Error(`${name}: GEPA bridge returned an invalid failedCallsAtStop`)
   }
   if (
     result.proposerCostUsd !== undefined &&

@@ -36,6 +36,8 @@ class GepaStage:
     round_cost: int = 0
     """The most one round can be charged. 0 for engines without rounds."""
     idle_rounds: int = MIN_IDLE_ROUNDS
+    failed_calls: Callable[[], int] = lambda: 0
+    """Model calls that got no answer so far, not counting those refused for the budget."""
     window: int | None = None
     """Stop starting rounds here, though a started round may finish past it."""
     charged: int = 0
@@ -43,8 +45,11 @@ class GepaStage:
     stop_reason: str | None = None
     unspent: int = 0
     """Evaluations given up by the stop. A slice of a shared budget gives up none."""
+    failed_at_stop: int = 0
+    """Failed model calls in the idle rounds that ended this run. 0 after any other stop."""
     _in_flight: int = 0
     _idle: int = 0
+    _failed_before_idle: int = 0
     _round_start: int = 0
     _iteration: int | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -68,6 +73,9 @@ class GepaStage:
     def __call__(self, state: Any) -> bool:
         """GEPA's stop condition, asked before every round."""
         with self._lock:
+            failed = self.failed_calls()
+            if self._iteration is None or self.charged != self._round_start:
+                self._failed_before_idle = failed
             if self._iteration is not None and state.i != self._iteration:
                 self.rounds += 1
                 self._idle = self._idle + 1 if self.charged == self._round_start else 0
@@ -86,6 +94,7 @@ class GepaStage:
                 # Rounds answered from earlier evaluations are free, so nothing
                 # else would end a search that has stopped measuring anything.
                 self.unspent = left or 0
+                self.failed_at_stop = failed - self._failed_before_idle
                 self.stop_reason = f"{self._idle} rounds in a row measured nothing new"
                 if left is not None:
                     self.stop_reason += f", with {left} of {self.limit} evaluations left"

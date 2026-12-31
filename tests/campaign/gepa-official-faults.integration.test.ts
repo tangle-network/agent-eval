@@ -69,14 +69,18 @@ async function tune(args: {
   score: (candidate: string, scenarioId: string) => Objectives
   /** The reflection model's reply to its nth request. */
   reply?: (call: number) => string
-  optimizer?: (model: OpenAICompatibleOptimizerModel) => OpenAICompatibleOptimizerModel
+  /** `nth` is the number of the comparison that is running, from 1. */
+  optimizer?: (
+    model: OpenAICompatibleOptimizerModel,
+    nth: () => number,
+  ) => OpenAICompatibleOptimizerModel
   runnerArgs?: string[]
   /** True for an evaluation that fails to run instead of returning an answer. */
   fails?: (candidate: string, scenarioId: string) => boolean
   /** True for an evaluation that throws and so ends the whole run. */
   crashes?: (candidate: string, scenarioId: string) => boolean
-  /** Make the same call twice, the second time on the saved run. Returns the second result. */
-  twice?: boolean
+  /** Make the same call this often, from the second on the saved run. Returns the last result. */
+  calls?: number
 }) {
   const runDir = await mkdtemp(join(tmpdir(), 'agent-eval-gepa-faults-'))
   const model = await startModelServer(args.reply ?? ((call) => `\`\`\`\nversion ${call}\n\`\`\``))
@@ -94,21 +98,23 @@ async function tune(args: {
   }
   const optimizer = localOptimizerModel(model.baseUrl, { maxRequests: 60 })
   const ledger = join(runDir, 'search-ledger.jsonl')
-  const compare = () =>
-    compareOptimizationMethods<Scenario, Answer>({
+  let nth = 0
+  const compare = () => {
+    nth += 1
+    return compareOptimizationMethods<Scenario, Answer>({
       methods: [
         gepaOptimizationMethod<Scenario, Answer>({
           objective: 'Raise the scripted score.',
           evaluationId: 'gepa-official-faults',
           recipe: args.recipe,
-          optimizer: args.optimizer?.(optimizer) ?? optimizer,
+          optimizer: args.optimizer?.(optimizer, () => nth) ?? optimizer,
           describeScenario: ({ id }) => ({ id }),
           describeArtifact: ({ candidate }) => ({ candidate }),
           runner: {
             command: officialPython!,
             args: args.runnerArgs ?? ['-m', 'agent_eval_rpc.gepa_bridge'],
           },
-          ...(args.twice
+          ...(args.calls
             ? {
                 resume: 'if-compatible' as const,
                 trustResumeState: true,
@@ -134,10 +140,11 @@ async function tune(args: {
       seed: 7,
       resamples: 40,
       expectUsage: 'off',
-      ...(args.twice ? { dispatchRef: 'test:gepa-official-faults' } : {}),
+      ...(args.calls ? { dispatchRef: 'test:gepa-official-faults' } : {}),
       optimizationRunOptions: {
         expectUsage: 'off',
-        ...(args.fails ? { abortOnCellError: false } : {}),
+        // A throwing evaluation ends the run only when asked to; otherwise it scores zero.
+        ...(args.fails || args.crashes ? { abortOnCellError: args.crashes !== undefined } : {}),
       },
     }).then(
       (result) => ({
@@ -146,11 +153,19 @@ async function tune(args: {
       }),
       (error: unknown) => ({ failure: describeError(error) }),
     )
+  }
   try {
     const first = await compare()
-    const searched = searchCases(measured)
-    const prompted = model.requests.length
-    const comparison = args.twice ? await compare() : first
+    let second: typeof first | undefined
+    let comparison = first
+    let searched = 0
+    let prompted = 0
+    while (nth < (args.calls ?? 1)) {
+      searched = searchCases(measured)
+      prompted = model.requests.length
+      comparison = await compare()
+      second ??= comparison
+    }
     const provenance = 'best' in comparison ? comparison.best.provenance! : undefined
     const population = provenance?.gepaCandidatePopulation
       ? readGepaCandidatePopulationArtifact({ summary: provenance.gepaCandidatePopulation })
@@ -158,11 +173,12 @@ async function tune(args: {
     return {
       ...comparison,
       first,
-      /** Search evaluations the second call ran again. */
+      second,
+      /** Search evaluations the last call ran again. */
       repeated: searchCases(measured) - searched,
-      /** Reflection requests the second call made. */
+      /** Reflection requests the last call made. */
       promptedAgain: model.requests.length - prompted,
-      baselineNodeId: args.twice ? baselineNode(readFileSync(ledger, 'utf8')) : undefined,
+      baselineNodeId: args.calls ? baselineNode(readFileSync(ledger, 'utf8')) : undefined,
       provenance,
       population,
       measured,
@@ -316,7 +332,7 @@ officialIt(
   'returns the baseline when the winner scored lower wherever both ran, and again when resumed',
   async () => {
     const run = await tune({
-      twice: true,
+      calls: 2,
       // The baseline's selection scores and one whole round.
       recipe: { kind: 'engine', run: gepaRun(54) },
       selectionCases: 24,
@@ -356,7 +372,7 @@ officialIt(
   async () => {
     let crashed = false
     const run = await tune({
-      twice: true,
+      calls: 2,
       // The baseline's selection scores and one whole round of 30. The crash in that round leaves
       // 26, so the second attempt starts no round and returns the baseline.
       recipe: { kind: 'engine', run: gepaRun(54) },
@@ -559,7 +575,7 @@ officialIt(
   'says why a search that keeps repeating one version stopped, and does not go on when called again',
   async () => {
     const run = await tune({
-      twice: true,
+      calls: 2,
       recipe: { kind: 'engine', run: gepaRun(190) },
       selectionCases: 4,
       score: (candidate) => ({ correctness: 0.5 + versionOf(candidate) * 0.01 }),
@@ -582,6 +598,48 @@ officialIt(
     expect('best' in run && run.selectedNodeId).toBe(
       'best' in run.first && run.first.selectedNodeId,
     )
+  },
+  300_000,
+)
+
+officialIt(
+  'goes on when the model answers again, and is finished when its evaluations are spent',
+  async () => {
+    let requests = 0
+    const run = await tune({
+      calls: 3,
+      recipe: { kind: 'engine', run: gepaRun(60) },
+      selectionCases: 4,
+      score: (candidate) => ({ correctness: 0.5 + versionOf(candidate) * 0.01 }),
+      optimizer: (model, nth) => ({
+        ...model,
+        call: async (request) => {
+          const reply = await model.call(request)
+          requests += 1
+          // Down for the whole first comparison. After that every other request still fails.
+          if (nth() > 1 && requests % 2 === 0) return reply
+          const { receipt, execution } = reply
+          return { succeeded: false, error: 'provider answered 500', receipt, execution } as const
+        },
+      }),
+    })
+
+    const [outage, back] = [run.first, run.second!].map((call) => {
+      if (!('best' in call)) throw new Error(call.failure)
+      const { winnerSurface, provenance } = call.best
+      const warnings = provenance!.warnings ?? []
+      const open = warnings.some((text) => text.includes('The run is not finished'))
+      const evaluations = provenance!.evaluationCount
+      return { winnerSurface, open, evaluations, inLedger: call.selectedNodeId !== undefined }
+    })
+    expect(outage!.open, 'the last rounds had failed model calls').toBe(true)
+    expect(outage).toMatchObject({ winnerSurface: 'version 0', inLedger: false })
+    expect(back).toMatchObject({ inLedger: true, open: false })
+    expect(back!.winnerSurface).not.toBe('version 0')
+    expect(back!.evaluations).toBeGreaterThan(outage!.evaluations)
+    // Its evaluations ended that one, so calls that failed on the way do not keep it open.
+    expect([run.repeated, run.promptedAgain], 'work of the third call').toEqual([0, 0])
+    expect('best' in run && run.best.winnerSurface).toBe(back!.winnerSurface)
   },
   300_000,
 )

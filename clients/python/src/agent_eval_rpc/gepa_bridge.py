@@ -270,6 +270,8 @@ def _main() -> None:
         )
     if warnings:
         output["warnings"] = warnings
+    if failed_at_stop := sum(stage.failed_at_stop for stage in run_recipe.stages):
+        output["failedCallsAtStop"] = failed_at_stop
     if candidate_population is not None:
         output["candidatePopulation"] = candidate_population
     if proxy_snapshot is not None:
@@ -621,6 +623,7 @@ class _RecipeRun:
                 refuse=self.evaluator.budget_exhausted,
                 round_cost=round_cost,
                 idle_rounds=max(MIN_IDLE_ROUNDS, epoch),
+                **({"failed_calls": self.proxy_usage.failed_calls} if self.proxy_usage else {}),
             )
 
         return new_stage

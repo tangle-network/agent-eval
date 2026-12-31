@@ -10,6 +10,9 @@ export interface GepaFinishedRun {
   generationAccounting: SearchAttemptAccounting
 }
 
+/** `attemptIds`: the attempts the result is from. One that joined later is not part of the run. */
+export type SavedGepaRun = GepaFinishedRun & { attemptIds: string[] }
+
 /**
  * The attempts of one resumable GEPA run, and its result once it has one.
  *
@@ -38,28 +41,29 @@ export function openGepaRunAttempts(input: {
       .map((line) => line.trim())
       .filter(Boolean)
 
-  return {
-    /** The saved result, or undefined while the run is unfinished. */
-    finished(): GepaFinishedRun | undefined {
-      // A torn write has no line end, and the next append blanks it.
-      const line = read(resultPath)
-        .split('\n')
-        .slice(0, -1)
-        .find((text) => text.trim())
-      return line === undefined ? undefined : (JSON.parse(line) as GepaFinishedRun)
-    },
+  /** The saved result, or undefined while the run is unfinished. */
+  const finished = (): SavedGepaRun | undefined => {
+    // A torn write has no line end, and the next append blanks it.
+    const line = read(resultPath)
+      .split('\n')
+      .slice(0, -1)
+      .find((text) => text.trim())
+    return line === undefined ? undefined : (JSON.parse(line) as SavedGepaRun)
+  }
 
-    /** What every attempt observed, oldest attempt first. */
-    observations(): ExternalOptimizerEvaluationObservation[] {
-      return attemptIds().flatMap((id) =>
-        parseWholeObservationLines(logged(id), observationPath(id)),
-      )
+  return {
+    finished,
+
+    /** What the given attempts observed, in their order. */
+    observations(ids: readonly string[]): ExternalOptimizerEvaluationObservation[] {
+      return ids.flatMap((id) => parseWholeObservationLines(logged(id), observationPath(id)))
     },
 
     /** Add an attempt to the run, and return what the earlier ones observed. */
     join(attemptId: string) {
       storage.ensureDir(directory)
       const resultBefore = read(resultPath)
+      if (finished()) throw startedTwice(runId)
       const index = read(indexPath)
       const earlier = new Map(attemptIds().map((id) => [id, logged(id)]))
       if (!append(indexPath, index, attemptId)) throw startedTwice(runId)
@@ -73,7 +77,8 @@ export function openGepaRunAttempts(input: {
             (id) => id !== attemptId && logged(id) !== (earlier.get(id) ?? ''),
           )
           // Only ASCII, so a torn write has the same length in bytes as when it is read back.
-          const line = JSON.stringify(run).replace(
+          const saved: SavedGepaRun = { ...run, attemptIds: [...earlier.keys(), attemptId] }
+          const line = JSON.stringify(saved).replace(
             /[\u0080-\uffff]/g,
             (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
           )

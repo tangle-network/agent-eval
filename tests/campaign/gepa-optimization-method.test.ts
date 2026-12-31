@@ -471,6 +471,12 @@ describe('gepaOptimizationMethod', () => {
     const resumed = { winnerSurface: 'größer', provenance: { evaluationCount: 2 } }
     expect((await call()).score).toMatchObject(resumed)
     expect((await call()).score).toMatchObject(resumed)
+
+    // Another process joined before the result was saved and measured on: that is not the run's.
+    const log = findFile(runDir, undefined, /^observations-.*\.jsonl$/)!
+    appendFileSync(findFile(runDir, `${first.score.provenance!.runId}.txt`)!, 'late\n')
+    writeFileSync(join(dirname(log), 'observations-late.jsonl'), 'not part of the run\n')
+    expect((await call()).score).toMatchObject(resumed)
   })
 
   it('refuses a result when another process measured for the same run', async () => {

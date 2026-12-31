@@ -6,6 +6,7 @@ import { campaignSplitDigest } from './coverage'
 import {
   assertExternalOptimizerCompletionCount,
   assertPriorExternalOptimizerUsage,
+  priorExternalOptimizerUsageIsComplete,
 } from './external-optimizer-accounting'
 import type { ExternalOptimizerEvaluationObservation } from './external-optimizer-contracts'
 import {
@@ -879,6 +880,23 @@ function evaluationCountGap(
 }
 
 /** The method result: the winning surface, its cost and the provenance of the run. */
+/**
+ * Whether the same call can still go on: only failed model calls kept the last rounds from
+ * measuring anything new. With a call of unknown usage the next attempt would be refused, so
+ * then the run is finished.
+ */
+export function gepaCanGoOn<TScenario extends Scenario, TArtifact>(
+  ctx: GepaRun<TScenario, TArtifact>,
+  result: GepaBridgeOutput,
+): boolean {
+  const { attempts, config, costLedger, runBudget } = ctx
+  if (!attempts || !config.optimizer || !result.failedCallsAtStop) return false
+  const usage = costLedger.summary({
+    phase: 'gepa.optimizer-model',
+    tags: runBudget.runTags,
+  })
+  return priorExternalOptimizerUsageIsComplete(usage, config.optimizer.budget)
+}
 export function buildGepaOutcome<TScenario extends Scenario, TArtifact>(
   ctx: GepaRun<TScenario, TArtifact>,
   result: GepaBridgeOutput,
@@ -904,6 +922,15 @@ export function buildGepaOutcome<TScenario extends Scenario, TArtifact>(
     ...(attempts > proposals
       ? [
           `${attempts - proposals} of ${attempts} optimizer model call(s) gave no usable reply; the first: ${modelProxy?.firstUnusableReply() ?? 'the provider answered with an error status'}`,
+        ]
+      : []),
+    ...(ctx.attempts && result.failedCallsAtStop
+      ? [
+          `the search ended after rounds that measured nothing new, in which ${result.failedCallsAtStop} optimizer model call(s) failed. ${
+            gepaCanGoOn(ctx, result)
+              ? 'The run is not finished, and its search ledger is not written yet: make the same call again when the model answers'
+              : 'The usage of a failed call is unknown, so the same call cannot go on: raise maxEvaluations, which starts a new run'
+          }`,
         ]
       : []),
     ...(proposals > 0 && observations.submittedCandidates <= 1

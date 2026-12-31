@@ -90,6 +90,8 @@ A GEPA run with one `gepa` engine can be resumed. Its key covers the recipe, the
 
 A run is finished when it returns a result. The same call then returns that result and measures nothing, also when evaluations are left or its search ledger still has to be written. To search on, raise `maxEvaluations`, which starts a new run. Run one process per run: a result is refused when another process measured for the same run meanwhile.
 
+One result does not finish its run: that of an outage of the reflection model. GEPA treats a failed model call as a round without a proposal, and the search ends after ten rounds in a row that measure nothing new, or after one pass over the train cases if that is longer. If a model call failed in those last rounds, you get the best version so far with a warning, and the same call goes on from there. Its search ledger is written only when the run is finished, so until then `searchHistoryPolicy: 'require-complete'` refuses the result. A run that ended because its evaluations or its model budget were spent, or because it reached `stopAtScore`, is finished however many calls failed on the way. So is a run with a failed call of unknown usage or cost, because the next attempt could not keep to the model budget. Failed calls are seen only with `optimizer`. Without it such a run is finished, and you go on by raising `maxEvaluations`.
+
 A search ledger holds one search. A call whose ledger file belongs to another run is refused before it spends anything: give it another `searchLedger.path` or run directory.
 
 ## Write A Custom Candidate Generator
