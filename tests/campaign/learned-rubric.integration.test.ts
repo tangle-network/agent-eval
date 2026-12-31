@@ -1298,18 +1298,20 @@ it('rubricComparison decides between rubric methods on families neither one saw'
 })
 
 it('tests a rubric on recorded diagnoses against the labels of their dataset', async () => {
-  const { attempts, contrasts, excluded, comparison, cases, final } = await compareRecorded(
-    directory(),
-  )
+  const { attempts, contrasts, excluded, comparison, cases, final, changes } =
+    await compareRecorded(directory())
   expect(contrasts.length).toBe(new Set(contrasts.map(({ family }) => family)).size)
   expect(attempts.length).toBeGreaterThan(contrasts.length * 2)
   expect(excluded).toEqual([])
   expect(cases.testScenarios.length).toBe(comparison.units.independentUnits)
   // Enough independent families for a verdict, whichever way the recorded work points.
   expect(comparison.best.decision.sufficient).toBe(true)
-  // What the guide says about the two scores.
-  expect(final).toEqual({
-    before: { right: 15, answered: 25, pairs: 25 },
-    after: { right: 6, answered: 14, pairs: 25 },
+  // The guide accounts for 6 right as 15 + 2 corrections - 5 regressions - 6 lost to abstention.
+  expect({ final, changes }).toEqual({
+    final: {
+      before: { right: 15, answered: 25, pairs: 25 },
+      after: { right: 6, answered: 14, pairs: 25 },
+    },
+    changes: { both: 14, fixed: 2, lost: 5, stopped: 11, wasRight: 6, started: 0, nowRight: 0 },
   })
 })

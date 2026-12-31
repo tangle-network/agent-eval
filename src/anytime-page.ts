@@ -63,7 +63,7 @@ export function shareableAnytime(analysis: AnytimeAnalysis): AnytimeAnalysis {
         judges,
         distinctSubmitted,
         ...populations.map(({ formationRate }) => formationRate.byInvariant),
-        ...paths.flatMap(({ formation }) => formation.invariants ?? []),
+        ...paths.flatMap<object>(({ formation }) => formation.invariants ?? []),
         ...scores,
         ...scores.flatMap((byJudge) =>
           Object.values(byJudge).flatMap(({ dimensions, distribution }) =>
