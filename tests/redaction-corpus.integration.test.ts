@@ -347,7 +347,8 @@ it('takes words that end in `sk-` for words, and counts the texts that are lost 
   expect.soft(redactText(plan)).toBe(plan)
   expect.soft(redactForPage(plan)).toMatchObject({ value: plan, hiddenTexts: 0 })
   const key = ['sk-', 'proj-abcdEFGH1234ijklMNOP5678qrst'].join('')
-  for (const text of [key, `KEY${key}`, String.raw`one\n${key}`, `\u001b[32m${key}`, `%3a${key}`]) {
+  const codes = [`\u001b[32m${key}`, `\u001b[?25h${key}`, `\u001b[?2004l${key}`]
+  for (const text of [key, `API key${key}`, String.raw`one\n${key}`, `%3a${key}`, ...codes]) {
     expect.soft(redactText(text), text.slice(0, 8)).toBe('[REDACTED:provider-key]')
   }
   // A field that goes by its name, and an address that was the whole text, took nothing else along.

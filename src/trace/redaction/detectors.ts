@@ -320,10 +320,12 @@ const QUOTED_CREDENTIAL_FIELD =
   /["'][A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key|client[_-]?secret|secret|password|passwd|passphrase|credentials?|(?:access|refresh|id|auth|session|bearer|api|github|gh|slack|npm)[_-]?token)["'][ \t]*:[ \t]*/
 
 /**
- * What may stand before `sk-`. Words such as `risk-…` and `task-…` end in those letters, so no lower
- * case letter may, unless it is the end of an escape or a colour code: `\nsk-…`, `[32msk-…`.
+ * Words such as `risk-…` and `task-…` end in `sk-` too. So after a lower case letter it opens a key
+ * only when a digit follows in it, as in nearly every key: that letter may also end a terminal code
+ * (`\x1b[?25hsk-…`) or a text the key was glued to. The digit is the first one, and the bound keeps
+ * a long line full of `sk-` from being read over and over.
  */
-const BEFORE_SK = String.raw`(?:(?<![a-z])|(?<=\\[abefnrtv]|\\u[\dA-Fa-f]{4}|\\x[\dA-Fa-f]{2}|%[\dA-Fa-f]{2}|\[[\d;]{0,12}m))`
+const BEFORE_SK = String.raw`(?:(?<![a-z])|(?=sk-[A-Za-z_-]{0,200}[0-9]))`
 
 /**
  * High-confidence credential shapes. A hit replaces the whole string. Each
