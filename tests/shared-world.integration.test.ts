@@ -395,11 +395,30 @@ describe('playWorld', () => {
     expect.soft(await lines('555', '010', '9999')).toEqual([removed, removed, removed])
   })
 
+  it('hides every number of a credential and a card in the fields of one action', async () => {
+    const told = async (extra: object) => {
+      const ann: WorldActor<Move, Seen> = ({ act }) =>
+        void act({ do: 'note', text: 'hi', ...extra } as Move)
+      const played = await play({ actors: { ann, ben: quiet }, until: 1 })
+      return dataOf(await renderWorldReplay(desk, played)).steps[1].lines[0].text
+    }
+    const phone = 5550109999
+    const cases: Array<[name: string, extra: object, gone: RegExp]> = [
+      ['numbers of a login', { credentials: { user: 'ann', pin: 4321, phone } }, /4321|5550109999/],
+      ['a phone under a token', { token: { phone } }, /5550109999/],
+      ['a card in four fields', { a: '4111', b: '1111', c: '1111', d: '1111' }, /1111/],
+    ]
+    for (const [name, extra, gone] of cases) expect.soft(await told(extra), name).not.toMatch(gone)
+    const board = 'note, text hi, token {"x":3,"y":4}'
+    expect.soft(await told({ token: { x: 3, y: 4 } }), 'a piece on a board').toBe(board)
+  })
+
   it('draws a redacted state truly or not at all', async () => {
     const guests = { Pat: { x: 1, says: 'pat@example.com' }, ben: { x: 2, says: 'hi' } }
     type Case = [name: string, extra: object, draw: (state: any) => string, drawn: string | null]
     const at = 'ann@example.com'
     const colours = new Map([[at, 'red']])
+    const drawnAt = new Map<number, string>()
     const cases: Case[] = [
       [
         'a token on a board',
@@ -418,6 +437,30 @@ describe('playWorld', () => {
       ],
       ['a name', { by: at }, ({ by }) => `<text>${by}</text>`, '<text>•••••••••••••••</text>'],
       ['a colour', { by: at }, ({ by }) => `<g fill="${colours.get(by) ?? 'grey'}"/>`, null],
+      ['a direct fill', { token: 'red' }, ({ token }) => `<circle fill="${token}"/>`, null],
+      ['a style', { token: 'red' }, ({ token }) => `<style>a{fill:${token}}</style>`, null],
+      [
+        'an empty square',
+        { by: at },
+        ({ by }) => `<text>${colours.has(by) ? 'x' : '•'}</text>`,
+        null,
+      ],
+      ['dots', { by: at }, ({ by }) => `<text>• ${by}</text>`, '<text>• •••••••••••••••</text>'],
+      [
+        'a drawing kept from before',
+        { token: 'red' },
+        ({ now, token }) => {
+          if (!drawnAt.has(now)) drawnAt.set(now, `<text>${token}</text>`)
+          return drawnAt.get(now)!
+        },
+        null,
+      ],
+      [
+        'a pin',
+        { credentials: { pin: 4321 } },
+        ({ credentials }) => `<text>${credentials.pin}</text>`,
+        null,
+      ],
       ['a count', { by: at }, ({ by }) => `<text>${colours.has(by) ? 1 : 0} here</text>`, null],
       ['a number', { team_id: 3 }, (state) => `<rect width="${state.team_id * 9}"/>`, null],
       [

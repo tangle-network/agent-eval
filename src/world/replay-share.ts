@@ -4,9 +4,9 @@
 // The record and the states are redacted before anything is phrased or drawn,
 // because a layout can cut one private value into lines, cells or frames that no
 // detector knows any more. What a drawing still shows is then read once more
-// across its cuts. In a state, private characters become dots, one for one, so
-// an honest picture keeps its layout: one that differs from the true picture in
-// more than dots was changed by the redaction and is not shown.
+// across its cuts. In a state, private characters are masked, one for one, so an
+// honest picture keeps its layout: one that differs from the true picture in
+// more than masked words was changed by the redaction and is not shown.
 
 import { ValidationError } from '../errors'
 import { escapeHtml } from '../reporting-html'
@@ -64,9 +64,9 @@ export function shareRun<S extends Told, State>(
       throw notShareable(['a private value told over several turns'])
     }
   }
-  const dot = remembered((text, kind) => dotted(text, clean(text, kind)))
-  const drawings = states.map((state) => drawTruly(state, copyOf(state, dot, people), draw))
-  return { steps: told, frames: shareDrawings(drawings, read) }
+  const mask = remembered((text, kind) => masked(text, clean(text, kind)))
+  const copies = states.map((state) => copyOf(state, mask, people))
+  return { steps: told, frames: shareDrawings(drawTruly(states, copies, draw), read) }
 }
 
 // ── The record and the states ────────────────────────────────────────────
@@ -119,18 +119,22 @@ interface Copy<T> {
   misleads: boolean
 }
 
+/** Whether a number under `key` is private. A `token` may be a piece on a board. */
+const hidesNumbers = (key: string, kind: KeyKind) =>
+  kind === 'credential' ? !/token$/i.test(key) : kind !== undefined && kind !== 'raw-content'
+
 /**
  * A redacted copy. Two rules differ from `redact`, or honest worlds could not
- * be drawn: a credential is a text, so `token: { x: 3, y: 4 }` is a place on a
- * board, and an object under an actor's name is that person, also when the name
- * is Pat. Every text inside either is still read.
+ * be drawn: a number under a key such as `token` stays, so `{ x: 3, y: 4 }` is a
+ * place on a board, and an object or a number under an actor's name is about
+ * that person, also when the name is Pat. Every text inside either is still read.
  */
 function copyOf<T>(source: T, read: Reader, people: ReadonlySet<string>): Copy<T> {
   let changed = false
   let misleads = false
-  const walk = (value: unknown, kind: KeyKind): unknown => {
+  const walk = (value: unknown, kind: KeyKind, isHidden: boolean): unknown => {
     if (typeof value === 'number') {
-      if (kind !== 'email' && kind !== 'share-personal' && kind !== 'identifier') return value
+      if (!isHidden) return value
       misleads = true
       return read(String(value), kind)
     }
@@ -140,8 +144,11 @@ function copyOf<T>(source: T, read: Reader, people: ReadonlySet<string>): Copy<T
       return text
     }
     if (value === null || typeof value !== 'object') return value
+    // Whatever stands inside a credential is part of it.
     const inside = kind === 'credential' ? kind : undefined
-    if (Array.isArray(value)) return value.map((item) => walk(item, inside))
+    if (Array.isArray(value)) {
+      return value.map((item) => walk(item, typeof item === 'number' ? kind : inside, isHidden))
+    }
     let renamed = 0
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => {
@@ -150,44 +157,46 @@ function copyOf<T>(source: T, read: Reader, people: ReadonlySet<string>): Copy<T
           misleads = true
           renamed += 1
         }
-        const isPerson = people.has(key) && item !== null && typeof item === 'object'
+        const own = people.has(key) && typeof item !== 'string' ? undefined : classifyKeyName(key)
         return [
           // `redact` numbers the keys it renames, so two of them stay two.
           shown === key ? key : shown.replace(/\d+$/, String(renamed)),
-          walk(item, inside ?? (isPerson ? undefined : classifyKeyName(key))),
+          walk(item, inside ?? own, (inside && isHidden) || hidesNumbers(key, own)),
         ]
       }),
     )
   }
-  const value = walk(source, undefined) as T
+  const value = walk(source, undefined, false) as T
   return { value, changed, misleads }
 }
 
 /** The texts that only together hold a private value: fields of one entry, or
  *  one field of one actor in consecutive entries. */
 function toldInPieces(steps: readonly Told[]): string[] {
-  const tellings = new Map<string, string[]>()
-  const add = (telling: string, text: string) => {
-    const told = tellings.get(telling)
-    if (told) told.push(text)
-    else tellings.set(telling, [text])
-  }
-  for (const [index, { actions, refused, failed }] of steps.entries()) {
-    for (const [place, { actor, ...entry }] of [...actions, ...refused, ...failed].entries()) {
-      for (const [field, text] of textsIn(entry)) {
-        add(`${actor}\n${field}`, text)
-        add(`${index}\n${place}`, text)
+  const fields = new Map<string, string[]>()
+  const entries: string[][] = []
+  for (const { actions, refused, failed } of steps) {
+    for (const { actor, ...entry } of [...actions, ...refused, ...failed]) {
+      const texts = [...textsIn(entry)]
+      entries.push(texts.map(([, text]) => text))
+      for (const [field, text] of texts) {
+        const place = `${actor}\n${field}`
+        const told = fields.get(place)
+        if (told) told.push(text)
+        else fields.set(place, [text])
       }
     }
   }
-  return [...tellings.values()].flatMap((told) =>
+  const cutsOf = (told: readonly string[]) =>
     cutValues(told)
       .map((cut) => cut.map((index) => told[index]!))
-      // Bids of 600, 800 and 1000 look like a phone number, and moves of a
-      // character or two, such as squares of a board, add up to any number.
-      .filter((texts) => !areCounts(texts) && texts.some((text) => text.length > 2))
-      .flat(),
-  )
+      // Moves of a character or two, such as squares of a board, add up to any number.
+      .filter((texts) => texts.some((text) => text.length > 2))
+  return [
+    ...entries.flatMap(cutsOf),
+    // One bid after the other, 600, 800 and 1000 look like a phone number.
+    ...[...fields.values()].flatMap(cutsOf).filter((texts) => !areCounts(texts)),
+  ].flat()
 }
 
 const areCounts = (texts: readonly string[]) => texts.every((text) => WHOLE_NUMBER.test(text))
@@ -243,62 +252,88 @@ function cutValues(pieces: readonly string[]): number[][] {
 // ── The drawings ─────────────────────────────────────────────────────────
 
 const DOT = '•'
+/** Stands for a private character while a copy is drawn, and is shown as a dot.
+ *  No world draws it by itself, as one may do with a dot for an empty square. */
+const MASK = '\ue123'
+const DRAWN_MASK = /\ue123|&#(?:57635|x0*e123);/gi
 const MARKERS = /\[(?:REDACTED|ID)(?::[^\]]*)?\]/
 
-/** `text` with a dot for every character that is gone from its redacted form. */
-function dotted(text: string, shared: string): string {
+/** `text` with a mask for every character that is gone from its redacted form. */
+function masked(text: string, shared: string): string {
   if (shared === text) return text
-  const dots = (part: string) => part.replace(/\S/g, DOT)
+  const mask = (part: string) => part.replace(/\S/g, MASK)
   const kept = shared.split(new RegExp(MARKERS, 'g'))
   let out = ''
   for (const [index, part] of kept.entries()) {
     const isLast = index === kept.length - 1
     const at = isLast ? text.length - part.length : text.indexOf(part, out.length)
-    if (at < out.length || !text.startsWith(part, at)) return dots(text)
-    out += dots(text.slice(out.length, at)) + part
+    if (at < out.length || !text.startsWith(part, at)) return mask(text)
+    out += mask(text.slice(out.length, at)) + part
   }
   // Only a marker says what went. A text cut short, for one, has none.
-  return MARKERS.test(shared) ? out : dots(text)
+  return MARKERS.test(shared) ? out : mask(text)
 }
 
-/** Draws the redacted copy, or gives null when that picture could be false. */
+/** The drawing of each redacted copy, or null where that picture could be false. */
 function drawTruly<State>(
-  state: State,
-  { value, changed, misleads }: Copy<State>,
+  states: readonly State[],
+  copies: ReadonlyArray<Copy<State>>,
   draw: (state: State) => string,
-): string | null {
-  if (misleads) return null
-  const truth = draw(state)
-  if (!changed) return truth
-  let svg: string
-  try {
-    svg = draw(value)
-  } catch {
-    return null
-  }
-  // A colour, a place or a count that was looked up by a private name shows here.
-  return differsOnlyInDots(truth, svg) ? svg : null
+): Array<string | null> {
+  // The copies first: a `draw` that remembers what it drew then has no true
+  // picture to hand out for one of them.
+  const redrawn = copies.map(({ value, changed, misleads }) => {
+    if (!changed || misleads) return null
+    try {
+      return draw(value)
+    } catch {
+      return null
+    }
+  })
+  return states.map((state, index) => {
+    const { changed, misleads } = copies[index]!
+    const svg = redrawn[index] ?? null
+    if (misleads || (changed && svg === null)) return null
+    const truth = draw(state)
+    // A mask in the true picture is that of a copy, so `draw` mixes up its states.
+    if (readAsText(truth).includes(MASK)) return null
+    if (svg === null) return truth
+    // A colour, a place or a count that depends on a private value shows here.
+    return differsOnlyInWords(truth, svg) ? svg.replace(DRAWN_MASK, DOT) : null
+  })
 }
 
-function differsOnlyInDots(before: string, after: string): boolean {
-  const old = partsOf(before).map(readAsText)
-  const now = partsOf(after).map(readAsText)
+/** Whether `after` is `before` with some characters of its visible words masked. */
+function differsOnlyInWords(before: string, after: string): boolean {
+  const old = partsOf(before)
+  const now = partsOf(after)
+  let isCode = false
   return (
     old.length === now.length &&
     now.every((part, index) => {
-      const was = old[index]!
-      if (part.length !== was.length) return false
-      for (let at = 0; at < part.length; at++) {
-        if (part[at] !== was[at] && part[at] !== DOT) return false
+      if (index % 2 === 1) {
+        if (CODE_TAG.test(part)) isCode = !part.startsWith('</') && !part.endsWith('/>')
+        return part === old[index]
+      }
+      if (isCode) return part === old[index]
+      const was = readAsText(old[index]!)
+      const shown = readAsText(part)
+      if (shown.length !== was.length) return false
+      for (let at = 0; at < shown.length; at++) {
+        if (shown[at] !== was[at] && shown[at] !== MASK) return false
       }
       return true
     })
   )
 }
 
+/** A style sheet is no visible text: it colours the drawing. */
+const CODE_TAG = /^<\/?(?:[\w-]+:)?(?:style|script)\b/i
+
 /** Markup cut at its tags: words stand at the even places, tags at the odd
- *  ones. A comment draws nothing and is dropped. */
-const partsOf = (svg: string) => svg.replace(/<!--[\s\S]*?-->/g, '').split(/(<[^>]*>)/)
+ *  ones, also with a `>` in an attribute. A comment draws nothing and is dropped. */
+const partsOf = (svg: string) =>
+  svg.replace(/<!--[\s\S]*?-->/g, '').split(/(<(?:"[^"]*"|'[^']*'|[^"'>])*>)/)
 
 interface Drawing {
   parts: string[]
