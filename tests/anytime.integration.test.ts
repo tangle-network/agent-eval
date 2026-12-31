@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -48,6 +48,22 @@ const directory = () => {
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
+
+// The directory name is filesystem safe. Use the identity on disk to join it to the arm roster.
+function latestAttempts(runDir: string) {
+  const byCell = new Map<string, { cell: string; attempt: string }>()
+  for (const name of readdirSync(runDir)) {
+    const cell = join(runDir, name)
+    const latest = join(cell, 'latest-attempt.json')
+    if (!existsSync(latest)) continue
+    const { runAttemptId, number } = JSON.parse(readFileSync(latest, 'utf8'))
+    const attempt = join(cell, 'attempts', runAttemptId, `attempt-${number}`)
+    const { cellId } = JSON.parse(readFileSync(join(attempt, 'identity.json'), 'utf8'))
+    byCell.set(cellId, { cell, attempt })
+  }
+  return byCell
+}
+
 const metered = (tokens: number) => ({
   meter: { tokens, source: 'synthetic meter', covers: 'attempt' as const },
 })
@@ -75,7 +91,8 @@ const at = ({ curves }: AnytimeAnalysis, arm: string, budget: number) =>
 it('compares submitted work at the declared budget, not looks, size, time or the runs that survived', async () => {
   const storage = inMemoryCampaignStorage()
   const runDir = 'mem://organizations'
-  const tasks = Array.from({ length: 24 }, (_, i) => ({ id: `task-${i}`, kind: 'synthetic' }))
+  // Even with a third lost to outages, the survivors must meet BOOTSTRAP_GATE_MIN_N.
+  const tasks = Array.from({ length: 30 }, (_, i) => ({ id: `task-${i}`, kind: 'synthetic' }))
   const once = (name: string, quality: number) => async (task: Scenario, ctx: DispatchContext) => {
     const done = work(quality, `${name} on ${task.id}`)
     await ctx.checkpoint!(done, metered(900))
@@ -133,31 +150,31 @@ it('compares submitted work at the declared budget, not looks, size, time or the
   const verdicts = Object.fromEntries(analysis.decision.map((row) => [row.arm, row]))
 
   const [steady, restless] = [at(analysis, 'steady', 1_000), at(analysis, 'restless', 1_000)]
-  expect(restless.bestObserved.looks).toBe(480)
+  expect(restless.bestObserved.looks).toBe(600)
   expect(restless.bestObserved.mean! - steady.bestObserved.mean!).toBeGreaterThan(0.1)
   expect(verdicts.restless!.verdict).toBe('not-shown')
   expect(Math.abs(verdicts.restless!.observed.delta)).toBeLessThan(0.05)
 
   expect(at(analysis, 'crowd', 1_000).submitted).toEqual(steady.submitted)
   expect(verdicts.crowd).toMatchObject({ verdict: 'not-shown', why: expect.stringContaining('tie') })
-  expect(analysis.distinctSubmitted).toMatchObject({ steady: 24, crowd: 24, restless: 480 })
+  expect(analysis.distinctSubmitted).toMatchObject({ steady: 30, crowd: 30, restless: 600 })
 
   // Controls: a real difference is found in both directions.
   expect(verdicts.strong!.verdict).toBe('better')
   expect(verdicts.weak!.verdict).toBe('worse')
 
   // The survivors alone would win; the runs that died are in the answer.
-  expect(verdicts.fragile).toMatchObject({ verdict: 'not-shown', unread: 8 })
+  expect(verdicts.fragile).toMatchObject({ verdict: 'not-shown', unread: 10 })
   expect(verdicts.fragile!.observed.promote).toBe(true)
-  expect(verdicts.fragile!.why).toContain('depends on leaving out 8')
-  expect(at(analysis, 'fragile', 1_000).submitted).toMatchObject({ assigned: 24, read: 16 })
+  expect(verdicts.fragile!.why).toContain('depends on leaving out 10')
+  expect(at(analysis, 'fragile', 1_000).submitted).toMatchObject({ assigned: 30, read: 20 })
   const { bounds, mean } = at(analysis, 'fragile', 1_000).submitted
-  expect(bounds.low).toBeCloseTo((mean! * 16) / 24)
-  expect(bounds.high).toBeCloseTo((mean! * 16 + 8) / 24)
+  expect(bounds.low).toBeCloseTo((mean! * 20) / 30)
+  expect(bounds.high).toBeCloseTo((mean! * 20 + 10) / 30)
 
   // The meter is no receipt, so what a success cost is unknown rather than free.
   const target = Object.fromEntries(analysis.target!.map((row) => [row.arm, row]))
-  expect(target.strong).toEqual({ arm: 'strong', reached: 24, of: 24, spendPerSuccess: null })
+  expect(target.strong).toEqual({ arm: 'strong', reached: 30, of: 30, spendPerSuccess: null })
   expect(target.weak!.reached).toBe(0)
 
   // Another axis chosen after the run can describe, never decide.
@@ -247,11 +264,9 @@ it('gives a restarted run no fresh budget', async () => {
         },
       },
     })
-  const cell = join(runDir, (await run()).cells[0]!.cellId)
-  const { runAttemptId, number } = JSON.parse(
-    readFileSync(join(cell, 'latest-attempt.json'), 'utf8'),
-  )
-  rmSync(join(cell, 'attempts', runAttemptId, `attempt-${number}`, 'result.json'))
+  const cellId = (await run()).cells[0]!.cellId
+  const { cell, attempt } = latestAttempts(runDir).get(cellId)!
+  rmSync(join(attempt, 'result.json'))
   rmSync(join(cell, 'cached-result.json'))
   await run()
   expect(analyzeAnytime({ runDir }).paths).toMatchObject([
@@ -848,12 +863,13 @@ it('reads the same submitted scores as a script that knows only the files, for r
   const { cells } = JSON.parse(read('arms.json')) as {
     cells: Array<{ cellId: string; arm: string; taskId: string }>
   }
+  const attempts = latestAttempts(runDir)
   for (const { arm } of analysis.arms) {
     const values = cells
       .filter((cell) => cell.arm === arm)
       .flatMap(({ cellId, taskId }) => {
-        const { runAttemptId, number } = JSON.parse(read(cellId, 'latest-attempt.json'))
-        const rows = read(cellId, 'attempts', runAttemptId, `attempt-${number}`, 'checkpoints.jsonl')
+        const { attempt } = attempts.get(cellId)!
+        const rows = readFileSync(join(attempt, 'checkpoints.jsonl'), 'utf8')
           .trim()
           .split('\n')
           .map((line) => JSON.parse(line))
