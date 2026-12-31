@@ -226,6 +226,18 @@ describe('a reserved decision without a result', () => {
     expect(calls).toBe(1)
   })
 
+  it('is not told to ask again when asking again cannot help', async () => {
+    const point = forecast(path, async () => answers(0.75, [1, 0, 0]))
+    // A capped ledger refuses every call that states no maximum charge.
+    const refused = await point.decide(invocation('uncapped'), {
+      costLedger: new CostLedger({ costCeilingUsd: 1 }),
+    })
+    expect(refused).toMatchObject({
+      error: { kind: 'unavailable', message: expect.stringContaining('maximumCharge') },
+    })
+    expect(!refused.succeeded && refused.error.message).not.toMatch(/ask again/i)
+  })
+
   it('stays open when it is cancelled before the model is called', async () => {
     let calls = 0
     const point = forecast(path, async () => {

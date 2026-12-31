@@ -96,7 +96,8 @@ export interface DecisionPointResult {
 /**
  * A call the cost ledger refuses reserves and records nothing, so the same decision can be asked
  * for again: with `budget-exhausted`, once a ledger has budget; with `unavailable`, once the calls
- * its message names are settled. A call cancelled before the model is called is not recorded either.
+ * its message names are settled. A message that names none states what to change first. A call
+ * cancelled before the model is called is not recorded either.
  */
 export type DecisionOutcome =
   | FindingsLedgerOutcome<DecisionPointResult>
@@ -145,13 +146,13 @@ function refused(cause: unknown, costs: CostLedgerHandle): DecisionOutcome {
       .map(({ callId }) => `'${callId}'`)
       .join(', ')
   const [interrupted, late] = [named('interrupted'), named('late')]
-  const message = [
-    reason,
+  const steps = [
     ...(interrupted ? [`Settle ${interrupted} with the cost ledger's reconcile().`] : []),
     // reconcile() refuses a cancelled call whose provider may still answer.
     ...(late ? [`Wait for ${late}: cancelled, but still running.`] : []),
-    'Then ask again.',
-  ].join(' ')
+  ]
+  // Without a step that lifts the refusal, asking again would only be refused again.
+  const message = [reason, ...steps, ...(steps.length > 0 ? ['Then ask again.'] : [])].join(' ')
   return { succeeded: false, error: { kind: 'unavailable', message } }
 }
 
