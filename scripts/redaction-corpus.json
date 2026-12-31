@@ -98,6 +98,18 @@
         "value": "opaque-value-123"
       },
       {
+        "key": "accessTokens",
+        "value": "opaque-value-123"
+      },
+      {
+        "key": "session_tokens",
+        "value": "opaque-value-123"
+      },
+      {
+        "key": "GITHUB_TOKENS",
+        "value": "opaque-value-123"
+      },
+      {
         "key": "client.secret",
         "value": "opaque-value-123"
       },
@@ -731,6 +743,8 @@
       "pip install scikit-learn",
       "risk-assessment-summary",
       "task-management-dashboard",
+      "task-1task-2task-3task-4",
+      "risk-assessment-2026-summary",
       "{\"tasks\": [\"task-management-dashboard\", \"desk-ant-colony-optimization\"]}",
       "git clone git@github.com:tangle-network/agent-eval.git",
       "2026-09-24T17:56:25.592Z",

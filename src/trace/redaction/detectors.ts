@@ -180,11 +180,16 @@ function matchesKeyList(normalized: string, keys: readonly string[]): boolean {
   return false
 }
 
+/** Tokens somebody logs in with. More than one of them is a list of logins, never a count. */
+const LOGIN_NAMES =
+  'access|refresh|session|auth|bearer|api|(?<![a-z])id|github|(?<![a-z])gh|gitlab|slack|npm|csrf|xsrf|login|secret'
+const LOGIN_TOKENS = new RegExp(`(?:${LOGIN_NAMES})_?tokens$`)
+
 function isTokenCredentialKey(normalized: string): boolean {
   if (NON_CREDENTIAL_TOKEN_KEYS.has(normalized)) return false
   if (normalized === 'token') return true
-  // access_token and refreshToken are credentials; max_tokens and input_tokens are counts.
-  if (normalized.endsWith('tokens')) return false
+  // access_token and accessTokens are credentials; max_tokens and input_tokens are counts.
+  if (normalized.endsWith('tokens')) return LOGIN_TOKENS.test(normalized)
   return normalized.endsWith('token')
 }
 
@@ -312,8 +317,9 @@ export function* matchValueDetector(
   }
 }
 
-const CREDENTIAL_ASSIGNMENT_KEY =
-  /(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key|secret|token|password|passwd|passphrase|credentials?)/
+const CREDENTIAL_ASSIGNMENT_KEY = new RegExp(
+  `(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key|(?:${LOGIN_NAMES})[_-]?tokens|secret|token|password|passwd|passphrase|credentials?)`,
+)
 
 const SECRET_ASSIGNMENT = new RegExp(
   CREDENTIAL_ASSIGNMENT_KEY.source +
@@ -321,16 +327,25 @@ const SECRET_ASSIGNMENT = new RegExp(
   'i',
 )
 
-const QUOTED_CREDENTIAL_FIELD =
-  /["'][A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key|client[_-]?secret|secret|password|passwd|passphrase|credentials?|(?:access|refresh|id|auth|session|bearer|api|github|gh|slack|npm)[_-]?token)["'][ \t]*:[ \t]*/
+const QUOTED_CREDENTIAL_FIELD = new RegExp(
+  `["'][A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key|client[_-]?secret|secret|password|passwd|passphrase|credentials?|(?:access|refresh|id|auth|session|bearer|api|github|gh|slack|npm)[_-]?token|(?:${LOGIN_NAMES})[_-]?tokens)["'][ \\t]*:[ \\t]*`,
+)
 
 /**
- * Words such as `risk-…` and `task-…` end in `sk-` too. So after a lower case letter it opens a key
- * only when a digit follows in it, as in nearly every key: that letter may also end a terminal code
- * (`\x1b[?25hsk-…`) or a text the key was glued to. The digit is the first one, and the bound keeps
- * a long line full of `sk-` from being read over and over.
+ * What must hold for `sk-` to open a key. Words such as `risk-…` and `task-…` end in those letters
+ * too. So after a lower case letter it opens one only when
+ * - that letter ends an escape or a terminal code: `\nsk-…`, `[32msk-…`, `[?25hsk-…`; or
+ * - one of its parts is as long as a key's, 16 letters and digits without a break, and holds a digit.
+ *   `task-1task-2` and `risk-assessment-2026-summary` have no such part; or
+ * - it is a Tangle key. Its 43 characters may hold a `-` or `_` every few, so one in 25 has no such part.
+ * All bounds are fixed, so a long line full of `sk-` is not read over and over.
  */
-const BEFORE_SK = String.raw`(?:(?<![a-z])|(?=sk-[A-Za-z_-]{0,200}[0-9]))`
+const BEFORE_SK = [
+  '(?=sk-)(?:(?<![a-z])',
+  String.raw`(?<=\\[abefnrtv]|\\u[\dA-Fa-f]{4}|\\x[\dA-Fa-f]{2}|%[\dA-Fa-f]{2}|\[[\d;]{0,12}m|\[\?\d{1,5}[a-z])`,
+  '(?=sk-(?:[A-Za-z0-9]{0,64}[_-]){0,12}(?=[A-Za-z]{0,64}[0-9])[A-Za-z0-9]{16})',
+  '(?=sk-tan-(?=[A-Za-z_-]{0,64}[0-9])[A-Za-z0-9_-]{32}))',
+].join('|')
 
 /**
  * High-confidence credential shapes. A hit replaces the whole string. Each

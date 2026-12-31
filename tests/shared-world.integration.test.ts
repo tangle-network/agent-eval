@@ -409,6 +409,9 @@ describe('playWorld', () => {
     const cases: Array<[name: string, extra: object, gone: RegExp]> = [
       ['numbers of a login', { credentials: { user: 'ann', pin: 4321, phone } }, /4321|5550109999/],
       ['a phone under a token', { token: { phone } }, /5550109999/],
+      ['a pin under a token', { token: { pin: 4321 } }, /4321/],
+      ['a place under a login', { access_token: { x: 4321, y: 4 } }, /4321/],
+      ['the tokens of logins', { session_tokens: { 'some-name': 1 } }, /some-name/],
       ['a text below an email key', { email: { home: 'ann at home' } }, /at home/],
       ['a number as an email', { email: 4321 }, /4321/],
       ['a phone below an email key', { email: { phone: [phone] } }, /5550109999/],
@@ -422,8 +425,8 @@ describe('playWorld', () => {
     for (const [name, extra, gone] of cases) expect.soft(await told(extra), name).not.toMatch(gone)
     const board = 'note, text hi, token {"x":3,"y":4}'
     expect.soft(await told({ token: { x: 3, y: 4 } }), 'a piece on a board').toBe(board)
-    const counts = 'note, access_token {"left":88,"used":12}, text hi, tokens {"input":5}'
-    const usage = { access_token: { left: 88, used: 12 }, tokens: { input: 5 } }
+    const counts = 'note, access_token 88, max_tokens 12, text hi, tokens {"input":5}'
+    const usage = { access_token: 88, max_tokens: 12, tokens: { input: 5 } }
     expect.soft(await told(usage), 'counts').toBe(counts)
     const address = await told({ shipping_address: { line1: '12 Elm Road' } })
     expect.soft(address, 'a numbered word').toMatch(/"line1":"\[REDACTED/)

@@ -10,6 +10,7 @@ import {
   redactForPage,
   redactForShare,
   redactText,
+  type ShareSafetyVerdict,
 } from '../src/trace/redact'
 import { launchQuarterScenario } from '../src/world/launch-quarter'
 
@@ -183,6 +184,22 @@ it('hides a whole object or list under a personal field, and the scan finds one 
   expect(redact(personal).value).toEqual(personal)
 })
 
+/** All that is found: a field that holds content, which is a warning and no private value. */
+const onlyContent = (profile: ShareSafetyVerdict['profile'], ...paths: string[]) => ({
+  status: 'SAFE_WITH_WARNINGS',
+  profile,
+  findings: [
+    {
+      category: 'raw-content',
+      detector: 'raw-content-key',
+      severity: 'warning',
+      count: paths.length,
+      paths,
+    },
+  ],
+  unreadable: [],
+})
+
 it('takes the texts and no numbers from a group under an email field, and only to share it', () => {
   const hidden = '[REDACTED:personal-data-key]'
   const tool = {
@@ -194,7 +211,9 @@ it('takes the texts and no numbers from a group under an email field, and only t
   }
   // A private trace keeps what a tool of that name did, and still loses a real address.
   expect.soft(redact(tool).value).toEqual(tool)
-  expect.soft(assessShareSafety(tool).status).toBe('SAFE')
+  expect.soft(assessShareSafety(tool)).toEqual(onlyContent('default', '/send_email/args'))
+  const { args, ...withoutArgs } = tool.send_email
+  expect.soft(assessShareSafety({ send_email: withoutArgs }).status).toBe('SAFE')
   expect
     .soft(redact({ send_email: { said: 'wrote to synthetic.person@example.com today' } }).value)
     .toEqual({ send_email: { said: 'wrote to [REDACTED:email] today' } })
@@ -218,7 +237,15 @@ it('takes the texts and no numbers from a group under an email field, and only t
       },
       lever: { email },
     })
-    expect.soft(shared.verdict.status).toBe('SAFE')
+    expect.soft(shared.verdict).toEqual(onlyContent('share', '/group/send_email/args'))
+  }
+  // The same without `args`, whose content now stands under a name that says nothing.
+  const plain = { send_email: { ...withoutArgs, sent: args }, email: group.email }
+  for (const shared of [
+    redactForShare({ group: plain, lever: { email } }, { profile: 'share' }),
+    redactForPage({ group: plain, lever: { email } }),
+  ]) {
+    expect.soft(shared.verdict).toMatchObject({ status: 'SAFE', findings: [] })
   }
   expect.soft(assessShareSafety(tool, { profile: 'share' }).status).toBe('UNSAFE')
   expect.soft(assessShareSafety({ email }, { profile: 'share' }).status).toBe('SAFE')
@@ -416,11 +443,28 @@ it('takes words that end in `sk-` for words, and counts the texts that are lost 
   const plan = '{"name":"risk-assessment-summary","by":"desk-ant-colony-optimization"}'
   expect.soft(redactText(plan)).toBe(plan)
   expect.soft(redactForPage(plan)).toMatchObject({ value: plan, hiddenTexts: 0 })
+  // Numbered tasks one after the other, a year, a date and an id make no key of them either.
+  for (const words of [
+    'task-1task-2task-3task-4',
+    'risk-assessment-2026-summary',
+    'desk-ant-colony-2026-optimization',
+    'disk-usage-report-20260101',
+    'task-550e8400-e29b-41d4-a716-446655440000',
+  ]) {
+    expect.soft(redactText(words)).toBe(words)
+  }
   const key = ['sk-', 'proj-abcdEFGH1234ijklMNOP5678qrst'].join('')
   const codes = [`\u001b[32m${key}`, `\u001b[?25h${key}`, `\u001b[?2004l${key}`]
   for (const text of [key, `API key${key}`, String.raw`one\n${key}`, `%3a${key}`, ...codes]) {
     expect.soft(redactText(text), text.slice(0, 8)).toBe('[REDACTED:provider-key]')
   }
+  // After an escape or a terminal code it needs no digit, and after a word a Tangle key no long part.
+  const letters = ['sk-', 'abcdefghijklmnopqrst'].join('')
+  for (const before of ['\u001b[32m', '\u001b[?25h', String.raw`one\n`]) {
+    expect.soft(redactText(before + letters)).toBe('[REDACTED:provider-key]')
+  }
+  const broken = ['sk-', 'tan-', 'Madeup0Madeup1_Madeup2-Madeup3_Madeup4Made5'].join('')
+  expect.soft(redactText(`the key${broken}`)).toBe('[REDACTED:tangle-key]')
   // A field that goes by its name, and an address that was the whole text, took nothing else along.
   const page = redactForPage({
     log: `{"at":1,"said":"${key}"}`,
@@ -434,6 +478,23 @@ it('takes words that end in `sk-` for words, and counts the texts that are lost 
   })
 })
 
+it('reads a long line full of words that end in `sk-` in a time that grows with its length', () => {
+  const keys = CREDENTIAL_DETECTORS.filter(({ pattern }) => pattern.source.includes('sk-'))
+  expect(keys.map(({ id }) => id)).toEqual(['anthropic-key', 'tangle-key', 'provider-key'])
+  const time = (length: number) => {
+    const words = ['ask-', 'ask-ant-', 'ask-tan-', `ask-${'b'.repeat(63)}_`]
+    const texts = words.map((word) => word.repeat(length / word.length))
+    return cpuMs(() => {
+      for (const text of texts) {
+        for (const { id, pattern } of keys) expect(pattern.test(text), id).toBe(false)
+      }
+    })
+  }
+  time(16_000)
+  // Eight times the text: about 8 times as long, and 64 times with the square.
+  expect(time(160_000) / time(20_000)).toBeLessThan(25)
+}, 240_000)
+
 it('hides an object or a list of tokens from `share` up, and no record of how many there were', () => {
   const held = {
     session_tokens: { abc123def456: true },
@@ -441,21 +502,42 @@ it('hides an object or a list of tokens from `share` up, and no record of how ma
     refreshTokens: [{ value: 'abc123def456', uses: 3 }],
   }
   const text = JSON.stringify(held)
-  for (const { value, verdict } of [
-    redactForShare(held, { profile: 'share' }),
-    redactForPage(held),
-    redactForPage({ text }),
-    redactForPage({ text: `got ${text} back` }),
-  ]) {
+  const safe = { status: 'SAFE', profile: 'share', findings: [], unreadable: [] }
+  for (const [{ value, verdict }, expected] of [
+    [redactForShare(held, { profile: 'share' }), safe],
+    [redactForPage(held), safe],
+    [redactForPage(text), safe],
+    [redactForPage({ said: `got ${text} back` }), safe],
+    [redactForPage({ text }), onlyContent('share', '/text')],
+    [redactForPage({ text: `got ${text} back` }), onlyContent('share', '/text')],
+  ] as const) {
     expect.soft(JSON.stringify(value)).not.toContain('abc123def456')
-    expect.soft(verdict.status).toBe('SAFE')
+    expect.soft(verdict).toEqual(expected)
   }
   expect.soft(assessShareSafety(held, { profile: 'share' }).status).toBe('UNSAFE')
-  // A private trace keeps the text tokens that a model reports beside its probabilities.
-  expect.soft(redact(held).value).toEqual(held)
+  // A private trace keeps the text tokens that a model reports beside its probabilities, and hides
+  // the tokens of logins as it hides one of them.
+  const marker = '[REDACTED:credential-key]'
+  const logins = { session_tokens: marker, refreshTokens: marker }
+  expect.soft(redact(held).value).toEqual({ ...held, ...logins })
+  expect
+    .soft(assessShareSafety(held).findings)
+    .toMatchObject([{ category: 'credential', count: 2 }])
+  for (const name of ['accessToken', 'session_token', 'AUTH_TOKEN', 'oauthToken', 'GITHUB_TOKEN']) {
+    for (const key of [name, name + (name.endsWith('N') ? 'S' : 's')]) {
+      for (const value of ['abc,def', ['abc'], { 'some-name': 1 }]) {
+        expect.soft(redact({ [key]: value }).value, key).toEqual({ [key]: marker })
+      }
+    }
+  }
+  expect.soft(redactText('{"access_tokens": "abcdef"}')).toBe('[REDACTED:json-secret]')
+  expect.soft(redactText('AUTH_TOKENS=abc123def456ghi')).toBe('[REDACTED:secret-assignment]')
 
   const counts = {
     max_tokens: 4_096,
+    inputTokens: 5,
+    session_tokens: 5_000,
+    paid_tokens: 'none left',
     total_tokens: null,
     top_tokens: [11, 12],
     // As OpenCode and Runtime write them.
@@ -466,8 +548,11 @@ it('hides an object or a list of tokens from `share` up, and no record of how ma
     fields: { max_tokens: { type: 'integer', description: 'an upper limit' } },
   }
   const written = JSON.stringify(counts)
-  expect.soft(redact(counts, { profile: 'share' }).value).toEqual(counts)
-  expect.soft(assessShareSafety(counts, { profile: 'share' }).status).toBe('SAFE')
+  for (const profile of ['default', 'share'] as const) {
+    expect.soft(redact(counts, { profile }).value).toEqual(counts)
+    expect.soft(assessShareSafety(counts, { profile }).status).toBe('SAFE')
+  }
+  expect.soft(redactText('MAX_SESSION_TOKENS=4096')).toBe('MAX_SESSION_TOKENS=4096')
   for (const value of [counts, written, `used ${written} so far`]) {
     expect.soft(redactForPage<unknown>(value).value).toEqual(value)
   }
@@ -512,6 +597,11 @@ it('keeps a place on a board under `token`, and no other object of numbers under
     'got {"password": {"pin": 4321}} back',
     '{"token":{"0":4321,"1":4321}}',
     '{"token":{"pin":"4321"}}',
+    '{"token":{"pin":4321}}',
+    '{"token":{"left":4321}}',
+    '{"access_token":{"x":4321,"y":4321}}',
+    'got {"GITHUB_TOKEN": {"x": 4321}} back',
+    '{"player_token":{"x":4321}}',
   ]) {
     expect.soft(redactForPage(text).value).not.toContain('4321')
   }
