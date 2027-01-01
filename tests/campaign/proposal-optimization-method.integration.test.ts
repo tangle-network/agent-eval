@@ -6,7 +6,9 @@ import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import {
   compareOptimizationMethods,
+  inMemoryCampaignStorage,
   type MutableSurface,
+  type OptimizationMethod,
   proposalOptimizationMethod,
   scopedOptimizationMethod,
   sequentialOptimizationMethod,
@@ -135,4 +137,64 @@ it('composes native proposals over the complete program before opening final cas
   } finally {
     await rm(directory, { force: true, recursive: true })
   }
+})
+
+it('adds up the cost of nested compositions without losing a cent to rounding', async () => {
+  const pays = (name: string, amounts: number[]): OptimizationMethod<Case, number> => ({
+    name,
+    async optimize({ baselineSurface, costLedger }) {
+      for (const usd of amounts) {
+        await costLedger.runPaidCall({
+          channel: 'driver',
+          phase: 'search',
+          actor: name,
+          model: 'synthetic@1',
+          maximumCharge: { externallyEnforcedMaximumUsd: usd },
+          execute: async () => name,
+          receipt: () => ({
+            model: 'synthetic@1',
+            inputTokens: 1,
+            outputTokens: 1,
+            actualCostUsd: usd,
+          }),
+        })
+      }
+      const totalCostUsd = amounts.reduce((sum, usd) => sum + usd, 0)
+      return {
+        winnerSurface: baselineSurface,
+        cost: {
+          totalCostUsd,
+          costProvenance: { kind: 'observed', usd: totalCostUsd },
+          accountingComplete: true,
+          incompleteReasons: [],
+        },
+      }
+    },
+  })
+  // 0.1 + (0.2 + 0.3) and (0.1 + 0.2) + 0.3 are different numbers.
+  const inner = sequentialOptimizationMethod({
+    name: 'inner',
+    methods: [pays('first', [0.1]), pays('second', [0.2, 0.3])],
+  })
+  const { optimizationCost } = await compareOptimizationMethods<Case, number>({
+    baselineSurface: 'baseline',
+    methods: [sequentialOptimizationMethod({ name: 'outer', methods: [inner] })],
+    trainScenarios: scenarios('train'),
+    selectionScenarios: scenarios('dev'),
+    testScenarios: scenarios('final'),
+    storage: inMemoryCampaignStorage(),
+    runDir: 'nested-composition-cost',
+    expectUsage: 'off',
+    dispatchRef: 'synthetic/1',
+    dispatchWithSurface: async (_surface, { quantity }) => quantity,
+    judges: [
+      {
+        name: 'constant',
+        dimensions: [{ key: 'value', description: 'always the same' }],
+        score: () => ({ composite: 1, dimensions: { value: 1 }, notes: '' }),
+      },
+    ],
+  })
+  expect(optimizationCost).toMatchObject({ accountingComplete: true })
+  expect(optimizationCost.totalCostUsd).toBeCloseTo(0.6, 12)
 })

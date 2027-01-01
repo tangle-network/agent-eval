@@ -504,7 +504,7 @@ function assertSelfImproveSearchMode<TScenario extends Scenario, TArtifact>(
     }
     return
   }
-  assertSelfImproveMethod(opts.method, opts.describeArtifact, opts.claim)
+  assertSelfImproveMethod(opts.method, opts.describeArtifact)
   const budget = opts.budget
   if (budget?.generations !== undefined) {
     throw new Error(
@@ -779,7 +779,7 @@ async function runSelfImprove<TScenario extends Scenario, TArtifact>(
   // A gate that would refuse the held-out split refuses it before the search spends.
   opts.gate?.admitHeldOut?.(holdout)
   if (opts.claim?.generalization === 'new-units') {
-    assertIndependentEvaluationSplit(opts.claim, holdout, train, opts.method?.taskKeys)
+    assertIndependentEvaluationSplit(opts.claim, holdout, train)
   }
   if (opts.finalEvidence) {
     if (holdoutDeferred) throw new Error('final evidence requires measured holdout')
