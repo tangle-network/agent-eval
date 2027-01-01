@@ -40,7 +40,7 @@ pnpm exec tsx examples/evaluate-a-change/index.ts
 | Let a metered coding agent drive the optimization | [`agent-engine-optimizer`](./agent-engine-optimizer/) | Python GEPA package, the `claude` CLI, and an LLM endpoint |
 | Let another package own the text search | [`adapt-a-text-optimizer`](./adapt-a-text-optimizer/) | Offline |
 | Search a pool of designs to a sealed claim | [`design-search`](./design-search/) | Offline |
-| Test a rubric against recorded outcomes, and improve one beside an agent (not exported) | [`learned-rubric`](./learned-rubric/) | Offline |
+| Test a rubric against recorded outcomes | [`learned-rubric`](./learned-rubric/) | Offline |
 | Compare official GEPA and SkillOpt | [`compare-optimization-methods`](./compare-optimization-methods/) | Python optimizer packages and an LLM endpoint |
 
 Install and run details: [`compare-optimization-methods`](./compare-optimization-methods/).

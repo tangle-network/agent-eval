@@ -77,21 +77,14 @@ export function proposalOptimizationMethod<S extends Scenario, A>(
   }
 }
 
-/** What a composition declares because a method it composes does, so the entry points
- *  refuse a caller who does not meet it before the first stage spends. */
-function composedDeclarations<S extends Scenario, A>(
-  methods: readonly OptimizationMethod<S, A>[],
-): Pick<OptimizationMethod<S, A>, 'ownsArtifactDescription' | 'requiresNewUnits' | 'taskKeys'> {
-  const taskKeys = methods.flatMap((method) => method.taskKeys ?? [])
-  return {
-    ...(methods.some((method) => method.ownsArtifactDescription === true)
-      ? { ownsArtifactDescription: true }
-      : {}),
-    ...(methods.some((method) => method.requiresNewUnits === true)
-      ? { requiresNewUnits: true }
-      : {}),
-    ...(taskKeys.length > 0 ? { taskKeys } : {}),
-  }
+/** A composition owns artifact description when a method it composes does, so the
+ *  entry points refuse a caller's `describeArtifact` before the first stage spends. */
+function ownedArtifactDescription(
+  methods: readonly Pick<OptimizationMethod, 'ownsArtifactDescription'>[],
+): { ownsArtifactDescription?: true } {
+  return methods.some((method) => method.ownsArtifactDescription === true)
+    ? { ownsArtifactDescription: true }
+    : {}
 }
 
 /** Optimize a projection while evaluating every proposal in the complete candidate. */
@@ -103,7 +96,7 @@ export function scopedOptimizationMethod<S extends Scenario, A>(options: {
 }): OptimizationMethod<S, A> {
   return {
     name: options.name,
-    ...composedDeclarations([options.method]),
+    ...ownedArtifactDescription([options.method]),
     async optimize(input) {
       const baseline = structuredClone(input.baselineSurface)
       const projected = options.project(structuredClone(baseline))
@@ -165,7 +158,7 @@ export function sequentialOptimizationMethod<S extends Scenario, A>(options: {
   const methods = [...options.methods]
   return {
     name: options.name,
-    ...composedDeclarations(methods),
+    ...ownedArtifactDescription(methods),
     async optimize(input) {
       const started = Date.now()
       const stages: OptimizationMethodComposition['stages'] = []

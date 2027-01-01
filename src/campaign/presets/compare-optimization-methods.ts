@@ -50,7 +50,6 @@ import {
 } from '../optimization-cost'
 import {
   assertArtifactDescriptionSetOnce,
-  assertClaimOnNewUnits,
   executeOptimizationMethod,
   type OptimizationMethod,
   type OptimizationMethodComposition,
@@ -269,7 +268,6 @@ function normalizeComparisonOptions<TScenario extends Scenario, TArtifact>(prev:
   assertOptimizationMethods(opts.methods)
   for (const method of opts.methods) {
     assertArtifactDescriptionSetOnce('compareOptimizationMethods', method, opts.describeArtifact)
-    assertClaimOnNewUnits('compareOptimizationMethods', method, opts.claim)
   }
   assertComparisonPartitions(opts)
   opts.gate?.admitHeldOut?.(opts.testScenarios)
@@ -441,12 +439,10 @@ async function optimizeAllMethods<TScenario extends Scenario, TArtifact>(
   // Finish every method before the first final-test call. Each method gets
   // independent scenario values so one method cannot mutate another's input.
   if (opts.claim?.generalization === 'new-units') {
-    assertIndependentEvaluationSplit(
-      opts.claim,
-      opts.testScenarios,
-      [...opts.trainScenarios, ...opts.selectionScenarios],
-      opts.methods.flatMap(({ taskKeys }) => taskKeys ?? []),
-    )
+    assertIndependentEvaluationSplit(opts.claim, opts.testScenarios, [
+      ...opts.trainScenarios,
+      ...opts.selectionScenarios,
+    ])
   }
   if (opts.finalEvidence) {
     await reserveFinalEvidence(opts.finalEvidence, opts.claim, opts.testScenarios, [

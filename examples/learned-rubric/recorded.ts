@@ -10,13 +10,13 @@
  * Run with: pnpm exec tsx examples/learned-rubric/recorded.ts
  */
 
-import { mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   compareOptimizationMethods,
   contrastsFromAttempts,
+  inMemoryCampaignStorage,
   type MutableSurface,
   type OutcomeAttempt,
   proposalOptimizationMethod,
@@ -128,7 +128,7 @@ function rubrics(): string[] {
   ].filter((rubric) => rubric !== LONGEST)
 }
 
-export async function compareRecorded(runDir: string) {
+export async function compareRecorded() {
   const attempts = recordedAttempts()
   const { contrasts, unusable } = contrastsFromAttempts({
     attempts,
@@ -150,7 +150,9 @@ export async function compareRecorded(runDir: string) {
   const comparison = await compareOptimizationMethods<ContrastScenario<Diagnosis>, ContrastReading>(
     {
       ...cases,
-      runDir,
+      // Reading a pair costs nothing here, so there is nothing to keep for a second run.
+      storage: inMemoryCampaignStorage(),
+      runDir: 'recorded-rubric',
       baselineSurface: LONGEST,
       dispatchRef: 'criteria/1',
       expectUsage: 'off',
@@ -206,9 +208,8 @@ export async function compareRecorded(runDir: string) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { attempts, contrasts, unusable, comparison, cases, final, changes } = await compareRecorded(
-    mkdtempSync(join(tmpdir(), 'recorded-rubric-')),
-  )
+  const { attempts, contrasts, unusable, comparison, cases, final, changes } =
+    await compareRecorded()
   console.log(
     `${attempts.length} recorded attempts, ${contrasts.length} pairs, one per task family`,
   )
