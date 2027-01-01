@@ -80,6 +80,8 @@ decideStructureRemoval(
 
 The unit is the family and the cost is the reader's tokens for it.
 
-## Improving the agent and the rubric together
+## Then improve the agent
 
-The repository also holds a method that improves an agent against a rubric while it improves the rubric against outcomes. The package does not export it: it has only been shown to work on synthetic data, and no run has shown that a learned rubric orders unseen work better than a plain one. Its rules and an example are in [`examples/learned-rubric`](../examples/learned-rubric/README.md).
+A rubric that passes this test becomes an ordinary judge: give it to the [optimization method](./campaign-proposers.md) of your choice, and let an instrument the rubric does not control decide on the final cases.
+
+Nothing here rewrites the rubric while the agent improves. On the recorded work above, nothing showed that the searched rubric orders unseen pairs better than the first one. A synthetic trial of the combined loop ended at the same agent as a search guided by the outcome alone and cost 16 times as much. Where a checker is cheap, give its outcome and its failure text straight to the optimizer and skip the rubric.

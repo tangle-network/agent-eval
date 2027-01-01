@@ -171,7 +171,11 @@ export function checkClaims(
   return { reasons, repeats }
 }
 
-const words = (text: string): string => text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? ''
+const words = (text: string): string =>
+  text
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu)
+    ?.join(' ') ?? ''
 
 /**
  * Whether two claims are one thing said twice: the same words about the same event. A wrapper

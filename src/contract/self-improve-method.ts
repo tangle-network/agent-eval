@@ -12,7 +12,6 @@ import {
 import type { OptimizationMethod, OptimizationMethodResult } from '../campaign/optimization-method'
 import {
   assertArtifactDescriptionSetOnce,
-  assertClaimOnNewUnits,
   executeOptimizationMethod,
 } from '../campaign/optimization-method'
 import {
@@ -240,7 +239,6 @@ export async function runSelfImproveMethod<TScenario extends Scenario, TArtifact
 export function assertSelfImproveMethod<TScenario extends Scenario, TArtifact>(
   method: OptimizationMethod<TScenario, TArtifact>,
   describeArtifact: unknown,
-  claim: EvaluationClaim | undefined,
 ): void {
   if (
     typeof method.name !== 'string' ||
@@ -251,7 +249,6 @@ export function assertSelfImproveMethod<TScenario extends Scenario, TArtifact>(
     throw new Error('selfImprove: method must have a trimmed name and optimize(input)')
   }
   assertArtifactDescriptionSetOnce('selfImprove', method, describeArtifact)
-  assertClaimOnNewUnits('selfImprove', method, claim)
 }
 
 /** An auto-PR needs a target repository before any spend. */
