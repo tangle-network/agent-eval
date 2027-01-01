@@ -1,0 +1,184 @@
+{
+  "run": "b97e3daf-ccea-4033-a2fa-9af5cb9652b8",
+  "ruler": "sha256:f82e03c82f2db2b41028681b8bfd036f5821c780da3632c50e55502b4c5dfdec",
+  "void": [],
+  "standing": "Advice only. Nobody has measured these readers against the owner's choices, so no winner is named.",
+  "agreement": {
+    "at": "2026-12-25",
+    "readers": "sha256:21173866df3ad027629320ab4dd0180a576b4518e0fd83b414514b4f0aba0ec6",
+    "kinds": {
+      "app screen": {
+        "agreed": 31,
+        "of": 37
+      },
+      "website section": {
+        "agreed": 5,
+        "of": 8
+      },
+      "website first screen": {
+        "agreed": 11,
+        "of": 25
+      }
+    }
+  },
+  "pages": [
+    {
+      "id": "work-in-progress",
+      "kind": "work page",
+      "known": false,
+      "verdicts": [],
+      "faults": [],
+      "ranking": [
+        {
+          "contestant": "live",
+          "score": 5.3,
+          "by": {
+            "leads": 4.525,
+            "words": 6.074999999999999
+          }
+        },
+        {
+          "contestant": "plant:flat",
+          "score": 4.2,
+          "by": {
+            "leads": 3.6,
+            "words": null
+          }
+        },
+        {
+          "contestant": "plant:talk",
+          "score": 1.1875,
+          "by": {
+            "leads": null,
+            "words": 0.275
+          }
+        },
+        {
+          "contestant": "ref:company-a",
+          "score": 5.45,
+          "by": {
+            "leads": 6,
+            "words": 4.9
+          }
+        }
+      ],
+      "dimensions": [
+        {
+          "name": "leads",
+          "by": "readers",
+          "scores": {
+            "live": 4.525,
+            "ref:company-a": 6,
+            "broken": 3.6
+          },
+          "unproven": []
+        },
+        {
+          "name": "words",
+          "by": "readers",
+          "scores": {
+            "live": 6.074999999999999,
+            "ref:company-a": 4.9,
+            "broken": 0.275
+          },
+          "unproven": []
+        },
+        {
+          "name": "clicks",
+          "by": "program",
+          "scores": {
+            "live": 8.1,
+            "ref:company-a": null,
+            "broken": 0
+          },
+          "facts": {
+            "live": 0.5,
+            "ref:company-a": null,
+            "broken": 5
+          },
+          "unproven": []
+        },
+        {
+          "name": "cut_off",
+          "by": "program",
+          "scores": {
+            "live": 9,
+            "ref:company-a": 9.8,
+            "broken": 0
+          },
+          "facts": {
+            "live": 1,
+            "ref:company-a": 0,
+            "broken": 41
+          },
+          "unproven": []
+        },
+        {
+          "name": "speed",
+          "by": "program",
+          "scores": {
+            "live": 1.5,
+            "ref:company-a": null,
+            "broken": 0
+          },
+          "facts": {
+            "live": 5.3,
+            "ref:company-a": null,
+            "broken": 12.5
+          },
+          "unproven": []
+        }
+      ],
+      "facts": {
+        "live": {
+          "presses": 0.5,
+          "cut_texts": 1,
+          "seconds": 5.3,
+          "empty": 0.65,
+          "words": 246,
+          "lead_ratio": 1.4
+        },
+        "ref:company-a": {
+          "cut_texts": 0,
+          "seconds": null,
+          "empty": 0.86,
+          "words": 121,
+          "lead_ratio": 1
+        },
+        "plant:talk": {
+          "presses": 5,
+          "cut_texts": 0,
+          "seconds": null,
+          "empty": 0.67,
+          "words": 217,
+          "lead_ratio": 1.4
+        },
+        "plant:clipped": {
+          "cut_texts": 41,
+          "seconds": null,
+          "empty": 0.68,
+          "words": 267,
+          "lead_ratio": 1.4
+        },
+        "plant:late": {
+          "cut_texts": 0,
+          "seconds": 12.5,
+          "empty": 0.91,
+          "words": 63,
+          "lead_ratio": 2.67
+        }
+      },
+      "presses": {
+        "live": {
+          "found": 0,
+          "who": 1
+        },
+        "plant:talk": {
+          "found": null,
+          "who": null
+        }
+      }
+    }
+  ],
+  "factsFrom": "Seconds and jumps of today's page from a quiet machine."
+}

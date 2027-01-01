@@ -6,13 +6,14 @@ import { expect, it } from 'vitest'
 import { pageJudgeReport } from '../src/page-judge'
 
 const recorded = fileURLToPath(new URL('./_fixtures/page-judge', import.meta.url))
+const rubric = fileURLToPath(new URL('./_fixtures/page-judge-rubric', import.meta.url))
 const skeptic = 'replies/what-is-tangle/skeptic@claude-opus-5-6.json'
 
 /** The recorded run with one of its files changed. */
-function changed<T>(file: string, change: (value: T) => void) {
+function changed<T>(file: string, change: (value: T) => void, from = recorded) {
   const dir = mkdtempSync(join(tmpdir(), 'page-judge-'))
   try {
-    cpSync(recorded, dir, { recursive: true })
+    cpSync(from, dir, { recursive: true })
     const value = JSON.parse(readFileSync(join(dir, file), 'utf8'))
     change(value)
     writeFileSync(join(dir, file), JSON.stringify(value))
@@ -50,4 +51,31 @@ it('replays a recorded run to its verdict, and refuses what it must', () => {
   })
   expect(flat.void.join()).toContain('plant:cut')
   expect(flat.pages[0]!.verdicts[0]!.verdict).toBe('void')
+})
+
+it('says what is weak in a recorded run, and lets no line count on which a reader missed the fault', () => {
+  const { rows, ...report } = pageJudgeReport(rubric)
+  expect(report).toEqual(JSON.parse(readFileSync(join(rubric, 'report.json'), 'utf8')))
+  const unproven = (r: typeof report, name: string) =>
+    r.pages[0]!.dimensions!.find((d) => d.name === name)!.unproven
+
+  // The owner's reader scores the page without any order in its text as high as the original.
+  type Reply = { contestants: Array<{ scores: Record<string, number> }> }
+  const fooled = changed<Reply>(
+    'replies/work-in-progress/owner@claude-opus-5-6.json',
+    ({ contestants }) => {
+      for (const { scores } of contestants) scores.leads = 7
+    },
+    rubric,
+  )
+  expect(unproven(fooled, 'leads')).toEqual(['owner@claude-opus-5-6'])
+  expect(unproven(fooled, 'words')).toEqual([])
+  const live = fooled.pages[0]!.ranking.find((c) => c.contestant === 'live')!
+  expect(live.score).toBe(live.by.words)
+
+  // What a program measured belongs to the run: nobody changes it afterwards.
+  const measured = (run: { pages: Record<string, { facts: Record<string, object> }> }) => {
+    Object.assign(run.pages['work-in-progress']!.facts.live!, { cut_texts: 0 })
+  }
+  expect(() => changed('run.json', measured, rubric)).toThrow('does not match its ruler')
 })

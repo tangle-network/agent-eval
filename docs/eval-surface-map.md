@@ -66,7 +66,7 @@ Use `askTraceQuestions` for your own list of questions about one agent or a team
 
 ## Is this page better than today's?
 
-`agent-eval page-judge` compares a page or an app screen with today's version and a real company's page through blind readers. [Page judge](./page-judge.md)
+`agent-eval page-judge` compares a page or an app screen with today's version and a real company's page through blind readers, and with a rubric says what is weak in it: the words, the order of the text, the presses to an answer. [Page judge](./page-judge.md)
 
 For retained pictures or texts, [blind pairs](./blind-pairs.md) makes an offline ballot people vote on, and reads each judge against how far those people agree.
 
