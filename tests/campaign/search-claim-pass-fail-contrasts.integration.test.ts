@@ -1,10 +1,10 @@
 /**
  * Seeded simulation of the claim's pairwise and set contrasts.
  *
- * Each replicate is a real ledger written through `SearchRecorder`. The
- * claim's design is fixed once from the selection data with
- * `planSearchClaim`, and `decideSearchClaim` decides every replicate's test
- * cells, so the measured error rates and powers are the procedure's own.
+ * The ledger is written through `SearchRecorder`. The claim's design is fixed
+ * once from the selection data with `planSearchClaim`, and `decideSearchClaim`
+ * decides every replicate's test cells, so the measured error rates and powers
+ * are the procedure's own.
  */
 
 import { describe, expect, it } from 'vitest'
