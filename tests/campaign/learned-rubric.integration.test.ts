@@ -1,5 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { compareRecorded } from '../../examples/learned-rubric/recorded'
@@ -259,8 +259,18 @@ it('rubricComparison decides between rubric methods on families neither one saw'
 })
 
 it('tests a rubric on recorded diagnoses against the labels of their dataset', async () => {
+  // Run directories belong under the home directory. Reading recorded work must not make one.
+  const home = directory()
+  const { HOME } = process.env
+  onTestFinished(() => {
+    if (HOME === undefined) delete process.env.HOME
+    else process.env.HOME = HOME
+  })
+  process.env.HOME = home
+  expect(homedir()).toBe(home)
   const { attempts, contrasts, excluded, comparison, cases, final, changes } =
     await compareRecorded()
+  expect(readdirSync(home)).toEqual([])
   expect(contrasts.length).toBe(new Set(contrasts.map(({ family }) => family)).size)
   expect(attempts.length).toBeGreaterThan(contrasts.length * 2)
   expect(excluded).toEqual([])
