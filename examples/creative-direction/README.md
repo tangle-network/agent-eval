@@ -21,6 +21,8 @@ Set `MAKER_COMMAND` to a command that reads a prompt on stdin and writes the wor
 | `agent-pack` | The brief and references an agent found |
 | `director` | The brief, then one remark on the concept and one on the first build |
 
+Each step is a fresh command. In every arm it gets the whole record: the brief, every earlier piece of work and every remark. So this tests written direction. A maker that keeps one session may behave differently.
+
 The concept, the first build and the final piece are checkpoints. For each arm one ballot asks which idea a reader would build, another which finished piece they would put up. An arm that wins the first and not the second chose well and built badly.
 
 `director` speaks only after the concept, so its ideas differ from the baseline's by chance alone. Read that ballot as a measure of chance. The synthetic maker repeats itself exactly, so there it has nothing to compare.

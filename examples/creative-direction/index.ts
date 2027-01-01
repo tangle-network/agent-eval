@@ -73,13 +73,24 @@ const directions: Record<string, Direct> = {
 
 const produce = (direct: Direct) => async (task: Brief, ctx: DispatchContext) => {
   const { brief, respond } = await direct(task)
-  const heard = async (work: string) => (respond ? `\nDirector: ${await respond(work)}` : '')
-  const concept = await make(`${brief}\nState one concept.`)
+  // Every step is a fresh command that remembers nothing, so it gets all that was made and said.
+  let record = brief
+  const step = async (request: string, label: string) => {
+    const work = await make(`${record}\n${request}`)
+    record += `\n${label}: ${work}`
+    return work
+  }
+  const hear = async (work: string) => {
+    if (respond) record += `\nDirector: ${await respond(work)}`
+  }
+  const concept = await step('State one concept.', 'Concept')
   // Kept to be judged as an idea. It is not offered as the piece.
   await ctx.checkpoint!({ text: concept }, { label: 'concept', submitted: false })
-  const build = await make(`${brief}\nConcept: ${concept}${await heard(concept)}\nMake it.`)
+  await hear(concept)
+  const build = await step('Make it.', 'Draft')
   await ctx.checkpoint!({ text: build }, { label: 'first build' })
-  return { text: await make(`${brief}\nDraft: ${build}${await heard(build)}\nFinish it.`) }
+  await hear(build)
+  return { text: await step('Finish it.', 'Final piece') }
 }
 
 const root = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'creative-direction-'))
@@ -93,7 +104,7 @@ await runArms({
   arms: Object.fromEntries(
     Object.entries(directions).map(([name, direct]) => [
       name,
-      { ref: `${name}@1 ${maker}`, run: produce(direct) },
+      { ref: `${name}@2 ${maker}`, run: produce(direct) },
     ]),
   ),
 })
