@@ -38,7 +38,9 @@ export function toolSpansToTraceAnalysisStore(
     applyToolSpanOtlpAttributes(attributes, span)
     attributes[OPENINFERENCE_SPAN_KIND] = 'TOOL'
 
-    const endedAt = span.endedAt ?? span.startedAt + (span.latencyMs ?? 0)
+    // Zero stands for an end that nobody recorded.
+    const endedAt =
+      span.endedAt ?? (span.latencyMs === undefined ? 0 : span.startedAt + span.latencyMs)
     const line = createOtlpFlatLine({
       traceId: span.runId,
       spanId: span.spanId,

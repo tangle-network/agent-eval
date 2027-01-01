@@ -1,15 +1,7 @@
 # Unreleased: evaluation definition identity
 
-Static `jevJudge` and `jevAnalyst` versions now bind authored question order and
-Choice alternative order in addition to their canonical content. The request is
-not sorted or rewritten. Optional undefined SDK fields remain absent from the
-JSON document, so JSON round-trips retain the same identity.
-
-This intentionally changes static evaluator version hashes. A cached verdict from
-the previous identity scheme must not be treated as evidence for a reordered
-
-Static `jevJudge` and `jevAnalyst` versions now bind authored question order and
-Choice alternative order in addition to their canonical content. The request is
+Static `systemOneJudge` and `systemOneAnalyst` versions now bind authored question order
+and Choice alternative order in addition to their canonical content. The request is
 not sorted or rewritten. Optional undefined SDK fields remain absent from the
 JSON document, so JSON round-trips retain the same identity.
 

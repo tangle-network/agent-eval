@@ -527,7 +527,16 @@ it('hides an object or a list of tokens from `share` up, and no record of how ma
   expect
     .soft(assessShareSafety(held).findings)
     .toMatchObject([{ category: 'credential', count: 2 }])
-  for (const name of ['accessToken', 'session_token', 'AUTH_TOKEN', 'oauthToken', 'GITHUB_TOKEN']) {
+  for (const name of [
+    'accessToken',
+    'session_token',
+    'AUTH_TOKEN',
+    'oauthToken',
+    'GITHUB_TOKEN',
+    'passwordResetToken',
+    'invite_token',
+    'bot-token',
+  ]) {
     for (const key of [name, name + (name.endsWith('N') ? 'S' : 's')]) {
       for (const value of ['abc,def', ['abc'], { 'some-name': 1 }]) {
         expect.soft(redact({ [key]: value }).value, key).toEqual({ [key]: marker })
@@ -541,6 +550,9 @@ it('hides an object or a list of tokens from `share` up, and no record of how ma
     max_tokens: 4_096,
     inputTokens: 5,
     session_tokens: 5_000,
+    reset_tokens: 5_000,
+    'x-ratelimit-reset-tokens': '6ms',
+    preset_tokens: 'none left',
     paid_tokens: 'none left',
     total_tokens: null,
     top_tokens: [11, 12],
@@ -561,6 +573,59 @@ it('hides an object or a list of tokens from `share` up, and no record of how ma
     expect.soft(redactForPage<unknown>(value).value).toEqual(value)
   }
 })
+
+it('finds a quoted field of a credential in a text by any name, and a list under it', () => {
+  const gone = 'Madeup0Madeup1'
+  for (const field of ['access_token', '/run/secrets/access_token', 'reset_tokens', 'api_key']) {
+    for (const value of [`"${gone}"`, `["${gone}"]`, `[\n  "a b c d",\n  "${gone}"\n]`]) {
+      const text = `got {"${field}": ${value}} back`
+      expect.soft(redactText(text), text).toMatch(/^\[REDACTED:[\w-]+\]$/)
+      expect.soft(redactForPage(text).value, text).not.toContain(gone)
+    }
+  }
+  // What `redact` hides in an object, a page hides in a text: here by the last part of a path.
+  const held = { '/run/secrets/access_token': { [gone]: 1 }, 'home/ann/phone': 'at the office' }
+  const page = redactForPage(`got ${JSON.stringify(held)} back`).value
+  expect.soft(page).toContain('credential-key')
+  expect.soft(page).not.toMatch(/Madeup|office/)
+
+  // In place, all of the list goes and the text can still be read.
+  const list = CREDENTIAL_DETECTORS.find(({ id }) => id === 'json-secret-list')!
+  const text = JSON.stringify({ access_tokens: [gone, 'Madeup2, "Madeup3"', 'x'], next: ['kept'] })
+  const [{ start, end }, ...more] = [...matchValueDetector(text, list)] as [
+    { start: number; end: number },
+  ]
+  expect.soft(more).toEqual([])
+  expect
+    .soft(JSON.parse(`${text.slice(0, start)}[gone]${text.slice(end)}`))
+    .toEqual({ access_tokens: ['[gone]'], next: ['kept'] })
+
+  for (const honest of [
+    '{"token": ["the", " cat"], "access_token": [], "secret": [1, 2]}',
+    '{"access_token": ["[REDACTED:credential-key]"], "password": ["$DB_PASSWORD"]}',
+    '{"password": ["must not be left empty"]}',
+    '{"exports": {"./credentials": "./dist/credentials.js", "./token": ["./dist/token.js"]}}',
+    '{"src/main.ts": ["formatted"], "x-ratelimit-reset-tokens": "6ms"}',
+  ]) {
+    expect.soft(redactText(honest)).toBe(honest)
+  }
+})
+
+it('reads a long text full of quoted names and lists in a time that grows with its length', () => {
+  const fields = CREDENTIAL_DETECTORS.filter(({ id }) => id.startsWith('json-secret'))
+  const path = `"${'a/'.repeat(99)}[`
+  const units = ['"/a/b/[', '"a", [', path, '"secret": [1, ', '"secret": [ "a b c d", "$A", {']
+  const time = (length: number) => {
+    const texts = units.map((unit) => unit.repeat(length / unit.length))
+    return cpuMs(() => {
+      for (const text of texts) {
+        for (const detector of fields) expect([...matchValueDetector(text, detector)]).toEqual([])
+      }
+    })
+  }
+  time(16_000)
+  expect(time(160_000) / time(20_000)).toBeLessThan(25)
+}, 240_000)
 
 it('takes no ordinary word on a page for a name or a path of the machine', () => {
   onMachine('claude', 'max')

@@ -224,7 +224,7 @@ function projectCell(args: {
 
     const runSpanId = toW3CSpanId(`run-${run.runId}`)
     const runStart = msToIso(run.startedAt)
-    const runEnd = msToIso(run.endedAt ?? run.startedAt)
+    const runEnd = msToIso(run.endedAt ?? 0)
     const runStatus =
       run.outcome?.failureClass && run.outcome.failureClass !== 'success'
         ? 'STATUS_CODE_ERROR'
@@ -267,7 +267,7 @@ function projectCell(args: {
             name: span.name,
             kind: spanKindToOtlpKind(span.kind),
             startTime: msToIso(span.startedAt),
-            endTime: msToIso(span.endedAt ?? span.startedAt),
+            endTime: msToIso(span.endedAt ?? 0),
             statusCode,
             statusMessage: span.error ?? '',
             resource: sharedResource,
@@ -410,6 +410,7 @@ function spanKindToOtlpKind(kind: Span['kind']): string {
 
 const toLine = createOtlpFlatLine
 
+/** The epoch stands for a time that is not known, such as the end of a span that is still open. */
 function msToIso(ms: number): string {
   if (ms <= 0) return new Date(0).toISOString()
   return epochMillisToIso(ms) ?? new Date(0).toISOString()

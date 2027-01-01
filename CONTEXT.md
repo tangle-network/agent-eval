@@ -12,10 +12,9 @@
 
 **As formed:** only assigned seeds whose execution owner explicitly observed a formed team. The package consumes that verdict; the execution owner defines formation.
 
+**Fact:** an exact value that code states about a run or a member, or the reason it is missing. A model may quote a fact and never supplies one.
 
-**Supporting event:** a finite classification selecting a supplied source event relevant to a behavioral question, or explicit unresolved. It is not a model-authored rationale or a causal claim.
-
-**Source event map:** the ordered, window-scoped association of event IDs with sanitized-content digests and retained source references, stored with the decision definition and returned on replay. _Avoid:_ state-only mapping.
+**Evidence source:** whose words a quoted trace entry holds: a fact, what the agent said, what it told a tool to do, what a tool returned, or what was sent to it. It says nothing about whether the words are true.
 
 **Record-only question:** an ancillary choice with no routing authority, calibration certificate or independent truth-label duty in decision reliability.
 

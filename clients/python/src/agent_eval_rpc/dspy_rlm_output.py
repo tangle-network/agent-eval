@@ -38,14 +38,17 @@ def _parse_findings_json(value: Any) -> tuple[list[dict[str, Any]], list[Rejecte
 _FINDINGS_MARKER_FAMILY = re.compile(r"\[{0,2} *## *findings_json *## *\]{0,2}")
 
 
-def _salvage_findings_json(text: str) -> tuple[list[dict[str, Any]], str] | None:
+def _salvage_findings_json(
+    text: str,
+) -> tuple[list[dict[str, Any]], str, list[RejectedFindingRow]] | None:
     """Deterministically recover a findings array the strict parse missed.
 
     Tries, in order: JSON after the LAST findings_json marker (well-formed or
     bracket-damaged), then the LAST well-formed JSON array whose elements all
     look like findings (carry claim + evidence). Every recovered row still
-    passes the strict per-row validation; nothing is invented. Returns None
-    when no citable array exists — an empty result stays empty.
+    passes the strict per-row validation; nothing is invented. The rows of that
+    array that fail it are returned as well, so a reader knows what is missing.
+    Returns None when no citable array exists — an empty result stays empty.
     """
 
     stripped = text.strip()
@@ -53,12 +56,12 @@ def _salvage_findings_json(text: str) -> tuple[list[dict[str, Any]], str] | None
         return None
     markers = list(_FINDINGS_MARKER_FAMILY.finditer(stripped))
     if markers:
-        rows, _ = decode_raw_finding_array_or_empty(stripped[markers[-1].end() :])
+        rows, rejected = decode_raw_finding_array_or_empty(stripped[markers[-1].end() :])
         if rows:
-            return rows, "malformed-marker"
-    rows = _accepted_rows(_last_findings_array(stripped))
+            return rows, "malformed-marker", rejected
+    rows, rejected = decode_raw_finding_array_or_empty(_last_findings_array(stripped))
     if rows:
-        return rows, "trailing-json-array"
+        return rows, "trailing-json-array", rejected
     return None
 
 
@@ -132,11 +135,6 @@ def decode_raw_finding_array_or_empty(
         return [], []
 
 
-def _accepted_rows(value: Any) -> list[dict[str, Any]]:
-    accepted, _ = decode_raw_finding_array_or_empty(value)
-    return accepted
-
-
 def _repair_findings_turn(
     lm: Any,
     answer_text: str,
@@ -158,7 +156,11 @@ def _repair_findings_turn(
     completion = completions[0] if isinstance(completions, list) and completions else completions
     if not isinstance(completion, str):
         return [], [], f"repair completion has unexpected type {type(completion).__name__}"
-    accepted, rejected = decode_raw_finding_array_or_empty(completion)
+    try:
+        accepted, rejected = decode_raw_finding_array(completion)
+    except TypeError as error:
+        # An unreadable repair is a failed one: only an empty array says there is nothing to report.
+        return [], [], " ".join(str(error).split())[:200]
     return accepted, rejected, None
 
 

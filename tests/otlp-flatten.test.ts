@@ -59,4 +59,84 @@ describe('flattenOtlpExportToNdjson', () => {
     expect(l.attributes['llm.model_name']).toBeUndefined()
     expect(l.attributes['llm.model']).toBe('claude-sonnet')
   })
+
+  it('keeps a list, a structure and bytes, in attributes, events and the resource', () => {
+    const said = [{ role: 'assistant', content: 'Can anybody help me?' }]
+    const messages = {
+      arrayValue: {
+        values: [
+          {
+            kvlistValue: {
+              values: [
+                { key: 'role', value: { stringValue: 'assistant' } },
+                { key: 'content', value: { stringValue: 'Can anybody help me?' } },
+              ],
+            },
+          },
+        ],
+      },
+    }
+    const addresses = { arrayValue: { values: [{ stringValue: '::1' }] } }
+    const [resourceSpans] = otlp.resourceSpans
+    const [scopeSpans] = resourceSpans!.scopeSpans
+    const [span] = scopeSpans!.spans
+    const [line] = flattenOtlpExportToNdjson({
+      resourceSpans: [
+        {
+          resource: { attributes: [{ key: 'host.ip', value: addresses }] },
+          scopeSpans: [
+            {
+              ...scopeSpans!,
+              spans: [
+                {
+                  ...span!,
+                  attributes: [
+                    { key: 'gen_ai.output.messages', value: messages },
+                    { key: 'raw', value: { bytesValue: 'aGk=' } },
+                    { key: 'empty', value: { stringValue: '' } },
+                  ],
+                  events: [
+                    {
+                      name: 'gen_ai.choice',
+                      timeUnixNano: '1700000001000000000',
+                      attributes: [{ key: 'message', value: messages }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    expect(line!.attributes).toEqual({
+      'gen_ai.output.messages': JSON.stringify(said),
+      raw: 'aGk=',
+      empty: '',
+    })
+    expect(line!.events![0]!.attributes).toEqual({ message: JSON.stringify(said) })
+    expect(line!.resource.attributes).toEqual({ 'host.ip': '["::1"]' })
+  })
+
+  it('carries how much the recorder left out, on the span that lacks it', () => {
+    const [resourceSpans] = otlp.resourceSpans
+    const [scopeSpans] = resourceSpans!.scopeSpans
+    const [span] = scopeSpans!.spans
+    const event = { name: 'e', timeUnixNano: '1700000001000000000', droppedAttributesCount: 1 }
+    const partial = { ...span!, spanId: 's2', droppedEventsCount: 7, droppedAttributesCount: 2 }
+    const [whole, cut] = flattenOtlpExportToNdjson({
+      resourceSpans: [
+        {
+          ...resourceSpans!,
+          scopeSpans: [{ ...scopeSpans!, spans: [span!, { ...partial, events: [event] }] }],
+        },
+      ],
+    })
+    expect(whole).not.toHaveProperty('dropped_events_count')
+    expect(cut).toMatchObject({
+      span_id: 's2',
+      dropped_attributes_count: 3,
+      dropped_events_count: 7,
+    })
+  })
 })

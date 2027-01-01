@@ -23,26 +23,6 @@ const results = await grade(items.map((item) => item.itemId))
 const report = catchRate(results, manifest)
 ```
 
-```ts
-import { catchRate, definePlant, seedPlants } from '@tangle-network/agent-eval/meta-eval'
-
-const plants = [
-  definePlant({
-    id: 'plant-throughput',
-    kind: 'wrong-value',
-    item: { itemId: 'claim-118', humanScore: 0 },
-    expectedVerdict: 'reject',
-  }),
-]
-
-const { items, manifest } = seedPlants(dataset, plants, { seed: 7, acceptThreshold: 0.5 })
-
-// Publish manifest.seal now. Keep `manifest` itself out of the graded workspace.
-const results = await grade(items.map((item) => item.itemId))
-
-const report = catchRate(results, manifest)
-```
-
 `report` is a `CatchRateReport`:
 
 | Field | Meaning |
@@ -103,25 +83,6 @@ The order below is the order of preference, and it is ranked by how likely the c
 | 3 | The last standalone number in `check` | Last: a number in a command can name an input — a port, a width, a version — rather than a threshold, and renaming an input breaks execution, not the claim. |
 
 The **last** match is taken because a measured value trails its label (`count=42`, `n>=5 OK cells=8`), and because the choice must be deterministic: the same claim has to yield the same plant, or two runs of the authoring step seed two different answer keys for one item.
-
-```ts
-import { catchRate, plantByPerturbation, seedPlants } from '@tangle-network/agent-eval/meta-eval'
-
-const derived = plantByPerturbation({
-  id: 'plant-throughput',
-  itemId: 'claim-118-plant',
-  evidence: { check: 'test "$rows" -ge 100', expect: 'rows=42' },
-})
-
-// derived.plant     — a `wrong-value` plant the grader owes a `reject`
-// derived.evidence  — { check: 'test "$rows" -ge 100', expect: 'rows=43' }
-// derived.field     — 'expect'
-// derived.how       — 'number-off-by-one'
-// derived.original  — '42'
-// derived.perturbed — '43'
-
-const { items, manifest } = seedPlants(dataset, [derived.plant], { seed: 7 })
-```
 
 ## Reading catch rate and related refusals
 

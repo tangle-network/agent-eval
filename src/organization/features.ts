@@ -260,14 +260,17 @@ function overTime(
     'fan-out.waves': waves,
     'fan-out.late-start-share': starts.filter((at) => at > firstEnd).length / others.length,
   }
-  if (isUnavailable(record.window)) {
+  // Shares of a window that may have begun earlier would look exact and be wrong.
+  const window =
+    record.startUnknown === undefined ? record.window : unavailable(record.startUnknown)
+  if (isUnavailable(window)) {
     values['fan-out.peak-live'] = integrateLive(steps, null, null).peak
-    values['fan-out.mean-live'] = record.window
-    values['fan-out.peak-at-share'] = record.window
+    values['fan-out.mean-live'] = window
+    values['fan-out.peak-at-share'] = window
   } else {
     // The window never ends inside a member's life.
-    const from = Math.min(record.window.from, ...starts)
-    const to = Math.max(record.window.to, ...ends)
+    const from = Math.min(window.from, ...starts)
+    const to = Math.max(window.to, ...ends)
     const { peak, peakAt, liveMs } = integrateLive(steps, from, to)
     const noSpan = unavailable('every instant in the record is the same')
     values['fan-out.peak-live'] = peak

@@ -5,6 +5,7 @@
 
 import { z } from 'zod'
 import type { EvalToolDef } from '../eval-tools'
+import { TraceAnalysisLimitError } from './errors'
 import {
   type BoundedTraceAnalysisStoreOptions,
   createBoundedTraceAnalysisStore,
@@ -133,7 +134,13 @@ export function buildTraceAnalysisToolDescriptors(
       parameters: toTraceJsonSchema(spanRead),
       handler: async (args, context) => {
         const { quote, ...input } = parseTraceInput('viewSpans', spanRead, args)
-        const view = await store.viewSpans(input, context)
+        const { perAttributeSpanBudget: shortened } = DEFAULT_TRACE_ANALYST_BUDGETS
+        const view = await store.viewSpans(input, context).catch((error: unknown) => {
+          // An entry too large for the longer fields a caller allows is still shown with the usual ones.
+          const longer = (options.budgets?.perAttributeSpanBudget ?? 0) > shortened
+          if (!longer || !(error instanceof TraceAnalysisLimitError)) throw error
+          return store.viewSpans({ ...input, per_attribute_byte_cap: shortened }, context)
+        })
         if (!quote) return view
         const { offset = 0, length = 160 } = quote
         const citations = []

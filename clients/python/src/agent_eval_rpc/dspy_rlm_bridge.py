@@ -49,7 +49,6 @@ from agent_eval_rpc.dspy_rlm_output import (  # noqa: F401
     _FINDINGS_REPAIR_PROMPT,
     _FINDINGS_REPAIR_SHAPE,
     _SAFE_FIELD_DEFAULTS,
-    _accepted_rows,
     _control_adapter,
     _extract_json_array,
     _first_bracketed_array,
@@ -355,8 +354,8 @@ def _analyze(input_value: dict[str, Any]) -> dict[str, Any]:
             for source_text in salvage_sources:
                 salvaged = _salvage_findings_json(source_text)
                 if salvaged:
-                    findings, findings_salvage = salvaged
-                    rejected_rows = []
+                    findings, findings_salvage, salvage_rejections = salvaged
+                    rejected_rows = [*rejected_rows, *salvage_rejections]
                     break
         if (
             not findings
@@ -384,15 +383,24 @@ def _analyze(input_value: dict[str, Any]) -> dict[str, Any]:
                 answer_text,
                 repair_defects,
             )
-            if findings:
+            # A repair answers for the refused rows only when it returned as many.
+            repaired_count = len(findings) + len(repaired_rejections)
+            if findings and repaired_count >= len(rejected_rows):
                 rejected_rows = repaired_rejections
             elif repair_error is None and not rejected_rows and repaired_rejections:
                 rejected_rows = repaired_rejections
-        if rejected_rows:
-            runtime = {
-                **runtime,
-                "rejectedFindings": [row.to_dict() for row in rejected_rows],
-            }
+        if (
+            findings_parse_error is not None
+            and not findings
+            and not (format_repair_used and repair_error is None)
+        ):
+            # What was submitted could not be read at all, and nothing read it later.
+            rejected_rows = [
+                *rejected_rows,
+                RejectedFindingRow(
+                    index=0, path="", code="unreadable", message=findings_parse_error
+                ),
+            ]
     model_calls = _lm_history_length(lm) - history_before
     if model_calls < 0:
         raise RuntimeError("DSPy LM history shrank during trace analysis")
@@ -409,7 +417,7 @@ def _analyze(input_value: dict[str, Any]) -> dict[str, Any]:
         and isinstance(report_schema, dict)
         and report_schema.get("name") == "trace_analysis_report"
     ):
-        reported_findings, reported_answer, report_calls = _structured_report(
+        reported_findings, reported_answer, report_calls, report_rejections = _structured_report(
             dspy,
             input_value["modelProxy"],
             report_schema,
@@ -418,6 +426,7 @@ def _analyze(input_value: dict[str, Any]) -> dict[str, Any]:
             _trajectory_text(trajectory),
         )
         model_calls += report_calls
+        rejected_rows = [*rejected_rows, *report_rejections]
         if reported_findings:
             findings = reported_findings
             if reported_answer:
@@ -430,6 +439,11 @@ def _analyze(input_value: dict[str, Any]) -> dict[str, Any]:
         "modelCalls": model_calls,
         "runtime": {
             **runtime,
+            **(
+                {"rejectedFindings": [row.to_dict() for row in rejected_rows]}
+                if rejected_rows
+                else {}
+            ),
             "findings_salvage": findings_salvage,
             "format_repair_used": format_repair_used,
             **(
@@ -480,7 +494,7 @@ def _structured_report(
     question: str,
     draft_answer: str,
     observed: str,
-) -> tuple[list[dict[str, Any]], str | None, int]:
+) -> tuple[list[dict[str, Any]], str | None, int, list[RejectedFindingRow]]:
     """One native schema call for the findings the chat engine already decodes.
 
     A prose completion is not a finding. The caller keeps requireStructuredFindings.
@@ -517,25 +531,25 @@ def _structured_report(
     try:
         completions = lm(prompt)
     except Exception:
-        return [], None, _lm_history_length(lm)
+        return [], None, _lm_history_length(lm), []
     calls = _lm_history_length(lm)
     completion = completions[0] if isinstance(completions, list) and completions else completions
     if not isinstance(completion, str):
-        return [], None, calls
+        return [], None, calls, []
     try:
         payload = json.loads(completion)
     except (ValueError, TypeError):
-        return [], None, calls
+        return [], None, calls, []
     if not isinstance(payload, dict):
-        return [], None, calls
+        return [], None, calls, []
     try:
-        rows, _rejected = _parse_findings_json(payload.get("findings"))
+        rows, rejected = _parse_findings_json(payload.get("findings"))
     except (TypeError, ValueError):
-        return [], None, calls
+        return [], None, calls, []
     reported_answer = payload.get("answer")
     if not isinstance(reported_answer, str) or not reported_answer.strip():
         reported_answer = None
-    return rows, reported_answer, calls
+    return rows, reported_answer, calls, rejected
 
 
 def _uses_codetrace_contract(instructions: str) -> bool:

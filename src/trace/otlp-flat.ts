@@ -19,6 +19,9 @@ export interface OtlpFlatLine {
   resource: { attributes: Record<string, unknown> }
   attributes: Record<string, unknown>
   events?: Array<{ name: string; timeUnixNano?: string; attributes?: Record<string, unknown> }>
+  /** Attributes the recorder left out, those of the events and the resource included. */
+  dropped_attributes_count?: number
+  dropped_events_count?: number
 }
 
 interface CreateOtlpFlatLineInput {

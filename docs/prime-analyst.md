@@ -1,7 +1,5 @@
 # Prime Analyst Runner
 
-# Prime Analyst Runner
-
 The `prime` analyst runs an RLM coding agent as a trace analyst through an OpenAI-compatible cli-bridge.
 It is the third scored arm of `agent-eval analyst-benchmark`, beside the recursive `dspy-rlm` engine and the one-shot `direct` baseline, and it exists so the prime-vs-dspy comparison is reproducible from this repository alone.
 It speaks the CodeTraceBench failure-block contract only; `--analyst prime` with `--dataset agentrx` is rejected.
@@ -11,6 +9,13 @@ The arm is declared as `primeCodeTraceAnalystDefinition()` and the creator is a 
 Wiring: `--analyst prime` in `src/analyst/benchmark-command.ts`.
 
 ## What the runner does
+
+Every runner of the benchmark gets the same label-free trajectory and final-verification spans.
+For each case the prime runner:
+
+1. Puts the full `viewTrace` projection into the prompt as JSON, because prime has no trace tools. A trace too large for that is read in chunks with a cap per attribute, and the case fails if it still does not fit.
+2. Sends one message to `<bridge>/v1/chat/completions` with the task definition, the reply format, the trajectory and the final-verification spans.
+3. Reads the reply's JSON object (`answer` and `blocks`), checks each block, and turns the accepted ones into one scored finding per step with `expandCodeTraceFailureBlocks`. A malformed reply gets one repair call, unless repair is turned off.
 
 ## Reproduce: prime vs dspy-rlm on the same rows
 
