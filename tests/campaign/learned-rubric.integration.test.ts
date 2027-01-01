@@ -63,6 +63,8 @@ import {
 
 const observedAt = '2026-12-01T00:00:00.000Z'
 const NO_OPINION = 'No opinion.'
+/** These tests wait for thousands of small writes to reach the disk, which took 188 s on a busy one. */
+const DISK_TIMEOUT_MS = 480_000
 
 function directory(): string {
   const dir = mkdtempSync(join(tmpdir(), 'learned-rubric-'))
@@ -470,7 +472,7 @@ describe('learnedRubricMethod', () => {
     const paid = calls.made
     expect((await learnedBy('model/2')).scores[0]!.winnerSurface).toBe(CAREFUL)
     expect(calls.made).toBeGreaterThan(paid)
-  })
+  }, DISK_TIMEOUT_MS)
 
   it('refuses an agent the rubric prefers and the outcome cannot tell from the one in force', async () => {
     const indifferent: JudgeConfig<Answer, Question> = {
@@ -1314,4 +1316,4 @@ it('tests a rubric on recorded diagnoses against the labels of their dataset', a
     },
     changes: { both: 14, fixed: 2, lost: 5, stopped: 11, wasRight: 6, started: 0, nowRight: 0 },
   })
-})
+}, DISK_TIMEOUT_MS)
