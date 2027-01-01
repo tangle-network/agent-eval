@@ -411,7 +411,8 @@ const listOf = (text: string): string =>
   String.raw`\[${SPACE}${QUOTE}${text}${QUOTE}(?:${SPACE},${SPACE}${QUOTE}${text}${QUOTE}){0,20}${SPACE}\]`
 const quotedOrListOf = (text: string): string => `(?:${QUOTE}${text}${QUOTE}|${listOf(text)})`
 
-const METHOD_OR_MODE = '(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|omit|include|same-origin)'
+const METHOD = '(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)'
+const MODE = '(?:omit|include|same-origin)'
 const RESULT =
   '(?:pass|passed|fail|failed|skipped|pending|added|modified|deleted|removed|renamed|unchanged|formatted)'
 const VERSION = String.raw`(?:[~^]?\d{1,3}\.\d{1,3}\.\d{1,3}|workspace:[*~^])`
@@ -430,19 +431,20 @@ const HOLDS_SECRETS =
 
 /**
  * A quoted field that only looks like a credential:
- * - a list of nothing but methods or modes, such as `"credentials": ["omit", "include"]`;
+ * - the field of a request that lists its modes: `"credentials": ["omit", "include"]`;
  * - a route with its methods or its page, such as `"/forgot-password": "pages/forgot"`. A path
  *   that starts with `/app/` is as likely a file of a container, so it has no page;
  * - a source file with a result, a version or another file, such as `"tests/api-key": "passed"`.
- * Any other text there counts as a credential.
+ * Any other text there counts as a credential, and so does everything in a folder that holds
+ * secrets.
  */
 const NO_CREDENTIAL = [
-  `(?!["'][A-Za-z0-9_./-]{1,230}${QUOTE}${COLON}${listOf(METHOD_OR_MODE)})`,
-  `(?!["'](?=/|${SOURCE}/)(?!(?:[A-Za-z0-9_.-]{0,200}/){0,20}${HOLDS_SECRETS}/)(?:`,
-  `/[A-Za-z0-9_./-]{1,230}${QUOTE}${COLON}${quotedOrListOf(METHOD_OR_MODE)}|`,
+  `(?!["'](?!(?:[A-Za-z0-9_.-]{0,200}/){0,115}${HOLDS_SECRETS}/)(?:`,
+  `(?:(?:fetch|request)[_.-]?)?credentials${QUOTE}${COLON}${listOf(MODE)}|`,
+  `/[A-Za-z0-9_./-]{1,230}${QUOTE}${COLON}${quotedOrListOf(METHOD)}|`,
   `/(?!app/)[A-Za-z0-9_./-]{1,230}${QUOTE}${COLON}${quotedOrListOf(PAGE)}|`,
-  `[A-Za-z][A-Za-z0-9_./-]{1,230}${QUOTE}${COLON}`,
-  `${quotedOrListOf(`(?:${[METHOD_OR_MODE, RESULT, VERSION, PAGE, SOURCE_FILE].join('|')})`)}))`,
+  `${SOURCE}/[A-Za-z0-9_./-]{1,230}${QUOTE}${COLON}`,
+  `${quotedOrListOf(`(?:${[METHOD, RESULT, VERSION, PAGE, SOURCE_FILE].join('|')})`)}))`,
 ].join('')
 
 const END_OF_CREDENTIAL_FIELD = [
