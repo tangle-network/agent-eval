@@ -3,12 +3,12 @@
  * cost to the first correct answer, censored at a horizon both nodes share;
  * the interval an estimate reports; and the judge error the plants measure.
  *
- * Each replicate is a real ledger written through `SearchRecorder`, planned
- * by `planSearchClaim` and decided by `decideSearchClaim`.
+ * Each design is planned by `planSearchClaim` from a real ledger written
+ * through `SearchRecorder`, and `decideSearchClaim` decides every replicate.
  */
 
 import { describe, expect, it } from 'vitest'
-import { planSearchClaim, type SearchClaim } from '../../src/campaign'
+import type { SearchClaim } from '../../src/campaign'
 import { gradeWithPlants, type JudgePlantRecord } from '../../src/meta-eval'
 import {
   type CensoredObservation,
@@ -19,11 +19,9 @@ import {
 import {
   ALPHA,
   normal,
-  openWorld,
   POWER_TOLERANCE,
   plantsFor,
   rate,
-  runClaim,
   type SimulatedCell,
   seedOf,
   simulate,
@@ -300,47 +298,42 @@ describe('seeded simulation: judge error from plants', () => {
     }),
   }
 
-  async function replicate(falseAccept: number, seed: number) {
-    const simulated = await openWorld(world)
-    const plan = planSearchClaim(await simulated.recorder.state(), {
-      stopReason: 'converged',
-      reps: 1,
-      affordable: () => true,
-    })
-    const random = mulberry32(seed)
-    const accepts = new Map<string, boolean>()
-    const records: JudgePlantRecord[] = []
-    for (let unit = 0; unit < UNITS; unit++) {
-      const graded = await gradeWithPlants({
-        realItemId: `real-x${unit}`,
-        plants: plantsFor(`x${unit}`),
-        seed: seedOf(`${seed}:x${unit}`),
-        grade: (itemId) => {
-          if (itemId.startsWith('plant-equivalent')) return 1
-          if (!itemId.startsWith('plant-wrong')) return 1
-          if (!accepts.has(itemId)) accepts.set(itemId, random() < falseAccept)
-          return accepts.get(itemId) ? 1 : 0
-        },
-      })
-      records.push(graded.record)
-    }
-    const { claim } = await runClaim(simulated, plan, (arm, unit) => ({
-      score: arm === 0 ? 0.3 + 0.01 * (unit % 3) : 0.9 + 0.01 * (unit % 4),
-      judgePlants: records[unit],
-    }))
-    const root = claim.judgeError?.find((entry) => entry.nodeId === simulated.root)
-    if (!root) throw new Error('the claim reports no judge error for the root')
-    return { claim, root }
-  }
-
   it('measures a planted 20 percent false-accept rate as such and blocks every ship', async () => {
     const replicates = 150
+    const { readings } = await simulate({
+      world,
+      replicates,
+      seed: 11_000,
+      test: async (random, seed) => {
+        const accepts = new Map<string, boolean>()
+        const records: JudgePlantRecord[] = []
+        for (let unit = 0; unit < UNITS; unit++) {
+          const graded = await gradeWithPlants({
+            realItemId: `real-x${unit}`,
+            plants: plantsFor(`x${unit}`),
+            seed: seedOf(`${seed}:x${unit}`),
+            grade: (itemId) => {
+              if (!itemId.startsWith('plant-wrong')) return 1
+              if (!accepts.has(itemId)) accepts.set(itemId, random() < 0.2)
+              return accepts.get(itemId) ? 1 : 0
+            },
+          })
+          records.push(graded.record)
+        }
+        return (arm, unit) => ({
+          score: arm === 0 ? 0.3 + 0.01 * (unit % 3) : 0.9 + 0.01 * (unit % 4),
+          judgePlants: records[unit],
+        })
+      },
+      read: (claim, simulated) => {
+        const root = claim.judgeError?.find((entry) => entry.nodeId === simulated.root)
+        if (!root) throw new Error('the claim reports no judge error for the root')
+        return { claim, root }
+      },
+    })
     const rates: number[] = []
     const covered: boolean[] = []
-    let level = 0
-    for (let index = 0; index < replicates; index++) {
-      const { claim, root } = await replicate(0.2, 11_000 + index)
-      level = root.intervalConfidence
+    for (const { claim, root } of readings) {
       const accepted = root.falseAcceptance
       expect(accepted).toMatchObject({ plants: 5 * UNITS, undecided: 0, limit: 0.05 })
       expect(accepted.verdict).not.toBe('pass')
@@ -349,10 +342,9 @@ describe('seeded simulation: judge error from plants', () => {
       rates.push(accepted.rate as number)
       const [low, high] = accepted.interval as [number, number]
       covered.push(low <= 0.2 && 0.2 <= high)
-      if (index === 0) {
-        expect(claim.reason).toMatch(/cannot ship: the judge of .* known-wrong plants/)
-      }
     }
+    expect(readings[0]?.claim.reason).toMatch(/cannot ship: the judge of .* known-wrong plants/)
+    const level = readings[0]?.root.intervalConfidence as number
     const measured = rates.reduce((sum, value) => sum + value, 0) / replicates
     const coverage = rate(covered)
     console.log(

@@ -2,10 +2,12 @@
  * What the claim-form tests share: whole searches through `runSearch`, and
  * seeded simulation worlds written cell by cell through `SearchRecorder`, with
  * the claim's design fixed by `planSearchClaim` and every replicate decided
- * by `decideSearchClaim`. Everything here goes through the public entries.
+ * by `decideSearchClaim`.
  */
 
+import { deepStrictEqual } from 'node:assert/strict'
 import {
+  type CampaignStorage,
   decideSearchClaim,
   incumbent,
   inMemoryCampaignStorage,
@@ -24,6 +26,8 @@ import {
   surfaceNode,
   uniform,
 } from '../../src/campaign'
+import type { SearchLedgerEntry } from '../../src/campaign/search-ledger-types'
+import { SearchState } from '../../src/campaign/search-state'
 import { definePlant, type JudgePlantRecord, type Plant } from '../../src/meta-eval'
 import { mulberry32 } from '../../src/statistics'
 
@@ -35,6 +39,7 @@ const IDENTITY = {
   benchmark: { uri: 'test://tasks', revision: REVISION },
 }
 export const ALPHA = 0.05
+const LEDGER_PATH = '/search/ledger.jsonl'
 
 export const tasks = (prefix: string, count: number) =>
   Array.from({ length: count }, (_, index) => ({
@@ -82,13 +87,14 @@ export async function openRecorder(input: {
   allocation?: string
   maxNodes?: number
   judge?: typeof SOURCE | { unknown: string }
+  storage?: CampaignStorage
 }): Promise<SearchRecorder> {
-  const storage = inMemoryCampaignStorage()
+  const storage = input.storage ?? inMemoryCampaignStorage()
   let clock = Date.parse('2026-10-06T00:00:00Z')
   return SearchRecorder.open(
     {
       ledger: openSearchLedger({
-        path: '/search/ledger.jsonl',
+        path: LEDGER_PATH,
         searchId: input.searchId,
         store: storage,
       }),
@@ -274,11 +280,33 @@ export interface SimulatedCell {
   judgePlants?: JudgePlantRecord
 }
 
+/** One replicate's test cells. Arm 0 is the root. */
+type TestCells = (arm: number, unit: number) => SimulatedCell
+
 export type World = Awaited<ReturnType<typeof openWorld>>
+
+/** What a settled cell's event says about a simulated cell. */
+const settlementOf = (cell: SimulatedCell) => ({
+  outcome: {
+    status: 'passed' as const,
+    score: cell.score,
+    metrics: { ...(cell.metrics ?? {}) },
+    ...(cell.judgePlants ? { judgePlants: cell.judgePlants } : {}),
+  },
+  accounting: {
+    tokens: { status: 'known' as const, inputTokens: 1, outputTokens: 0, cachedTokens: 0 },
+    cost:
+      cell.usd === undefined
+        ? { status: 'known' as const, usd: 0, source: 'free' as const }
+        : { status: 'known' as const, usd: cell.usd, source: 'provider' as const },
+  },
+})
 
 /** A ledger with a root, `arms` children and their selection cells, written cell by cell. */
 export async function openWorld(input: WorldInput) {
+  const storage = inMemoryCampaignStorage()
   const recorder = await openRecorder({
+    storage,
     searchId: input.searchId,
     selection: input.selectionUnits,
     test: input.testUnits,
@@ -287,23 +315,7 @@ export async function openWorld(input: WorldInput) {
     maxNodes: input.arms + 1,
   })
   const settle = async (cellId: string, cell: SimulatedCell) =>
-    recorder.settleCell({
-      cellId,
-      outcome: {
-        status: 'passed',
-        score: cell.score,
-        metrics: { ...(cell.metrics ?? {}) },
-        ...(cell.judgePlants ? { judgePlants: cell.judgePlants } : {}),
-      },
-      accounting: {
-        tokens: { status: 'known', inputTokens: 1, outputTokens: 0, cachedTokens: 0 },
-        cost:
-          cell.usd === undefined
-            ? { status: 'known', usd: 0, source: 'free' }
-            : { status: 'known', usd: cell.usd, source: 'provider' },
-      },
-      identity: IDENTITY,
-    })
+    recorder.settleCell({ cellId, ...settlementOf(cell), identity: IDENTITY })
   const ids: string[] = []
   for (let arm = 0; arm <= input.arms; arm++) {
     const { nodeId } = await recorder.registerNode(surfaceNode(recorder, `arm-${arm}`))
@@ -338,6 +350,12 @@ export async function openWorld(input: WorldInput) {
     root: ids[0] as string,
     nodes: ids.slice(1),
     testUnits: input.testUnits,
+    /** Every entry written so far, in order. */
+    entries: (): SearchLedgerEntry[] =>
+      (storage.read(LEDGER_PATH) ?? '')
+        .trimEnd()
+        .split('\n')
+        .map((line) => JSON.parse(line)),
   }
 }
 
@@ -345,7 +363,7 @@ export async function openWorld(input: WorldInput) {
 export async function runClaim(
   world: World,
   plan: SearchClaimPlan,
-  test: (arm: number, unit: number) => SimulatedCell,
+  test: TestCells,
 ): Promise<{ claim: SearchClaim }> {
   const { recorder } = world
   for (const finalist of plan.finalists) {
@@ -374,35 +392,72 @@ export async function runClaim(
 }
 
 /**
- * Replicates of one design. Every replicate rebuilds the same selection
- * data, so the plan made on the first holds for all of them, and only the
- * test cells differ.
+ * Decide the claim of a search whose ledger is `entries`, with its test cells
+ * settled by `test` instead. `SearchState` applies every entry and refuses an
+ * invalid one, as it does behind the recorder; nothing is hashed or stored.
+ */
+function decideWithTestCells(
+  entries: readonly SearchLedgerEntry[],
+  world: World,
+  plan: SearchClaimPlan,
+  test: TestCells,
+): SearchClaim {
+  const state = new SearchState(world.recorder.searchId)
+  const drawn = new Map<string, () => SimulatedCell>()
+  for (const [index, entry] of entries.entries()) {
+    const { event } = entry
+    if (event.kind === 'cell-allocated' && event.stage === 'claim') {
+      const arm = event.nodeId === world.root ? 0 : world.nodes.indexOf(event.nodeId) + 1
+      drawn.set(event.cellId, () => test(arm, Number(event.taskId.slice(1))))
+    }
+    const draw = event.kind === 'cell-settled' ? drawn.get(event.cellId) : undefined
+    const settled = draw && ({ ...event, ...settlementOf(draw()) } as SearchLedgerEntry['event'])
+    state.apply(settled ? { ...entry, event: settled } : entry, index)
+  }
+  return decideSearchClaim(state.snapshot(), plan).claim
+}
+
+/** Replicates written to a ledger of their own, to hold the quick path to the recorder's claim. */
+const RECORDED_REPLICATES = 2
+
+/**
+ * Replicates of one design. Every replicate has the same selection data, so
+ * the plan made on the first holds for all of them, and only the test cells
+ * differ. Writing the ledger again takes most of a replicate's time and says
+ * nothing about a rate, so the first ledger's entries stand for all of them;
+ * the first replicates are also recorded whole, and both claims must be equal.
  */
 export async function simulate<T>(input: {
   world: WorldInput
   replicates: number
   seed: number
-  test(random: () => number): (arm: number, unit: number) => SimulatedCell
+  test(random: () => number, seed: number): TestCells | Promise<TestCells>
   read(claim: SearchClaim, world: World): T
   /** Called once with the plan, before the first test cell is drawn. */
   onPlan?(plan: SearchClaimPlan): void
 }): Promise<{ plan: SearchClaimPlan; readings: T[] }> {
-  let plan: SearchClaimPlan | null = null
+  const world = await openWorld(input.world)
+  const plan = planSearchClaim(await world.recorder.state(), {
+    stopReason: 'converged',
+    reps: 1,
+    affordable: () => true,
+  })
+  input.onPlan?.(plan)
+  const draw = (replicate: number) =>
+    input.test(mulberry32(input.seed + replicate), input.seed + replicate)
+  const recorded = [(await runClaim(world, plan, await draw(0))).claim]
+  const entries = world.entries()
+  while (recorded.length < Math.min(RECORDED_REPLICATES, input.replicates)) {
+    const again = await openWorld(input.world)
+    recorded.push((await runClaim(again, plan, await draw(recorded.length))).claim)
+  }
   const readings: T[] = []
   for (let replicate = 0; replicate < input.replicates; replicate++) {
-    const world = await openWorld(input.world)
-    if (plan === null) {
-      plan = planSearchClaim(await world.recorder.state(), {
-        stopReason: 'converged',
-        reps: 1,
-        affordable: () => true,
-      })
-      input.onPlan?.(plan)
-    }
-    const { claim } = await runClaim(world, plan, input.test(mulberry32(input.seed + replicate)))
+    const claim = decideWithTestCells(entries, world, plan, await draw(replicate))
+    if (replicate < recorded.length) deepStrictEqual(claim, recorded[replicate])
     readings.push(input.read(claim, world))
   }
-  return { plan: plan as SearchClaimPlan, readings }
+  return { plan, readings }
 }
 
 /**
