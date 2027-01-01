@@ -264,6 +264,9 @@ officialIt(
     })
     expect(evaluations).toBeLessThanOrEqual(190)
     expect(1 - wasted / evaluations).toBeGreaterThanOrEqual(0.9)
+    // A search that merely spends less also has a small wasted share. The original run got 109
+    // useful answers out of its 190, so this one has to learn more than that.
+    expect(search.length - discarded(search, 18)).toBeGreaterThan(109)
 
     // No stage may spend another's remainder, so the run says what was left over.
     expect(run.provenance!.warnings).toContainEqual(
