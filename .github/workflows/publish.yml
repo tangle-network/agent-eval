@@ -105,13 +105,24 @@ jobs:
           (
             cd clients/python
             uv run --frozen --extra dev --group skillopt-source --group gepa-source ruff check .
-            uv run --frozen --extra dev --group skillopt-source --group gepa-source pytest -v
+            # test_subprocess.py runs the built CLI, so it waits for the build in the next step.
+            uv run --frozen --extra dev --group skillopt-source --group gepa-source pytest -v --ignore=tests/test_subprocess.py
           ) &
           py=$!
           status=0
           wait "$js" || status=1
           wait "$py" || status=1
           exit "$status"
+
+      - name: Test the Python client against the built CLI
+        working-directory: clients/python
+        run: |
+          # The tests skip themselves when the CLI is missing; a release must fail instead.
+          if [ ! -s ../../dist/cli.js ]; then
+            echo "::error::dist/cli.js is missing after the JS build, so the Python client cannot be tested against it."
+            exit 1
+          fi
+          uv run --frozen --extra dev --group skillopt-source --group gepa-source pytest -v tests/test_subprocess.py
 
       - name: Verify version lock between npm and PyPI packages
         env:
