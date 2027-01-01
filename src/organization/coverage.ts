@@ -120,9 +120,17 @@ export class RecordCoverage {
   whyNot(scope: AnswerScope): string | null {
     const [first, ...more] = this.gaps(scope)
     if (first === undefined) return null
-    const whose = first.member === null ? 'the record' : `the work of ${first.member}`
-    const others = more.length === 0 ? '' : ` and ${more.length} more`
-    return `${whose}${others} was not all there to read: ${first.reason}`
+    const others = more.filter(({ member }) => member !== null).length
+    const members = `member${others === 1 ? '' : 's'}`
+    const parts =
+      first.member === null
+        ? ['the record', ...(others === 0 ? [] : [`the work of ${others} ${members}`])]
+        : [
+            `the work of ${first.member}`,
+            ...(others === 0 ? [] : [`${others} more ${members}`]),
+            ...(others === more.length ? [] : ['the record itself']),
+          ]
+    return `${parts.join(' and ')} was not all there to read: ${first.reason}`
   }
 
   /** A value counted from the entries, or why an entry nobody saw could change it. */

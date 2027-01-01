@@ -536,6 +536,8 @@ it('hides an object or a list of tokens from `share` up, and no record of how ma
     'passwordResetToken',
     'invite_token',
     'bot-token',
+    'telegramBotToken',
+    'slackbot_token',
   ]) {
     for (const key of [name, name + (name.endsWith('N') ? 'S' : 's')]) {
       for (const value of ['abc,def', ['abc'], { 'some-name': 1 }]) {
@@ -553,6 +555,8 @@ it('hides an object or a list of tokens from `share` up, and no record of how ma
     reset_tokens: 5_000,
     'x-ratelimit-reset-tokens': '6ms',
     preset_tokens: 'none left',
+    chatbotTokens: '1200',
+    robot_tokens: { input: 5, output: 7 },
     paid_tokens: 'none left',
     total_tokens: null,
     top_tokens: [11, 12],
@@ -606,15 +610,243 @@ it('finds a quoted field of a credential in a text by any name, and a list under
     '{"password": ["must not be left empty"]}',
     '{"exports": {"./credentials": "./dist/credentials.js", "./token": ["./dist/token.js"]}}',
     '{"src/main.ts": ["formatted"], "x-ratelimit-reset-tokens": "6ms"}',
+    '{"chatbotTokens": "1200", "robot_tokens": {"input": 5}}',
+    '{"/forgot-password": "pages/forgot", "app/password": ["app/reset/[id]/page.tsx"]}',
+    '{"tests/api-key": "passed", "app/credentials": "^1.2.3", "packages/secret": "workspace:*"}',
+    '{"/v1/secret": ["GET",\n "PUT"], "/login/password": "POST", "credentials": ["omit", "include"]}',
   ]) {
     expect.soft(redactText(honest)).toBe(honest)
   }
+
+  // The same words and places hide nothing else.
+  for (const secret of [
+    '{"password": "passed"}',
+    '{"password": "pages/forgot"}',
+    '{"/run/secrets/password": "passed"}',
+    '{"secret/data/app/password": ["modified"]}',
+    `{"/v1/secret": ["GET", "${gone}"]}`,
+    `{"tests/api-key": ["passed",\n "${gone}"]}`,
+    `{"app/password": "app/${gone}"}`,
+    `{"/forgot-password": "pages/forgot", "password": "${gone}"}`,
+    `{"chatbot_token": "${gone}", "chatbotTokens": "1200"}`,
+    `{"telegramBotTokens": ["${gone}"]}`,
+  ]) {
+    expect.soft(redactText(secret), secret).toMatch(/^\[REDACTED:[\w-]+\]$/)
+  }
+})
+
+it('treats one credential and several alike, in an object, in a text and on a page', () => {
+  const gone = 'Madeup0Madeup1'
+  const values = [gone, [gone], { db: gone }, [1, gone], [null, gone], [[gone]], { a: { b: gone } }]
+  for (const name of [
+    'passwords',
+    'secrets',
+    'dbSecrets',
+    'api_keys',
+    'apiKeys',
+    'private_keys',
+    'accessKeys',
+    'signing_key',
+    'signingKeys',
+    'encryption_key',
+    'encryption_keys',
+    'masterKey',
+    'master_keys',
+    'passphrases',
+    'credentials',
+    '/run/secrets/passwords',
+  ]) {
+    for (const value of values) {
+      const held = { [name]: value, next: 'kept' }
+      const text = JSON.stringify(held)
+      expect
+        .soft(redact(held).value, text)
+        .toEqual({ ...held, [name]: '[REDACTED:credential-key]' })
+      expect.soft(assessShareSafety(held).status, text).toBe('UNSAFE')
+      expect.soft(redactForPage(held).value, text).toMatchObject({ next: 'kept' })
+      expect.soft(JSON.stringify(redactForPage(held).value), text).not.toContain(gone)
+      for (const said of [
+        text,
+        JSON.stringify({ log: text }),
+        JSON.stringify({ log: JSON.stringify(held, null, 2) }),
+      ]) {
+        expect.soft(redactText(`got ${said}`), said).toMatch(/^\[REDACTED:[\w-]+\]$/)
+        expect.soft(redactForPage(`got ${said}`).value, said).not.toContain(gone)
+        // In place, the text can still be read, and the fields beside it stay.
+        let shown = said
+        let from = said.length
+        const found = CREDENTIAL_DETECTORS.filter(({ id }) => id.startsWith('json-secret'))
+          .flatMap((detector) => [...matchValueDetector(said, detector)])
+          .sort((a, b) => b.start - a.start)
+        for (const { start, end } of found) {
+          if (end > from) continue
+          shown = `${shown.slice(0, start)}[gone]${shown.slice(end)}`
+          from = start
+        }
+        expect.soft(shown, said).not.toContain(gone)
+        expect.soft(shown, said).toContain('kept')
+        expect.soft(() => JSON.parse(shown), said).not.toThrow()
+      }
+    }
+  }
+
+  const counts = { secrets: 3, passwords: 0, apiKeys: true, private_keys: null }
+  for (const profile of ['default', 'share'] as const) {
+    expect.soft(redact(counts, { profile }).value).toEqual(counts)
+  }
+  expect.soft(redactForPage(counts).value).toEqual(counts)
+  for (const honest of [
+    JSON.stringify(counts),
+    '{"secrets": {}, "passwords": [], "api_keys": [1, 2], "next": "abcdef"}',
+    '{"properties": {"passwords": {"type": "array", "description": "The passwords"}}}',
+    '{"secrets": [{"name": "DB_PASSWORD"}], "secret_names": ["DB_PASSWORD"]}',
+    '{"/v1/secrets": ["GET", "POST"], "src/secrets": "src/secrets/index.ts"}',
+    '{"tests/passwords": "passed", "app/credentials": "1.2.3"}',
+    '{"session_key": "agent:main", "session_keys": ["agent:main", "agent:review"]}',
+  ]) {
+    expect.soft(redactText(honest), honest).toBe(honest)
+  }
+
+  // What stays for a route, a file or a check lets no other value through.
+  for (const secret of [
+    `{"/v1/secrets": ["GET", "${gone}"]}`,
+    `{"/v1/secrets": {"GET": "${gone}"}}`,
+    `{"secrets": ["include", "${gone}"]}`,
+    `{"tests/passwords": ["passed", "${gone}"]}`,
+    `{"app/api_keys": ["1.2.3", "${gone}"]}`,
+    `{"src/passwords": "src/${gone}"}`,
+    '{"passwords": "passed"}',
+    '{"secrets": "GET"}',
+    '{"api_keys": "1.2.3"}',
+    '{"passwords": ["src/auth/index.ts"]}',
+    '{"/run/secrets/passwords": ["passed"]}',
+    '{"vault/app/api_keys": "modified"}',
+  ]) {
+    expect.soft(redactText(secret), secret).toMatch(/^\[REDACTED:[\w-]+\]$/)
+  }
+})
+
+it('tells a credential in a text from a schema, a setting, a route and a count', () => {
+  const gone = 'zebra-lamp'
+  const many = [...Array(45).keys()]
+  const places = ['/opt', '/usr/local', '/tmp', '/workspace', '/srv/app', '/app/config', 'aws/prod']
+  for (const secret of [
+    `{"secrets": ["db": "${gone}"]}`,
+    JSON.stringify({ secrets: [...many, gone] }),
+    JSON.stringify({ secrets: [...many, { db: gone }] }),
+    `{"secrets": [{"name": "db"}, {"value": "${gone}"}]}`,
+    // A field that describes lets no other value through.
+    `{"secrets": {"type": ["string", "null"], "db": "${gone}"}}`,
+    `{"secrets": {"type": ["${gone}"]}}`,
+    `{"credentials": {"type": "object", "required": ["user"], "password": "${gone}"}}`,
+    `{"api_key": {"in": "header", "value": "${gone}"}}`,
+    `{"secrets": {"in": "${gone}"}}`,
+    `{"secrets": {"result": "${gone}"}}`,
+    `{"secrets": {"pattern": "${gone}"}}`,
+    `{"password":{"pattern":"${gone}"}}`,
+    `{"password": {"type": "string", "default": "${gone}"}}`,
+    `{"password": {"type": "string", "example": "${gone}"}}`,
+    // A path is a route or a source only where it starts like one.
+    '{"/app/config/password": "examples/correct.horse.battery.staple"}',
+    '{"prod/db/password": "4821.9377.1204"}',
+    '{"app/password": "4821.9377.1204"}',
+    '{"/prod/db/password":"app/zebra/lamp"}',
+    '{"/production/password":"app/zebra/lamp"}',
+    '{"/staging/password":["app/zebra/lamp"]}',
+    '{"/config/password":"pages/zebra_lamp"}',
+    '{"apps/prod/db/password":"lib/zebra-lamp.js"}',
+    ...places.flatMap((place) => [
+      `{"${place}/password": "src/zebra/lamp"}`,
+      `{"${place}/password": ["src/zebra/lamp"]}`,
+      `{"${place}/password": "482.937.120"}`,
+    ]),
+    `{"robot_tokens": "${gone}"}`,
+    `{"chatbotTokens": ["${gone}"]}`,
+    `{"chatbot_tokens": "12 ${gone}"}`,
+    '{"robotTokens": "4821.9377.1204"}',
+    `{"password": "it's-${gone}"}`,
+    `{"passwords": ["it's-${gone}"]}`,
+    `{"secrets":\n["${gone}"]}`,
+    `{"password":\n  "${gone}"}`,
+  ]) {
+    expect.soft(redactText(secret), secret).toMatch(/^\[REDACTED:[\w-]+\]$/)
+    const page = JSON.stringify(redactForPage({ log: secret }).value)
+    expect.soft(page, secret).not.toMatch(/zebra|horse|4821|482\.937/)
+  }
+  for (const setting of [
+    'DB_PASSWORDS=zebra-lamp',
+    'MAX_SECRETS=1000zebra',
+    'DB_SECRET=1000',
+    'ADMIN_CREDENTIALS=1234.zebra',
+    'DB_CREDENTIALS=482193;zebra-lamp',
+    'DB_CREDENTIALS=482193|zebra-lamp',
+    'DB_CREDENTIALS=482193&zebra-lamp',
+    'ADMIN_CREDENTIALS=1234.zebra',
+    "ADMIN_CREDENTIALS=1234''zebra-lamp'",
+    String.raw`ADMIN_CREDENTIALS=1234\"zebra-lamp`,
+    String.raw`ADMIN_CREDENTIALS=1234\"\"zebra-lamp`,
+    'ADMIN_CREDENTIALS=1234.zebra',
+    'ADMIN_CREDENTIALS=1234",zebra-lamp',
+  ]) {
+    expect.soft(redactText(setting), setting).toBe('[REDACTED:env-secret-assignment]')
+  }
+
+  for (const honest of [
+    '{"password":{"type":["string","null"]}}',
+    '{"password":{"type":"string","pattern":"^.{8,}$"}}',
+    '{"credentials":{"type":"object","required":["user"]}}',
+    '{"api_key":{"type":"string","in":"header"}}',
+    '{"tests/api-key":{"outcome":"passed"}}',
+    '{"tests/api-key":{"result":"passed"}}',
+    '{"scores":{"credentials":{"score":0.4,"verdict":"pass"}}}',
+    'MAX_SECRETS=1000',
+    'NUM_PASSWORDS=12345',
+    'TOTAL_API_KEYS=2000',
+    'USE_SECRETS=true',
+    'MAX_SECRETS=1000, next',
+    '"USE_SECRETS=true"',
+    'set `MAX_SECRETS=1000`. Then run it (with USE_SECRETS=true) again.',
+    JSON.stringify({ log: JSON.stringify(['MAX_SECRETS=1000', 'next']) }),
+    '{"env": ["MAX_SECRETS=1000", "USE_SECRETS=true"]}',
+    '{"env":["MAX_SECRETS=1000","USE_SECRETS=true"]}',
+    '{"password":{"type":"string","pattern":".{8,}"}}',
+    String.raw`{"password":{"type":"string","pattern":"\\S+"}}`,
+    String.raw`{"password":{"type":"string","pattern":"\\d{6}"}}`,
+    '{"/forgot-password": "pages/forgot", "tests/api-key": "passed"}',
+    '{"/forgot-password": "src/pages/forgot.tsx", "/login/password": "POST"}',
+    '{"packages/secret": "workspace:*", "src/reset-password": ["app/reset/[id]/page.tsx"]}',
+    '{"chatbotTokens": "1200", "robot_tokens": {"input": 5}}',
+    '{"secrets":\n[1, 2]}',
+  ]) {
+    expect.soft(redactText(honest), honest).toBe(honest)
+  }
+
+  for (const held of [{ robot_tokens: gone }, { chatbotTokens: [gone] }]) {
+    expect.soft(JSON.stringify(redact(held).value)).not.toContain(gone)
+    expect.soft(JSON.stringify(redactForPage(held).value)).not.toContain(gone)
+    expect.soft(assessShareSafety(held, { profile: 'share' }).status).toBe('UNSAFE')
+  }
+  const counted = { chatbotTokens: '1200', robot_tokens: { input: 5 } }
+  expect(redact(counted, { profile: 'share' }).value).toEqual(counted)
+  expect(redactForPage(counted).value).toEqual(counted)
 })
 
 it('reads a long text full of quoted names and lists in a time that grows with its length', () => {
   const fields = CREDENTIAL_DETECTORS.filter(({ id }) => id.startsWith('json-secret'))
   const path = `"${'a/'.repeat(99)}[`
-  const units = ['"/a/b/[', '"a", [', path, '"secret": [1, ', '"secret": [ "a b c d", "$A", {']
+  const units = [
+    '"/a/b/[',
+    '"a", [',
+    path,
+    '"secret": [1, ',
+    '"secret": [ "a b c d", "$A", {',
+    '"/a/b": ["GET", ',
+    '"secrets": {"a": [1, null, ',
+    `"secrets": [1,${' '.repeat(99)}`,
+    String.raw`\"secrets\": [\n\"a b c d\", `,
+    '"secrets":\n\n[{"type": ["string"], "required": ["a"], ',
+    `"passwords":\n["$it's", `,
+  ]
   const time = (length: number) => {
     const texts = units.map((unit) => unit.repeat(length / unit.length))
     return cpuMs(() => {

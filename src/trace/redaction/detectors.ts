@@ -49,6 +49,7 @@ const NON_CREDENTIAL_TOKEN_KEYS: ReadonlySet<string> = new Set([
   'sync_token',
 ])
 
+/** One of them or several: `api_key` stands for `api_keys` too. */
 const CREDENTIAL_KEYS = [
   'authorization',
   'auth',
@@ -69,7 +70,6 @@ const CREDENTIAL_KEYS = [
   'passwd',
   'passphrase',
   'credential',
-  'credentials',
   'bearer',
   'dsn',
   'database_url',
@@ -188,6 +188,22 @@ const LOGIN_NAMES =
   'access|refresh|session|auth|bearer|api|(?<![a-z])id|github|(?<![a-z])gh|gitlab|slack|npm|csrf|xsrf|login|secret|(?<!p|limit[_-]?)reset|invite|bot'
 const LOGIN_TOKENS = new RegExp(`(?:${LOGIN_NAMES})_?tokens$`)
 
+/**
+ * A `chatbot` or a `robot` may count its tokens as well as hold them, so there the value decides:
+ * a text of digits is a count, and anything else in a text is not.
+ */
+const MAY_COUNT_TOKENS = '(?:chat|ro)[_-]?bot[_-]?tokens'
+const COUNT = String.raw`(?:\d{1,15}|\d{1,3}(?:[,_ ]\d{3}){1,4})`
+const COUNTING_KEY = new RegExp(`${MAY_COUNT_TOKENS}$`, 'i')
+const COUNT_TEXT = new RegExp(`^${COUNT}$`)
+
+export function mayCountTokens(key: string): boolean {
+  return COUNTING_KEY.test(key)
+}
+export function isCountText(value: unknown): boolean {
+  return typeof value === 'string' && COUNT_TEXT.test(value)
+}
+
 function isTokenCredentialKey(normalized: string): boolean {
   if (NON_CREDENTIAL_TOKEN_KEYS.has(normalized)) return false
   if (normalized === 'token') return true
@@ -213,7 +229,7 @@ export function classifyKeyName(key: string): KeyClass | undefined {
 function classifyNormalizedKey(normalized: string): KeyClass | undefined {
   if (!normalized || NON_CREDENTIAL_TOKEN_KEYS.has(normalized)) return undefined
   if (isTokenCredentialKey(normalized)) return 'credential'
-  if (matchesKeyList(normalized, CREDENTIAL_KEYS)) return 'credential'
+  if (matchesKeyList(normalized.replace(/s$/, ''), CREDENTIAL_KEYS)) return 'credential'
   if (matchesKeyList(normalized, EMAIL_KEYS)) return 'email'
   if (matchesKeyList(normalized, SHARE_PERSONAL_KEYS)) return 'share-personal'
   if (matchesKeyList(normalized, IDENTIFIER_KEYS)) return 'identifier'
@@ -272,18 +288,61 @@ export interface ValueDetector {
    */
   readonly byContext?: true
   readonly requires?: string
+  /** Part of every match and quick to look for: a text without it is not read any further. */
+  readonly contains?: RegExp
   readonly substringPattern?: RegExp
   readonly conservativePattern?: RegExp
   readonly accept?: (match: string, options?: ValueDetectorOptions) => boolean
 }
 
-/** Stateless UTF-16 ranges for String.slice. Named `secret` groups preserve surrounding syntax. */
+function mayMatch(text: string, { requires, contains }: ValueDetector): boolean {
+  return (!requires || text.includes(requires)) && (!contains || contains.test(text))
+}
+
+/** A backslash and what it escapes, also in a JSON text inside another one. */
+const ESCAPED = String.raw`\\(?:\\{6}|\\{2})["']|\\[^]`
+const TEXT_OR_BRACKET = String.raw`(?<quote>\\{0,7}["'])(?<held>(?:(?!\k<quote>)(?:${ESCAPED}|[^\\]))*)\k<quote>(?<name>(?:\s|\\{1,7}[nrt])*:)?|(?<bracket>[[\]{}])`
+
+/**
+ * The texts in the list or object that opens at `start`, without the names of its fields. Those of
+ * one plain list are one range, so that one marker stands for the list. Returns where it closes.
+ */
+function* textsIn(text: string, start: number): Generator<{ start: number; end: number }, number> {
+  const tokens = new RegExp(TEXT_OR_BRACKET, 'gd')
+  tokens.lastIndex = start
+  let run: { start: number; end: number } | undefined
+  let depth = 0
+  let after = start
+  for (let token = tokens.exec(text); token; token = tokens.exec(text)) {
+    const { bracket, name } = token.groups!
+    after = tokens.lastIndex
+    if (!bracket && !name) {
+      const [at, end] = token.indices!.groups!.held!
+      if (run) run.end = end
+      else run = { start: at, end }
+      continue
+    }
+    if (run) yield run
+    run = undefined
+    if (bracket) depth += bracket === '[' || bracket === '{' ? 1 : -1
+    if (depth === 0) return tokens.lastIndex
+  }
+  // A list cut short: what follows its last whole text may be the beginning of another.
+  const from = run?.start ?? after
+  if (from < text.length) yield { start: from, end: text.length }
+  return text.length
+}
+
+/**
+ * Stateless UTF-16 ranges for String.slice. Named `secret` groups preserve surrounding syntax, and
+ * an empty group named `group` stands where a list or an object opens whose texts all go.
+ */
 export function* matchValueDetector(
   text: string,
   detector: ValueDetector,
   options: ValueDetectorOptions = {},
 ): Generator<{ start: number; end: number }> {
-  if (detector.requires && !text.includes(detector.requires)) return
+  if (!mayMatch(text, detector)) return
   const pattern =
     options.numericPolicy === 'conservative'
       ? (detector.conservativePattern ?? detector.substringPattern ?? detector.pattern)
@@ -305,6 +364,11 @@ export function* matchValueDetector(
     if (detector.accept && !detector.accept(match[0], options)) continue
     let [start, end] = match.indices!.groups?.secret ?? match.indices![0]!
     if (start < coveredUntil) continue
+    const group = match.indices!.groups?.group?.[0]
+    if (group !== undefined) {
+      coveredUntil = yield* textsIn(text, group)
+      continue
+    }
     if (quoted) {
       while (!enclosing || enclosing.end <= start) {
         const next = quoted.next()
@@ -320,8 +384,15 @@ export function* matchValueDetector(
   }
 }
 
+/**
+ * What a field of a text is called that holds a credential, without the `s` for several. A
+ * `session_key` is the name of a session, such as `agent:main`.
+ */
+const CREDENTIAL_NAMES =
+  '(?:api|access|secret|private|signing|encryption|master)[_-]?key|client[_-]?secret|secret|password|passwd|passphrase|credential'
+
 const CREDENTIAL_ASSIGNMENT_KEY = new RegExp(
-  `(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key|(?:${LOGIN_NAMES})[_-]?tokens|secret|token|password|passwd|passphrase|credentials?)`,
+  `(?:(?:${CREDENTIAL_NAMES})s?|(?:${LOGIN_NAMES})[_-]?tokens|token)`,
 )
 
 const SECRET_ASSIGNMENT = new RegExp(
@@ -330,13 +401,102 @@ const SECRET_ASSIGNMENT = new RegExp(
   'i',
 )
 
+/** A quote as JSON writes it, also inside a JSON text that is a text of another one. */
+const QUOTE = String.raw`\\{0,7}["']`
+const SPACE = String.raw`(?:\s|\\{1,7}[nrt])*`
+
+const COLON = String.raw`[ \t]*:${SPACE}`
+
+const listOf = (text: string): string =>
+  String.raw`\[${SPACE}${QUOTE}${text}${QUOTE}(?:${SPACE},${SPACE}${QUOTE}${text}${QUOTE}){0,20}${SPACE}\]`
+const quotedOrListOf = (text: string): string => `(?:${QUOTE}${text}${QUOTE}|${listOf(text)})`
+
+const METHOD_OR_MODE = '(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|omit|include|same-origin)'
+const RESULT =
+  '(?:pass|passed|fail|failed|skipped|pending|added|modified|deleted|removed|renamed|unchanged|formatted)'
+const VERSION = String.raw`(?:[~^]?\d{1,3}\.\d{1,3}\.\d{1,3}|workspace:[*~^])`
+
+const SOURCE =
+  '(?:src|apps?|pages|lib|dist|tests?|docs|routes|components|packages|examples|scripts)'
+const SEGMENTS = String.raw`(?:/(?:\[(?:\.\.\.)?[a-z_-]{1,30}\]|[_(]?[a-z]{1,20}(?:[_-][a-z]{1,20}){0,5}\)?)){1,12}`
+/** `pages/forgot`, `src/app/reset/[id]/page`: a page or a route, with or without the ending of its file. */
+const ENDING = String.raw`(?:\.(?:test|spec|d|stories|config))?\.(?:[cm]?[jt]sx?|json|ya?ml|mdx?|py|go|rs|rb|vue|svelte|astro|css|html?)`
+const PAGE = String.raw`(?:\./)?(?:src/)?(?:pages|app|routes)${SEGMENTS}(?:${ENDING})?`
+const SOURCE_FILE = String.raw`(?:\./)?${SOURCE}${SEGMENTS}${ENDING}`
+
+/** Folders that hold secrets, or settings of a machine, and no routes or sources. */
+const HOLDS_SECRETS =
+  '(?:run|etc|var|mnt|home|root|opt|usr|tmp|srv|data|workspace|prod|production|staging|config|vault|kv|secrets?|credentials?)'
+
+/**
+ * A quoted field that only looks like a credential:
+ * - a list of nothing but methods or modes, such as `"credentials": ["omit", "include"]`;
+ * - a route with its methods or its page, such as `"/forgot-password": "pages/forgot"`. A path
+ *   that starts with `/app/` is as likely a file of a container, so it has no page;
+ * - a source file with a result, a version or another file, such as `"tests/api-key": "passed"`.
+ * Any other text there counts as a credential.
+ */
+const NO_CREDENTIAL = [
+  `(?!["'][A-Za-z0-9_./-]{1,230}${QUOTE}${COLON}${listOf(METHOD_OR_MODE)})`,
+  `(?!["'](?=/|${SOURCE}/)(?!(?:[A-Za-z0-9_.-]{0,200}/){0,20}${HOLDS_SECRETS}/)(?:`,
+  `/[A-Za-z0-9_./-]{1,230}${QUOTE}${COLON}${quotedOrListOf(METHOD_OR_MODE)}|`,
+  `/(?!app/)[A-Za-z0-9_./-]{1,230}${QUOTE}${COLON}${quotedOrListOf(PAGE)}|`,
+  `[A-Za-z][A-Za-z0-9_./-]{1,230}${QUOTE}${COLON}`,
+  `${quotedOrListOf(`(?:${[METHOD_OR_MODE, RESULT, VERSION, PAGE, SOURCE_FILE].join('|')})`)}))`,
+].join('')
+
+const END_OF_CREDENTIAL_FIELD = [
+  `(?:(?:${CREDENTIAL_NAMES})s?|(?:id|gh|bot|${LOGIN_NAMES})[_-]?token|(?:${LOGIN_NAMES})[_-]?tokens`,
+  `(?!(?<=${MAY_COUNT_TOKENS})${QUOTE}${COLON}${QUOTE}${COUNT}${QUOTE}))${QUOTE}${COLON}`,
+].join('')
+/** Where such a field opens a list or an object. Its quote is looked for first, which is quick. */
+const OPENS_CREDENTIAL_GROUP = new RegExp(
+  `["']${COLON}[[{](?<=${END_OF_CREDENTIAL_FIELD}[[{])`,
+  'i',
+)
 /** The name may be a path, as in `"/run/secrets/access_token"`, but not a module, `./token`. */
-const QUOTED_CREDENTIAL_FIELD = new RegExp(
-  `["'](?!\\.{1,2}/)[A-Za-z0-9_./-]{0,200}?(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key|client[_-]?secret|secret|password|passwd|passphrase|credentials?|(?:id|gh|${LOGIN_NAMES})[_-]?token|(?:${LOGIN_NAMES})[_-]?tokens)["'][ \\t]*:[ \\t]*`,
+const QUOTED_CREDENTIAL_FIELD = String.raw`${NO_CREDENTIAL}["'](?!\.{1,2}/)[A-Za-z0-9_./-]{0,200}?${END_OF_CREDENTIAL_FIELD}`
+
+/** A quoted text of `length`, which may hold the other kind of quote, as in `"it's"`. */
+const quotedText = (length: string, unless = ''): string => {
+  const inside = (quote: string) =>
+    String.raw`${quote}${unless.replaceAll('QUOTE', quote)}[^${quote}\r\n]{${length}}${quote}`
+  return String.raw`\\{0,7}(?:${inside('"')}|${inside("'")})`
+}
+/** One that is no placeholder and no prose. */
+const SECRET_TEXT = quotedText(
+  '3,',
+  String.raw`(?!\[REDACTED|[$*{<])(?![^QUOTE\r\n]* [^QUOTE\r\n]* )`,
 )
 
-/** A list with a text that is no placeholder and no prose, as `json-secret` tells them apart. */
-const SECRET_IN_LIST = String.raw`\[\s*(?:["'][^"'\r\n]{0,200}["']\s*,\s*){0,20}?["'](?!\[REDACTED|[$*{<])(?![^"'\r\n]* [^"'\r\n]* )[^"'\r\n]{3,}["']`
+const SCHEMA_TYPE = '(?:string|number|integer|boolean|object|array|null)'
+/** Fields that describe the others beside them, as in a schema, a list of names or a check. */
+const DESCRIBING = String.raw`(?:type|description|title|format|name|secretName|kind|status|reason|source|\$ref|pattern|required|in|outcome|result|verdict)`
+/** What they hold: a text, and for some only certain ones, or a list of types or of names. */
+const DESCRIPTION = [
+  `${QUOTE}type${QUOTE}${SPACE}:${SPACE}${listOf(SCHEMA_TYPE)}`,
+  `${QUOTE}required${QUOTE}${SPACE}:${SPACE}${listOf('[A-Za-z0-9_.-]{0,80}')}`,
+  `${QUOTE}in${QUOTE}${SPACE}:${SPACE}${QUOTE}(?:header|query|path|cookie|body)${QUOTE}`,
+  `${QUOTE}(?:outcome|result|verdict)${QUOTE}${SPACE}:${SPACE}${QUOTE}(?:${RESULT}|ok|success|error|unknown)${QUOTE}`,
+  String.raw`${QUOTE}pattern${QUOTE}${SPACE}:${SPACE}(?=\\{0,7}["'][^"'\r\n]{0,200}(?:[\^$[(|*]|\\[dDwWsS]|\{\d))${quotedText('0,500')}`,
+  `${QUOTE}(?!(?:pattern|required|in|outcome|result|verdict)${QUOTE})${DESCRIBING}${QUOTE}${SPACE}:${SPACE}${quotedText('0,500')}`,
+].join('|')
+
+const NO_TEXT = String.raw`(?:-?\d[\d.eE+-]{0,40}|null|true|false)`
+/** All the numbers in a row at once, however many: `[0, 1, 2, "abc"]`. */
+const NUMBERS = `${NO_TEXT}${SPACE},(?:${SPACE}${NO_TEXT}${SPACE},)*(?!${SPACE}${NO_TEXT}${SPACE},)`
+/** The end of a list with a secret: after openings, numbers and texts that hold none. */
+const SECRET_IN_LIST = [
+  String.raw`(?<group>(?=\[))(?:${SPACE}(?:\[|${NUMBERS}`,
+  `${quotedText('0,200')}${SPACE},)){1,40}?${SPACE}${SECRET_TEXT}(?!${SPACE}:)`,
+].join('|')
+/** The same for an object, or a list of them, where the names of the fields hold none either. Only
+ *  in a list does another object or list follow one that closed. */
+const SECRET_IN_OBJECT = [
+  String.raw`(?<group>(?=[\[{]))(?:${SPACE}(?:[\[{]|[\]}]${SPACE},(?=${SPACE}[\[{])|${NUMBERS}`,
+  `(?:${DESCRIPTION})(?:${SPACE},)?`,
+  `(?!(?:${DESCRIPTION}))${quotedText('0,200')}${SPACE}[,:])){1,60}?${SPACE}${SECRET_TEXT}(?!${SPACE}:)`,
+].join('|')
 
 /**
  * What must hold for `sk-` to open a key. Words such as `risk-…` and `task-…` end in those letters
@@ -459,13 +619,10 @@ export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
     // prose with two or more spaces (a field description) do not match.
     id: 'json-secret',
     byContext: true,
-    pattern: new RegExp(
-      String.raw`${QUOTED_CREDENTIAL_FIELD.source}["'](?!\[REDACTED|[$*{<])(?![^"'\r\n]* [^"'\r\n]* )(?<secret>[^"'\r\n]{3,})["']`,
-      'i',
-    ),
+    pattern: new RegExp(QUOTED_CREDENTIAL_FIELD + SECRET_TEXT, 'i'),
     // Quoted fields and assignments cover spaces and escaped quotes in the whole value.
     substringPattern: new RegExp(
-      String.raw`(?:${QUOTED_CREDENTIAL_FIELD.source}|${CREDENTIAL_ASSIGNMENT_KEY.source}[ \t]*[:=][ \t]*)(?<quote>["'])(?!\[REDACTED|[$*{<])(?<secret>(?:\\.|(?!\k<quote>)[^\\\r\n]){3,})\k<quote>`,
+      String.raw`(?:${QUOTED_CREDENTIAL_FIELD}|${CREDENTIAL_ASSIGNMENT_KEY.source}[ \t]*[:=][ \t]*)(?<quote>${QUOTE})(?!\[REDACTED|[$*{<])(?<secret>(?:(?!\k<quote>)(?:${ESCAPED}|[^\\\r\n])){3,})\k<quote>`,
       'i',
     ),
   },
@@ -475,11 +632,8 @@ export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
     id: 'json-secret-list',
     byContext: true,
     requires: '[',
-    pattern: new RegExp(QUOTED_CREDENTIAL_FIELD.source + SECRET_IN_LIST, 'i'),
-    substringPattern: new RegExp(
-      String.raw`${QUOTED_CREDENTIAL_FIELD.source}(?=${SECRET_IN_LIST})\[\s*(?<quote>["'])(?<secret>(?:\\.|(?!\k<quote>)[^\\])*(?:\k<quote>\s*,\s*\k<quote>(?:\\.|(?!\k<quote>)[^\\])*)*)\k<quote>`,
-      'i',
-    ),
+    contains: OPENS_CREDENTIAL_GROUP,
+    pattern: new RegExp(QUOTED_CREDENTIAL_FIELD + SECRET_IN_LIST, 'i'),
   },
   {
     // `DB_PASSWORD=CorrectHorseBatteryStaple`, `PGPASSWORD=postgres`: unlike
@@ -487,11 +641,12 @@ export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
     // credential word is itself the signal, so a letters-only or short real
     // password still matches (no digit-mixing or 12-char minimum). Requires
     // the name to be immediately followed by `=`, so `MAX_TOKENS=16` and
-    // `TOKEN_EXPIRY=…` (the word isn't the end of the name) do not match.
+    // `TOKEN_EXPIRY=…` (the word isn't the end of the name) do not match, and a number or a
+    // boolean under several, `MAX_SECRETS=1000`, is a setting.
     id: 'env-secret-assignment',
     byContext: true,
     pattern:
-      /\b[A-Z][A-Z0-9_]*?(?:PASSWORD|PASSWD|SECRET|PASSPHRASE|APIKEY|API_KEY|TOKEN|CREDENTIALS?)[ \t]*=[ \t]*(?!\$|<|\*|\{|%|encrypted:)(?<secret>[^\s"'`,;&|]{4,})/,
+      /\b[A-Z][A-Z0-9_]*?(?:(?:PASSWORD|PASSWD|SECRET|PASSPHRASE|APIKEY|API_KEY|CREDENTIAL)(?:S(?![ \t]*=[ \t]*(?:\d+|true|false)(?:(?:\\{0,7}["'`]){1,3}(?!\\{0,7}["'`]|[,;:.)\]}]{0,9}\\{0,7}[^\s,;:.)\]}"'`{[\\])|[,;.)]?(?:\s|$))))?|TOKEN)[ \t]*=[ \t]*(?!\$|<|\*|\{|%|encrypted:)(?<secret>[^\s"'`,;&|]{4,})/,
   },
   // Bare-key shapes not covered above. Each requires a distinctive prefix so
   // it does not fire on ordinary identifiers — same reasoning as the
@@ -513,6 +668,14 @@ export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
     pattern: /\bcookie\s*:\s*[A-Za-z0-9_-]+=[^;\r\n]{3,}(?:;\s*[A-Za-z0-9_-]+=[^;\r\n]{3,})*/i,
     substringPattern:
       /\bcookie\s*:\s*(?<secret>[A-Za-z0-9_-]+=(?:(?<quote>\\?")[^\r\n]*?\k<quote>|[^;\s"'\r\n]{3,})(?:;\s*[A-Za-z0-9_-]+=(?:(?<quote2>\\?")[^\r\n]*?\k<quote2>|[^;\s"'\r\n]{3,}))*)/i,
+  },
+  {
+    // `{"secrets": {"db": "abc"}}`, `{"secrets": [{"value": "abc"}]}`. In place, every text goes.
+    // Last, because a page hides such a field by its name and keeps the text around it.
+    id: 'json-secret-object',
+    byContext: true,
+    contains: OPENS_CREDENTIAL_GROUP,
+    pattern: new RegExp(QUOTED_CREDENTIAL_FIELD + SECRET_IN_OBJECT, 'i'),
   },
 ]
 
@@ -990,7 +1153,7 @@ function luhnValid(digits: string, allowRepeated = false): boolean {
 /** The first credential detector that matches, or undefined. */
 export function detectCredential(text: string): string | undefined {
   for (const detector of CREDENTIAL_DETECTORS) {
-    if (detector.pattern.test(text)) return detector.id
+    if (mayMatch(text, detector) && detector.pattern.test(text)) return detector.id
   }
   return undefined
 }
