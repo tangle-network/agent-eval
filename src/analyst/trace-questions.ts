@@ -46,8 +46,8 @@ import {
   statementOf,
 } from './trace-question-checks'
 import {
-  type ReadQuote,
   Reading,
+  type ReadQuote,
   readQuote,
   SOURCE_MEANING,
   type TraceCitation,

@@ -531,7 +531,9 @@ function toolCallsOf(spans: readonly TraceAnalystSpan[]): Measured<OrganizationT
     return unavailable('its conversation shows tool calls, and no entry holds one')
   }
   if (calls.length === 0 && conversation.some(isIncomplete)) {
-    return unavailable('no entry holds a tool call, and one of the entries was recorded only in part')
+    return unavailable(
+      'no entry holds a tool call, and one of the entries was recorded only in part',
+    )
   }
   const seen = new Set<string>()
   let repeated = 0
@@ -553,7 +555,9 @@ function toolCallsOf(spans: readonly TraceAnalystSpan[]): Measured<OrganizationT
     repeated:
       unrecorded === 0
         ? repeated
-        : unavailable(`${unrecorded} of ${calls.length} tool calls did not record all their arguments`),
+        : unavailable(
+            `${unrecorded} of ${calls.length} tool calls did not record all their arguments`,
+          ),
   }
 }
 

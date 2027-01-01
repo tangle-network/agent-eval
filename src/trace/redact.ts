@@ -42,9 +42,11 @@ import {
   classifyKeyName,
   credentialIn,
   detectPersonalData,
+  isCountText,
   type KnownValues,
   keyInGroup,
   knownValues,
+  mayCountTokens,
   PERSONAL_DATA_DETECTORS,
 } from './redaction/detectors'
 
@@ -275,7 +277,7 @@ function jsonValueIsUnsafe(value: unknown, known: KnownValues): boolean {
   if (Array.isArray(value)) return value.some((item) => jsonValueIsUnsafe(item, known))
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
     const category = classifyKey(key)
-    if (category === 'credential') return true
+    if (category === 'credential' && !countsTokens(key, item)) return true
     if (category === 'personal-data' && (typeof item === 'string' || typeof item === 'number'))
       return true
     if (jsonValueIsUnsafe(item, known)) return true
@@ -292,6 +294,8 @@ interface WalkState {
   maxStringBytes: number
   known: KnownValues
   report: RedactionReport
+  /** The caller hides the fields of a text by their names next. */
+  hidesFields?: true
   /** Created on first use: most calls pseudonymize nothing. */
   pseudonymKey?: Buffer
   personal: PersonalGroup
@@ -374,7 +378,7 @@ function redactStringAt(text: string, path: string, state: WalkState): string {
   let scanTarget = output.slice(0, boundLen)
   const tail = output.slice(boundLen)
   const credential = credentialIn(scanTarget, state.known)
-  if (credential) {
+  if (credential && !(state.hidesFields && credential === 'json-secret-object')) {
     record(state, path, 'credential', credential, 'redacted')
     return marker(credential)
   }
@@ -471,6 +475,12 @@ function holdsTokens(key: string, value: unknown): boolean {
   return !counts(value)
 }
 
+/** `chatbotTokens: '1200'` and `robot_tokens: { input: 5 }` count tokens, and hold none. */
+function countsTokens(key: string, value: unknown): boolean {
+  if (!mayCountTokens(key)) return false
+  return isContainer(value) ? !holdsTokens(key, value) : isCountText(value)
+}
+
 function redactKeyed(
   key: string,
   value: unknown,
@@ -484,6 +494,7 @@ function redactKeyed(
   }
   if (typeof value === 'string' && isPlaceholder(value)) return value
   if (isSchemaType(key, value, state)) return value
+  if (countsTokens(key, value)) return walk(value, path, depth + 1, state)
   // Numbers under a credential name are limits and counts (`password_max_age`), not secrets.
   if (
     (kind === 'credential' && typeof value !== 'number') ||
@@ -723,6 +734,10 @@ function scanKeyed(
   if (value === null || value === undefined || typeof value === 'boolean') return
   if (typeof value === 'string' && isPlaceholder(value)) return
   if (isSchemaType(key, value, state)) return
+  if (countsTokens(key, value)) {
+    scan(value, path, depth + 1, state)
+    return
+  }
   const category = classifyKey(key)
   if (
     (category === 'credential' && typeof value !== 'number') ||
@@ -956,7 +971,7 @@ export function redactForPage<T>(
 
 /** What `redact` does to one text, any number of times: a text cut to the limit is not cut again. */
 function privateValues(options: RedactOptions): (text: string) => string {
-  const state = newState(options)
+  const state: WalkState = { ...newState(options), hidesFields: true }
   const limit = state.maxStringBytes
   // Room for the note that says how much was cut.
   const cutting = { ...state, maxStringBytes: Math.max(0, limit - 64) }
@@ -1130,7 +1145,8 @@ function openForPage(
   ): [string, unknown] => {
     const cleaned = clean(name)
     const inside = typeof child === 'string' ? jsonIn(child)?.value : child
-    if (holdsPlace(name, inside)) return [rename(cleaned), open(child, depth, true)]
+    if (holdsPlace(name, inside) || countsTokens(name, inside ?? child))
+      return [rename(cleaned), open(child, depth, true)]
     const tokens = holdsTokens(name, inside)
     const kind = tokens ? 'credential' : kindOf(name, cleaned)
     // A key that starts like a stand-in gets one, so that no input can forge it. Whether the key is
@@ -1316,7 +1332,7 @@ const JSON_KEY = /(["'])([\w ./-]{1,200})\1\s*:\s*/g
 /** `password: Hunter2` and `PASSWORD="Hunter 2"`, also with the doubled quotes of CSV. The value
  *  mixes letters and digits, so `password: string` stays. */
 const PASSWORD_TEXT =
-  /((?:password|passwd|passphrase)["'`]{0,2}\s{0,3}[:=]\s{0,3})(?:(["'`]{1,2})(?=[^"'`\n]{0,200}\d)(?=[^"'`\n]{0,200}[A-Za-z])[^"'`\n]{6,200}(?=\2)|(?=[^\s"'`,;<>]{0,200}\d)(?=[^\s"'`,;<>]{0,200}[A-Za-z])[^\s"'`,;<>]{6,})/gi
+  /((?:password|passwd|passphrase)s?["'`]{0,2}\s{0,3}[:=]\s{0,3})(?:(["'`]{1,2})(?=[^"'`\n]{0,200}\d)(?=[^"'`\n]{0,200}[A-Za-z])[^"'`\n]{6,200}(?=\2)|(?=[^\s"'`,;<>]{0,200}\d)(?=[^\s"'`,;<>]{0,200}[A-Za-z])[^\s"'`,;<>]{6,})/gi
 
 /** The rule `openForPage` applies to a field, for fields that are still text. */
 function redactTextFields(text: string): string {
@@ -1343,6 +1359,7 @@ function redactTextFields(text: string): string {
     if (isPlaceholder(value.replace(/^["']|["']$/g, ''))) continue
     const inside = jsonIn(value)?.value
     if (holdsPlace(name, inside)) continue
+    if (countsTokens(name, inside ?? value.replace(/^["']|["']$/g, ''))) continue
     if (counted && inside !== undefined && !holdsTokens(name, inside)) {
       countsUntil = end
       continue
