@@ -614,6 +614,8 @@ it('finds a quoted field of a credential in a text by any name, and a list under
     '{"/forgot-password": "pages/forgot", "app/password": ["app/reset/[id]/page.tsx"]}',
     '{"tests/api-key": "passed", "app/credentials": "^1.2.3", "packages/secret": "workspace:*"}',
     '{"/v1/secret": ["GET",\n "PUT"], "/login/password": "POST", "credentials": ["omit", "include"]}',
+    '{"credentials":["same-origin"]}',
+    '{"requestCredentials": ["omit", "include", "same-origin"]}',
   ]) {
     expect.soft(redactText(honest)).toBe(honest)
   }
@@ -624,6 +626,10 @@ it('finds a quoted field of a credential in a text by any name, and a list under
     '{"password": "pages/forgot"}',
     '{"/run/secrets/password": "passed"}',
     '{"secret/data/app/password": ["modified"]}',
+    '{"/run/secrets/password":["same-origin"]}',
+    '{"/run/secrets/password": ["GET", "PUT"]}',
+    '{"password":["same-origin"]}',
+    '{"api_keys": ["GET"]}',
     `{"/v1/secret": ["GET", "${gone}"]}`,
     `{"tests/api-key": ["passed",\n "${gone}"]}`,
     `{"app/password": "app/${gone}"}`,
@@ -632,6 +638,7 @@ it('finds a quoted field of a credential in a text by any name, and a list under
     `{"telegramBotTokens": ["${gone}"]}`,
   ]) {
     expect.soft(redactText(secret), secret).toMatch(/^\[REDACTED:[\w-]+\]$/)
+    expect.soft(assessShareSafety(secret).status, secret).toBe('UNSAFE')
   }
 })
 

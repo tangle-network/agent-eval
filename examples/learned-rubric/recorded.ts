@@ -147,16 +147,17 @@ export async function compareRecorded() {
     },
   })
   const candidates = rubrics()
+  // Reading a pair costs nothing here, so there is nothing to keep for a second run.
+  const storage = inMemoryCampaignStorage()
   const comparison = await compareOptimizationMethods<ContrastScenario<Diagnosis>, ContrastReading>(
     {
       ...cases,
-      // Reading a pair costs nothing here, so there is nothing to keep for a second run.
-      storage: inMemoryCampaignStorage(),
+      storage,
       runDir: 'recorded-rubric',
       baselineSurface: LONGEST,
       dispatchRef: 'criteria/1',
       expectUsage: 'off',
-      optimizationRunOptions: { expectUsage: 'off' },
+      optimizationRunOptions: { expectUsage: 'off', storage },
       methods: [
         proposalOptimizationMethod({
           name: 'criteria search',
