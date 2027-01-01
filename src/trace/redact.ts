@@ -1310,8 +1310,9 @@ const TERMINAL_CODES = new RegExp(
 /** Stands where a control code was, so that a path right after one still starts there. */
 const GAP = '\ufdd0'
 
-/** A quoted field name in any text: JSON Lines, a fenced block, a log line, JSON cut short. */
-const JSON_KEY = /(["'])([\w .-]{1,60})\1\s*:\s*/g
+/** A quoted field name in any text: JSON Lines, a fenced block, a log line, JSON cut short. It may
+ *  be a path, and the last part of it then says what the field holds. */
+const JSON_KEY = /(["'])([\w ./-]{1,200})\1\s*:\s*/g
 /** `password: Hunter2` and `PASSWORD="Hunter 2"`, also with the doubled quotes of CSV. The value
  *  mixes letters and digits, so `password: string` stays. */
 const PASSWORD_TEXT =

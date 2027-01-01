@@ -6,6 +6,7 @@
  * (`./command`).
  */
 
+export type { RecordGap } from './coverage'
 export {
   isOrganizationFeatureId,
   ORGANIZATION_FEATURE_SET_VERSION,
@@ -38,7 +39,9 @@ export {
   type OrganizationRecord,
   type OrganizationRecordOutcome,
   type OrganizationSourceKind,
+  type OrganizationSpansOptions,
   type OrganizationTokens,
+  type OrganizationToolCalls,
   type OrganizationTransfer,
   type OtlpOrganizationRecords,
   organizationRecordFromJournal,

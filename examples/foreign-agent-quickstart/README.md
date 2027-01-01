@@ -10,7 +10,7 @@ It includes public `/rl` outcome storage and an opt-in OpenAI-compatible referen
 
 ## Run the example
 
-From the repository root, with Node.js 20.19 or newer and pnpm installed:
+From the repository root, with Node.js 22.13 or newer and pnpm installed:
 
 ```sh
 pnpm install --frozen-lockfile

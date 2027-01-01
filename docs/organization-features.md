@@ -8,8 +8,23 @@ Counts treat showable-none as 0 and unshowable as unavailable (never 0).
 - A count the record can show and found none of is `0`.
 - A fact the record cannot show is `unavailable`. It is never `0`.
 - A share with a zero denominator is `unavailable`.
-- A record with an unplaced member (no parent stated, a parent outside the record, or a parent loop) gives no depth, fan-out or team count: the unplaced member is somebody's child.
-- Fan-out over time needs a start and an end for every member under the root. A member with no end would count as live to the end of the run. Time is measured over the record's own window, never from the first to the last member instant.
+- A record with an unplaced member (no parent stated, a parent outside the record, or a parent loop) gives no depth, fan-out or team count: the unplaced member is somebody's child. `members` and the token totals still count what the record holds, so they can miss that parent; [`askTraceQuestions`](team-questions.md#entries-that-are-missing-or-have-no-owner) states them as unknown then.
+- Fan-out over time needs a start and an end for every member under the root. A member with no end would count as live to the end of the run. Time is measured over the record's own window, never from the first to the last member instant. While `startUnknown` says that the run may have begun before that window, `fan-out.mean-live` and `fan-out.peak-at-share` are unavailable.
+
+## Members read from spans
+
+`organizationRecordFromSpans` reads one trace by default. For a team recorded as one trace per agent, pass `startedBy`: every trace id, with the id of the trace whose agent started it, or `null`. Each trace is then one member; `{ [traceId]: null }` makes one agent a team of one. Name members that were still at work in `running`, and the record gives them no end. A member also has no start or no end while an entry of its own does not say when it started or ended; [a time of zero says nothing](team-questions.md#entries-whose-time-is-not-known). A member read from spans also carries its [`toolCalls`](#tool-calls-of-a-member) and its `entries`, the trace entries that hold its own work. `otherEntries` of the record names those that are nobody's, such as a span above every agent. `ownerlessEntries` names those that may be anybody's: a span whose parent is lost, and that parent. While there is one, no member's `toolCalls` can be counted. `lostParents` names every parent that the spans name and do not hold. A parent that was never part of the run, such as the request that started it, goes in the option `outside`. [Ask questions](team-questions.md) about the team with both.
+
+### Tool calls of a member
+
+`toolCalls` counts the tool-call entries of a member: `total`, `failed` and `repeated`, which are calls with a tool and arguments it had used before. It is unavailable while an entry of the member is missing or could be its own. It is also unavailable, not 0, when no entry holds a tool call and one was stored without a part of it. `repeated` is unavailable when a call recorded no arguments, or had them cut.
+
+Limits to know:
+
+- A recorder that keeps only the model's messages leaves no entry of a call. When the member has no such entry and its messages show a tool call, the count is unavailable, not 0. When only some calls lack an entry, code does not notice, and `total` is too low.
+- A call that both the agent and the tool's server recorded counts twice.
+- `failed` counts entries whose status is an error. One that is still open counts as a call that worked.
+- A tool call of the Vercel AI SDK is known by `ai.toolCall.name`, which its versions 4 and 5 write.
 
 ## Invariants and formation
 
@@ -30,22 +45,6 @@ Counts treat showable-none as 0 and unshowable as unavailable (never 0).
 ```
 
 A design declares invariants as data: two terms and a comparison ([`invariants.ts`](../src/organization/invariants.ts)). A term is a number, a feature, a count of the members a selector picks (or of their distinct outputs, labels, roles, parents or teams), whether two selections share a conversation, or the share of the tokens a selection spent.
-
-```json
-{ "invariants": [
-  { "id": "one-team-per-answer",
-    "left": { "count": { "depth": 1, "delegating": true } },
-    "op": "eq",
-    "right": { "count": { "depth": 2 }, "distinct": "output" } },
-  { "id": "nothing-delivered-across-teams",
-    "left": { "feature": "deliveries.cross-team" }, "op": "eq", "right": { "value": 0 } },
-  { "id": "judge-read-no-member-context",
-    "left": { "sharesContext": { "a": { "role": "judge" }, "b": { "role": "worker" } } },
-    "op": "eq", "right": { "value": 0 } },
-  { "id": "root-spends-under-a-fifth",
-    "left": { "tokenShare": { "depth": 0 } }, "op": "lt", "right": { "value": 0.2 } }
-] }
-```
 
 `checkOrganizationInvariants` gives each invariant `formed`, `not-formed` or `unknown`. A cell formed when every invariant holds, did not when any fails, and is unknown otherwise. Parsing is strict: a field, feature id or operator the parser does not know fails the whole list, so a misspelt invariant never reads as one the record cannot decide.
 

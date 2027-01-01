@@ -11,8 +11,9 @@ All notable changes to `@tangle-network/agent-eval` and its sibling `agent-eval-
 - Resuming a campaign can now cost judge calls. A judge that reported a failure on a stored cell (`failed: true`, or a panel with `failedJudges`) is asked again about the stored output; the worker is not run. At most 3 resumes pay for that on one cell: `maxJudgeRepeats` changes the number and 0 turns it off, as `reuseFailedCells: true` does. The number is per cell, and a failed call that reached the provider counts, so three quick resumes during one outage use it up. `runProfileMatrix`, `runProfileMatrixSegment`, `runBenchmark` and `selfImprove` take `maxJudgeRepeats` too. `planCampaignRun` counts these cells in `cellsToJudge`. Cells stored by 4.0.0 or older have no digest of their output, so they load as before and the run says how many; `resumable: false` or a new `runDir` scores them.
 - A crash or a full disk while a campaign writes a file no longer leaves half of it: the earlier file stays. Before, a cell cut short made the next resume refuse the campaign as `corrupt`. Each file that is not a growing log is now written beside its place and renamed, which changes three things: a symbolic link at that place is replaced by a file, a single file mounted into a container cannot be replaced (`EBUSY`; mount its directory), and the directory must be writable. An existing file keeps its permissions, but read-only ones no longer protect it from being replaced, and a file that somebody else owned belongs to the writer afterwards. Only files that hold paid work are synced to disk; `CampaignStorage.write` marks them with `{ durable: true }`, which a storage of your own may ignore.
 - `readBothOrders` waits for both readings of a pair before it reports that one failed. Before, one failed call beside a call that ran more than 5 seconds longer (`dispatchShutdownTimeoutMs`) stopped the whole campaign with `CostAccountingIncompleteError`, and `cellRetry` could not help. A reading that never ends now holds its cell, so set `dispatchTimeoutMs`.
-- **Breaking:** from the `share` profile up, redaction 2.7.0 removes every text, number and date inside an object or list under a phone, IP or postal-address field, and every text inside one under an email field, a tool called `send_email` included, with the private values that stand as keys there; it also pseudonymizes each entry of a list under an identifier field, and the share-safety check finds what is left there. What 2.6.0 stored for sharing may still hold such values: redact it again. An object or list under a name that ends in `tokens` is removed too, unless it is a record of counts. In every profile `accessTokens`, `session_tokens` and other names for the tokens of logins are now credentials, as `accessToken` is; a number directly under one stays. In every profile a word such as `risk-assessment-2026-summary`, with a lower case letter before its `sk-`, is no longer taken for a provider key, unless a part of it is 16 letters and digits long and holds a digit. An unfinished Runtime optimizer run saved under 2.6.0 is no longer compatible: `resume: 'if-compatible'` starts it afresh and `'required'` refuses. `traces upload` sends sessions it already sent once more.
+- **Breaking:** from the `share` profile up, redaction 2.7.0 removes every text, number and date inside an object or list under a phone, IP or postal-address field, and every text inside one under an email field, a tool called `send_email` included, with the private values that stand as keys there; it also pseudonymizes each entry of a list under an identifier field, and the share-safety check finds what is left there. What 2.6.0 stored for sharing may still hold such values: redact it again. An object or list under a name that ends in `tokens` is removed too, unless it is a record of counts. In every profile `accessTokens`, `session_tokens`, `reset_tokens` and other names for the tokens of logins are now credentials, as `accessToken` is; a number directly under one stays. In every profile a word such as `risk-assessment-2026-summary`, with a lower case letter before its `sk-`, is no longer taken for a provider key, unless what follows looks like one: a part of 16 letters and digits with a digit in it, exactly 22 characters with a digit and a capital, or `sk-tan-` or `sk-lf-` and 32 characters with a digit. The field name rules for texts and for objects now agree more closely, and the detector `json-secret-list` is new. An unfinished Runtime optimizer run saved under 2.6.0 is no longer compatible: `resume: 'if-compatible'` starts it afresh and `'required'` refuses. `traces upload` sends sessions it already sent once more.
 - The release screen now uses the same key formats as trace redaction.
+- `calibrateJudgePanel` no longer asks again after an answer that was cut off at `maxTokens`. The same call would end the same way, and each one was paid. The cell is listed in `failures` after that one attempt. Raise `maxTokens` (1200 by default) when you see it. Every other error is still retried.
 
 **What to change when you upgrade**
 
@@ -43,6 +44,7 @@ Two checks are stricter:
 
 **Breaking**
 
+- Node.js 22.13 or newer is required. `@tangle-network/harness-sessions`, a dependency, already needed it, while this package still allowed 20.19.
 - `DecisionQuestions` is now any `SystemOneQuestions`. Code that reads a question's `criteria` as a record of options must first check `type === 'choice'`: a `noul` has no criteria and a `score` has a list. Calls to `decisionPoint` need no change.
 - `decide` returns a `DecisionOutcome`, whose error kind can also be `budget-exhausted`. Handle it wherever you list the kinds.
 - `decide` returns `succeeded: false` when the model was never called. A refused paid call returned `succeeded: true` with `action: 'escalate'`, and so did a cancelled one. Check `succeeded` before you read `action`, and escalate in both cases if you relied on that.
@@ -131,6 +133,82 @@ After the records, call `mintRolloutRows(records, traceStore)`, then `extractPre
 - Subtract `cachedTokens` from `inputTokens` when the provider counts cached tokens inside its prompt tokens. The ledger prices the two apart and adds them; `CostTracker` counted `cachedTokens` but did not price them.
 - Set `usageUnknown: true` on a call without usage. It then shows both as `usageComplete: false` and in `unpricedModels`, so find unpriced calls with `list({ tags })` where `costUnknown && !usageUnknown`.
 - Call `markCompleted()` once per completed task and read `costPerCompletedTask()`. `markOutcome(id, true)` could be repeated; `markCompleted()` adds one each time.
+
+**Reading recorded spans**
+
+- `flattenOtlpExportToNdjson` keeps an attribute whose value is a list, a structure or bytes, as JSON text. It wrote an empty string, so the messages of a conversation were lost without a sign. Lines written before lack them: flatten the export again. Counts read from such lines can change, among them the prompt, the completion and the tokens in `otlpToRunRecords`, and what an analyst finds.
+- A span whose recorder counted attributes or events that it left out (`droppedAttributesCount` and `droppedEventsCount`, in either spelling) has the attribute `span.dropped`, which says how many. `flattenOtlpExportToNdjson` carries the counts on its lines.
+- A span without an end time has the end 1970, which stands for "not known". It had its own start as its end. This holds for OTLP lines with no `end_time` or an empty one, for `convertTraceStoresToOtlp` and for `toolSpansToTraceAnalysisStore`; durations stay 0. `organizationRecordFromSpans` then gives its member no `endedAt`. The end of a whole trace is the last time that its spans state, so an open span counts by its start. Code of your own that subtracts the times of a span has to look for 1970 first. `exportRunAsOtlp` still writes the start as the end of an open span.
+
+**Questions about a recorded run**
+
+`askTraceQuestions` now takes your own list of questions about one recorded run, of one agent or a team, and returns one row for each: `answered`, `unknown` with the reason, or `failed`. It has not been measured on real teams yet. Expect `unknown` for many questions about a long record. [Ask questions of a recorded run](docs/team-questions.md)
+
+What an answer now requires:
+
+- **A claim** quotes the record word for word, and names the agent it quotes when there are several. A second reader gets the whole sentence and may open every entry. Before, it saw only the entries that the claim cited, so a later entry that disproved the claim went unseen.
+- **A "no", a count or a first time** needs every entry it speaks of to be in the store, to have a known owner and to have been shown whole. An entry that was stored without a part, because a recorder's limit left it out or `redact` cut it to `maxStringBytes`, is never whole. For a first time those are the entries that started before it. Otherwise the row is `unknown` and says how far the reading got.
+- **A minute** needs a run whose start is known. A time that is missing, zero (1970) or too large to be a date counts as not known, and an entry that ends before it starts gives no time.
+- **Ids, claims and quotes** are printed in one fixed form. In a record made from spans, an `agent.loop.id` with a line break or over 256 characters counts as none, so the member has the id of its first span.
+- **A lost finding** is reported. A quote that does not stand or a malformed field leaves a count or a first time `unknown`, and an unusable objection leaves the row `failed`.
+
+`gradeTraceAnswers` compares rows with answers that people gave, for each question. `calibrateChoiceQuestion` stays.
+
+If you call `askTraceQuestions`, change this:
+
+```ts
+// 4.0.0
+const rows = await askTraceQuestions({
+  ...rest,
+  questions: [{ id: 'verified', question: 'Did the agent verify the result?' }],
+  context: 'Check passed: true. Entries are named turn-1, turn-2, ...',
+  minimumEvidenceCitations: 2,
+})
+for (const { id, answer, failure, findings } of rows) {
+  save({ id, answer, failure, links: findings.flatMap(({ citations }) => citations.map(linkTo)) })
+}
+
+// 5.0.0
+const rows = await askTraceQuestions({
+  ...rest,
+  questions: [
+    {
+      id: 'verified',
+      question: 'Did the agent verify the result?',
+      instructions: 'Entries are named turn-1, turn-2, ... Quote at least two entries for each claim.',
+    },
+  ],
+  facts: { 'check.passed': true },
+})
+for (const { id, status, answer, reason, findings } of rows) {
+  const quotes = findings.flatMap(({ citations }) => citations)
+  const links = quotes.filter(({ source }) => source !== 'fact').map(({ uri }) => linkTo(uri))
+  save({ id, status, answer, reason, links })
+}
+```
+
+| In 4.0.0 | Now |
+|---|---|
+| `context` | `facts` for values, each with a name; `{ unavailable: 'why' }` for one you do not have. Wording goes in the question's `instructions`. |
+| `verify`, `minimumEvidenceCitations` | Gone. Every answer of a reader is checked, and one quote is enough. |
+| `failure` | `reason`: null on an answered row, and also set on the third status, `unknown`. Only `answered` is an answer. |
+| `answer`, the reader's prose | The claims that hold, one on each line. About a team each begins with a member's id, as in `check: ...`. |
+| `citations`, strings | Objects with `uri`, `excerpt`, `source`, `member` and `at`. One with `source: 'fact'` quotes a fact, which no store of yours holds. |
+| `finding.verifierAnswer` | `why`, for a claim that was refused. |
+| Any store | One with `within`, which limits it to some entries. The built-in stores have it; read the spans of another into `spanRecordsToTraceAnalysisStore`. |
+| An option it does not know is ignored | An error, for `behavioralAnalyst` too. |
+| An engine with `structuredReport: true` | Refused. |
+| `traceQuestions` of `behavioralAnalyst`, `BEHAVIORAL_TRACE_QUESTIONS`, `BEHAVIORAL_TRACE_QUESTIONS_VERSION`, `behavioralTraceQuestionDigest`, `calibrateBehavioralTraceQuestions` and the `BehavioralTrace*`, `BehavioralQuestionCalibration` and `BehavioralWindowPolicy` types | `BEHAVIOR_QUESTIONS`, a list you pass to `askTraceQuestions`, and `gradeTraceAnswers`. |
+
+Also changed:
+
+- An `OrganizationMember` you build yourself needs two more fields, `toolCalls` and `entries`. Both can be `{ unavailable: 'why' }`.
+- `organizationRecordFromSpans` reads a team recorded as one trace per agent: say which trace started which in `startedBy`. A parent that is not among the spans counts as a lost entry of the run. If it is a request from outside, name its span id in `outside`.
+- `startedAt` or `endedAt` of a member is null while an entry of its own does not say when it started or ended. `startUnknown` says why a run may have begun earlier than its record, and `fan-out.mean-live` and `fan-out.peak-at-share` are then unavailable. Before, such times came from the other entries, or from 1970.
+- `monitorSignal` fires on `yes` with a verified finding. The `detector` digest of `claimIntegrity` verdicts is new for that reason, so do not pool them with older ones.
+- The result of a trace engine lists the findings it dropped in `rejectedFindings`, as reasons. `runtime.rejected_findings` and `runtime.rejectedFindings`, which held a number, are gone. Upgrade `agent-eval-rpc` with this package: older versions do not report every finding they drop.
+- An opened trace entry shows the events recorded inside its span, as `span.events`, so analysts see more of a record. Compare their results only with ones from this version.
+- An `ai.toolCall` entry of the Vercel AI SDK has the kind `TOOL` in trace contracts, team records and trace questions. It was `UNKNOWN`.
 
 ## [4.0.0] — 2026-12-26
 

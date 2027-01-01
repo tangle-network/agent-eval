@@ -180,9 +180,12 @@ function matchesKeyList(normalized: string, keys: readonly string[]): boolean {
   return false
 }
 
-/** Tokens somebody logs in with. More than one of them is a list of logins, never a count. */
+/**
+ * Tokens somebody logs in with. More than one of them is a list of logins, never a count.
+ * `x-ratelimit-reset-tokens` says when a limit ends, and a `preset` is no reset.
+ */
 const LOGIN_NAMES =
-  'access|refresh|session|auth|bearer|api|(?<![a-z])id|github|(?<![a-z])gh|gitlab|slack|npm|csrf|xsrf|login|secret'
+  'access|refresh|session|auth|bearer|api|(?<![a-z])id|github|(?<![a-z])gh|gitlab|slack|npm|csrf|xsrf|login|secret|(?<!p|limit[_-]?)reset|invite|bot'
 const LOGIN_TOKENS = new RegExp(`(?:${LOGIN_NAMES})_?tokens$`)
 
 function isTokenCredentialKey(normalized: string): boolean {
@@ -327,9 +330,13 @@ const SECRET_ASSIGNMENT = new RegExp(
   'i',
 )
 
+/** The name may be a path, as in `"/run/secrets/access_token"`, but not a module, `./token`. */
 const QUOTED_CREDENTIAL_FIELD = new RegExp(
-  `["'][A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key|client[_-]?secret|secret|password|passwd|passphrase|credentials?|(?:access|refresh|id|auth|session|bearer|api|github|gh|slack|npm)[_-]?token|(?:${LOGIN_NAMES})[_-]?tokens)["'][ \\t]*:[ \\t]*`,
+  `["'](?!\\.{1,2}/)[A-Za-z0-9_./-]{0,200}?(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key|client[_-]?secret|secret|password|passwd|passphrase|credentials?|(?:id|gh|${LOGIN_NAMES})[_-]?token|(?:${LOGIN_NAMES})[_-]?tokens)["'][ \\t]*:[ \\t]*`,
 )
+
+/** A list with a text that is no placeholder and no prose, as `json-secret` tells them apart. */
+const SECRET_IN_LIST = String.raw`\[\s*(?:["'][^"'\r\n]{0,200}["']\s*,\s*){0,20}?["'](?!\[REDACTED|[$*{<])(?![^"'\r\n]* [^"'\r\n]* )[^"'\r\n]{3,}["']`
 
 /**
  * What must hold for `sk-` to open a key. Words such as `risk-…` and `task-…` end in those letters
@@ -459,6 +466,18 @@ export const CREDENTIAL_DETECTORS: readonly ValueDetector[] = [
     // Quoted fields and assignments cover spaces and escaped quotes in the whole value.
     substringPattern: new RegExp(
       String.raw`(?:${QUOTED_CREDENTIAL_FIELD.source}|${CREDENTIAL_ASSIGNMENT_KEY.source}[ \t]*[:=][ \t]*)(?<quote>["'])(?!\[REDACTED|[$*{<])(?<secret>(?:\\.|(?!\k<quote>)[^\\\r\n]){3,})\k<quote>`,
+      'i',
+    ),
+  },
+  {
+    // `{"access_tokens": ["abc", "def"]}`: the same rule for a list, where any of the first texts
+    // may be the secret. In place, all of the list goes, and its outer quotes stay.
+    id: 'json-secret-list',
+    byContext: true,
+    requires: '[',
+    pattern: new RegExp(QUOTED_CREDENTIAL_FIELD.source + SECRET_IN_LIST, 'i'),
+    substringPattern: new RegExp(
+      String.raw`${QUOTED_CREDENTIAL_FIELD.source}(?=${SECRET_IN_LIST})\[\s*(?<quote>["'])(?<secret>(?:\\.|(?!\k<quote>)[^\\])*(?:\k<quote>\s*,\s*\k<quote>(?:\\.|(?!\k<quote>)[^\\])*)*)\k<quote>`,
       'i',
     ),
   },

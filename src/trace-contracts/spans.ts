@@ -26,32 +26,41 @@ const EVAL_KIND_TO_CONTRACT_KIND: ReadonlyMap<string, SpanKind> = new Map([
 /**
  * The span's contract kind: a declared kind when recognised, else inferred.
  * A top-level `kind` counts as a declaration only when it names a contract
- * kind; OTLP words such as `SPAN_KIND_INTERNAL` and the eval kinds `sandbox`
- * and `custom` fall through to the span-kind attribute and name signals.
+ * kind; OTLP words such as `SPAN_KIND_INTERNAL`, the eval kinds `sandbox` and
+ * `custom`, and `UNKNOWN`, which the span projection writes when the producer
+ * declared nothing, fall through to the attributes and the name.
  */
 export function contractSpanKind(span: ContractSpan): SpanKind {
   const raw = typeof span.kind === 'string' ? span.kind : undefined
   const mapped =
     raw === undefined ? undefined : (EVAL_KIND_TO_CONTRACT_KIND.get(raw) ?? raw.toUpperCase())
   const declared =
-    mapped !== undefined && (SPAN_KINDS as readonly string[]).includes(mapped) ? mapped : undefined
-  return resolveSpanKind({
+    mapped !== undefined &&
+    mapped !== 'UNKNOWN' &&
+    (SPAN_KINDS as readonly string[]).includes(mapped)
+      ? mapped
+      : undefined
+  const kind = resolveSpanKind({
     ...(declared === undefined ? {} : { kind: declared }),
     name: span.name,
     attributes: span.attributes ?? {},
   })
+  // The Vercel AI SDK declares no kind for the entry of a tool call.
+  const isToolCall = typeof span.attributes?.['ai.toolCall.name'] === 'string'
+  return kind === 'UNKNOWN' && isToolCall ? 'TOOL' : kind
 }
 
 /**
  * Tool name: `span.toolName` (typed ToolSpan) → the tool-name attributes
- * (`gen_ai.tool.name`, `tool.name`, ..., `toolName`) → `span.name` when the
+ * (`gen_ai.tool.name`, `tool.name`, ..., `ai.toolCall.name`, `toolName`) → `span.name` when the
  * span is a TOOL span.
  */
 export function contractSpanToolName(span: ContractSpan): string | undefined {
   if (typeof span.toolName === 'string') return span.toolName
   const attributes = span.attributes ?? {}
   const fromAttr =
-    firstStringAttr(attributes, TOOL_NAME_ATTR_KEYS) ?? firstStringAttr(attributes, ['toolName'])
+    firstStringAttr(attributes, TOOL_NAME_ATTR_KEYS) ??
+    firstStringAttr(attributes, ['ai.toolCall.name', 'toolName'])
   if (fromAttr !== undefined) return fromAttr
   if (typeof span.name === 'string' && contractSpanKind(span) === 'TOOL') return span.name
   return undefined
@@ -81,7 +90,12 @@ export function spanTotalTokens(span: ContractSpan): number | undefined {
   return input + output + cacheRead + cacheWrite
 }
 
-const ARGUMENT_ATTR_KEYS = ['gen_ai.tool.call.arguments', 'tool.arguments', 'input.value'] as const
+const ARGUMENT_ATTR_KEYS = [
+  'gen_ai.tool.call.arguments',
+  'tool.arguments',
+  'ai.toolCall.args',
+  'input.value',
+] as const
 
 export type ArgumentEvidence = { known: true; value: unknown } | { known: false; reason: string }
 

@@ -23,7 +23,7 @@ Bind the model and transport supplied by the caller. Decide the spending limit a
 
 ## Answer one question
 
-Ask for one checkable finding about an identified run. Retain the cited evidence and enough context for another reader to distinguish an observation from its proposed explanation.
+Ask for one checkable finding about an identified run. Retain the cited evidence and enough context for another reader to distinguish an observation from its proposed explanation. `askTraceQuestions` takes a list of such questions about one agent or a team, checks each answer with a second reader and returns one flat row for each. [Ask questions of a recorded run](./team-questions.md)
 
 ## Define a reusable analyst
 

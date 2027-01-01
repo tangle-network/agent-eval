@@ -45,7 +45,8 @@ A whole-string base64 payload that holds a known secret at any byte offset is re
 ## Field names
 
 `classifyKey` normalizes camelCase, kebab-case and dotted names to snake_case before it matches them.
-`apiKey`, `x-api-key`, `client.secret`, `refreshToken` and `OPENAI_API_KEY` are credentials, and so are several tokens of one login kind, such as `accessTokens`, `session_tokens` and `GITHUB_TOKENS`.
+`apiKey`, `x-api-key`, `client.secret`, `refreshToken` and `OPENAI_API_KEY` are credentials, and so are several tokens of one login kind, such as `accessTokens`, `session_tokens`, `reset_tokens` and `GITHUB_TOKENS`.
+In a text, a quoted credential field is found by its name too, whether its value is a text or a list of texts: `"/run/secrets/access_token": ["…"]`. A bare `"token"` is not, because a model's output uses it for text tokens, and neither is a module such as `"./credentials"`. So `"password": ["required"]`, the message of a form, is hidden like `"password": "required"`.
 Token counts and model limits are not: `inputTokens`, `outputTokens`, `max_tokens`, `token_count`, `gen_ai.usage.input_tokens` and `next_page_token` survive.
 An object or a list under any other name that ends in `tokens` is removed from `share` up unless it is a record of counts: numbers at any depth, `null` for an unknown one, a boolean such as `cacheBreakdownKnown`, and notes under names such as `status`, `reason` and `type`. `tokens: { input: 5, cache: { read: 2 } }` survives, and `tokens: { 'abc123…': true }` does not. Neither does a model's list of text tokens; `default` keeps it.
 `author`, `auth_type`, `secret_name` and `content_type` also survive, because they name or describe a value instead of holding it.

@@ -1,7 +1,10 @@
 import { createServer } from 'node:http'
 import { describe, expect, it, vi } from 'vitest'
 import { CostLedger } from '../cost-ledger'
-import { spanRecordsToTraceAnalysisStore } from '../trace-analyst/store-otlp'
+import {
+  otlpTextToTraceAnalysisStore,
+  spanRecordsToTraceAnalysisStore,
+} from '../trace-analyst/store-otlp'
 import type { TraceAnalysisToolDescriptor } from '../trace-analyst/tools'
 import { createDspyRlmTraceEngine } from './dspy-rlm-engine'
 import { testModelExecutionOwner } from './model-execution.test-support'
@@ -55,7 +58,10 @@ async function main() {
     findings: __FINDINGS__,
     trajectory: [{ tool: 'getDatasetOverview', result: toolResult.result }],
     modelCalls: 1,
-    runtime: { engine: 'test-bridge' },
+    runtime: {
+      engine: 'test-bridge',
+      rejectedFindings: [{ index: 2, path: 'claim', code: 'schema', message: 'too long' }],
+    },
   }))
 }
 main().catch((error) => {
@@ -138,7 +144,12 @@ describe('createDspyRlmTraceEngine', () => {
       })
 
       expect(result.findings).toEqual([expect.objectContaining({ claim: validFinding.claim })])
-      expect(result.runtime.rejectedFindings).toBe(1)
+      // The rows its Python side refused and the rows refused here stand in one list.
+      expect(result.rejectedFindings).toEqual([
+        'schema at claim: too long',
+        expect.stringContaining('invalid-subject at subject: '),
+      ])
+      expect(result.runtime).not.toHaveProperty('rejectedFindings')
       expect(log).toHaveBeenCalledWith('finding rejected: bridge row failed schema validation', {
         engine: 'dspy-rlm',
         index: 1,
@@ -172,7 +183,7 @@ describe('createDspyRlmTraceEngine', () => {
       expect(outcomes).toMatchObject([
         {
           status: 'failed',
-          failure: expect.stringContaining('interrupted after trace read'),
+          reason: expect.stringContaining('interrupted after trace read'),
           answer: null,
           findings: [],
           modelCalls: 1,
@@ -184,6 +195,26 @@ describe('createDspyRlmTraceEngine', () => {
         provider.close((error) => (error ? reject(error) : resolve()))
       })
     }
+  })
+
+  it('answers no trace questions with a second report, which loses findings', async () => {
+    const engine = createDspyRlmTraceEngine({
+      ...dspyModelOwner('https://provider.example/v1'),
+      model: 'model-a',
+      pricing: TEST_PRICING,
+      structuredReport: true,
+    })
+    const [start_time, end_time] = ['2026-10-01T09:00:00.000Z', '2026-10-01T09:01:00.000Z']
+    const span = { trace_id: 'one', span_id: 'talk', name: 'chat', start_time, end_time }
+    await expect(
+      askTraceQuestions({
+        questions: [{ id: 'any', question: 'What failed?' }],
+        engine,
+        store: otlpTextToTraceAnalysisStore(JSON.stringify(span)),
+        costLedger: new CostLedger(),
+        runId: 'structured-report',
+      }),
+    ).rejects.toThrow(/Turn structuredReport off/)
   })
 
   it('requires explicit pricing for an unknown model', () => {

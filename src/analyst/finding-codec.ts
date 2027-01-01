@@ -119,6 +119,15 @@ function decodeRow(
   return { finding: parsed.data }
 }
 
+/** A refused row as one line: the rule it broke, the field, and what was wrong with it. */
+export function describeRejectedRow({
+  path,
+  code,
+  message,
+}: Readonly<Record<'path' | 'code' | 'message', string>>): string {
+  return `${code}${path ? ` at ${path}` : ''}: ${message}`
+}
+
 /**
  * Narrow a submitted value to candidate rows, or return the message naming why
  * it is not a findings array at all.

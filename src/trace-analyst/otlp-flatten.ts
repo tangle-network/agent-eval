@@ -8,7 +8,11 @@
  * and writes the file (consumers want control over rotation + naming).
  */
 
-import { decodeOtlpTraceExport, type OtlpFlatSpan } from '@tangle-network/agent-trace-contract/otlp'
+import {
+  decodeOtlpTraceExport,
+  type OtlpDecodedValue,
+  type OtlpFlatSpan,
+} from '@tangle-network/agent-trace-contract/otlp'
 import type { OtlpExport } from '../trace/otel'
 import {
   LLM_INPUT_TOKENS,
@@ -18,6 +22,7 @@ import {
   TOOL_NAME,
 } from '../trace/otlp-attributes'
 import { createOtlpFlatLine, type OtlpFlatLine } from '../trace/otlp-flat'
+import { droppedCounts } from './otlp-span'
 
 export type { OtlpFlatLine } from '../trace/otlp-flat'
 
@@ -54,6 +59,41 @@ function nanoToIso(nano: string): string {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : new Date(0).toISOString()
 }
 
+/**
+ * The scalar reading leaves `''` for a list, a structure or bytes, such as the messages of a
+ * conversation. Put what the export holds in that place: structures as JSON text.
+ */
+function restoreStructured(
+  scalars: Record<string, OtlpDecodedValue>,
+  recorded: Readonly<Record<string, OtlpDecodedValue>>,
+): Record<string, OtlpDecodedValue> {
+  for (const [key, scalar] of Object.entries(scalars)) {
+    if (scalar !== '') continue
+    const value = recorded[key] ?? ''
+    scalars[key] = typeof value === 'object' ? JSON.stringify(value) : value
+  }
+  return scalars
+}
+
+type Parsed = Record<string, unknown>
+const listed = (from: unknown, field: string): Parsed[] => {
+  const list = (from as Parsed | null | undefined)?.[field]
+  return Array.isArray(list) ? list.filter((one) => typeof one === 'object' && one !== null) : []
+}
+
+/** What the recorder left out of each span, by trace and span id. The decoder has no place for it. */
+function droppedBySpan(otlpExport: unknown): Map<string, ReturnType<typeof droppedCounts>> {
+  const dropped = new Map<string, ReturnType<typeof droppedCounts>>()
+  for (const { resource, ...rest } of listed(otlpExport, 'resourceSpans')) {
+    for (const span of listed(rest, 'scopeSpans').flatMap((scope) => listed(scope, 'spans'))) {
+      const counts = droppedCounts({ ...span, resource })
+      if (counts.dropped_attributes_count + counts.dropped_events_count === 0) continue
+      dropped.set(JSON.stringify([span.traceId, span.spanId]), counts)
+    }
+  }
+  return dropped
+}
+
 /** Mirror selected attributes into the OpenInference vocabulary in place. */
 function applyOpenInference(attrs: Record<string, unknown>): void {
   for (const [source, target] of [
@@ -72,9 +112,9 @@ function applyOpenInference(attrs: Record<string, unknown>): void {
 }
 
 /**
- * By default, the analyst's line: scalar attribute values, ISO times, named
- * kind and status codes, and the OpenInference vocabulary. With
- * `{ projection: 'collector' }`, `decodeOtlpTraceExport`'s rows unchanged.
+ * By default, the analyst's line: scalar attribute values, structured ones as
+ * JSON text, ISO times, named kind and status codes, and the OpenInference
+ * vocabulary. With `{ projection: 'collector' }`, `decodeOtlpTraceExport`'s rows unchanged.
  */
 export function flattenOtlpExportToNdjson(
   otlpExport: unknown,
@@ -91,11 +131,15 @@ export function flattenOtlpExportToNdjson(
   if (opts.projection === 'collector') return decodeOtlpTraceExport(otlpExport)
   const legacy = opts
   const kindMap = { ...DEFAULT_KIND_MAP, ...legacy.kindMap }
-  return decodeOtlpTraceExport(otlpExport, { attributeValues: 'scalar' }).map((span) => {
-    const attributes = span.span_attributes
+  // Both readings give one row for each span, in the same order.
+  const recorded = decodeOtlpTraceExport(otlpExport)
+  const dropped = droppedBySpan(otlpExport)
+  return decodeOtlpTraceExport(otlpExport, { attributeValues: 'scalar' }).map((span, index) => {
+    const whole = recorded[index]!
+    const attributes = restoreStructured(span.span_attributes, whole.span_attributes)
     if ((legacy.attributeVocabulary ?? 'openinference') === 'openinference')
       applyOpenInference(attributes)
-    return createOtlpFlatLine({
+    const line = createOtlpFlatLine({
       traceId: span.trace_id,
       spanId: span.span_id,
       parentSpanId: span.parent_span_id,
@@ -105,13 +149,20 @@ export function flattenOtlpExportToNdjson(
       endTime: nanoToIso(span.end_time_unix_nano ?? ''),
       statusCode: STATUS_MAP[span.status_code ?? 0] ?? 'STATUS_CODE_UNSET',
       statusMessage: span.status_message,
-      resource: { attributes: span.resource_attributes },
+      resource: {
+        attributes: restoreStructured(span.resource_attributes, whole.resource_attributes),
+      },
       attributes,
-      events: span.events?.map((event) => ({
+      events: span.events?.map((event, at) => ({
         name: event.name,
         timeUnixNano: event.time_unix_nano,
-        ...(event.attributes ? { attributes: event.attributes } : {}),
+        ...(event.attributes
+          ? {
+              attributes: restoreStructured(event.attributes, whole.events?.[at]?.attributes ?? {}),
+            }
+          : {}),
       })),
     })
+    return { ...line, ...dropped.get(JSON.stringify([span.trace_id, span.span_id])) }
   })
 }

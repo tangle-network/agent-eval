@@ -25,6 +25,9 @@ import { ATTR, declaredSpanKind } from '@tangle-network/agent-trace-contract'
 import { LLM_MODEL_ATTR_KEYS, TOOL_NAME_ATTR_KEYS } from '../trace/otlp-attributes'
 import type { TraceAnalystSpan, TraceAnalystSpanStatus } from './types'
 
+/** What stands for a time that nobody recorded: the epoch, as exporters write it. */
+export const UNKNOWN_INSTANT = new Date(0).toISOString()
+
 /** The structural fields a flat OTLP-JSONL line projects to: the analyst's span view. */
 export type ProjectedOtlpSpan = TraceAnalystSpan & { status_message: string | undefined }
 
@@ -42,7 +45,8 @@ export function projectOtlpFlatLine(raw: Record<string, unknown>): ProjectedOtlp
   const parent_id = normalizeParentSpanId(trace_id, span_id, rawParentId)
   const name = rawStringField(raw, 'name') ?? 'unknown'
   const start_time = rawStringField(raw, 'start_time') ?? rawStringField(raw, 'startTime') ?? ''
-  const end_time = rawStringField(raw, 'end_time') ?? rawStringField(raw, 'endTime') ?? start_time
+  const end_time =
+    rawStringField(raw, 'end_time') || rawStringField(raw, 'endTime') || UNKNOWN_INSTANT
 
   const status = readOtlpStatus(raw)
   const attributes = extractOtlpAttributes(raw)
@@ -125,6 +129,10 @@ function readOtlpStatus(raw: Record<string, unknown>): {
  * Flatten OTLP `attributes` + `resource.attributes` into a single
  * dotted-key map. Span attributes override resource attributes when keys
  * overlap. Nested objects/arrays are preserved as-is.
+ *
+ * `span.events` holds what was recorded inside the span, such as the messages
+ * of a conversation. Without it a span would look whole to a reader who was
+ * never shown them. `span.dropped` is there for a span whose recorder left out a part.
  */
 export function extractOtlpAttributes(raw: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -143,7 +151,39 @@ export function extractOtlpAttributes(raw: Record<string, unknown>): Record<stri
       out[k] = v
     }
   }
+  if (Array.isArray(raw.events) && raw.events.length > 0) out['span.events'] = raw.events
+  const { dropped_attributes_count: attributes, dropped_events_count: events } = droppedCounts(raw)
+  if (attributes + events > 0) {
+    out[DROPPED_PARTS] = `left out by the recorder: attributes ${attributes}, events ${events}`
+  }
   return out
+}
+
+/** The attribute that says how much of a span its recorder left out. */
+export const DROPPED_PARTS = 'span.dropped'
+
+/**
+ * How many attributes and events of a span its recorder left out. OpenTelemetry counts what went
+ * over a limit, on the span, on each of its events and on the resource.
+ */
+export function droppedCounts(raw: Record<string, unknown>): {
+  dropped_attributes_count: number
+  dropped_events_count: number
+} {
+  const count = (from: unknown, snake: string, camel: string): number => {
+    if (typeof from !== 'object' || from === null) return 0
+    const stated = from as Record<string, unknown>
+    const value = Number(stated[snake] ?? stated[camel])
+    return value > 0 ? value : 0
+  }
+  const parts = [raw, raw.resource, ...(Array.isArray(raw.events) ? raw.events : [])]
+  return {
+    dropped_attributes_count: parts.reduce<number>(
+      (sum, part) => sum + count(part, 'dropped_attributes_count', 'droppedAttributesCount'),
+      0,
+    ),
+    dropped_events_count: count(raw, 'dropped_events_count', 'droppedEventsCount'),
+  }
 }
 
 function rawStringField(raw: Record<string, unknown>, key: string): string | undefined {
@@ -167,23 +207,30 @@ export function firstStringAttr(
   return null
 }
 
+/** The last instant a `Date` can hold, in epoch millis. */
+const LAST_INSTANT = 8.64e15
+
 /**
- * Parse a span timestamp to epoch millis, or null when empty/unparseable. The
+ * Parse a span timestamp to epoch millis, or null when empty, unparseable or no
+ * date at all, as a count of nanoseconds in a millisecond field is. The
  * OTLP readers accept BOTH ISO-8601 and epoch-millis-string dialects, so raw
  * string comparison (`<`, `localeCompare`) mis-orders across dialects and
  * `Date.parse` returns NaN for a bare epoch-millis string.
  */
 export function spanEpochMillis(ts: string | undefined | null): number | null {
   if (!ts) return null
-  if (/^\d+$/.test(ts)) return Number(ts)
-  const n = Date.parse(ts)
-  return Number.isNaN(n) ? null : n
+  const n = /^\d+$/.test(ts) ? Number(ts) : Date.parse(ts)
+  return Number.isNaN(n) || n > LAST_INSTANT ? null : n
 }
+
+/** The last time a span states: its end, or its start while the end is not known. */
+export const lastStatedTime = (span: Pick<TraceAnalystSpan, 'start_time' | 'end_time'>): string =>
+  compareSpanTime(span.end_time, span.start_time) < 0 ? span.start_time : span.end_time
 
 /**
  * Order comparator for span timestamps across mixed ISO/epoch dialects.
- * Unparseable timestamps sort as epoch 0 (earliest), never NaN (which would
- * make the sort non-deterministic).
+ * Timestamps that are no instant sort as epoch 0 (earliest), never NaN (which
+ * would make the sort non-deterministic).
  */
 export function compareSpanTime(a: string, b: string): number {
   return (spanEpochMillis(a) ?? 0) - (spanEpochMillis(b) ?? 0)

@@ -60,6 +60,7 @@ import { readTaskFailureLabels } from '../trace/task-failure-attributes'
 import {
   compareSpanTime,
   firstStringAttr,
+  lastStatedTime,
   type ProjectedOtlpSpan,
   projectOtlpFlatLine,
   spanEpochMillis,
@@ -405,12 +406,13 @@ function aggregateTrace(
   let firstErrorMessage: string | undefined
   const modelVotes = new Map<string, number>()
   let earliest = ordered[0]?.start_time ?? ''
-  let latest = ordered[0]?.end_time ?? ''
+  let latest = ''
 
   for (const s of ordered) {
     if (s.start_time && (!earliest || compareSpanTime(s.start_time, earliest) < 0))
       earliest = s.start_time
-    if (s.end_time && (!latest || compareSpanTime(s.end_time, latest) > 0)) latest = s.end_time
+    const last = lastStatedTime(s)
+    if (!latest || compareSpanTime(last, latest) > 0) latest = last
 
     if (s.kind === 'TOOL') {
       toolSpanCount += 1

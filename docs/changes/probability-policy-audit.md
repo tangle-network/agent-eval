@@ -8,6 +8,7 @@ model call, scheduler or automatic promotion is added.
 Use this when a product turns a probability into accept, reject or escalation.
 The caller supplies both thresholds and independently labeled observations. The
 helper maps the observations, then uses the existing `auditEvaluator` statistics,
+independent-unit counting, development-exposure exclusion and authority checks.
 
 Probabilities at or above `acceptAtOrAbove` map to accept. Those at or below
 `rejectAtOrBelow` map to reject. The open interval between them and null map to

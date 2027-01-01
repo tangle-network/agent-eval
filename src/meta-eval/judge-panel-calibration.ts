@@ -25,7 +25,7 @@ import {
   type GoldenItem,
 } from '../judge-calibration'
 import { withJudgeRetry } from '../judge-retry'
-import { callLlmJson, type LlmClientOptions } from '../llm-client'
+import { callLlmJson, type LlmClientOptions, LlmTruncatedError } from '../llm-client'
 
 /** One rubric dimension: the guide the judge scores against and its weight in the composite. */
 export interface RubricDimensionGuide {
@@ -68,11 +68,12 @@ export interface CalibrateJudgePanelInput<D extends string> {
   /** Endpoint and credential for every judge call. */
   llm: LlmClientOptions
   prompt: JudgePanelPrompt
-  /** Default 1200. */
+  /** Output cap per call. Default 1200. */
   maxTokens?: number
   /** Per-attempt timeout. Default 300000. */
   timeoutMs?: number
-  /** Attempts per (item × judge); every error is retried. Default 3. */
+  /** Attempts per (item × judge). Default 3. Every error is retried, except an answer that ended
+   *  on `maxTokens`: the same call would end the same way and be paid again. */
   maxAttempts?: number
   /** Progress lines (one per item and judge, then the metrics table). */
   log?: (line: string) => void
@@ -95,11 +96,11 @@ export interface JudgePanelCalibration<D extends string> {
   perJudge: Record<string, Record<D, JudgeDimensionCalibration>>
   /** Every score each judge returned, graded items or not, clamped to [0,1]. */
   rawScores: Record<string, Record<D, CandidateScore[]>>
-  /** Parsed judge output per item; `null` when every attempt failed. */
+  /** Parsed judge output per item; `null` when no attempt gave one. */
   outputs: Record<string, Record<string, JudgePanelOutput<D> | null>>
   /** Item ids with no human grade, per dimension. */
   ungradedItems: Record<D, string[]>
-  /** (judge × item) cells where every attempt failed. */
+  /** (judge × item) cells without an output, with one error per attempt. */
   failures: Array<{ judge: string; itemId: string; errors: string[] }>
   elapsedMs: number
 }
@@ -202,7 +203,7 @@ export async function calibrateJudgePanel<D extends string>(
         {
           maxAttempts: input.maxAttempts ?? 3,
           timeoutMs: input.timeoutMs ?? 300_000,
-          isRetryable: () => true,
+          isRetryable: (error) => !(error instanceof LlmTruncatedError),
           backoffMs: (attempt) => 2_000 * (attempt + 1),
         },
       )

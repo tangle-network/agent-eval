@@ -110,6 +110,18 @@
         "value": "opaque-value-123"
       },
       {
+        "key": "reset_tokens",
+        "value": "opaque-value-123"
+      },
+      {
+        "key": "inviteTokens",
+        "value": "opaque-value-123"
+      },
+      {
+        "key": "BOT_TOKENS",
+        "value": "opaque-value-123"
+      },
+      {
         "key": "client.secret",
         "value": "opaque-value-123"
       },
@@ -451,6 +463,13 @@
         "parts": [
           "API key",
           "sk-ant-api03-AbCd1234EfGh5678"
+        ]
+      },
+      {
+        "detector": "json-secret-list",
+        "parts": [
+          "{\"/run/secrets/access_token\": [\"",
+          "opaque-value\"]}"
         ]
       },
       {

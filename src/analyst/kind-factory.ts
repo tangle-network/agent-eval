@@ -1,6 +1,13 @@
+import { randomUUID } from 'node:crypto'
 import { CostLedger } from '../cost-ledger'
 import { hashCanonical } from '../ledger-core/canonical'
-import type { ReadSpanSourceResult, TraceAnalysisStore } from '../trace-analyst/store'
+import { TraceAnalysisLimitError } from '../trace-analyst/errors'
+import type {
+  ReadSpanSourceResult,
+  TraceAnalysisStore,
+  TraceAnalysisStoreContext,
+} from '../trace-analyst/store'
+import { DEFAULT_TRACE_ANALYST_BUDGETS, type TraceAnalystSpan } from '../trace-analyst/types'
 import type {
   TraceAnalysisActivity,
   TraceAnalysisEngine,
@@ -52,6 +59,26 @@ export interface CreateTraceAnalystOptions {
   settlementTimeoutMs?: number
 }
 
+/** A quote found in a recorded entry, and the attributes of that entry that hold it. */
+export interface LocatedQuote {
+  uri: string
+  excerpt: string
+  /** The entry with its fields whole, unless it is too large for one read. */
+  span: TraceAnalystSpan
+  /** Attribute names; `status_message` for the entry's own status text. */
+  attributes: readonly string[]
+}
+
+/** One investigation: the engine's result with only the findings whose evidence resolved. */
+export interface TraceAnalystRun extends TraceAnalysisEngineResult {
+  /** For each finding, where each of its trace quotes stands. A citation with no excerpt has none. */
+  quotes: readonly (readonly LocatedQuote[])[]
+  /** Why each finding that matched no schema was dropped, by the engine or here. */
+  rejectedFindings: readonly string[]
+  /** Well-formed findings refused by an evidence rule, with the reason. */
+  refused: readonly { finding: RawAnalystFinding; reason: string }[]
+}
+
 /** Run one definition and retain its answer, findings, and full investigation record. */
 export async function runTraceAnalyst(args: {
   definition: TraceAnalystDefinition
@@ -59,16 +86,21 @@ export async function runTraceAnalyst(args: {
   store: TraceAnalysisStore
   context: AnalystContext
   settlementTimeoutMs?: number
-}): Promise<TraceAnalysisEngineResult> {
+  /** Called with what each trace tool returned to the engine. */
+  onToolResult?: (tool: string, input: unknown, result: unknown) => void
+}): Promise<TraceAnalystRun> {
   const { definition, context } = args
   validateDefinition(definition)
   const minimumEvidenceCitations = definition.minimumEvidenceCitations ?? 1
   const settlementTimeoutMs = validateUsageSettlementTimeout(args.settlementTimeoutMs)
   const costLedger = context.costLedger ?? new CostLedger(context.budgetUsd)
+  const limits = resolveTraceAnalystLimits(definition.limits)
   const costTags = {
     ...(context.tags ?? {}),
     analystId: definition.id,
     ...(context.correlationId ? { analystRunId: context.correlationId } : {}),
+    // Its own tag: a caller may ask the same thing twice against one ledger.
+    investigationId: randomUUID(),
   }
   let activity: TraceAnalysisActivity | undefined
 
@@ -92,29 +124,36 @@ export async function runTraceAnalyst(args: {
       .join('\n\n')
 
     const sourceReads: ReadSpanSourceResult[] = []
-    const tools = buildTraceToolsForGroup(definition.toolGroup, args.store).map((tool) => {
-      if (tool.name !== 'readSpanSource') return tool
-      return {
-        ...tool,
-        handler: async (...input: Parameters<typeof tool.handler>) => {
-          // This canonical handler validates the provider result before evidence admission.
-          const result = (await tool.handler(...input)) as ReadSpanSourceResult
+    const tools = buildTraceToolsForGroup(definition.toolGroup, args.store, {
+      // One limit cuts an entry: a field the engine would show whole is not shortened before it.
+      budgets: {
+        perAttributeSpanBudget: Math.max(
+          DEFAULT_TRACE_ANALYST_BUDGETS.perAttributeSpanBudget,
+          limits.maxOutputChars,
+        ),
+      },
+    }).map((tool) => ({
+      ...tool,
+      handler: async (...input: Parameters<typeof tool.handler>) => {
+        const result = await tool.handler(...input)
+        if (tool.name === 'readSpanSource') {
+          // The canonical handler validated the provider result before evidence admission.
+          const read = result as ReadSpanSourceResult
           // Detach before returning: engine-owned result mutation cannot alter cited evidence.
           sourceReads.push(
-            result.status === 'available'
-              ? { ...result, source: { ...result.source } }
-              : { ...result },
+            read.status === 'available' ? { ...read, source: { ...read.source } } : { ...read },
           )
-          return result
-        },
-      }
-    })
+        }
+        args.onToolResult?.(tool.name, input[0], result)
+        return result
+      },
+    }))
     const completed = await args.engine.analyze({
       analystId: definition.id,
       question: deriveQuestion(context, definition),
       instructions,
       tools,
-      limits: resolveTraceAnalystLimits(definition.limits),
+      limits,
       costLedger,
       costPhase: context.costPhase ?? 'trace-analysis',
       costTags,
@@ -126,7 +165,7 @@ export async function runTraceAnalyst(args: {
     })
     activity = { modelCalls: completed.modelCalls, toolCalls: completed.toolCalls }
     const observedSourceReads = sourceReads.slice()
-    const findings = await acceptFindings(
+    const { findings, quotes, refused, rejectedFindings } = await acceptFindings(
       definition,
       completed.findings,
       args.store,
@@ -149,6 +188,9 @@ export async function runTraceAnalyst(args: {
     return {
       ...completed,
       findings,
+      rejectedFindings: [...(completed.rejectedFindings ?? []), ...rejectedFindings],
+      quotes,
+      refused,
       runtime: {
         ...completed.runtime,
         // Only canonical handler observations can populate this provenance field.
@@ -268,6 +310,9 @@ export function createTraceAnalyst(
   }
 }
 
+/** Why a row an engine returned without checking it was dropped; the fields go to the log. */
+const MALFORMED_FINDING = 'a finding does not match the finding schema'
+
 async function acceptFindings(
   definition: TraceAnalystDefinition,
   submitted: readonly unknown[],
@@ -275,16 +320,30 @@ async function acceptFindings(
   context: AnalystContext,
   minimumEvidenceCitations: number,
   sourceWindows: ReadonlyArray<Extract<ReadSpanSourceResult, { status: 'available' }>>,
-): Promise<RawAnalystFinding[]> {
+): Promise<{
+  findings: RawAnalystFinding[]
+  quotes: LocatedQuote[][]
+  refused: Array<{ finding: RawAnalystFinding; reason: string }>
+  rejectedFindings: string[]
+}> {
   const expectedSubjects = KIND_EXPECTED_SUBJECTS[definition.id]
   const accepted: RawAnalystFinding[] = []
+  const quotes: LocatedQuote[][] = []
+  const refused: Array<{ finding: RawAnalystFinding; reason: string }> = []
+  const rejectedFindings: string[] = []
   for (const row of submitted) {
     const parsed = parseRawFinding(row, context.log)
-    if (!parsed) continue
+    if (!parsed) {
+      rejectedFindings.push(MALFORMED_FINDING)
+      continue
+    }
     const processed = definition.postProcess ? definition.postProcess(parsed, context) : parsed
     if (!processed) continue
     const validated = parseRawFinding(processed, context.log)
-    if (!validated) continue
+    if (!validated) {
+      rejectedFindings.push(MALFORMED_FINDING)
+      continue
+    }
     if (expectedSubjects && validated.subject !== undefined) {
       const subject = parseFindingSubject(validated.subject)
       if (subject === null || !expectedSubjects.includes(subject.kind)) {
@@ -293,6 +352,7 @@ async function acceptFindings(
           subject: validated.subject,
           allowed: expectedSubjects,
         })
+        refused.push({ finding: validated, reason: 'the subject is not one this analyst reports' })
         continue
       }
     }
@@ -303,20 +363,55 @@ async function acceptFindings(
         required: minimumEvidenceCitations,
         distinct: distinctEvidence,
       })
+      refused.push({
+        finding: validated,
+        reason: `it cites ${distinctEvidence} of the ${minimumEvidenceCitations} entries required`,
+      })
       continue
     }
-    if (!(await evidenceIsResolvable(validated, store, context, sourceWindows))) continue
+    const located = await locateEvidence(validated, store, context, sourceWindows)
+    if ('refused' in located) {
+      context.log?.('finding rejected: unresolved evidence', {
+        uri: located.uri,
+        reason: located.refused,
+      })
+      refused.push({ finding: validated, reason: located.refused })
+      continue
+    }
     accepted.push(validated)
+    quotes.push(located.quotes)
   }
-  return accepted
+  return { findings: accepted, quotes, refused, rejectedFindings }
 }
 
-async function evidenceIsResolvable(
+/** One entry with its fields whole, or as its store shortens it when it is too large for one read. */
+export async function viewWholeSpan(
+  store: TraceAnalysisStore,
+  { traceId, spanId }: { traceId: string; spanId: string },
+  context?: TraceAnalysisStoreContext,
+): Promise<{ span: TraceAnalystSpan | undefined; whole: boolean }> {
+  const input = { trace_id: traceId, span_ids: [spanId] }
+  try {
+    const { spans } = await store.viewSpans(
+      { ...input, per_attribute_byte_cap: Number.MAX_SAFE_INTEGER },
+      context,
+    )
+    return { span: spans.find((entry) => entry.span_id === spanId), whole: true }
+  } catch (error) {
+    if (!(error instanceof TraceAnalysisLimitError)) throw error
+    const { spans } = await store.viewSpans(input, context)
+    return { span: spans.find((entry) => entry.span_id === spanId), whole: false }
+  }
+}
+
+/** Resolve every citation of a finding, or the first one that does not and why. */
+async function locateEvidence(
   finding: RawAnalystFinding,
   store: TraceAnalysisStore,
   context: AnalystContext,
   sourceWindows: ReadonlyArray<Extract<ReadSpanSourceResult, { status: 'available' }>>,
-): Promise<boolean> {
+): Promise<{ quotes: LocatedQuote[] } | { refused: string; uri: string }> {
+  const quotes: LocatedQuote[] = []
   const knownFindings = new Map(
     [...(context.priorFindings ?? []), ...(context.upstreamFindings ?? [])].map((entry) => [
       entry.finding_id,
@@ -325,8 +420,7 @@ async function evidenceIsResolvable(
   )
   for (const citation of finding.evidence) {
     if (citation.excerpt !== undefined && citation.excerpt.trim().length < MINIMUM_EXCERPT_LENGTH) {
-      rejectEvidence(context, citation.uri, 'excerpt is too short to verify')
-      return false
+      return { uri: citation.uri, refused: 'excerpt is too short to verify' }
     }
     const traceLocation = parseTraceSpanEvidenceUri(citation.uri)
     if (traceLocation) {
@@ -339,32 +433,30 @@ async function evidenceIsResolvable(
         storeContext,
       )
       if (!existing.includes(traceLocation.spanId)) {
-        rejectEvidence(context, citation.uri, 'trace span does not exist')
-        return false
+        return { uri: citation.uri, refused: 'trace span does not exist' }
       }
       if (citation.excerpt !== undefined) {
-        const viewed = await store.viewSpans(
-          {
-            trace_id: traceLocation.traceId,
-            span_ids: [traceLocation.spanId],
-          },
-          storeContext,
-        )
-        const span = viewed.spans.find((entry) => entry.span_id === traceLocation.spanId)
+        const { span } = await viewWholeSpan(store, traceLocation, storeContext)
         const excerpt = citation.excerpt
-        const observedSource = sourceWindows.some(
+        const windows = sourceWindows.filter(
           (window) =>
             window.trace_id === traceLocation.traceId &&
             window.span_id === traceLocation.spanId &&
             window.text.includes(excerpt),
         )
-        if (
-          (!span || !containsExactText([span.attributes, span.status_message], excerpt)) &&
-          !observedSource
-        ) {
-          rejectEvidence(context, citation.uri, 'excerpt is not present in the cited span content')
-          return false
+        // Matches only content-bearing values: identifier fields are not quotable.
+        const attributes = new Set(windows.map((window) => window.attribute))
+        for (const [name, value] of Object.entries(span?.attributes ?? {})) {
+          if (containsExactText(value, excerpt)) attributes.add(name)
         }
+        if (containsExactText(span?.status_message, excerpt)) attributes.add('status_message')
+        if (attributes.size === 0) {
+          return {
+            uri: citation.uri,
+            refused: 'excerpt is not present in the cited span content',
+          }
+        }
+        if (span) quotes.push({ uri: citation.uri, excerpt, span, attributes: [...attributes] })
       }
       continue
     }
@@ -372,8 +464,10 @@ async function evidenceIsResolvable(
     const findingId = parseFindingEvidenceUri(citation.uri)
     const referenced = findingId ? knownFindings.get(findingId) : undefined
     if (!referenced) {
-      rejectEvidence(context, citation.uri, 'citation is not a supplied finding or trace span')
-      return false
+      return {
+        uri: citation.uri,
+        refused: 'citation is not a supplied finding or trace span',
+      }
     }
     if (
       citation.excerpt !== undefined &&
@@ -388,11 +482,13 @@ async function evidenceIsResolvable(
         citation.excerpt,
       )
     ) {
-      rejectEvidence(context, citation.uri, 'excerpt is not present in the cited finding content')
-      return false
+      return {
+        uri: citation.uri,
+        refused: 'excerpt is not present in the cited finding content',
+      }
     }
   }
-  return true
+  return { quotes }
 }
 
 function parseFindingEvidenceUri(uri: string): string | null {
@@ -411,7 +507,7 @@ const MINIMUM_EXCERPT_LENGTH = 8
 
 /** Bumped whenever the evidence-acceptance rules change, so two differently
  *  strict builds cannot seal identical execution plans. */
-const EVIDENCE_VERIFICATION_VERSION = 'resolvable-excerpt-source-window-v2'
+const EVIDENCE_VERIFICATION_VERSION = 'resolvable-excerpt-whole-field-v3'
 
 /** Matches only within the passed content-bearing values — callers must not
  *  hand this whole spans or findings, or identifier fields become quotable. */
@@ -425,10 +521,6 @@ function containsExactText(value: unknown, expected: string, depth = 0): boolean
     return Object.values(value).some((entry) => containsExactText(entry, expected, depth + 1))
   }
   return false
-}
-
-function rejectEvidence(context: AnalystContext, uri: string, reason: string): void {
-  context.log?.('finding rejected: unresolved evidence', { uri, reason })
 }
 
 function validateDefinition(definition: TraceAnalystDefinition): void {

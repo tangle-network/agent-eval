@@ -48,10 +48,15 @@ beforeAll(async () => {
     const id = /^Scenario: persona-(item-\d)|^Scenario: (item-\d)/m.exec(user)
     const itemId = id?.[1] ?? id?.[2] ?? ''
     let content: string
+    let finishReason = 'stop'
     if (request.model === 'acme/faithful') {
       // Echo the human grade: a perfectly calibrated judge.
       const g = GRADES[itemId] ?? { accuracy: 0.3, tone: 0.3 }
       content = JSON.stringify({ accuracy: g.accuracy, tone: g.tone ?? 0.3, rationale: 'ok' })
+    } else if (request.model === 'acme/cut-off') {
+      // It parses, and it still is not the whole answer.
+      content = JSON.stringify({ accuracy: 1, tone: 1 })
+      finishReason = 'length'
     } else if (invalidOnce) {
       // A non-transient fault the panel still retries.
       invalidOnce = false
@@ -64,7 +69,7 @@ beforeAll(async () => {
     res.end(
       JSON.stringify({
         model: request.model,
-        choices: [{ message: { content }, finish_reason: 'stop' }],
+        choices: [{ message: { content }, finish_reason: finishReason }],
         usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
       }),
     )
@@ -135,5 +140,32 @@ describe('calibrateJudgePanel over a real HTTP provider', () => {
       'zeta/flatterer',
       'zeta/flatterer',
     ])
+  }, 30_000)
+
+  it('does not ask again after an answer that ended on the output cap', async () => {
+    const result = await calibrateJudgePanel<Dim>({
+      rubric: {
+        accuracy: { weight: 0.6, guide: 'Facts are right.' },
+        tone: { weight: 0.4, guide: 'Register fits.' },
+      },
+      items: items.slice(0, 2),
+      judges: ['acme/cut-off', 'acme/faithful'],
+      llm: { baseUrl, apiKey: 'fixture-only', maximumAttempts: 1 },
+      prompt: { system: 'You are a strict reviewer.' },
+    })
+
+    expect(requests.filter(({ model }) => model === 'acme/cut-off')).toHaveLength(2)
+    expect(result.failures).toEqual(
+      ['item-1', 'item-2'].map((itemId) => ({
+        judge: 'acme/cut-off',
+        itemId,
+        errors: [expect.stringContaining('ended on the output cap')],
+      })),
+    )
+    expect(result.outputs['acme/cut-off']).toEqual({ 'item-1': null, 'item-2': null })
+    expect(result.rawScores['acme/cut-off']).toEqual({ accuracy: [], tone: [] })
+    expect(result.perJudge['acme/cut-off']!.accuracy.calibration.n).toBe(0)
+    // The other judge of the panel is still scored.
+    expect(result.perJudge['acme/faithful']!.accuracy.calibration.n).toBe(2)
   }, 30_000)
 })

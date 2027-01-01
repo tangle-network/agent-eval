@@ -47,21 +47,19 @@ import {
 import type { TraceAnalysisToolDescriptor } from '../trace-analyst/tools'
 import { assertChatAppliesReasoningEffort, type ChatClient } from './chat-client'
 import {
+  cutToolResult,
   DEFAULT_TRACE_ANALYST_OUTPUT_TOKENS,
   type TraceAnalysisActivity,
   type TraceAnalysisEngine,
   type TraceAnalysisEngineRequest,
   type TraceAnalysisEngineResult,
 } from './engine'
-import { decodeRawFindingArray } from './finding-codec'
+import { decodeRawFindingArray, describeRejectedRow } from './finding-codec'
 import { RawAnalystFindingSchema } from './finding-signature'
 
 /** Bumped whenever this engine's execution behavior changes. */
-const CHAT_TRACE_ENGINE_VERSION = '1.0.1'
+const CHAT_TRACE_ENGINE_VERSION = '1.0.2'
 const ENGINE_ID = 'chat-trace'
-
-/** Marker appended to a tool result cut down to the retained-output budget. */
-const TRUNCATION_MARKER = '\n…[truncated to the analyst maxOutputChars budget]'
 
 export interface ChatTraceEngineOptions {
   /**
@@ -321,6 +319,7 @@ async function analyze(
   const result: TraceAnalysisEngineResult = {
     answer: parsed.answer,
     findings: parsed.findings,
+    rejectedFindings: parsed.rejectedFindings,
     trajectory,
     ...activity,
     runtime: {
@@ -332,7 +331,6 @@ async function analyze(
       investigation_stopped_on_answer: stoppedOnAnswer,
       tool_budget_exhausted: toolBudgetExhausted,
       truncated_tool_results: truncatedToolResults,
-      rejected_findings: parsed.rejectedFindings,
       // A gateway can answer `model: X` from another model on HTTP 200, so the
       // ids the provider echoed travel with the result as evidence.
       served_models: [...servedModels].sort(),
@@ -457,7 +455,9 @@ async function executeTool(
       args,
       request.signal ? { signal: request.signal } : undefined,
     )
-    return truncateToolPayload(JSON.stringify(value ?? null), request.limits.maxOutputChars)
+    const result = JSON.stringify(value ?? null)
+    const { text, kept } = cutToolResult(result, request.limits.maxOutputChars)
+    return { ok: true, truncated: kept < result.length, payload: text }
   } catch (error) {
     // A bounded store refuses an oversized or malformed read by design. That
     // refusal is the model's next instruction, not the run's failure.
@@ -470,12 +470,6 @@ async function executeTool(
     })
     return { ok: false, truncated: false, payload: toolError(messageOf(error)) }
   }
-}
-
-function truncateToolPayload(payload: string, maxOutputChars: number): ExecutedTool {
-  if (payload.length <= maxOutputChars) return { ok: true, truncated: false, payload }
-  const keep = Math.max(0, maxOutputChars - TRUNCATION_MARKER.length)
-  return { ok: true, truncated: true, payload: `${payload.slice(0, keep)}${TRUNCATION_MARKER}` }
 }
 
 function toolMessage(call: LlmToolCall, content: string): LlmMessage {
@@ -531,7 +525,7 @@ function renderTaskInputs(taskInputs: Readonly<Record<string, unknown>>): string
 interface ParsedReport {
   answer: string
   findings: TraceAnalysisEngineResult['findings']
-  rejectedFindings: number
+  rejectedFindings: string[]
 }
 
 function parseReport(
@@ -551,16 +545,11 @@ function parseReport(
       `chat trace engine report for '${analystId}' had a malformed findings array: ${decoded.topLevelError}`,
     )
   }
-  for (const rejection of decoded.rejected) {
-    onRejectedFinding(
-      rejection.index,
-      `${rejection.code}${rejection.path ? ` at ${rejection.path}` : ''}: ${rejection.message}`,
-    )
-  }
+  for (const row of decoded.rejected) onRejectedFinding(row.index, describeRejectedRow(row))
   return {
     answer: envelope.answer,
     findings: decoded.accepted,
-    rejectedFindings: decoded.rejected.length,
+    rejectedFindings: decoded.rejected.map(describeRejectedRow),
   }
 }
 
