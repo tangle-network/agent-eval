@@ -126,6 +126,34 @@
         "value": "opaque-value-123"
       },
       {
+        "key": "db_passwords",
+        "value": "opaque-value-123"
+      },
+      {
+        "key": "secrets",
+        "value": "opaque-value-123"
+      },
+      {
+        "key": "apiKeys",
+        "value": "opaque-value-123"
+      },
+      {
+        "key": "PRIVATE_KEYS",
+        "value": "opaque-value-123"
+      },
+      {
+        "key": "signing_keys",
+        "value": "opaque-value-123"
+      },
+      {
+        "key": "encryptionKeys",
+        "value": "opaque-value-123"
+      },
+      {
+        "key": "MASTER_KEYS",
+        "value": "opaque-value-123"
+      },
+      {
         "key": "db_password",
         "value": "hunter2"
       },

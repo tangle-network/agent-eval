@@ -668,7 +668,7 @@ describe('an answer rests only on what was there and was shown', () => {
   it.each<[string, Pick<TraceQuestionSpec, 'reads'>, string]>([
     ['its own work', {}, 'the work of worker'],
     // The record itself lacks an entry too.
-    ['the whole record', { reads: 'everybody' }, 'the work of worker and 1 more'],
+    ['the whole record', { reads: 'everybody' }, 'the work of worker and the record itself'],
   ])('gives no "no" about a member from %s while an entry could be its own', async (_what, reads, what) => {
     const reader = scripted({ 'asked-for-help': { read: nobody, verify: nobody } })
     const questions = [{ ...QUESTIONS['asked-for-help']!, ...reads }]
