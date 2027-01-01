@@ -14,7 +14,7 @@ writeFileSync(folder + '/' + number, readFileSync(0, 'utf8'))
 console.log('work-' + number)
 `
 
-it('tells the maker all that was made and said before its last step', async () => {
+it('tells the maker and the director all that was made and said before they answer', async () => {
   const root = mkdtempSync(join(tmpdir(), 'creative-direction-'))
   onTestFinished(() => rmSync(root, { recursive: true, force: true }))
   const prompts = join(root, 'prompts')
@@ -36,8 +36,7 @@ it('tells the maker all that was made and said before its last step', async () =
   const last = asked.filter(({ prompt }) => prompt.endsWith('\nFinish it.'))
   // Three briefs, five kinds of direction. Only one of them has a director.
   expect(last).toHaveLength(15)
-  const directed = last.filter(({ prompt }) => prompt.includes('\nDirector: '))
-  expect(directed).toHaveLength(3)
+  expect(last.filter(({ prompt }) => prompt.includes('\nDirector: '))).toHaveLength(3)
 
   for (const { prompt } of last) {
     const before = prompt.slice(0, prompt.lastIndexOf('\nFinish it.'))
@@ -47,7 +46,11 @@ it('tells the maker all that was made and said before its last step', async () =
     const untilDraft = before.slice(0, before.indexOf('\nDraft: '))
     expect(made(`${brief}\nState one concept.`)).toContain(concept)
     expect(made(`${untilDraft}\nMake it.`)).toContain(draft)
-    const remarks = before.match(/^Director: work-\d+$/gm) ?? []
-    expect(remarks).toHaveLength(directed.some((row) => row.prompt === prompt) ? 2 : 0)
+    const remarks = [...before.matchAll(/^Director: (work-\d+)$/gm)]
+    expect(remarks).toHaveLength(prompt.includes('\nDirector: ') ? 2 : 0)
+    for (const { 1: remark, index } of remarks) {
+      const heard = before.slice(0, index - 1)
+      expect(made(`You direct this piece.\n${heard}\nSay one thing.`)).toContain(remark)
+    }
   }
 }, 120_000)

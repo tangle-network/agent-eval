@@ -48,8 +48,8 @@ const tasks: Brief[] = [
 type Direct = (task: Brief) => Promise<{
   /** What the maker is told before it starts. */
   brief: string
-  /** What a director says about a step before the next one. */
-  respond?: (work: string) => Promise<string>
+  /** What a director says before the next step, given all that was made and said. */
+  respond?: (record: string) => Promise<string>
 }>
 
 const directions: Record<string, Direct> = {
@@ -66,8 +66,7 @@ const directions: Record<string, Direct> = {
   }),
   director: async ({ brief }) => ({
     brief,
-    respond: (work) =>
-      make(`You direct this piece.\nBrief: ${brief}\nWork: ${work}\nSay one thing.`),
+    respond: (record) => make(`You direct this piece.\n${record}\nSay one thing.`),
   }),
 }
 
@@ -80,16 +79,16 @@ const produce = (direct: Direct) => async (task: Brief, ctx: DispatchContext) =>
     record += `\n${label}: ${work}`
     return work
   }
-  const hear = async (work: string) => {
-    if (respond) record += `\nDirector: ${await respond(work)}`
+  const hear = async () => {
+    if (respond) record += `\nDirector: ${await respond(record)}`
   }
   const concept = await step('State one concept.', 'Concept')
   // Kept to be judged as an idea. It is not offered as the piece.
   await ctx.checkpoint!({ text: concept }, { label: 'concept', submitted: false })
-  await hear(concept)
+  await hear()
   const build = await step('Make it.', 'Draft')
   await ctx.checkpoint!({ text: build }, { label: 'first build' })
-  await hear(build)
+  await hear()
   return { text: await step('Finish it.', 'Final piece') }
 }
 
