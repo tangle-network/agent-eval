@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Browser, BrowserContext, Page } from 'playwright'
-import { type Break, BREAKS } from './page-judge-breaks'
+import { BREAKS, type Break } from './page-judge-breaks'
 import {
   type Answer,
   type Facts,
@@ -67,7 +67,7 @@ interface Visit {
 /** The pictures of a page that differ while it opens: the first, the last and up to three between them. */
 async function filmOf(page: Page, done: () => boolean): Promise<Buffer[]> {
   const kept: Buffer[] = []
-  for (let after = 0; after < 2;) {
+  for (let after = 0; after < 2; ) {
     if (done()) after += 1
     const frame = await page.screenshot({ type: 'jpeg', quality: 80 }).catch(() => null)
     const last = kept.at(-1)
@@ -185,7 +185,12 @@ const dataUrl = (picture: Buffer) =>
 async function pasted(
   browser: Browser,
   pictures: Buffer[],
-  { width, height, columns = 1, gap = 0 }: {
+  {
+    width,
+    height,
+    columns = 1,
+    gap = 0,
+  }: {
     width: number
     height: number
     columns?: number
@@ -196,11 +201,9 @@ async function pasted(
   try {
     const each = (width - gap * (columns - 1)) / columns
     await page.setContent(
-      `<body style="margin:0;background:#888;display:flex;flex-wrap:wrap;gap:${gap}px">${
-        pictures.map((p) => `<img src="${dataUrl(p)}" style="display:block;width:${each}px">`).join(
-          '',
-        )
-      }`,
+      `<body style="margin:0;background:#888;display:flex;flex-wrap:wrap;gap:${gap}px">${pictures
+        .map((p) => `<img src="${dataUrl(p)}" style="display:block;width:${each}px">`)
+        .join('')}`,
       { waitUntil: 'load' },
     )
     return await page.screenshot({ type: 'jpeg', quality: 84 })
@@ -232,9 +235,10 @@ async function sheet(
         -i * height
       }px;overflow:hidden;background:#fff"><img src="${url}" style="display:block;width:${width}px;${spoil}"></div></div>`
     await page.setContent(
-      `<body style="margin:0;background:#888;display:flex;gap:14px">${
-        Array.from({ length: most }, (_, i) => column(i)).join('')
-      }`,
+      `<body style="margin:0;background:#888;display:flex;gap:14px">${Array.from(
+        { length: most },
+        (_, i) => column(i),
+      ).join('')}`,
       { waitUntil: 'load' },
     )
     const tall = Number(await page.evaluate('document.images[0].offsetHeight'))
@@ -323,9 +327,10 @@ export async function takePictures(
         facts[name] = await factsOf(page, 'before' in BREAKS[fault])
         if (fault !== hides || !open.door?.answers) return
         // The answers are gone from this copy, so a look at its first screen is enough.
-        const looks = Object.entries(open.door.answers).map((
-          [q, a],
-        ) => [q, { ...a, press: [], drawn: false }])
+        const looks = Object.entries(open.door.answers).map(([q, a]) => [
+          q,
+          { ...a, press: [], drawn: false },
+        ])
         presses[name] = await pressesTo(page, Object.fromEntries(looks), open.again)
         facts[name].presses = meanPresses(presses[name])
       },

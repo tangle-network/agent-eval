@@ -164,8 +164,8 @@ const holds = (page: Page, { find, control, drawn, times = 1 }: Answer, last: bo
     const wanted = new RegExp(${JSON.stringify(find)}, 'gi')
     if (${!!control}) return controls.some((e) => nameOf(e).match(wanted))
     if (${
-    !!drawn && last
-  } && [...document.querySelectorAll('canvas')].some((e) => shown(e) && clip(e.getBoundingClientRect(), e.parentElement))) return true
+      !!drawn && last
+    } && [...document.querySelectorAll('canvas')].some((e) => shown(e) && clip(e.getBoundingClientRect(), e.parentElement))) return true
     const words = lines.map(({ text }) => text).join(' ')
     return new Set([...words.matchAll(wanted)].map((m) => m[0].toLowerCase())).size >= ${times}
   })()`) as Promise<boolean>

@@ -3,9 +3,9 @@
  * `before` runs ahead of the page's own scripts, `after` once it stands.
  */
 const style = (css: string) =>
-  `document.head.append(Object.assign(document.createElement('style'), { textContent: ${
-    JSON.stringify(css)
-  } }))`
+  `document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(
+    css,
+  )} }))`
 
 export const BREAKS = {
   /** Nothing leads: every word has one size, one weight and one grey. */
@@ -49,15 +49,13 @@ export const BREAKS = {
   },
   /** The habits of a page a machine made: cards in cards, gradients, glow, pills, dots and emoji. */
   decorated: {
-    after: `${
-      style(
-        `body,body>*{background:linear-gradient(135deg,#ede9fe,#fce7f3 50%,#dbeafe)!important}
+    after: `${style(
+      `body,body>*{background:linear-gradient(135deg,#ede9fe,#fce7f3 50%,#dbeafe)!important}
       div,section,article,li{border:1px solid #c4b5fd!important;border-radius:18px!important;box-shadow:0 6px 24px #8b5cf640!important}
       h1,h2,h3,b,strong,a{background:linear-gradient(90deg,#7c3aed,#ec4899)!important;-webkit-background-clip:text!important;color:transparent!important}
       button,[role=tab]{border-radius:999px!important;background:linear-gradient(90deg,#7c3aed,#ec4899)!important;color:#fff!important}
       span::before{content:"●";color:#a78bfa;font-size:8px;margin-right:6px}`,
-      )
-    };document.querySelectorAll('h1,h2,h3,a,b').forEach((e, i) => { if (e.textContent.trim()) e.prepend(['✨ ', '🚀 ', '🎯 ', '⚡ '][i % 4]) })`,
+    )};document.querySelectorAll('h1,h2,h3,a,b').forEach((e, i) => { if (e.textContent.trim()) e.prepend(['✨ ', '🚀 ', '🎯 ', '⚡ '][i % 4]) })`,
   },
   /** Every text is cut short by a place too small for it. */
   clipped: {

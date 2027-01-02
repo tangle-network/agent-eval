@@ -3,8 +3,8 @@
  * copy on which it must score low, and is scored by readers or by a program, never by both. See docs/page-judge.md.
  */
 import { z } from 'zod'
-import { type Break, BREAKS } from './page-judge-breaks'
-import { type Fact, FACTS, type Facts } from './page-judge-probe'
+import { BREAKS, type Break } from './page-judge-breaks'
+import { FACTS, type Fact, type Facts } from './page-judge-probe'
 import type { MeasurementRow, MeasureSpec, PathSpec, StageSpec } from './stages/types'
 
 const text = z.string().trim().min(1)
@@ -27,7 +27,8 @@ const dimensionSchema = z.strictObject({
   at9: text,
   broken: z.enum(names<Break>(BREAKS)),
   /** A program scores this dimension: the fact's value at a 2 and at a 9, and a straight line through both. */
-  measured: z.strictObject({ fact: z.enum(names<Fact>(FACTS)), at2: z.number(), at9: z.number() })
+  measured: z
+    .strictObject({ fact: z.enum(names<Fact>(FACTS)), at2: z.number(), at9: z.number() })
     .optional(),
 })
 export type Dimension = z.output<typeof dimensionSchema>
@@ -63,8 +64,8 @@ Reply with one JSON object and nothing else:
 {"contestants":[{"n":1,"scores":{{fields}},"faults":[{"dimension":"one of the lines","severity":"blocker|major|minor","where":"...","what":"..."}]}]}`
 
 export const readBy = (rubric: Rubric, own?: string[]) =>
-  Object.keys(rubric.dimensions).filter((d) =>
-    !rubric.dimensions[d]!.measured && (own?.includes(d) ?? true)
+  Object.keys(rubric.dimensions).filter(
+    (d) => !rubric.dimensions[d]!.measured && (own?.includes(d) ?? true),
   )
 export const describe = (rubric: Rubric, dimensions: string[]) =>
   dimensions
@@ -164,12 +165,13 @@ export function dimensionsOf(
         ]),
         ...(d.measured
           ? {
-            facts: Object.fromEntries(
-              [...contestants, copy].map((
-                c,
-              ) => [c === copy ? 'broken' : c, facts[c]?.[d.measured!.fact] ?? null]),
-            ),
-          }
+              facts: Object.fromEntries(
+                [...contestants, copy].map((c) => [
+                  c === copy ? 'broken' : c,
+                  facts[c]?.[d.measured!.fact] ?? null,
+                ]),
+              ),
+            }
           : {}),
         unproven: control.length
           ? control.filter((r) => r.value === 1).map((r) => r.judge ?? 'the program')
@@ -184,8 +186,8 @@ export function dimensionsOf(
 /** The weakest proven dimensions of a page, lowest first. */
 export const weakest = (dimensions: DimensionReport[], contestant: string) =>
   dimensions
-    .filter((d) =>
-      !d.unproven.length && d.scores[contestant] != null && d.scores[contestant]! < LOW
+    .filter(
+      (d) => !d.unproven.length && d.scores[contestant] != null && d.scores[contestant]! < LOW,
     )
     .sort((a, b) => a.scores[contestant]! - b.scores[contestant]!)
 
@@ -213,9 +215,12 @@ export function renderDimensions(
       d.facts ? `${figure(d.scores[c])} (${round(d.facts[c])})` : figure(d.scores[c])
     const agreed = d.agreed ? `${d.agreed.agreed} of ${d.agreed.of}` : 'unknown'
     lines.push(
-      `| ${d.name}${d.unproven.length ? ' (does not count)' : ''} | ${d.by} | ${
-        [...contestants, 'broken'].map(cell).join(' | ')
-      } | ${agreed} |`,
+      `| ${d.name}${d.unproven.length ? ' (does not count)' : ''} | ${d.by} | ${[
+        ...contestants,
+        'broken',
+      ]
+        .map(cell)
+        .join(' | ')} | ${agreed} |`,
     )
   }
   for (const contestant of contestants.filter((c) => !c.startsWith('ref:'))) {
@@ -223,9 +228,9 @@ export function renderDimensions(
     lines.push(
       '',
       weak.length
-        ? `**Weak in ${contestant}:** ${
-          weak.map((d) => `${d.name} ${figure(d.scores[contestant])}`).join(', ')
-        }.`
+        ? `**Weak in ${contestant}:** ${weak
+            .map((d) => `${d.name} ${figure(d.scores[contestant])}`)
+            .join(', ')}.`
         : `Nothing in ${contestant} scores below ${LOW}.`,
     )
   }
@@ -233,14 +238,15 @@ export function renderDimensions(
   if (open.length)
     lines.push(
       '',
-      `Does not count, because the fault in the broken copy went unseen or was not tried: ${
-        open.map((d) => `${d.name} (${d.unproven.join(', ')})`).join('; ')
-      }.`,
+      `Does not count, because the fault in the broken copy went unseen or was not tried: ${open
+        .map((d) => `${d.name} (${d.unproven.join(', ')})`)
+        .join('; ')}.`,
     )
   const beside = BESIDE.map((fact) => {
     const values = contestants.filter((c) => facts[c]?.[fact] != null)
-    return values.length &&
-      `${FACTS[fact]}: ${values.map((c) => `${c} ${facts[c]![fact]}`).join(', ')}`
+    return (
+      values.length && `${FACTS[fact]}: ${values.map((c) => `${c} ${facts[c]![fact]}`).join(', ')}`
+    )
   }).filter(Boolean)
   if (beside.length) lines.push('', `Measured and not scored. ${beside.join('; ')}.`)
   if (factsFrom) lines.push('', `Measured elsewhere: ${factsFrom}`)

@@ -24,27 +24,27 @@ import { mapConcurrent } from './concurrency'
 import { hashCanonical } from './ledger-core/canonical'
 import { extractJsonPayload } from './llm-client/json'
 import { packageVersion } from './package-version'
-import { type Fact, FACTS, type Facts } from './page-judge-probe'
 import {
   isAddress,
   loadDoor,
   type OpenDoor,
-  pictureFile,
   PLANTS,
+  pictureFile,
   type Sheet,
   takePictures,
 } from './page-judge-pictures'
+import { FACTS, type Fact, type Facts } from './page-judge-probe'
 import {
   type Agreement,
   agreementSchema,
-  describe,
   type DimensionReport,
+  describe,
   dimensionsOf,
   missed,
+  RUBRIC_PROMPT,
+  type Rubric,
   readBy,
   renderDimensions,
-  type Rubric,
-  RUBRIC_PROMPT,
   rubricPath,
   rubricSchema,
   scoreOf,
@@ -280,10 +280,10 @@ const promptFor = (run: Run, id: string, criteria: string, folder: string) => {
       ? `Whoever opens it wants to know:\n${questions.map((q) => `- ${q}`).join('\n')}\n`
       : '',
   }
-  return `${criteria}\n\n${
-    (rubric?.prompt ?? run.prompt).replace(/\{(\w+)\}/g, (all, key) =>
-      fill[key as keyof typeof fill] ?? all)
-  }`
+  return `${criteria}\n\n${(rubric?.prompt ?? run.prompt).replace(
+    /\{(\w+)\}/g,
+    (all, key) => fill[key as keyof typeof fill] ?? all,
+  )}`
 }
 
 const REFERENCE = 'ref:'
@@ -386,19 +386,15 @@ async function prepare(
       mkdirSync(join(dir, 'replies', id), { recursive: true })
       const names = Object.keys(sources)
       const rubric = page.rubric ? rubrics[page.rubric] : undefined
-      const original = names.find((name) =>
-        name.startsWith(REFERENCE) && (!rubric || isAddress(sources[name]!))
-      ) ??
-        names[0]!
+      const original =
+        names.find(
+          (name) => name.startsWith(REFERENCE) && (!rubric || isAddress(sources[name]!)),
+        ) ?? names[0]!
       if (rubric && !isAddress(sources[original]!))
         throw new Error(
           `page '${id}' needs the address of one 'ref:<company>': its broken copies are made in the page`,
         )
-      const faults = (own: string[]) => [
-        ...new Set(own.map((d) =>
-          rubric!.dimensions[d]!.broken
-        )),
-      ]
+      const faults = (own: string[]) => [...new Set(own.map((d) => rubric!.dimensions[d]!.broken))]
       const asked = rubric && (page.dimensions ?? Object.keys(rubric.dimensions))
       const taken = await takePictures(browser, sources, original, pictures, {
         page: id,
@@ -406,12 +402,13 @@ async function prepare(
         opening: page.opening,
         ...(rubric && asked
           ? {
-            broken: faults(readBy(rubric, page.dimensions)),
-            measured: faults(asked.filter((d) => rubric.dimensions[d]!.measured)),
-            hides: rubric.dimensions[
-              asked.find((d) => rubric.dimensions[d]!.measured?.fact === 'presses') ?? ''
-            ]?.broken,
-          }
+              broken: faults(readBy(rubric, page.dimensions)),
+              measured: faults(asked.filter((d) => rubric.dimensions[d]!.measured)),
+              hides:
+                rubric.dimensions[
+                  asked.find((d) => rubric.dimensions[d]!.measured?.fact === 'presses') ?? ''
+                ]?.broken,
+            }
           : {}),
       })
       for (const [name, facts] of Object.entries(options.facts?.pages[id] ?? {}))
@@ -603,7 +600,7 @@ export function pageJudgeReport(dir: string): PageJudgeReport {
         }
         const reply = readReply(run, id, readFileSync(file, 'utf8'))
         return [{ reader, judge, reply, names: order(run, id, reader) }]
-      })
+      }),
     )
     // A dimension on which one reader did not see the fault in the broken copy counts for nobody.
     const blind = own.filter((d) =>
@@ -614,7 +611,7 @@ export function pageJudgeReport(dir: string): PageJudgeReport {
           ? [scoreOn(`plant:${rubric.dimensions[d]!.broken}`), scoreOn(page.original)]
           : []
         return copy != null && whole != null && wentUnseen(rubric!.dimensions[d]!, copy, whole)
-      })
+      }),
     )
     const counted = own.length > blind.length ? own.filter((d) => !blind.includes(d)) : own
     for (const { reader, judge, reply, names } of replies) {
@@ -626,8 +623,7 @@ export function pageJudgeReport(dir: string): PageJudgeReport {
         mean(over.map((d) => c.scores[d]!))
       const original = reply.contestants.find((c) => names[c.n - 1] === page.original)!
       const shared = scored(...reply.contestants.filter((c) => !isPlant(names[c.n - 1]!)))
-      if (!shared.length)
-        throw new Error(`${judge} scored nothing on every contestant of '${id}'`)
+      if (!shared.length) throw new Error(`${judge} scored nothing on every contestant of '${id}'`)
       const scores: Scores = {}
       for (const c of reply.contestants) {
         const contestant = names[c.n - 1]!
@@ -640,7 +636,8 @@ export function pageJudgeReport(dir: string): PageJudgeReport {
           const score = c.scores[d]
           // A copy is broken for its own dimensions only; on the others its score says nothing.
           if (
-            score == null || (rubric && isPlant(contestant) && !isBrokenFor(rubric, d, contestant))
+            score == null ||
+            (rubric && isPlant(contestant) && !isBrokenFor(rubric, d, contestant))
           )
             continue
           row(contestant, d, score)
@@ -708,8 +705,12 @@ export function pageJudgeReport(dir: string): PageJudgeReport {
   /** What is known of the readers of a page: from this run's choices, or as recorded in the cases. */
   const knownOf = (page: Page) => {
     if (!page.rubric) return { agreement, same: agreement?.readers === readers }
-    const { agreement: recorded, readers: told, prompt, dimensions: all } = run
-      .rubrics![page.rubric]!
+    const {
+      agreement: recorded,
+      readers: told,
+      prompt,
+      dimensions: all,
+    } = run.rubrics![page.rubric]!
     // A program's anchors can change without the readers becoming others.
     const read = Object.fromEntries(Object.entries(all).filter(([, d]) => !d.measured))
     const own = hashCanonical([told, prompt, read, models])
@@ -764,21 +765,22 @@ export function pageJudgeReport(dir: string): PageJudgeReport {
       verdicts: page.picked ? [] : candidates.map(verdictOn),
       faults: faults.filter((f) => f.page === id),
       // Without a winner there is no order to show.
-      ranking: known || page.picked
-        ? ranking
-        : ranking.sort((a, b) => (a.contestant < b.contestant ? -1 : 1)),
+      ranking:
+        known || page.picked
+          ? ranking
+          : ranking.sort((a, b) => (a.contestant < b.contestant ? -1 : 1)),
       ...(rubric
         ? {
-          dimensions: dimensionsOf(
-            { ...rubric, agreement: same ? owner : undefined },
-            page.dimensions,
-            rows.filter((r) => r.item === id),
-            page.facts ?? {},
-            real,
-          ),
-          facts: page.facts ?? {},
-          presses: page.presses ?? {},
-        }
+            dimensions: dimensionsOf(
+              { ...rubric, agreement: same ? owner : undefined },
+              page.dimensions,
+              rows.filter((r) => r.item === id),
+              page.facts ?? {},
+              real,
+            ),
+            facts: page.facts ?? {},
+            presses: page.presses ?? {},
+          }
         : {}),
     }
   })
@@ -795,19 +797,19 @@ export function pageJudgeReport(dir: string): PageJudgeReport {
     pages,
     ...(taught.length
       ? {
-        rubrics: Object.fromEntries(
-          taught.map(([name, found]) => [
-            name,
-            {
-              agreement: {
-                at,
-                readers: knownOf({ rubric: name } as Page).agreement!.readers,
-                ...found,
+          rubrics: Object.fromEntries(
+            taught.map(([name, found]) => [
+              name,
+              {
+                agreement: {
+                  at,
+                  readers: knownOf({ rubric: name } as Page).agreement!.readers,
+                  ...found,
+                },
               },
-            },
-          ]),
-        ),
-      }
+            ]),
+          ),
+        }
       : {}),
     ...(run.factsFrom ? { factsFrom: run.factsFrom } : {}),
     rows,
@@ -881,11 +883,9 @@ function render(report: Omit<PageJudgeReport, 'rows'>): string {
         if (!isPlant(contestant))
           lines.push(
             '',
-            `Presses to each answer in ${contestant}: ${
-              Object.entries(presses)
-                .map(([q, n]) => `${q} ${n ?? 'never'}`)
-                .join(', ')
-            }.`,
+            `Presses to each answer in ${contestant}: ${Object.entries(presses)
+              .map(([q, n]) => `${q} ${n ?? 'never'}`)
+              .join(', ')}.`,
           )
       continue
     }
@@ -940,16 +940,18 @@ export async function runPageJudgeCommand(argv: string[]): Promise<number> {
     : []
   const hidden = Object.fromEntries(criteria.map((told, i) => [`private-${i + 1}`, told]))
   const extra = Object.fromEntries(values.with.map((w) => w.split(/=(.*)/s).slice(0, 2)))
-  const dir = statSync(target).isDirectory() ? target : await prepare(target, {
-    out: values.out,
-    only: values.only,
-    with: extra,
-    hidden,
-    ...(values.door ? { door: await loadDoor(values.door) } : {}),
-    ...(values.facts
-      ? { facts: factsSchema.parse(JSON.parse(readFileSync(values.facts, 'utf8'))) }
-      : {}),
-  })
+  const dir = statSync(target).isDirectory()
+    ? target
+    : await prepare(target, {
+        out: values.out,
+        only: values.only,
+        with: extra,
+        hidden,
+        ...(values.door ? { door: await loadDoor(values.door) } : {}),
+        ...(values.facts
+          ? { facts: factsSchema.parse(JSON.parse(readFileSync(values.facts, 'utf8'))) }
+          : {}),
+      })
   if (values.reader) await askReaders(dir, values.reader, hidden)
   const { rows, ...report } = pageJudgeReport(dir)
   if (!rows.length) {
