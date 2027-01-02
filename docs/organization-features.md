@@ -21,9 +21,10 @@ Counts treat showable-none as 0 and unshowable as unavailable (never 0).
 
 Limits to know:
 
-- A recorder that keeps only the model's messages leaves no entry of a call. When the member has no such entry and its messages show a tool call, the count is unavailable, not 0. When only some calls lack an entry, code does not notice, and `total` is too low.
+- If no entry holds a call and the conversation shows one, counts are unavailable. With some entries present, counts are unavailable when model responses requested more calls than the record holds. A tool stop (`gen_ai.response.finish_reasons`) shows at least one request. A recorded batch can show more. Repeated exports with the same response id count once. The reason reports any failures and repeats already seen. Requests alone cannot prove that a tool ran.
+- A model span can carry `tangle.harness_session.requested_tool_calls` even when message text is withheld. Without a batch size or a structured response, one stop reason can hide the loss of one call in a parallel batch. When an exporter omits both requests and entries the gap can go unnoticed.
 - A call that both the agent and the tool's server recorded counts twice.
-- `failed` counts entries whose status is an error. One that is still open counts as a call that worked.
+- `failed` counts entries whose status is an error. An open entry contributes to the total. Its final outcome is unknown.
 - A tool call of the Vercel AI SDK is known by `ai.toolCall.name`, which its versions 4 and 5 write.
 
 ## Invariants and formation
@@ -49,6 +50,8 @@ A design declares invariants as data: two terms and a comparison ([`invariants.t
 `checkOrganizationInvariants` gives each invariant `formed`, `not-formed` or `unknown`. A cell formed when every invariant holds, did not when any fails, and is unknown otherwise. Parsing is strict: a field, feature id or operator the parser does not know fails the whole list, so a misspelt invariant never reads as one the record cannot decide.
 
 An invariant checks that the assigned design was built. It is not a measure of how good the run was and needs no admission by a validity study.
+
+If a worker names a supervisor whose row is missing, the record can still show one member and that worker's tokens. It cannot establish a one-person design or the team's total spend. A missing or unknown parent leaves whole-team totals and shares `unknown`. The record can still show that two members shared a conversation and how many members it could not place (`unplaced-members`).
 
 ```json
 { "organization": { "schema": "organization-design.v1", "invariants": [] } }

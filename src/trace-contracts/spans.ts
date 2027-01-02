@@ -113,6 +113,38 @@ export function spanArguments(span: ContractSpan): ArgumentEvidence {
   return { known: false, reason: 'the span carries no argument evidence' }
 }
 
+/** Largest explicit tool batch in a model response. A recorder may mirror the
+ * same reply in several attributes. Input history and offered tools say nothing
+ * about which calls this response requested. */
+export function spanToolBatchSize(span: ContractSpan): number {
+  const attrs = span.attributes ?? {}
+  const count = attrs['tangle.harness_session.requested_tool_calls']
+  let size = typeof count === 'number' && Number.isSafeInteger(count) && count > 0 ? count : 0
+  const direct = parseJsonString(attrs['ai.response.toolCalls'])
+  if (Array.isArray(direct)) {
+    size = Math.max(size, direct.filter((call) => typeof call?.toolName === 'string').length)
+  }
+  for (const key of ['gen_ai.output.messages', 'llm.output_messages', 'output.value']) {
+    const raw = attrs[key]
+    if (raw == null || (typeof raw === 'string' && !/^\s*(?:\[|\{)/u.test(raw))) continue
+    const output = parseJsonString(raw)
+    for (const item of Array.isArray(output) ? output : [output]) {
+      const msg = parseJsonString(item)
+      if (!msg || typeof msg !== 'object' || !('role' in msg) || msg.role !== 'assistant') continue
+      if ('tool_calls' in msg && Array.isArray(msg.tool_calls)) {
+        size = Math.max(size, msg.tool_calls.filter((call) => definitionName(call)).length)
+      }
+      if ('parts' in msg && Array.isArray(msg.parts)) {
+        const calls = msg.parts.filter(
+          (part) => part?.type === 'tool_call' || part?.type === 'tool_use',
+        )
+        size = Math.max(size, calls.length)
+      }
+    }
+  }
+  return size
+}
+
 type OfferedTools =
   | { recorded: false }
   | { recorded: true; names: string[] }

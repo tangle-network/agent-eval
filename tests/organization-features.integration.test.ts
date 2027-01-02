@@ -1697,6 +1697,54 @@ describe('agent-eval supervisor-run organization', () => {
   const rosterOf = (arms: string[]) =>
     arms.flatMap((arm) => ['p1', 'p2', 'p3'].map((pairKey) => ({ arm, pairKey })))
 
+  it('keeps worker totals when the missing supervisor leaves team size unknown', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'organization-missing-parent-'))
+    try {
+      const sources = await readRuntimeSupervisorRun(TEAM_OF_ONE)
+      const { nodes, rootId } = supervisorRunRolloutLines(sources)
+      const worker = nodes.find((row) => row.parent_rollout_id === rootId)!
+      // Omit just the supervisor from the recorded team. The worker still names it.
+      const rows = join(dir, 'worker.jsonl')
+      await writeFile(rows, JSON.stringify(worker))
+      const design = join(dir, 'design.json')
+      const rules = [
+        ...LONE,
+        { id: 'no-lead', left: { count: { role: 'supervisor' } }, op: 'eq', right: { value: 0 } },
+        { id: 'budget', left: { feature: 'tokens.total' }, op: 'lt', right: { value: 100_000 } },
+      ]
+      await writeFile(design, JSON.stringify({ invariants: rules }))
+      const result = await run([
+        `team=${TEAM_OF_ONE}`,
+        '--sessions',
+        `claude-code:${SESSION}`,
+        '--rollouts',
+        rows,
+        '--design',
+        design,
+      ])
+      expect(result).toMatchObject({ code: 0, err: '' })
+      const { records } = report(result.out)
+      const partial = records.find((row) => row.runRecordId === worker.rollout_id)!
+      expect(partial.features.values).toMatchObject({ members: 1, 'tokens.total': 31_829 })
+      expect(partial.formation).toMatchObject({
+        formed: null,
+        reason: expect.stringContaining('parent row'),
+        invariants: { 'one-member': 'unknown', 'no-lead': 'unknown', budget: 'unknown' },
+      })
+      expect(records.find((row) => row.runRecordId === 'team')).toMatchObject({
+        features: { values: { members: 2, 'tokens.total': 113_104 } },
+        formation: { formed: false },
+      })
+      const solo = records.find((row) => row.runRecordId !== 'team' && row !== partial)
+      expect(solo).toMatchObject({
+        features: { values: { members: 1 } },
+        formation: { formed: true },
+      })
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('writes features, each arm scored by its own design, the search join and the validity study', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'organization-command-'))
     try {
