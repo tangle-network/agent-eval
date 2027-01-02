@@ -22,7 +22,8 @@ The cases stay in the repository that owns the pages:
 }
 ```
 
-- A contestant is an address or a picture. In a picture's path `{width}` stands for 1440 and 390. `--with <name>=<where>` adds one to every page, from an address, a folder of `<page>-<width>.png`, or a path with `{page}` and `{width}`; `--with live=…` replaces today's page, for screens behind a sign-in.
+- A contestant is an address or a picture. In a picture's path `{width}` stands for 1440 and 390. `--with <name>=<where>` adds one to every page, from an address, a folder of `<page>-<width>.png`, or a path with `{page}` and `{width}`; `--with live=…` replaces today's page, for screens behind a sign-in. `--with ref:<company>=<address>` names the company's page for one run. `screen` on a page is the name its pictures carry, when that is another.
+- `--window 1288x755 --theme dark` judges in the window and theme your people use. Companies' pages follow when they follow the system.
 - `live` and one `ref:<company>` are required. Without them a page is only compared with its own siblings.
 - If one contestant has no phone picture, nobody is scored on the phone.
 - Look at the pictures before you pay for readers. A sign-up wall or a cookie notice over a page is scored with it.
@@ -32,25 +33,43 @@ The cases stay in the repository that owns the pages:
 
 ## Say what is weak
 
-Seven general criteria say which page is better. For pages you change again and again, a **rubric** says what is weak. It lies in the cases beside `pages`, and a page names it with `"rubric": "<name>"`:
+Seven general criteria say which page is better. For pages you change again and again, a **rubric** says what is weak, line by line. The built-in rubric `app` fits pages on which people follow, read and steer work: of agents, builds or jobs. It has [49 lines](../src/page-judge-app.ts), from the speed of a press over words, type, depth, icons and width to code, terminals, teams, states, keyboard and phone, and whether a person can do the job here at all. A program scores 24, five kinds of reader score 25: a first-time visitor, a product designer, a front-end engineer, somebody who runs twenty agents, and somebody with tired eyes and a keyboard.
+
+```json
+{
+  "pages": {
+    "build": {
+      "kind": "app screen",
+      "job": "Follow a build: see whether it runs, what failed and who is at work on it.",
+      "rubric": "app",
+      "dimensions": ["measured", "at_once", "words", "workers", "steps"],
+      "questions": { "state": "Is it still running?", "failed": "What failed?" },
+      "contestants": { "live": "https://example.com/builds/1", "ref:buildkite": "https://buildkite.com/bun/bun/builds/152468" }
+    }
+  }
+}
+```
+
+- `dimensions` takes the lines that fit the job; `measured` stands for all that a program scores. Without it a page takes every line, which is too much for one reading. `questions` are what its visitor wants to know, and `at_once` and `clicks` are about them. With `"opening": true` the readers see up to five different pictures of the page while it opens, and nothing else.
+- Each line has a described 2 and 9. Readers know the pages by letters, give the place on the picture that earned each score, and sort every fault under a line. The report shows two such places for each weak line.
+- Fewer than eight readers need a second model before a verdict is possible. The verdict comes from the readers alone.
+- A line with `measured` is scored by a program and never by a reader: a straight line through the values at 2 and at 9. [The source](../src/page-judge-probe.ts) lists the facts. They need an address; for a picture the score stays unknown.
+- **`broken` is the control.** Readers get the company's page with that fault made in it, a program measures today's page with it. [The source](../src/page-judge-breaks.ts) lists the faults. The copy must score below 5 and below its original. If one reader misses that, the line does not count on that page, and the report names the reader. Such a page therefore needs a `ref:` with an address.
+- Seconds count only on a machine with fewer waiting processes than processors. Measured elsewhere, give them with `--facts`.
+- A page with `picked` also counts, for each line, how often the contestant the owner chose was the best one there. Copy `rubrics.<name>.agreement` from `report.json` into the rubric. Until then each line says `unknown`.
+
+**Your own lines** stand in the cases beside `pages`. Under the name `app` they add to the built-in rubric or replace a line or reader of it; under another name they are a rubric of their own, which then needs `readers` too:
 
 ```json
 {
   "rubrics": {
-    "work": {
-      "readers": { "owner": "You come back for half a minute …" },
+    "app": {
       "dimensions": {
-        "leads": {
-          "asks": "The most important thing is the first thing one reads.",
-          "at2": "Everything has the same size and weight.",
-          "at9": "One thing leads, a second and a third rank follow.",
-          "broken": "flat"
-        },
-        "speed": {
-          "asks": "Seconds until the real content stands there.",
-          "at2": "Five seconds.", "at9": "One second.",
-          "broken": "late",
-          "measured": { "fact": "seconds", "at2": 5, "at9": 1 }
+        "body_size": {
+          "asks": "Most words are large enough to read.",
+          "at2": "14 px.", "at9": "17 px.",
+          "broken": "tiny",
+          "measured": { "fact": "body_size", "at2": 14, "at9": 17 }
         }
       }
     }
@@ -58,12 +77,9 @@ Seven general criteria say which page is better. For pages you change again and 
 }
 ```
 
-- The readers of the rubric replace the eight. Fewer than eight need a second model before a verdict is possible. They see each dimension with its two anchors and sort every fault under one.
-- A dimension with `measured` is scored by a program and never by a reader: a straight line through the values at 2 and at 9. [The source](../src/page-judge-probe.ts) lists the facts. It needs an address; for a picture the score stays unknown. The verdict comes from the readers alone.
-- **`broken` is the control.** Readers get the company's page with that fault made in it, a program measures today's page with it. [The source](../src/page-judge-breaks.ts) lists the faults. The copy must score below 5 and below its original. If one reader misses that, the dimension does not count on that page, and the report names the reader. Such a page therefore needs a `ref:` with an address.
-- `dimensions` on a page takes some of the rubric, `questions` are what its visitor wants to know, and with `"opening": true` the readers see up to five different pictures of the page while it opens, and nothing else.
-- Seconds count only on a machine with fewer waiting processes than processors. Measured elsewhere, give them with `--facts`.
-- A page with `picked` also counts, for each dimension, how often the contestant the owner chose was the best one there. Copy `rubrics.<name>.agreement` from `report.json` into the rubric. Until then each line says `unknown`.
+**What no look at a page can tell** comes with `--facts`: `reacts`, `first_time`, `again`, `stand_ins` and `dead` need presses on a quiet machine, `own_rules` the app's own checks, `jobs` and `job_presses` somebody who walks through each job. Give them for the page, and as `plant:<fault>` for its broken copy; without the copy the line does not count.
+
+**A screen that only your own test server shows** is measured by the same program. `agent-eval page-judge --scripts` prints it as JSON. Run `measure` in the page for its facts, `keys` after one press of Tab, and `targets` in a window as wide as a phone. Each returns an object that fits into `--facts`. One of `faults` makes the broken copy first: run its `after` when the page stands, its `before` before the page loads.
 
 **A door** opens pages behind a sign-in without signing in. `--door <module>` names a module of the repository that owns the pages. Its default export gets `{ context, address, page, contestant }`, prepares the browser context, for example with recorded answers of the server, and returns `{ address, ready, answers }`. `ready` is a selector. `answers` tells the program how to recognise the answer to each question and what to press for it:
 

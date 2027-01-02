@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Eight people count the trains</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; }
+      body { background: #121218; color: #ececf1; font: 17px/24px sans-serif; }
+      main { padding: 16px; }
+      h1 { font-size: 28px; line-height: 36px; margin-bottom: 16px; }
+      ul { list-style: none; padding: 0; margin-bottom: 16px; }
+      button { display: flex; align-items: center; gap: 12px; width: 100%; height: 48px; padding: 0 12px; border: 0; background: #1d1d27; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+      button small { margin-left: auto; font-size: 14px; color: #8a8a94; }
+      button:focus-visible { outline: 2px solid #b39dff; }
+      p { margin-bottom: 16px; }
+      a { color: #b39dff; }
+      pre { font: 14px/20px monospace; margin-bottom: 16px; }
+      .xterm { height: 120px; background: #000; }
+      .xterm-screen { height: 120px; font: 14px/20px monospace; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>The evening trains are four minutes late</h1>
+      <ul>
+        <li><button><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="#7c5cff" /></svg>Ada has counted every platform<small>done</small></button></li>
+        <li><button><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="#7c5cff" /></svg>Ben waits for your answer<small>waits</small></button></li>
+        <li><button><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="#7c5cff" /></svg>Cleo reads the old timetable<small>at work</small></button></li>
+        <li><button><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="#7c5cff" /></svg>Dara draws the map<small>at work</small></button></li>
+        <li><button><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="#7c5cff" /></svg>Emil checks what Ada saw<small>at work</small></button></li>
+        <li><button><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="#7c5cff" /></svg>Fay asks the drivers<small>done</small></button></li>
+        <li><button><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="#7c5cff" /></svg>Gus compares two winters<small>at work</small></button></li>
+        <li><button><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="#7c5cff" /></svg>Hana writes it all down<small>at work</small></button></li>
+      </ul>
+      <p>Each train was seen by two people. <a href="#times">The list of times</a> holds all of them, and the table says who saw what.</p>
+      <pre>late = seen - due
+print(late)
+# 4</pre>
+      <section>
+        <p>The screen of Ada's program</p>
+        <div><div class="xterm"><div class="xterm-screen">counting, platform 9</div></div></div>
+      </section>
+    </main>
+  </body>
+</html>

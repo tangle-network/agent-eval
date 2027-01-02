@@ -5,22 +5,37 @@ import type { Browser, BrowserContext, Page } from 'playwright'
 import { BREAKS, type Break } from './page-judge-breaks'
 import {
   type Answer,
+  ELSEWHERE,
+  type Fact,
   type Facts,
   factsOf,
+  keysOf,
   meanPresses,
   pressesTo,
   settled,
+  targetsOf,
   WATCH,
 } from './page-judge-probe'
 
-/** Width of the source picture, then of each column, the sheet's height, and the most columns. */
-const SHEETS = {
-  first: [1440, 1440, 900, 1],
-  whole: [1440, 640, 1700, 3],
-  phone: [390, 390, 844, 2],
-} as const
+/** The window a page is judged in besides the phone. */
+export interface Frame {
+  width: number
+  height: number
+  theme?: 'light' | 'dark'
+}
+export const FRAME: Frame = { width: 1440, height: 900 }
+const PHONE = { width: 390, height: 844 }
+
+/** Width of each column, the sheet's height, and the most columns. */
+const SHEETS: Record<
+  'first' | 'whole' | 'phone',
+  (frame: Frame) => [width: number, height: number, columns: number]
+> = {
+  first: ({ width, height }) => [width, height, 1],
+  whole: () => [640, 1700, 3],
+  phone: () => [PHONE.width, PHONE.height, 2],
+}
 export type Sheet = keyof typeof SHEETS | 'opening'
-const HEIGHTS = { 1440: 900, 390: 844 } as const
 /** The same page made unreadable, and the same page with its right side pushed out of the window. */
 const SPOILS = { 'plant:blur': 'filter:blur(12px)', 'plant:cut': 'transform:translateX(30%)' }
 export const PLANTS = Object.keys(SPOILS) as Array<keyof typeof SPOILS>
@@ -62,7 +77,9 @@ interface Visit {
   broken?: Break
   /** Keep what the window shows while the page opens. */
   opening?: boolean
+  frame: Frame
 }
+const onPhone = (visit: Visit): Visit => ({ ...visit, frame: { ...visit.frame, ...PHONE } })
 
 /** The pictures of a page that differ while it opens: the first, the last and up to three between them. */
 async function filmOf(page: Page, done: () => boolean): Promise<Buffer[]> {
@@ -80,28 +97,31 @@ async function filmOf(page: Page, done: () => boolean): Promise<Buffer[]> {
   return [0, 1, 2, 3, 4].map((i) => kept[Math.round((i * (kept.length - 1)) / 4)]!)
 }
 
-/** Opens an address at a width, gives `read` the page once it stands, and closes it. */
+/** Opens an address in a frame, gives `read` the page once it stands, and closes it. */
 async function visit<T>(
   browser: Browser,
   from: string,
-  width: 1440 | 390,
-  { page: id, contestant, door, broken, opening }: Visit,
+  { page: id, contestant, door, broken, opening, frame }: Visit,
   read: (
     page: Page,
     open: { door?: Door; film: Buffer[]; again: () => Promise<Page> },
   ) => Promise<T>,
 ): Promise<T> {
-  const phone = width === 390
+  const { width, height, theme } = frame
+  const phone = width === PHONE.width
   const fault: { before?: string; after?: string } = broken ? BREAKS[broken] : {}
   const contexts: BrowserContext[] = []
   /** A first visit, with nothing left of an earlier one. */
   const enter = async () => {
     await contexts.pop()?.close()
     const context = await browser.newContext({
-      viewport: { width, height: HEIGHTS[width] },
+      viewport: { width, height },
+      ...(theme ? { colorScheme: theme } : {}),
       isMobile: phone,
       hasTouch: phone,
       reducedMotion: 'reduce',
+      // A page may refuse styles that are not its own, and the fault would then be missing from its copy.
+      bypassCSP: !!broken,
     })
     contexts.push(context)
     await context.addInitScript(WATCH)
@@ -147,7 +167,8 @@ async function visit<T>(
 }
 
 /** The whole page, or for a program that scrolls inside its window, its first screens under each other. */
-async function wholeOf(page: Page, width: 1440 | 390): Promise<Buffer> {
+async function wholeOf(page: Page): Promise<Buffer> {
+  const { width, height: screen } = page.viewportSize()!
   const height = Math.min(await page.evaluate('document.documentElement.scrollHeight'), 7000)
   // Pages load pictures as they are scrolled to.
   for (let y = 0; y < height; y += 700) {
@@ -156,7 +177,7 @@ async function wholeOf(page: Page, width: 1440 | 390): Promise<Buffer> {
   }
   await page.evaluate('scrollTo(0, 0)')
   await page.waitForTimeout(300)
-  const inner = height > HEIGHTS[width] + 40 ? 0 : Number(await page.evaluate(INNER))
+  const inner = height > screen + 40 ? 0 : Number(await page.evaluate(INNER))
   if (!inner) return page.screenshot({ fullPage: true, clip: { x: 0, y: 0, width, height } })
   const screens = [await page.screenshot()]
   for (let i = 1; i <= Math.min(inner, 3); i++) {
@@ -165,10 +186,7 @@ async function wholeOf(page: Page, width: 1440 | 390): Promise<Buffer> {
     screens.push(await page.screenshot())
   }
   await page.evaluate('window.__judgeScroll(-99)')
-  return pasted(page.context().browser()!, screens, {
-    width,
-    height: HEIGHTS[width] * screens.length,
-  })
+  return pasted(page.context().browser()!, screens, { width, height: screen * screens.length })
 }
 /** How many more screens the page's own scrolling part holds; `__judgeScroll` moves it. */
 const INNER = `(() => {
@@ -212,10 +230,11 @@ async function pasted(
   }
 }
 
-function pictureAt(from: string, width: 1440 | 390): Buffer | null {
+function pictureAt(from: string, { width }: Frame): Buffer | null {
   const file = from.replaceAll('{width}', String(width))
-  if (existsSync(file) && (width === 1440 || file !== from)) return readFileSync(file)
-  if (width === 390) return null
+  const phone = width === PHONE.width
+  if (existsSync(file) && (!phone || file !== from)) return readFileSync(file)
+  if (phone) return null
   throw new Error(`no picture at ${file}`)
 }
 
@@ -223,10 +242,11 @@ async function sheet(
   browser: Browser,
   picture: Buffer,
   kind: keyof typeof SHEETS,
+  frame: Frame,
   spoil: string,
   file: string,
 ) {
-  const [, width, height, most] = SHEETS[kind]
+  const [width, height, most] = SHEETS[kind](frame)
   const page = await browser.newPage({ viewport: { width: most * (width + 14) - 14, height } })
   try {
     const url = dataUrl(picture)
@@ -263,7 +283,7 @@ export interface Taken {
  * Writes each contestant's first screen, whole page and phone into `dir`, and broken copies of `original`: two spoiled
  * pictures, or the faults in `broken`, made in the page itself. Without a phone picture of every contestant it writes
  * none, so that no reader scores some of them on it. With `opening` the only picture is what each page shows while it
- * opens. With `measured` a program also reads every page that is an address, and today's page with each of those faults.
+ * opens. With `program` a program also reads every page that is an address, and today's page with each of those faults.
  */
 export async function takePictures(
   browser: Browser,
@@ -273,14 +293,14 @@ export async function takePictures(
   ask: {
     page: string
     door?: OpenDoor
+    frame?: Frame
     broken?: Break[]
     opening?: boolean
-    measured?: Break[]
-    /** The one fault that hides answers: only there are the presses counted again. */
-    hides?: Break
+    /** What a program reads for each line it scores, and the fault of that line's broken copy. */
+    program?: Array<{ fact: Fact; broken: Break }>
   },
 ): Promise<Taken> {
-  const { page: id, door, broken, opening = false, measured, hides } = ask
+  const { page: id, door, frame = FRAME, broken, opening = false, program } = ask
   const facts: Taken['facts'] = {}
   const presses: Taken['presses'] = {}
   const taken = new Map<string, { wide: Buffer; phone: Buffer | null }>()
@@ -289,52 +309,57 @@ export async function takePictures(
 
   for (const [name, from, fault] of all) {
     if (!isAddress(from)) {
-      taken.set(name, { wide: pictureAt(from, 1440)!, phone: pictureAt(from, 390) })
+      taken.set(name, { wide: pictureAt(from, frame)!, phone: pictureAt(from, PHONE) })
       continue
     }
     // A broken copy is made from a company's page, so our door stays shut for it too.
-    const how = { page: id, contestant: fault ? original : name, door, broken: fault, opening }
-    const wide = await visit(browser, from, 1440, how, async (page, open) => {
-      if (measured && !fault) {
-        facts[name] = await factsOf(page)
-        const picture = opening ? open.film : await wholeOf(page, 1440)
-        if (open.door?.answers) {
-          presses[name] = await pressesTo(page, open.door.answers, open.again)
-          facts[name].presses = meanPresses(presses[name])
-        }
-        return picture
+    const contestant = fault ? original : name
+    const how = { page: id, contestant, door, broken: fault, opening, frame }
+    const measured = !!program && !fault
+    const wide = await visit(browser, from, how, async (page, open) => {
+      if (measured) facts[name] = await factsOf(page)
+      const picture = opening ? open.film : await wholeOf(page)
+      if (measured && !opening) Object.assign(facts[name]!, await keysOf(page))
+      if (measured && open.door?.answers) {
+        // Reading the keys moved the focus through the whole page, so the presses begin on a fresh one.
+        presses[name] = await pressesTo(await open.again(), open.door.answers, open.again)
+        facts[name]!.presses = meanPresses(presses[name])
       }
-      return opening ? open.film : wholeOf(page, 1440)
+      return picture
     })
     if (Array.isArray(wide)) {
       const picture = await pasted(browser, wide, { width: 2188, height: 914, columns: 3, gap: 14 })
       taken.set(name, { wide: picture, phone: null })
       continue
     }
-    const phone = await visit(browser, from, 390, how, (page) => wholeOf(page, 390))
+    const phone = await visit(browser, from, onPhone(how), async (page) => {
+      const picture = await wholeOf(page)
+      if (measured) Object.assign(facts[name]!, await targetsOf(page))
+      return picture
+    })
     taken.set(name, { wide, phone })
   }
   const today = sources.live ?? sources[original]!
-  for (const fault of isAddress(today) ? (measured ?? []) : []) {
+  const lines = (program ?? []).filter(({ fact }) => !ELSEWHERE.includes(fact))
+  for (const fault of isAddress(today) ? new Set(lines.map((l) => l.broken)) : []) {
+    const name = `plant:${fault}`
+    const spoils = (fact: Fact) => lines.some((l) => l.fact === fact && l.broken === fault)
     const contestant = sources.live ? 'live' : original
-    await visit(
-      browser,
-      today,
-      1440,
-      { page: id, contestant, door, broken: fault },
-      async (page, open) => {
-        const name = `plant:${fault}`
-        facts[name] = await factsOf(page, 'before' in BREAKS[fault])
-        if (fault !== hides || !open.door?.answers) return
-        // The answers are gone from this copy, so a look at its first screen is enough.
-        const looks = Object.entries(open.door.answers).map(([q, a]) => [
-          q,
-          { ...a, press: [], drawn: false },
-        ])
-        presses[name] = await pressesTo(page, Object.fromEntries(looks), open.again)
-        facts[name].presses = meanPresses(presses[name])
-      },
-    )
+    const how = { page: id, contestant, door, broken: fault, frame }
+    await visit(browser, today, how, async (page, open) => {
+      facts[name] = await factsOf(page, 'before' in BREAKS[fault])
+      if (spoils('keys')) Object.assign(facts[name], await keysOf(page))
+      if (!spoils('presses') || !open.door?.answers) return
+      // The answers are gone from this copy, so a look at its first screen is enough.
+      const looks = Object.entries(open.door.answers).map(([q, a]) => [
+        q,
+        { ...a, press: [], drawn: false },
+      ])
+      presses[name] = await pressesTo(page, Object.fromEntries(looks), open.again)
+      facts[name].presses = meanPresses(presses[name])
+    })
+    if (spoils('small_targets'))
+      Object.assign(facts[name]!, await visit(browser, today, onPhone(how), targetsOf))
   }
 
   if (opening) {
@@ -355,6 +380,7 @@ export async function takePictures(
         browser,
         kind === 'phone' ? phone! : wide,
         kind,
+        frame,
         spoil,
         `${dir}/${pictureFile(name, kind)}`,
       )
