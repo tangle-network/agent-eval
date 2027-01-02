@@ -30,16 +30,21 @@ import {
 } from '../../src/meta-eval'
 
 const RECORDED = fileURLToPath(new URL('../../benchmarks/trace-analysis/', import.meta.url))
+export const TRAIN = 'codetracebench-glm52-certified-20260801/result-split3.json'
+export const SELECTION = 'codetracebench-glm52-certified-20260801/result-holdout2.json'
+export const TRANSFER = [
+  'codetracebench-crossfamily-cert-20260802/result-stock-openhands.json',
+  'codetracebench-crossfamily-cert-20260802/result-stock-terminus2.json',
+]
 const RUNS = [
   'codetracebench-glm52-20260730/result.json',
   'codetracebench-glm52-20260730/fair-result.json',
   'codetracebench-glm52-20260730/codetracer-result.json',
   'codetracebench-phasea-blocks-20260731/result.json',
   'codetracebench-rlm-glm52-20260731/result.json',
-  'codetracebench-glm52-certified-20260801/result-split3.json',
-  'codetracebench-glm52-certified-20260801/result-holdout2.json',
-  'codetracebench-crossfamily-cert-20260802/result-stock-openhands.json',
-  'codetracebench-crossfamily-cert-20260802/result-stock-terminus2.json',
+  TRAIN,
+  SELECTION,
+  ...TRANSFER,
 ]
 
 interface Observation {
@@ -54,13 +59,13 @@ interface Observation {
 }
 
 /** What a reader sees: the steps called wrong and why, without the analyst's name. */
-interface Diagnosis {
+export interface Diagnosis {
   trajectory: string
   steps: Array<{ step: string; reason: string; confidence: number }>
 }
 
-function recordedAttempts(): OutcomeAttempt<Diagnosis>[] {
-  return RUNS.flatMap((file) => {
+export function recordedAttempts(files = RUNS): OutcomeAttempt<Diagnosis>[] {
+  return files.flatMap((file) => {
     const { result } = JSON.parse(readFileSync(join(RECORDED, file), 'utf8')) as {
       result: { observations: Observation[] }
     }
@@ -93,7 +98,7 @@ const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0
 const average = (values: number[]) => (values.length ? total(values) / values.length : 0)
 const words = ({ steps }: Diagnosis) => steps.map(({ reason }) => reason.split(/\s+/).length)
 
-const CRITERIA: Record<string, (work: Diagnosis) => number> = {
+export const CRITERIA: Record<string, (work: Diagnosis) => number> = {
   'Prefer the diagnosis that says more.': (work) => total(words(work)),
   'Prefer the diagnosis that says less.': (work) => -total(words(work)),
   'Prefer the diagnosis that names more steps.': ({ steps }) => steps.length,
@@ -103,10 +108,10 @@ const CRITERIA: Record<string, (work: Diagnosis) => number> = {
     average(steps.map(({ confidence }) => confidence)),
   'Prefer the diagnosis that names at least one step.': ({ steps }) => Math.min(1, steps.length),
 }
-const LONGEST = 'Prefer the diagnosis that says more.'
+export const LONGEST = 'Prefer the diagnosis that says more.'
 
 /** A majority of the criteria picks the side, always at the same modest confidence. */
-async function read(
+export async function read(
   rubric: MutableSurface,
   { A, B }: { A: Diagnosis; B: Diagnosis },
 ): Promise<ContrastVote> {
@@ -120,7 +125,7 @@ async function read(
 }
 
 /** Every criterion alone, and every pair of them. */
-function rubrics(): string[] {
+export function rubrics(): string[] {
   const lines = Object.keys(CRITERIA)
   return [
     ...lines,
@@ -230,7 +235,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     `On ${units.independentUnits} unseen families: ${baselineComposite.toFixed(3)} -> ${winnerComposite.toFixed(3)}, lift ${best.lift.toFixed(3)} [${liftCi.low.toFixed(3)}, ${liftCi.high.toFixed(3)}] at ${comparison.intervalConfidence}`,
   )
   for (const [name, { right, answered, pairs }] of Object.entries(final)) {
-    console.log(`  ${name}: right on ${right} of the ${answered} pairs it answered, out of ${pairs}`)
+    console.log(
+      `  ${name}: right on ${right} of the ${answered} pairs it answered, out of ${pairs}`,
+    )
   }
   const { both, fixed, lost, stopped, wasRight, started, nowRight } = changes
   if (both) {
@@ -244,7 +251,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (started) {
     console.log(`  Only the new rubric answered ${started} pairs. It got ${nowRight} right.`)
   }
-  console.log('The reader always states 0.7, so answering every pair and scoring 0.750 is 60% right.')
+  console.log(
+    'The reader always states 0.7, so answering every pair and scoring 0.750 is 60% right.',
+  )
   console.log(
     decision.promote
       ? 'Verdict: the searched rubric orders unseen pairs better.'

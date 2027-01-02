@@ -84,4 +84,6 @@ The unit is the family and the cost is the reader's tokens for it.
 
 A rubric that passes this test becomes an ordinary judge: give it to the [optimization method](./campaign-proposers.md) of your choice, and let an instrument the rubric does not control decide on the final cases.
 
-Nothing here rewrites the rubric while the agent improves. On the recorded work above, nothing showed that the searched rubric orders unseen pairs better than the first one. A synthetic trial of the combined loop ended at the same agent as a search guided by the outcome alone and cost 16 times as much. Where a checker is cheap, give its outcome and its failure text straight to the optimizer and skip the rubric.
+When the checker is cheap, start by giving the optimizer its result and failure text. An earlier synthetic trial of a combined loop ended at the same agent as direct search at 16 times the cost.
+
+To test whether revising the rubric changes a decision, [replay the four policies](../examples/learned-rubric/README.md#change-the-policy-and-the-rubric). Each round fits criteria on recorded training work, proposes a policy and lets independent outcomes on new selection tasks accept or reject it. The last set of families stays outside both searches. The replay can compare which existing answer to submit. Generating better answers would require new attempts.

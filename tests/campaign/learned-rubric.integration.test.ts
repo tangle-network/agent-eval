@@ -286,3 +286,49 @@ it('tests a rubric on recorded diagnoses against the labels of their dataset', a
     changes: { both: 14, fixed: 2, lost: 5, stopped: 11, wasRight: 6, started: 0, nowRight: 0 },
   })
 })
+
+it('selects a diagnosis with four kinds of guidance, then checks the choices on later families', async () => {
+  const { compareRecordedPolicies } = await import('../../examples/learned-rubric/replay')
+  const { comparison, rounds, split } = await compareRecordedPolicies()
+  // Some August 1 cases share a family with August 2. Only the later cut gets that family.
+  expect(split).toEqual({ train: 36, selection: 28, transfer: 32, overlaps: 3 })
+  expect(comparison.units.independentUnits).toBe(31)
+  expect(comparison.scores.map(({ name }) => name).sort()).toEqual([
+    'adaptive rubric',
+    'fit once',
+    'frozen rubric',
+    'outcomes alone',
+  ])
+  for (const score of comparison.scores) {
+    expect(score.scenarioScores).toHaveLength(32)
+    expect(score.optimizationCost.totalCostUsd).toBe(0)
+    const direct = score.name === 'outcomes alone'
+    expect(score.winnerSurface).toBe(
+      direct ? 'first' : 'Prefer the diagnosis that names more steps.',
+    )
+    expect(score.baselineComposite).toBeCloseTo(0.26800421800421803, 12)
+    const expectedF1 = direct ? 0.26800421800421803 : 0.26775461066632544
+    expect(score.winnerComposite).toBeCloseTo(expectedF1, 12)
+    const history = rounds.filter(({ method }) => method === score.name)
+    expect(history).toHaveLength(2)
+    expect(history[1]!.incumbent).toBe(history[0]!.selected)
+    expect(score.winnerSurface).toBe(history[1]!.selected)
+    expect(history.filter(({ fitted }) => fitted)).toHaveLength(
+      score.name === 'adaptive rubric' ? 2 : score.name === 'fit once' ? 1 : 0,
+    )
+  }
+  // The two means round to the same three decimals, but eleven families changed.
+  const adaptive = comparison.scores.find(({ name }) => name === 'adaptive rubric')!
+  expect(adaptive.liftCi.low).toBeLessThan(0)
+  expect(adaptive.liftCi.high).toBeGreaterThan(0)
+  expect(adaptive.unitScores.filter(({ lift }) => lift > 0)).toHaveLength(6)
+  expect(adaptive.unitScores.filter(({ lift }) => lift < 0)).toHaveLength(5)
+  const [first, second] = rounds.filter(({ method }) => method === adaptive.name)
+  expect(first).toMatchObject({ pairs: 1, trainingOutcomes: 29, selectionOutcomes: 19 })
+  expect(second).toMatchObject({ pairs: 9, trainingOutcomes: 36, selectionOutcomes: 26 })
+  expect(first!.selectionLift).toBeGreaterThan(0)
+  expect(second!.selectionLift).toBeLessThan(0)
+  expect(second!.rubric).not.toEqual(first!.rubric)
+  expect(second!.proposed).toBe('Prefer the diagnosis that says less.')
+  expect(second!.selected).toEqual(first!.selected)
+})
