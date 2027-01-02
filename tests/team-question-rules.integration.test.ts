@@ -2,6 +2,7 @@
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { readerFor, toChatMessages, toOtlpSpans } from '@tangle-network/harness-sessions'
 import { describe, expect, it } from 'vitest'
 import type {
   AskTraceQuestionsOptions,
@@ -9,7 +10,7 @@ import type {
   TraceQuestionSpec,
 } from '../src/analyst'
 import { CostLedger } from '../src/cost-ledger'
-import type { RolloutLine } from '../src/rollout'
+import { harnessSessionRefs, type RolloutLine } from '../src/rollout'
 import {
   type OrganizationSpansOptions,
   organizationRecordFromRollouts,
@@ -1537,6 +1538,56 @@ describe('what the record says about its agents', () => {
         organization: one.value,
       }),
     ).toMatchObject([{ member: 'session', status: 'answered', value: 1 }])
+  })
+
+  async function recordedSession(harness: string, file: string) {
+    const path = join(import.meta.dirname, 'fixtures/harness-sessions', file)
+    const [ref] = await harnessSessionRefs(path, { harness })
+    return readerFor(harness).read(ref!)
+  }
+
+  async function recordedCalls(lines: ReturnType<typeof toOtlpSpans>) {
+    const trace = lines[0]!.trace_id
+    const text = lines.map((line) => JSON.stringify(line)).join('\n')
+    const store = otlpTextToTraceAnalysisStore(text)
+    const { spans } = await store.viewTrace({ trace_id: trace })
+    const team = organizationRecordFromSpans(trace, spans!, { startedBy: { [trace]: null } })
+    if (!team.succeeded) throw new Error(team.error.message)
+    return team.value.members[0]!.toolCalls
+  }
+
+  it('keeps both failed Pi calls or reports a gap when one tool span is lost', async () => {
+    const lines = toOtlpSpans(await recordedSession('pi', 'pi.jsonl'))
+    expect(await recordedCalls(lines)).toEqual({ total: 2, failed: 2, repeated: 0 })
+    const lost = lines.find((span) => span.kind === 'TOOL')
+    expect(await recordedCalls(lines.filter((span) => span !== lost))).toEqual({
+      unavailable: expect.stringMatching(/at least 2 tool calls.*1 of the recorded calls failed/u),
+    })
+  })
+
+  it('detects a missing call within one recorded parallel batch', async () => {
+    const kimi = await recordedSession('kimi-code', 'kimi/parent/wire.jsonl')
+    const lines = toOtlpSpans(kimi)
+    // Join the chat projection to the same turn in the OTLP projection.
+    const batch = toChatMessages(kimi).find((message) => message.tool_calls?.length === 3)!
+    const ids = new Set(batch.tool_calls!.map((call) => call.id))
+    const calls = lines.filter((span) => ids.has(String(span.attributes['gen_ai.tool.call.id'])))
+    const turn = lines.find((span) => span.span_id === calls[0]!.parent_span_id)!
+    // A content-free export can carry just the batch size. The older reader
+    // used in this package needs the count from the recorded chat projection.
+    const attrs = { ...turn.attributes }
+    delete attrs['tangle.harness_session.requested_tool_calls']
+    for (const detail of [
+      { 'llm.output_messages': JSON.stringify([batch]) },
+      { 'tangle.harness_session.requested_tool_calls': ids.size },
+    ]) {
+      const model = { ...turn, attributes: { ...attrs, ...detail } }
+      const whole = [lines[0]!, model, ...calls]
+      expect(await recordedCalls(whole)).toMatchObject({ total: 3 })
+      expect(await recordedCalls(whole.slice(0, -1))).toEqual({
+        unavailable: expect.stringContaining('at least 3 tool calls'),
+      })
+    }
   })
 
   it('gives no count when a conversation shows tool calls and no entry holds one', () => {

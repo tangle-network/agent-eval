@@ -55,6 +55,7 @@ import {
   contractSpanToolName,
   isSpanError,
   spanArguments,
+  spanToolBatchSize,
 } from '../trace-contracts/spans'
 import { aboutLostParent, lacksTeammate, missingFrom, RecordCoverage } from './coverage'
 
@@ -535,6 +536,19 @@ function toolCallsOf(spans: readonly TraceAnalystSpan[]): Measured<OrganizationT
       'no entry holds a tool call, and one of the entries was recorded only in part',
     )
   }
+  // Requests can expose a gap, never prove execution. Count each response once
+  // even when two exporters recorded it or only one included the whole batch.
+  const requests = new Map<string, number>()
+  for (const span of modelCalls) {
+    const attrs = span.attributes
+    const stopped = TOOL_CALL.test(JSON.stringify(attrs['gen_ai.response.finish_reasons']))
+    const size = Math.max(stopped ? 1 : 0, spanToolBatchSize(span))
+    if (size === 0) continue
+    const id = attrs['gen_ai.response.id']
+    const key = typeof id === 'string' && id ? `response:${id}` : `span:${span.span_id}`
+    requests.set(key, Math.max(size, requests.get(key) ?? 0))
+  }
+  const requested = [...requests.values()].reduce((total, n) => total + n, 0)
   const seen = new Set<string>()
   let repeated = 0
   let unrecorded = 0
@@ -549,9 +563,18 @@ function toolCallsOf(spans: readonly TraceAnalystSpan[]): Measured<OrganizationT
     if (seen.has(key)) repeated += 1
     seen.add(key)
   }
+  const failed = calls.filter(isSpanError).length
+  if (requested > calls.length) {
+    const evidence = [
+      `the model requested at least ${requested} tool calls and the record holds ${calls.length}`,
+    ]
+    if (failed > 0) evidence.push(`${failed} of the recorded calls failed`)
+    if (repeated > 0) evidence.push(`${repeated} repeated an earlier recorded call`)
+    return unavailable(evidence.join('. '))
+  }
   return {
     total: calls.length,
-    failed: calls.filter(isSpanError).length,
+    failed,
     repeated:
       unrecorded === 0
         ? repeated

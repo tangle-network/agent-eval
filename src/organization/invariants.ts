@@ -27,6 +27,7 @@
 
 import type { ArmFormationVerdict, FormationState } from '../arm-populations'
 import { isUnavailable, type Measured, unavailable } from '../supervisor-run/types'
+import { lacksTeammate } from './coverage'
 import {
   isOrganizationFeatureId,
   type OrganizationFeatures,
@@ -301,9 +302,19 @@ export function checkOrganizationInvariants(
   invariants: readonly OrganizationInvariant[],
 ): OrganizationFormation {
   const tree = organizationTree(record)
+  const missing = lacksTeammate(new Map(record.members.map(({ id, parent }) => [id, parent])))
+  const read = (term: InvariantTerm): Measured<number> => {
+    const value = termValue(term, record, tree, features)
+    if (missing === null || 'value' in term || isUnavailable(value)) return value
+    // A missing parent can change team totals. It cannot undo a witnessed
+    // shared conversation or change how many members this record cannot place.
+    if ('sharesContext' in term && value === 1) return value
+    if ('feature' in term && term.feature === 'unplaced-members') return value
+    return unavailable(missing)
+  }
   const readings = invariants.map((invariant): InvariantReading => {
-    const left = termValue(invariant.left, record, tree, features)
-    const right = termValue(invariant.right, record, tree, features)
+    const left = read(invariant.left)
+    const right = read(invariant.right)
     if (isUnavailable(left) || isUnavailable(right)) {
       return {
         id: invariant.id,
